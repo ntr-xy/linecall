@@ -177,6 +177,34 @@ mod tests {
     }
 
     #[test]
+    fn right_after_an_hour_s_last_window_the_next_one_can_be_more_than_a_day_away() {
+        // With one operating hour and a cadence that does not divide the day, the first window of that hour the next
+        // day can sit later in the hour than the last one today: more than a day after it, within a day plus a
+        // cadence. Checked from one second after every operating window over three days; the offsets include one
+        // with a window 10 s into hour 9, where a 3599 s cadence (24 s earlier each day) wraps to 59:45 the next day.
+        let mut beyond_a_day = 0;
+        for cadence in [59u32, 899, 1_799, 2_161, 3_599] {
+            for offset in [0, ((T0 + 10) % cadence as i64) as u32] {
+                for hour in [0, 9, 23] {
+                    let hours = mask(&[hour]);
+                    let mut w = window_at_or_after(cadence, offset, T0 - DAY).unwrap();
+                    while w < T0 + 2 * DAY {
+                        if is_operating(hours, w) {
+                            let next = operating_window_at_or_after(cadence, offset, hours, w + 1);
+                            let case = format!("cadence {cadence} offset {offset} hour {hour} after {w}");
+                            assert!(next.is_some(), "{case}");
+                            assert_eq!(next, brute_force(cadence, offset, hours, w + 1), "{case}");
+                            beyond_a_day += usize::from(next.unwrap() >= w + 1 + DAY);
+                        }
+                        w += cadence as i64;
+                    }
+                }
+            }
+        }
+        assert!(beyond_a_day > 0, "the case this test is for never came up");
+    }
+
+    #[test]
     fn longer_cadences_agree_with_brute_force_within_the_horizon() {
         for cadence in [3_601, 5_400, 7_200, 10_000, 43_200, 86_399, 86_400, 86_401, 200_000] {
             for offset in [0, 1_800, 3_600 * 9 % cadence] {
