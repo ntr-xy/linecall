@@ -117,6 +117,7 @@ describe("the report", () => {
     const report: CalibrationReport = {
       status: "provisional",
       protocol: PROTOCOL.record,
+      recorded: ["a".repeat(64), "b".repeat(64), PROTOCOL.record.sha256],
       manifest: fileRecord(MANIFEST),
       spec: { rung: { width: 1280, height: 720, fps: 30, codec: "avc1.4d401f" }, ffmpeg: "9.0.2" },
       policies: { identity: IDENTITY_POLICY, aim: AIM_POLICY },
@@ -137,6 +138,10 @@ describe("the report", () => {
     expect(md).toStartWith("# View calibration — PROVISIONAL");
     expect(md).toContain(
       `Protocol sha256 \`${report.protocol.sha256}\`, manifest sha256 \`${report.manifest.sha256}\` (both embedded`,
+    );
+    expect(md).toContain(
+      "Protocol sha256 recorded in TRACKER-DECISIONS.md, in order (the last binds): " +
+        `\`${"a".repeat(64)}\`, \`${"b".repeat(64)}\`, \`${report.protocol.sha256}\`.`,
     );
     expect(md).toContain(`- **identity** (\`sobel_orientation_v1\`): ${IDENTITY_POLICY.rule}`);
     expect(md).toContain(`  - required: ${AIM_POLICY.required.join("; ")}`);

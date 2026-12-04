@@ -178,24 +178,28 @@ export function parseProtocol(bytes: Uint8Array): { protocol: Protocol; record: 
 // ---------------------------------------------------------------------------------------------------------------
 // The binding: the protocol file, its recorded sha256, the manifest
 
+/** The protocol file's recorded sha256s, in the decisions log's order: never none. */
+export type Recorded = readonly [string, ...string[]];
+
 /** How the decisions log records the protocol file's sha256 (one line per amendment of the file). */
 const RECORD = /^Recorded: `packages\/engine\/calibration\/view-protocol\.json` sha256 `([0-9a-f]{64})`\.$/gm;
 
 /**
- * The protocol file's sha256 as the decisions log records it: the last record line (a later amendment of the file
- * records its new hash below the earlier ones). Refused (ProtocolRefusal) if there is none.
+ * Every sha256 of the protocol file the decisions log records, in order (a later amendment of the file records its new
+ * hash below the earlier ones; bindProtocol binds the last). Refused (ProtocolRefusal) if there is none.
  */
-export function recordedProtocolHash(decisions: string): string {
-  const all = [...decisions.matchAll(RECORD)].map((m) => m[1]!);
-  if (!all.length) throw new ProtocolRefusal("TRACKER-DECISIONS.md records no sha256 of the protocol file");
-  return all.at(-1)!;
+export function recordedProtocolHashes(decisions: string): Recorded {
+  const [first, ...rest] = [...decisions.matchAll(RECORD)].map((m) => m[1]!);
+  if (first === undefined) throw new ProtocolRefusal("TRACKER-DECISIONS.md records no sha256 of the protocol file");
+  return [first, ...rest];
 }
 
 /**
- * Refuses (ProtocolRefusal) unless the protocol file's sha256, the one the decisions log records and the manifest's
- * are one and the same.
+ * Refuses (ProtocolRefusal) unless the protocol file's sha256, the last one the decisions log records (of
+ * recordedProtocolHashes) and the manifest's are one and the same.
  */
-export function bindProtocol(file: string, recorded: string, manifest: string): void {
+export function bindProtocol(file: string, recordedHashes: Recorded, manifest: string): void {
+  const recorded = recordedHashes[recordedHashes.length - 1]!;
   if (file !== recorded)
     throw new ProtocolRefusal(
       `the protocol file's sha256 ${file} is not the one TRACKER-DECISIONS.md records, ${recorded}: ` +

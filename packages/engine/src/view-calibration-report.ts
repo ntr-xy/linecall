@@ -1,8 +1,8 @@
 // The view calibration report (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity and aim, after
-// the split" and "the protocol as committed data"): its JSON shape and its Markdown rendering. The report embeds the
-// protocol file's and the manifest's bytes and their sha256 and each check's policy (F2, F5), so what was declared
-// and required is part of what was reported. Rendering only: every figure in it
-// is computed by the rules of view-calibration.ts.
+// the split" and "the protocol as committed data"): its JSON shape and its Markdown
+// rendering. The report embeds the protocol file's and the manifest's bytes and their sha256, every sha256 of the
+// protocol file the decisions log records, and each check's policy (F2, F5), so what was declared and required is
+// part of what was reported. Rendering only: every figure in it is computed by the rules of view-calibration.ts.
 
 import type { AimFit, AimResult, AimTolerance } from "./edge-alignment";
 import type { Verdict } from "./view-calibration";
@@ -75,6 +75,8 @@ export type CameraReport = {
 export type CalibrationReport = {
   status: "provisional" | "final";
   protocol: FileRecord;
+  /** Every sha256 of the protocol file TRACKER-DECISIONS.md records, in order: the last binds. */
+  recorded: readonly string[];
   manifest: FileRecord;
   spec: { rung: { width: number; height: number; fps: number; codec: string }; ffmpeg: string };
   policies: { identity: CheckPolicy; aim: CheckPolicy };
@@ -127,6 +129,10 @@ export function reportMarkdown(r: CalibrationReport): string {
   line(`Rung ${rung.width}x${rung.height} ${rung.codec} ${rung.fps} fps; ffmpeg ${r.spec.ffmpeg} (self-test passed).`);
   line(
     `Protocol sha256 \`${r.protocol.sha256}\`, manifest sha256 \`${r.manifest.sha256}\` (both embedded in the JSON report).`,
+  );
+  line(
+    `Protocol sha256 recorded in TRACKER-DECISIONS.md, in order (the last binds): ` +
+      `${r.recorded.map((h) => `\`${h}\``).join(", ")}.`,
   );
   line();
   line("## Policies");

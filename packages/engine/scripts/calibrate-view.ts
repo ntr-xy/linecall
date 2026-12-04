@@ -36,7 +36,7 @@ import {
   planOf,
   PROTOCOL_FILE,
   readPlan,
-  recordedProtocolHash,
+  recordedProtocolHashes,
 } from "../src/view-calibration-protocol";
 import { fileRecord, reportMarkdown, type CalibrationReport } from "../src/view-calibration-report";
 
@@ -62,11 +62,8 @@ for (const ext of [".json", ".md"])
 const manifestBytes = await readInput(values.manifest);
 const manifest = Manifest.parse(JSON.parse(fileRecord(manifestBytes).text));
 const { protocol, record: protocolRecord } = parseProtocol(await readInput(PROTOCOL_FILE));
-bindProtocol(
-  protocolRecord.sha256,
-  recordedProtocolHash(fileRecord(await readInput(DECISIONS_FILE)).text),
-  manifest.protocol,
-);
+const recorded = recordedProtocolHashes(fileRecord(await readInput(DECISIONS_FILE)).text);
+bindProtocol(protocolRecord.sha256, recorded, manifest.protocol);
 if (values["write-blobs"] && manifest.status !== "final") {
   console.error(`--write-blobs needs a final manifest; this one is ${manifest.status}`);
   process.exit(64);
@@ -100,6 +97,7 @@ const { cameras, finals } = calibrateCameras(windows, policies, rung.width, rung
 const report: CalibrationReport = {
   status: manifest.status,
   protocol: protocolRecord,
+  recorded,
   manifest: fileRecord(manifestBytes),
   spec: { rung, ffmpeg: decoder.version },
   policies,

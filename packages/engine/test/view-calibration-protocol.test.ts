@@ -21,7 +21,7 @@ import {
   planOf,
   PROTOCOL_FILE,
   ProtocolRefusal,
-  recordedProtocolHash,
+  recordedProtocolHashes,
   windowId,
   type Manifest,
   type Protocol,
@@ -60,7 +60,7 @@ function manifestIn(dir: string, status: "provisional" | "final" = "provisional"
 
 describe("the committed protocol file", () => {
   test("its sha256 is the one TRACKER-DECISIONS.md records", async () => {
-    expect(recordedProtocolHash(await Bun.file(DECISIONS_FILE).text())).toBe(RECORD.sha256);
+    expect(recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()).at(-1)).toBe(RECORD.sha256);
     expect(RECORD.sha256).toBe(new Bun.CryptoHasher("sha256").update(PROTOCOL_BYTES).digest("hex"));
   });
 
@@ -194,16 +194,17 @@ describe("the binding: the file, its recorded sha256, the manifest", () => {
   const [a, b] = ["a".repeat(64), "b".repeat(64)];
   const line = (h: string) => `Recorded: \`packages/engine/calibration/view-protocol.json\` sha256 \`${h}\`.`;
 
-  test("the last record line governs; none is refused", () => {
-    expect(recordedProtocolHash(`x\n${line(a)}\ny\n${line(b)}\n`)).toBe(b);
-    expect(() => recordedProtocolHash(`  ${line(a)}`)).toThrow(/records no sha256/);
-    expect(() => recordedProtocolHash("")).toThrow(ProtocolRefusal);
+  test("every record line, in order; none is refused", () => {
+    expect(recordedProtocolHashes(`x\n${line(b)}\ny\n${line(a)}\nz ${line(b)}\n${line(b)}\n`)).toEqual([b, a, b]);
+    expect(() => recordedProtocolHashes(`  ${line(a)}`)).toThrow(/records no sha256/);
+    expect(() => recordedProtocolHashes("")).toThrow(ProtocolRefusal);
   });
 
-  test("all three must agree", () => {
-    expect(() => bindProtocol(a, a, a)).not.toThrow();
-    expect(() => bindProtocol(a, b, a)).toThrow(/is not the one TRACKER-DECISIONS.md records/);
-    expect(() => bindProtocol(a, a, b)).toThrow(/the manifest names protocol b+, not the declared protocol a+/);
+  test("all three must agree; the last record line binds", () => {
+    expect(() => bindProtocol(a, [a], a)).not.toThrow();
+    expect(() => bindProtocol(a, [b, a], a)).not.toThrow();
+    expect(() => bindProtocol(a, [a, b], a)).toThrow(/is not the one TRACKER-DECISIONS.md records, b+:/);
+    expect(() => bindProtocol(a, [a], b)).toThrow(/the manifest names protocol b+, not the declared protocol a+/);
   });
 
   test("the manifest's spec file must be the protocol's spec", () => {
