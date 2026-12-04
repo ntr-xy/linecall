@@ -212,25 +212,34 @@ fn an_outage_cannot_be_hidden_by_taking_its_hour_out() {
 }
 
 #[test]
-fn a_cadence_that_never_reaches_an_operating_window_is_refused_not_searched_forever() {
+fn a_cadence_above_an_hour_must_operate_every_hour() {
     let mut env = Env::new(PARAMS);
-    // Daily at 08:00 with only 09:00 operating: every window is outside the hours.
-    let (daily, _) = env.feed_with_hours("daily", 86_400, (T0 - H).rem_euclid(DAY) as u32, mask(&[9]));
-    assert_err(env.try_open_round(daily, T0 + DAY - H), OracleError::WindowOutsideHours);
-    let f = env.get::<Feed>(&daily);
-    assert_err_anchor(f.next_operating_window_after(T0), OracleError::NoOperatingWindow);
+    let creator = env.funded();
+    let register = |env: &mut Env, name: &str, cadence: u32, offset: u32, hours| {
+        let args = (cadence, offset, hours);
+        env.try_register_feed_with_hours(&creator, name, "t", tokyo_spec_hash(), args, tokyo_source(), creator.pubkey())
+    };
+    // Daily at 08:00 with only 09:00 operating would never operate; a cadence one second short of a day with only
+    // hour 10 would come back to it after ~23 hours' worth of days. Neither can be registered, nor can any cadence
+    // above an hour that skips an hour.
+    let (daily_eight, drifting) = ((T0 - H).rem_euclid(DAY) as u32, ((T0 + H) % 86_399) as u32);
+    assert_err(register(&mut env, "daily", 86_400, daily_eight, mask(&[9])), OracleError::HoursNeedHourlyCadence);
+    assert_err(register(&mut env, "drifting", 86_399, drifting, mask(&[10])), OracleError::HoursNeedHourlyCadence);
+    assert_err(register(&mut env, "slow", 3_601, 0, ALL_HOURS & !1), OracleError::HoursNeedHourlyCadence);
+    assert_ok(register(&mut env, "hourly", 3_600, 0, mask(&[9])));
+    assert_ok(register(&mut env, "daily", 86_400, daily_eight, ALL_HOURS));
 
-    // A cadence one second short of a day, with a window at 10:00:00 and only hour 10 operating: the following
-    // windows drift to 09:59:59, 09:59:58, … and come back to hour 10 only after ~23 hours' worth of days, beyond the
-    // search horizon (a day plus a cadence). The window itself operates, but has no next operating window: refused.
-    let cadence = 86_399u32;
-    let w = T0 + H;
-    let (drifting, _) = env.feed_with_hours("drifting", cadence, w.rem_euclid(cadence as i64) as u32, mask(&[10]));
-    assert!(env.get::<Feed>(&drifting).is_operating(w));
-    assert_err(env.try_open_round(drifting, w), OracleError::NoOperatingWindow);
-    // Missed, it is refused too: it has no next window to point at.
-    env.warp_to(w + 1);
-    assert_err(env.try_open_round(drifting, w), OracleError::NoOperatingWindow);
+    // Nor can a change of hours take one out.
+    let daily = feed_address("daily");
+    assert_err(env.set_feed_hours(&creator, daily, mask(&[9])), OracleError::HoursNeedHourlyCadence);
+    assert_eq!(env.get::<Feed>(&daily).hours, ALL_HOURS);
+    let f = env.get::<Feed>(&daily);
+    assert_eq!(f.next_operating_window_after(T0).unwrap(), T0 + DAY - H);
+
+    // The search behind it stays bounded: under hours that never reach an operating window it refuses.
+    let mut never = env.get::<Feed>(&daily);
+    never.hours = mask(&[9]);
+    assert_err_anchor(never.next_operating_window_after(T0), OracleError::NoOperatingWindow);
 }
 
 /// Asserts that an in-program `Result` failed with this oracle error.

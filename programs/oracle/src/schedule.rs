@@ -20,6 +20,14 @@ pub fn is_valid_hours(hours: u32) -> bool {
     hours != 0 && hours & !ALL_HOURS == 0
 }
 
+/// Whether `hours` suits a feed with this cadence: with a cadence of at most an hour every UTC hour holds a window
+/// start, so under any valid mask the next operating window starts within the search horizon of
+/// [`operating_window_at_or_after`]; a longer cadence may skip hours (one of a whole number of days starting outside
+/// the mask never operates), so it must operate every hour. Checked at registration and on every change of hours.
+pub fn hours_fit_cadence(cadence_secs: u32, hours: u32) -> bool {
+    hours == ALL_HOURS || i64::from(cadence_secs) <= SECONDS_PER_HOUR
+}
+
 /// Whether UTC hour `hour` (0..24) operates under `hours`: its bit is set.
 pub fn is_operating_hour(hours: u32, hour: usize) -> bool {
     hour < HOURS_PER_DAY && hours >> hour & 1 == 1
@@ -45,11 +53,12 @@ fn first_at_or_after(cadence: i128, offset: i128, t: i128) -> i128 {
 /// `t + SECONDS_PER_DAY + cadence_secs` (the search horizon). `None` if there is none in the horizon, if the cadence
 /// is 0, or if the window is not an i64.
 ///
-/// The horizon is what makes the answer exact for every feed a market can follow: with a cadence of at most an hour,
-/// every UTC hour contains a window start, so for any non-empty mask the next operating hour begins within a day of
-/// `t` and its first window within one cadence of that. A longer cadence may skip hours: a cadence of a whole number
-/// of days starting outside the mask never operates, and one that drifts across the day may operate again only after
-/// the horizon; both get `None` (a refusal, never a loop).
+/// The horizon is what makes the answer exact for every feed: with a cadence of at most an hour, every UTC hour
+/// contains a window start, so for any non-empty mask the next operating hour begins within a day of `t` and its
+/// first window within one cadence of that; a longer cadence operates every hour ([`hours_fit_cadence`]), so its next
+/// window is the next operating one. For other inputs a longer cadence may skip hours: a cadence of a whole number of
+/// days starting outside the mask never operates, and one that drifts across the day may operate again only after the
+/// horizon; both get `None` (a refusal, never a loop).
 ///
 /// The search steps from a window to the first window of the next UTC hour, so each step advances by at least an
 /// hour and at least a cadence: at most `(SECONDS_PER_DAY + cadence) / max(cadence, SECONDS_PER_HOUR) + 1 ≤ 26`
@@ -99,6 +108,20 @@ mod tests {
         assert!(is_valid_hours(1) && is_valid_hours(1 << 23) && is_valid_hours(ALL_HOURS));
         assert_eq!(ALL_HOURS, 0x00ff_ffff);
         assert!(!is_valid_hours(0) && !is_valid_hours(1 << 24) && !is_valid_hours(ALL_HOURS | 1 << 31));
+    }
+
+    #[test]
+    fn a_cadence_above_an_hour_must_operate_every_hour() {
+        for cadence in [1, 600, 3_599, 3_600] {
+            assert!(hours_fit_cadence(cadence, mask(&[9])) && hours_fit_cadence(cadence, ALL_HOURS));
+        }
+        for cadence in [3_601, 7_200, 86_400, u32::MAX] {
+            assert!(hours_fit_cadence(cadence, ALL_HOURS), "{cadence}");
+            assert!(
+                !hours_fit_cadence(cadence, mask(&[9])) && !hours_fit_cadence(cadence, ALL_HOURS & !1),
+                "{cadence}"
+            );
+        }
     }
 
     #[test]

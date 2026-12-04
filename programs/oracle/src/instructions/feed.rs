@@ -11,7 +11,7 @@ use crate::events::{
     FeedHoursSet, FeedRegistered, FeedRetired, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated,
     FeedStatsEpochStarted,
 };
-use crate::schedule::is_valid_hours;
+use crate::schedule::{hours_fit_cadence, is_valid_hours};
 use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats, SourceLocatorParts};
 
 fn validate_source_operator(operator: &Pubkey) -> Result<()> {
@@ -19,8 +19,10 @@ fn validate_source_operator(operator: &Pubkey) -> Result<()> {
     Ok(())
 }
 
-fn validate_hours(hours: u32) -> Result<()> {
+/// A valid mask that suits the feed's cadence (`schedule::hours_fit_cadence`).
+fn validate_hours(hours: u32, cadence_secs: u32) -> Result<()> {
     require!(is_valid_hours(hours), OracleError::InvalidHours);
+    require!(hours_fit_cadence(cadence_secs, hours), OracleError::HoursNeedHourlyCadence);
     Ok(())
 }
 
@@ -64,7 +66,7 @@ pub fn handle_register_feed(
     require!(is_valid_tag(&tag), OracleError::InvalidFeedTag);
     validate_spec_uri(&spec_uri)?;
     require!(cadence_secs > 0 && offset_secs < cadence_secs, OracleError::InvalidCadence);
-    validate_hours(hours)?;
+    validate_hours(hours, cadence_secs)?;
     let source = source.checked()?;
     validate_source_operator(&source_operator)?;
 
@@ -223,8 +225,8 @@ pub struct SetFeedHours<'info> {
 /// good hours costs the history. A round already open still runs and settles, unrecorded; from now on `open_round`
 /// refuses windows outside the new hours and rounds snapshot the next operating window under them.
 pub fn handle_set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<()> {
-    validate_hours(hours)?;
     let feed = &mut ctx.accounts.feed;
+    validate_hours(hours, feed.cadence_secs)?;
     require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
     require!(hours != feed.hours, OracleError::HoursUnchanged);
     let previous = feed.hours;

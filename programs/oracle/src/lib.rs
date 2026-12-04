@@ -74,8 +74,8 @@ pub mod oracle {
     }
 
     /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names. `hours`: the operating hours, a non-zero
-    /// mask of UTC hours (`schedule`). `source`: a valid locator (`parallax_core::source`). `source_operator`: who may
-    /// change the source (the creator may name itself).
+    /// mask of UTC hours, every hour if the cadence is above an hour (`schedule`). `source`: a valid locator
+    /// (`parallax_core::source`). `source_operator`: who may change the source (the creator may name itself).
     #[allow(clippy::too_many_arguments)] // one per instruction argument
     pub fn register_feed(
         ctx: Context<RegisterFeed>,
@@ -103,7 +103,8 @@ pub mod oracle {
         )
     }
 
-    /// The feed's custodian (`Feed::custodian`): the active feed's operating hours, a non-zero mask of UTC hours.
+    /// The feed's custodian (`Feed::custodian`): the active feed's operating hours, a non-zero mask of UTC hours (every
+    /// hour if the cadence is above an hour). Starts a new stats epoch.
     pub fn set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<()> {
         instructions::feed::handle_set_feed_hours(ctx, hours)
     }

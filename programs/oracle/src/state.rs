@@ -215,8 +215,8 @@ pub struct Feed {
     /// config authority) retires an operator the previous custodian appointed, until the new one appoints one.
     pub source_operator_appointer: Pubkey,
     /// Operating hours: bit h set when windows starting in UTC hour h are operating (`crate::schedule`). Only
-    /// operating windows get rounds. Valid masks only (`schedule::is_valid_hours`); set at registration, changed by
-    /// the custodian (`set_feed_hours`).
+    /// operating windows get rounds. Valid masks that fit the cadence only (`schedule::is_valid_hours`,
+    /// `schedule::hours_fit_cadence`); set at registration, changed by the custodian (`set_feed_hours`).
     pub hours: u32,
     /// The feed's statistics epoch: 1 at registration, +1 whenever what its history measures changes (a new spec,
     /// `update_feed_spec`; new operating hours, `set_feed_hours`), which resets the statistics
@@ -269,7 +269,8 @@ impl Feed {
 
     /// The feed's first operating window starting strictly after `t`, under its current hours
     /// (`schedule::operating_window_at_or_after`). `NoOperatingWindow` if its cadence reaches none within the
-    /// search horizon (never for a cadence of at most an hour).
+    /// search horizon: never for hours that fit the cadence (`schedule::hours_fit_cadence`, which every feed's do),
+    /// short of the end of time.
     pub fn next_operating_window_after(&self, t: i64) -> Result<i64> {
         t.checked_add(1)
             .and_then(|t| schedule::operating_window_at_or_after(self.cadence_secs, self.offset_secs, self.hours, t))

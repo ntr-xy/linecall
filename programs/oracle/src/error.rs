@@ -149,6 +149,8 @@ pub enum OracleError {
     NoOperatingWindow,
     #[msg("the new operating hours equal the current ones")]
     HoursUnchanged,
+    #[msg("a feed with a cadence above an hour must operate every hour")]
+    HoursNeedHourlyCadence,
 }
 
 impl From<crate::pool::Overflow> for Error {
