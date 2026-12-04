@@ -4,7 +4,7 @@ use anchor_lang::prelude::Pubkey;
 use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::{system_program, InstructionData, Space, ToAccountMetas};
 use oracle::error::OracleError;
-use oracle::state::{FailReason, Feed, Outcome};
+use oracle::state::{reward_vault_address, treasury_address, FailReason, Feed, Outcome};
 use pm_amm::error::PmAmmError;
 use pmamm::cost::open_cost_bound;
 use pmamm::name::MAX_THRESHOLD;
@@ -12,7 +12,6 @@ use pmamm::{AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, M
 use pmamm_tests::*;
 use solana_account::Account;
 use solana_signer::Signer;
-use spl_associated_token_account_interface::address::get_associated_token_address;
 
 #[test]
 fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for() {
@@ -79,7 +78,7 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
 }
 
 #[test]
-fn third_party_trades_pay_the_creator_fee_into_the_pda_and_sweep_fees_moves_it_to_the_pool() {
+fn third_party_trades_pay_the_creator_fee_into_the_pda_and_sweep_fees_moves_it_to_the_reward_vault() {
     let mut env = Env::default();
     let args = env.open_args();
     env.open_market(&args).unwrap();
@@ -95,7 +94,7 @@ fn third_party_trades_pay_the_creator_fee_into_the_pda_and_sweep_fees_moves_it_t
     assert_eq!(env.token_balance(&dao_usdc), 50_000);
     assert_eq!(env.token_balance(&fee_account), 50_000);
 
-    let pool = env.ata(&Pubkey::new_unique(), &COLLATERAL_MINT);
+    let pool = reward_vault_address(&COLLATERAL_MINT);
     let meta = env.sweep_fees(fee_account, pool).unwrap();
     assert_eq!(env.token_balance(&fee_account), 0);
     assert_eq!(env.token_balance(&pool), 50_000);
@@ -288,7 +287,7 @@ fn open_market_fails_when_the_opener_cannot_front_the_cost_bound() {
 }
 
 #[test]
-fn sweep_fees_rejects_accounts_that_are_not_pda_collateral_or_pool_collateral() {
+fn sweep_fees_rejects_accounts_that_are_not_pda_collateral_or_the_reward_vault() {
     let mut env = Env::default();
     let args = env.open_args();
     env.open_market(&args).unwrap();
@@ -296,7 +295,7 @@ fn sweep_fees_rejects_accounts_that_are_not_pda_collateral_or_pool_collateral() 
     let fee_account = env.ata(&authority(), &COLLATERAL_MINT);
     let (trader, trader_usdc) = env.wallet(10 * USDC);
     env.buy_yes(args.market_id, &trader, 5 * USDC, Some(fee_account)).unwrap();
-    let pool = env.ata(&Pubkey::new_unique(), &COLLATERAL_MINT);
+    let pool = reward_vault_address(&COLLATERAL_MINT);
     let pm = PmAccounts::new(args.market_id);
 
     // Not the PDA's.
@@ -304,8 +303,10 @@ fn sweep_fees_rejects_accounts_that_are_not_pda_collateral_or_pool_collateral() 
     // The PDA's, but not collateral.
     let pda_yes = env.ata(&authority(), &pm.yes_mint);
     assert_fails(env.sweep_fees(pda_yes, pool), &pmamm::ID, ErrorCode::ConstraintTokenMint.into());
-    // A destination that is not collateral.
-    let trader_yes = get_associated_token_address(&trader.pubkey(), &pm.yes_mint);
-    assert_fails(env.sweep_fees(fee_account, trader_yes), &pmamm::ID, ErrorCode::ConstraintTokenMint.into());
+    // A destination other than the oracle's reward vault: any collateral account, or another oracle vault.
+    let not_pool = AdapterError::NotRewardVault.into();
+    let elsewhere = env.ata(&Pubkey::new_unique(), &COLLATERAL_MINT);
+    assert_fails(env.sweep_fees(fee_account, elsewhere), &pmamm::ID, not_pool);
+    assert_fails(env.sweep_fees(fee_account, treasury_address(&COLLATERAL_MINT)), &pmamm::ID, not_pool);
     assert_eq!(env.token_balance(&fee_account), 50_000);
 }

@@ -11,7 +11,7 @@ use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 use anchor_spl::token::{self, Token, TokenAccount};
 use oracle::constants::MIN_ROUND_RETENTION_SECS;
-use oracle::state::{feed_address, round_address, Feed, Phase, Round};
+use oracle::state::{feed_address, reward_vault_address, round_address, Feed, Phase, Round};
 
 pub mod cost;
 pub mod name;
@@ -155,8 +155,8 @@ pub mod pmamm {
         Ok(())
     }
 
-    /// Move every creator fee held in one of the authority PDA's collateral token accounts to the verifier reward
-    /// pool. Permissionless.
+    /// Move every creator fee held in one of the authority PDA's collateral token accounts to the oracle's reward
+    /// vault, which funds verifier rewards. Permissionless: the destination is fixed.
     pub fn sweep_fees(ctx: Context<SweepFees>) -> Result<()> {
         let amount = ctx.accounts.fee_account.amount;
         require!(amount > 0, AdapterError::NothingToSweep);
@@ -239,9 +239,8 @@ pub struct SweepFees<'info> {
     /// Where swaps paid the creator fee: any collateral token account the PDA owns (pm-AMM accepts any).
     #[account(mut, token::mint = COLLATERAL_MINT, token::authority = authority)]
     pub fee_account: Account<'info, TokenAccount>,
-    /// The verifier reward pool's collateral account. Not yet bound to the pool: that constraint lands with the
-    /// oracle's reward-pool account, and the program is not deployed before it does.
-    #[account(mut, token::mint = COLLATERAL_MINT)]
+    /// The oracle's reward vault for the collateral mint (`["reward_vault", mint]` under the oracle).
+    #[account(mut, address = reward_vault_address(&COLLATERAL_MINT) @ AdapterError::NotRewardVault)]
     pub destination: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
@@ -288,6 +287,8 @@ pub enum AdapterError {
     WrongRound,
     #[msg("the round's next window is not after its own")]
     InvalidRoundCadence,
+    #[msg("fees go to the oracle's reward vault for the collateral mint")]
+    NotRewardVault,
 }
 
 #[cfg(test)]
