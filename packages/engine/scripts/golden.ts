@@ -28,11 +28,15 @@ for (const w of golden.windows)
   for (const [model, specHash] of Object.entries(golden.dumpSpecs)) {
     const file = `${w.name}-${model}.jsonl.gz`;
     const dump = await loadDump(dumpFile(file));
-    if (dump.header.spec !== specHash || dump.header.startMs !== w.startMs)
-      throw new Error(`${file} was not made with spec ${specHash} for ${w.name}`);
-    const spec: Spec = decodeSpec(await Bun.file(specFile(specHash)).bytes()).spec;
+    if (dump.header.startMs !== w.startMs) throw new Error(`${file} was not made for ${w.name}`);
+    const encoded = decodeSpec(await Bun.file(specFile(specHash)).bytes());
+    const spec: Spec = encoded.spec;
     for (const [kind, tracker] of Object.entries(trackers) as [Run["tracker"], ReplayConfig["tracker"]][]) {
-      const { value, metric } = replay(dump, spec, { nms: spec.detector.nms, contain: spec.detector.contain, tracker });
+      const { value, metric } = replay(dump, encoded, {
+        nms: spec.detector.nms,
+        contain: spec.detector.contain,
+        tracker,
+      });
       const down = metric.events.filter((e) => e.dir === 1).length;
       const errors = compareToTruth(metric.events, w.handTruth.events, matchMsOf(spec));
       runs.push({

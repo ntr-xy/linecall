@@ -66,7 +66,7 @@ for (const { name, config } of configs) {
   console.log(`\n${name}`);
   const scores: WindowScore[] = [];
   for (const w of windows) {
-    const { value, metric, joins } = replay(w.dump, spec.spec, config);
+    const { value, metric, joins } = replay(w.dump, spec, config);
     const errors = compareToTruth(metric.events, w.truth, matchMs);
     const down = metric.events.filter((e) => e.dir === 1).length;
     const tDown = w.truth.filter((e) => e.dir === 1).length;

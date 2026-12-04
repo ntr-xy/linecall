@@ -6,7 +6,7 @@
 // contain; tracker: kind and parameters) is scored in seconds, without inference. The same harness scores held-out
 // windows from their dumps against their hand counts (scripts/score.ts).
 
-import type { Spec } from "@parallax/core";
+import type { EncodedSpec, Spec } from "@parallax/core";
 import { z } from "zod";
 import { LineCrossing, type CountCensus, type TrackerExperiment } from "./line-crossing";
 import type { MetricResult } from "./pipeline";
@@ -63,15 +63,31 @@ export function configOf(spec: Spec): ReplayConfig {
   return { nms: spec.detector.nms, contain: spec.detector.contain, tracker: spec.metric.tracker };
 }
 
-/** The spec's NMS and metric over a dump: the same calls, in the same order, a read makes. */
+/**
+ * The spec's NMS and metric over a dump: the same calls, in the same order, a read makes. The dump must have been made
+ * under this spec (its hash, model, frame rate and sampling); replayed with the spec's own configuration and no
+ * experiment, it must give the value the engine's reading gave when it was made.
+ */
 export function replay(
   dump: Dump,
-  spec: Spec,
-  config: ReplayConfig = configOf(spec),
+  encoded: EncodedSpec,
+  config: ReplayConfig = configOf(encoded.spec),
   experiment: TrackerExperiment = {},
 ): MetricResult & { joins: string[]; counts: CountCensus } {
   const { header } = dump;
+  const spec = encoded.spec;
   if (spec.metric.kind !== "line_crossing") throw new Error("replay scores line_crossing specs");
+  const made = {
+    spec: encoded.hash,
+    model: spec.detector.sha256,
+    fps: spec.source.rung.fps,
+    sampleEvery: spec.decode.sampleEvery,
+  } as const;
+  for (const [k, v] of Object.entries(made))
+    if (header[k as keyof typeof made] !== v)
+      throw new Error(
+        `the dump was not made under spec ${encoded.hash}: its ${k} is ${header[k as keyof typeof made]}, not ${v}`,
+      );
   const lc = new LineCrossing(
     { ...spec.metric, tracker: config.tracker },
     { w: spec.source.rung.width, h: spec.source.rung.height },
@@ -82,7 +98,12 @@ export function replay(
     const cands = r.c.map(([x1, y1, x2, y2, cls, score]) => ({ score, det: { box: [x1, y1, x2, y2] as const, cls } }));
     lc.observe({ step, frame: r.f, detections: suppress(cands, config.nms, config.contain) });
   });
-  return { ...lc.finish(), joins: lc.joinCensus(), counts: lc.countCensus() };
+  const result = lc.finish();
+  if (!experiment.joinPolicy && Bun.deepEquals(config, configOf(spec)) && result.value !== header.reading.value)
+    throw new Error(
+      `the dump's reading gave ${header.reading.value}; replaying it under its own spec gives ${result.value} (a stale dump, or the replay is not the engine)`,
+    );
+  return { ...result, joins: lc.joinCensus(), counts: lc.countCensus() };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

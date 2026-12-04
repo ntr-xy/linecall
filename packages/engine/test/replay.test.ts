@@ -3,15 +3,15 @@
 // the hand count must be exactly the explained known errors, and the w1 long-vehicle cases must behave as described.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec, type Spec } from "@parallax/core";
-import { compareToTruth, loadDump, matchMsOf, replay, type ReplayConfig } from "../src/replay";
+import { decodeSpec, type EncodedSpec } from "@parallax/core";
+import { compareToTruth, configOf, loadDump, matchMsOf, replay, type ReplayConfig } from "../src/replay";
 import { dumpFile, loadGolden, specFile, type Run } from "./fixtures";
 
 const golden = await loadGolden();
-const specs = new Map<string, Spec>();
+const specs = new Map<string, EncodedSpec>();
 for (const h of new Set([golden.primary, ...Object.values(golden.dumpSpecs)]))
-  specs.set(h, decodeSpec(await Bun.file(specFile(h)).bytes()).spec);
-const primary = specs.get(golden.primary)!;
+  specs.set(h, decodeSpec(await Bun.file(specFile(h)).bytes()));
+const primary = specs.get(golden.primary)!.spec;
 if (primary.metric.kind !== "line_crossing" || primary.metric.tracker.kind !== "greedy_iou_v2")
   throw new Error("the primary spec is line_crossing with greedy_iou_v2");
 const v2 = primary.metric.tracker;
@@ -23,10 +23,15 @@ const specOfDump = (dump: string) => specs.get(golden.dumpSpecs[dump.replace(/^.
 
 async function rerun(run: Run) {
   const dump = await loadDump(dumpFile(run.dump));
-  const spec = specOfDump(run.dump);
+  const encoded = specOfDump(run.dump);
+  const spec = encoded.spec;
   return {
     dump,
-    ...replay(dump, spec, { nms: spec.detector.nms, contain: spec.detector.contain, tracker: trackers[run.tracker] }),
+    ...replay(dump, encoded, {
+      nms: spec.detector.nms,
+      contain: spec.detector.contain,
+      tracker: trackers[run.tracker],
+    }),
   };
 }
 
@@ -37,7 +42,7 @@ for (const run of golden.runs)
     expect(metric.events).toEqual(run.events);
     expect(value).toBe(run.value);
     const w = golden.windows.find((x) => x.name === run.window)!;
-    expect(compareToTruth(metric.events, w.handTruth.events, matchMsOf(specOfDump(run.dump)))).toEqual(run.errors);
+    expect(compareToTruth(metric.events, w.handTruth.events, matchMsOf(specOfDump(run.dump).spec))).toEqual(run.errors);
   });
 
 test("count census: on every dump, every count is by a track that itself left its previous side", async () => {
@@ -81,15 +86,29 @@ describe("w1 long vehicles (640x320 dump): boxes of one vehicle feeding several 
   });
 });
 
+test("a dump replays only under the spec it was made with, to the value its reading gave", async () => {
+  const dump = await loadDump(dumpFile("tokyo-w1-640x320.jsonl.gz"));
+  const own = specOfDump("tokyo-w1-640x320.jsonl.gz");
+  const other = specOfDump("tokyo-w1-640x640.jsonl.gz");
+  expect(() => replay(dump, other)).toThrow(`the dump was not made under spec ${other.hash}: its spec is ${own.hash}`);
+  expect(replay(dump, own).value).toBe(dump.header.reading.value);
+  const stale = { ...dump, header: { ...dump.header, reading: { ...dump.header.reading, value: 37 } } };
+  expect(() => replay(stale, own)).toThrow(/the dump's reading gave 37; replaying it under its own spec gives 39/);
+  // Another configuration, or an experiment, is not the reading's: no value to agree with.
+  const v1 = { kind: "greedy_iou_v1" as const, iouMin: 200, maxAgeSamples: 4 };
+  expect(replay(stale, own, { ...configOf(own.spec), tracker: v1 }).value).toBe(39);
+  expect(replay(stale, own, configOf(own.spec), { joinPolicy: () => true }).value).toBe(39);
+});
+
 test("the experiment hook is neutral: allowing every join is v2, vetoing every join is v1", async () => {
   // scripts/evaluate.ts evaluates candidate join rules through this hook; it must not change anything by itself.
   for (const w of golden.windows) {
     const file = `${w.name}-640x320.jsonl.gz`;
     const dump = await loadDump(dumpFile(file));
-    const spec = specOfDump(file);
-    const base = { nms: spec.detector.nms, contain: spec.detector.contain };
+    const encoded = specOfDump(file);
+    const base = { nms: encoded.spec.detector.nms, contain: encoded.spec.detector.contain };
     const events = (tracker: ReplayConfig["tracker"], joinPolicy?: () => boolean) =>
-      replay(dump, spec, { ...base, tracker }, joinPolicy ? { joinPolicy } : {}).metric.events.map(
+      replay(dump, encoded, { ...base, tracker }, joinPolicy ? { joinPolicy } : {}).metric.events.map(
         ({ tMs, dir, cls }) => ({ tMs, dir, cls }),
       );
     expect(events(v2, () => true)).toEqual(events(v2));

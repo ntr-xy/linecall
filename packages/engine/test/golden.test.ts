@@ -54,6 +54,9 @@ for (const w of golden.windows)
       expect(reading.status).toBe("ok");
       if (reading.status !== "ok") return;
       expect(reading.evidenceRoot).toBe(dump.header.reading.evidenceRoot);
+      // The dump's header is this engine's reading of the window.
+      expect(reading.engine).toEqual(dump.header.engine);
+      expect(reading.value).toBe(dump.header.reading.value);
       expect(reading.metric.events).toEqual(run.events);
       expect(reading.value).toBe(run.value);
     },

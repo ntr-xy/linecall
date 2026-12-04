@@ -92,7 +92,7 @@ describe("only positive evidence about the feed becomes a failed reading", async
     const r = await engine.read(START, fake({ plan: new FeedDown("YouTube reports post_live") }));
     expect(r).toMatchObject({ status: "feed_down", segments: [], specHash: tokyo.hash });
     expect(r.engine).toEqual({
-      version: "0.1.0",
+      version: "0.2.0",
       ort: "1.31.1",
       ffmpeg: "9.0.2",
       modelSha256: tokyo.spec.detector.sha256,
@@ -125,7 +125,7 @@ describe("only positive evidence about the feed becomes a failed reading", async
 });
 
 describe("assembled engines", () => {
-  const identity = { version: "0.1.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
+  const identity = { version: "0.2.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
   const noView: ViewCheck = { check: async () => ({ matches: true, view: { kind: "none" } }) };
   const geometry: FrameGeometry = {
     crop: { x: 0, y: 0, w: 1, h: 1 },

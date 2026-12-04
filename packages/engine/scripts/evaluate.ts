@@ -48,7 +48,8 @@ for (const model of models)
   for (const w of golden.windows) {
     const specHash = golden.dumpSpecs[model];
     if (!specHash) throw new Error(`no dumps for model ${model}`);
-    const spec: Spec = decodeSpec(await Bun.file(specFile(specHash)).bytes()).spec;
+    const encoded = decodeSpec(await Bun.file(specFile(specHash)).bytes());
+    const spec: Spec = encoded.spec;
     const dump = await loadDump(dumpFile(`${w.name}-${model}.jsonl.gz`));
     const t = w.handTruth;
     console.log(`\n${w.name} ${model}: hand count ${t.value} (${t.down} down / ${t.up} up)`);
@@ -56,7 +57,7 @@ for (const model of models)
     for (const c of configs) {
       const r = replay(
         dump,
-        spec,
+        encoded,
         { nms: spec.detector.nms, contain: spec.detector.contain, tracker: c.tracker },
         c.experiment,
       );

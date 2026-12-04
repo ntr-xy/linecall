@@ -710,7 +710,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x320.jsonl.gz",
-      "dumpSha256": "86a3e528bde20169a4fc05be3f22a0a32d381f83d161059b429e3eb8179ce56e",
+      "dumpSha256": "9e91ea898b7942fc2a0acdb809086a685ab2f51fcd4d6da8624025a6c9fa8bf7",
       "tracker": "greedy_iou_v1",
       "value": 39,
       "down": 28,
@@ -972,7 +972,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x320.jsonl.gz",
-      "dumpSha256": "86a3e528bde20169a4fc05be3f22a0a32d381f83d161059b429e3eb8179ce56e",
+      "dumpSha256": "9e91ea898b7942fc2a0acdb809086a685ab2f51fcd4d6da8624025a6c9fa8bf7",
       "tracker": "greedy_iou_v2",
       "value": 39,
       "down": 28,
@@ -1224,7 +1224,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x640.jsonl.gz",
-      "dumpSha256": "817b24a718c0f3e410c4639f95c1d26f59977161b2dd2ba67461ae571a658378",
+      "dumpSha256": "f928662b623152d8c69a8bd0f39bc86c8517fb5a356dc809a5e21d2285367840",
       "tracker": "greedy_iou_v1",
       "value": 41,
       "down": 29,
@@ -1503,7 +1503,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x640.jsonl.gz",
-      "dumpSha256": "817b24a718c0f3e410c4639f95c1d26f59977161b2dd2ba67461ae571a658378",
+      "dumpSha256": "f928662b623152d8c69a8bd0f39bc86c8517fb5a356dc809a5e21d2285367840",
       "tracker": "greedy_iou_v2",
       "value": 40,
       "down": 29,
@@ -1766,7 +1766,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x320.jsonl.gz",
-      "dumpSha256": "a0088f487f6b265cf31d82422914e62c00fe20c8601dfda13d8d6e688c0aabad",
+      "dumpSha256": "88c596d3d19932e613f4fc8692b70041499d79f1268983cd57ed48161dc5a48a",
       "tracker": "greedy_iou_v1",
       "value": 52,
       "down": 33,
@@ -2090,7 +2090,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x320.jsonl.gz",
-      "dumpSha256": "a0088f487f6b265cf31d82422914e62c00fe20c8601dfda13d8d6e688c0aabad",
+      "dumpSha256": "88c596d3d19932e613f4fc8692b70041499d79f1268983cd57ed48161dc5a48a",
       "tracker": "greedy_iou_v2",
       "value": 52,
       "down": 33,
@@ -2414,7 +2414,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x640.jsonl.gz",
-      "dumpSha256": "7592dc5affb8dd8a575b425ced031fce4b33c1384c38270853cae38ef97ef5e9",
+      "dumpSha256": "0d3e81411371fac53894cf39c61855d3e301c0e2be70d44a18f824f152329653",
       "tracker": "greedy_iou_v1",
       "value": 52,
       "down": 33,
@@ -2738,7 +2738,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x640.jsonl.gz",
-      "dumpSha256": "7592dc5affb8dd8a575b425ced031fce4b33c1384c38270853cae38ef97ef5e9",
+      "dumpSha256": "0d3e81411371fac53894cf39c61855d3e301c0e2be70d44a18f824f152329653",
       "tracker": "greedy_iou_v2",
       "value": 52,
       "down": 33,
@@ -3062,7 +3062,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x320.jsonl.gz",
-      "dumpSha256": "4f74f6b73c7e05a59c11f9f2072343281e812734c46097f17be833fa4c7369e8",
+      "dumpSha256": "5873f6166f3b81f90fb4d0927d9b2a80b7405a71b236b8d0ceac58252fe20056",
       "tracker": "greedy_iou_v1",
       "value": 5,
       "down": 4,
@@ -3104,7 +3104,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x320.jsonl.gz",
-      "dumpSha256": "4f74f6b73c7e05a59c11f9f2072343281e812734c46097f17be833fa4c7369e8",
+      "dumpSha256": "5873f6166f3b81f90fb4d0927d9b2a80b7405a71b236b8d0ceac58252fe20056",
       "tracker": "greedy_iou_v2",
       "value": 5,
       "down": 4,
@@ -3146,7 +3146,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x640.jsonl.gz",
-      "dumpSha256": "1c76212a62ca5b96087326f67bd67457b33b778b70bc1fc575d4e90be6c622c6",
+      "dumpSha256": "3096ee4ee4ae33842169fecaa0ff0602b2cbf7ac444c9a083e0f439e9c042476",
       "tracker": "greedy_iou_v1",
       "value": 5,
       "down": 4,
@@ -3188,7 +3188,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x640.jsonl.gz",
-      "dumpSha256": "1c76212a62ca5b96087326f67bd67457b33b778b70bc1fc575d4e90be6c622c6",
+      "dumpSha256": "3096ee4ee4ae33842169fecaa0ff0602b2cbf7ac444c9a083e0f439e9c042476",
       "tracker": "greedy_iou_v2",
       "value": 5,
       "down": 4,
