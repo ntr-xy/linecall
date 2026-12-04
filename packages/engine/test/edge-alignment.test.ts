@@ -1,19 +1,24 @@
-// edge_alignment_v1 on synthetic pictures and constructed edge maps: the edge map, the reference rule and its mask,
-// measured shifts (exact, to the search boundary) and zooms, featureless and masked pictures, the region rules
-// (tie-break, validity, rival distance), the frame fit and window medians, determinism, and the blob with every
-// refusal. No decoding here.
+// edge_alignment_v1 on synthetic pictures and constructed edge maps: sparse edges (the magnitude floor, non-maximum
+// suppression, the rank budget), the reference rule and its mask, measured shifts (exact, to the search boundary, and
+// unmeasured beyond it), zooms and rolls, the alias guard, featureless and masked pictures, the region rules, the
+// similarity fit and its consensus, the window's agreement rule, determinism, and the blob with every refusal. Every
+// review finding of slice 2b is pinned in both directions. No decoding here.
 
 import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ascii } from "@parallax/core";
 import {
   aim,
+  AIM_MAGNITUDE_FLOOR,
   AIM_REFERENCE_TAG,
   aimMatches,
   buildAimReference,
   checkAim,
+  chooseScale,
   decodeAimReference,
+  EDGE_BUDGET,
   edgeMap,
   encodeAimReference,
   fitRegions,
@@ -21,6 +26,7 @@ import {
   MIN_PEAK,
   regionEdges,
   REGIONS,
+  roundHalfAway,
   validRegion,
   windowAim,
   zoomed,
@@ -38,6 +44,7 @@ const W = 1280;
 const H = 720;
 const sha = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 const ALL: boolean[] = new Array(CELLS).fill(true);
+const edgesOf = (m: EdgeMap) => [...m.keys()].filter((p) => m[p] !== 0);
 
 /** A street-like synthetic scene: 400 random rectangles of random levels on grey, from a fixed seed. */
 function scene(seed: number): Uint8Array {
@@ -50,27 +57,139 @@ function scene(seed: number): Uint8Array {
   }
   return p;
 }
+/** A picture whose pixel (x, y) is f(x, y). */
+const picture = (f: (x: number, y: number) => number) =>
+  Uint8Array.from({ length: W * H }, (_, i) => f(i % W, Math.floor(i / W)));
+/** The picture rolled by `degrees` about its centre (clockwise on screen, y down), nearest pixel, black outside. */
+function roll(p: Uint8Array, degrees: number): Uint8Array {
+  const [c, s] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+  return picture((x, y) => {
+    const [X, Y] = [x - W / 2 + 0.5, y - H / 2 + 0.5];
+    const [sx, sy] = [Math.floor(c * X + s * Y + W / 2), Math.floor(-s * X + c * Y + H / 2)];
+    return sx >= 0 && sx < W && sy >= 0 && sy < H ? p[sy * W + sx]! : 0;
+  });
+}
 const P = scene(7);
 const REF = buildAimReference([edgeMap(P, W, H)], ALL);
 const shifted = (dx: number, dy: number, p = P) => translate({ luma: p, width: W, height: H }, dx, dy);
 const measure = (picture: Uint8Array, reference = REF) => frameAim(edgeMap(picture, W, H), reference);
+const LOOSE = { maxShift: 6, maxScale: 150, maxRoll: 40 };
 
-describe("edge maps and the reference", () => {
-  test("an edge map holds 1 + bin at sobel_orientation_v1's edge pixels", () => {
-    // A vertical step between grid columns 79 and 80: bin 0 on both, interior rows only.
-    const m = edgeMap(
-      Uint8Array.from({ length: W * H }, (_, i) => (i % W < 640 ? 16 : 235)),
+describe("sparse edges", () => {
+  test("a step edge is one pixel wide: of the two-pixel Sobel plateau, the first along the gradient survives", () => {
+    // A vertical step between grid columns 79 and 80 (bin 0, step (1, 0)); a horizontal one between rows 44 and 45
+    // (bin 4, step (0, 1)); a diagonal one (bin 2, step (1, 1)): one pixel per row in each.
+    const vertical = edgesOf(
+      edgeMap(
+        picture((x) => (x < 640 ? 16 : 235)),
+        W,
+        H,
+      ),
+    );
+    expect(vertical.length).toBe(GRID_H - 2);
+    expect(vertical.every((p) => p % GRID_W === 79)).toBe(true);
+    const horizontal = edgeMap(
+      picture((_, y) => (y < 360 ? 16 : 235)),
       W,
       H,
     );
-    const at = [...m.keys()].filter((p) => m[p] !== 0);
-    expect(at.length).toBe(2 * (GRID_H - 2));
-    expect(
-      at.every((p) => m[p] === 1 && [79, 80].includes(p % GRID_W) && p >= GRID_W && p < GRID_W * (GRID_H - 1)),
-    ).toBe(true);
-    expect(edgeMap(uniform(W, H, 0), W, H).every((v) => v === 0)).toBe(true);
+    expect(edgesOf(horizontal).length).toBe(GRID_W - 2);
+    expect(edgesOf(horizontal).every((p) => Math.floor(p / GRID_W) === 44 && horizontal[p] === 5)).toBe(true);
+    // A diagonal step (bin 2, step (1, 1)): the boundary passes between two anti-diagonals, so a row keeps two pixels
+    // half a pixel apart across the edge, never a blob along the gradient.
+    const diagonal = edgeMap(
+      picture((x, y) => (x + y < 1000 ? 16 : 235)),
+      W,
+      H,
+    );
+    expect(edgesOf(diagonal).length).toBe(172);
+    expect(edgesOf(diagonal).every((p) => diagonal[p] === 3)).toBe(true);
+    for (const p of edgesOf(diagonal))
+      expect([p, diagonal[p + GRID_W + 1], diagonal[p - GRID_W - 1]]).toEqual([p, 0, 0]);
   });
 
+  test("an odd bin's edge is thin too; a uniform ramp has no ridge at all", () => {
+    // A ramp of 2 grid levels per grid row (m = 16 everywhere, above the floor): nothing is strictly above the pixel
+    // behind it, and a pixel beside the border (which has no gradient) is no ridge across it.
+    expect(
+      edgesOf(
+        edgeMap(
+          picture((_, y) => Math.floor(y / 4)),
+          W,
+          H,
+        ),
+      ),
+    ).toEqual([]);
+    // A step whose gradient is at 22.5° (bin 1, steps (1, 0) and (1, 1)): one edge in each row it crosses.
+    const slanted = edgeMap(
+      picture((x, y) => (x - 640 + 0.414 * (y - 360) < 0 ? 16 : 235)),
+      W,
+      H,
+    );
+    const rows = edgesOf(slanted).map((p) => Math.floor(p / GRID_W));
+    expect([edgesOf(slanted).length, new Set(rows).size]).toEqual([86, 86]);
+    expect(edgesOf(slanted).every((p) => slanted[p] === 2)).toBe(true);
+  });
+
+  test("the magnitude floor: a step of 2 grid levels (m = 8) is no edge, 3 levels (m = 12) is", () => {
+    expect(AIM_MAGNITUDE_FLOOR).toBe(10);
+    expect(
+      edgesOf(
+        edgeMap(
+          picture((x) => (x < 640 ? 100 : 102)),
+          W,
+          H,
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      edgesOf(
+        edgeMap(
+          picture((x) => (x < 640 ? 100 : 103)),
+          W,
+          H,
+        ),
+      ).length,
+    ).toBe(GRID_H - 2);
+  });
+
+  test("the rank budget keeps the strongest ridges down to the 1738th, every tie at the cut-off included", () => {
+    expect(EDGE_BUDGET).toBe(1738);
+    // 19 raised blocks of 4 grid columns (grid columns 8k + 4 .. 8k + 7), block k raised by 8 + 4k levels: two steps of
+    // 88 ridge pixels each per block. 1738 / 176 = 9.9, so the 10 strongest blocks (k = 9..18) are kept, the tenth's
+    // second step tying the cut-off: 1760 edges, every one in a block k ≥ 9.
+    const blocks = picture((x) => {
+      const c = Math.floor(x / 8);
+      return Math.floor(c / 4) % 2 === 1 && c < 156 ? 20 + 8 + 4 * Math.floor(c / 8) : 20;
+    });
+    const kept = edgesOf(edgeMap(blocks, W, H));
+    expect(kept.length).toBe(1760);
+    expect(kept.every((p) => Math.floor(((p % GRID_W) + 1) / 8) >= 9)).toBe(true);
+  });
+
+  test("lighting-normalised: a dark, low-contrast copy of a scene keeps the same budget of the same edges", () => {
+    const bright = edgeMap(P, W, H);
+    const dark = edgeMap(
+      P.map((v) => Math.floor(v / 4)),
+      W,
+      H,
+    );
+    expect(edgesOf(bright).length).toBeGreaterThanOrEqual(EDGE_BUDGET);
+    expect(edgesOf(bright).length).toBeLessThan(EDGE_BUDGET + 50);
+    expect(edgesOf(dark).length).toBeGreaterThanOrEqual(EDGE_BUDGET);
+    const common = edgesOf(bright).filter((p) => dark[p] !== 0).length;
+    expect(common / edgesOf(bright).length).toBeGreaterThan(0.85);
+    // The dark copy measures against the bright picture's reference as unmoved.
+    expect(frameAim(dark, REF).fit).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
+  });
+
+  test("density: an eighth of the interior, every region holding several times MIN_PEAK", () => {
+    expect(edgesOf(REF).length).toBe(1738);
+    expect(regionEdges(REF)).toEqual([97, 159, 146, 148, 133, 155, 180, 188, 147, 126, 141, 118]);
+  });
+});
+
+describe("the reference", () => {
   test("a reference edge is an edge in a strict majority of the frames, in its commonest bin, lowest on a tie", () => {
     const map = (values: Record<number, number>) => {
       const m = new Uint8Array(GRID_W * GRID_H);
@@ -94,16 +213,19 @@ describe("edge maps and the reference", () => {
 });
 
 describe("measured on synthetic scenes", () => {
-  test("the same picture: (0, 0, 0), every region valid", () => {
+  test("the same picture: (0, 0, 0, 0), every region valid and in consensus", () => {
     const f = measure(P);
-    expect(f.fit).toEqual({ tx: 0, ty: 0, scalePermille: 0 });
-    expect([f.scale, f.validRegions]).toEqual([0, REGIONS]);
+    expect(f.fit).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
+    expect([f.scale, f.validRegions, f.consensus]).toEqual([0, REGIONS, REGIONS]);
   });
 
-  test("a shift by whole grid pixels is recovered exactly, to the search boundary", () => {
+  test("a shift by whole grid pixels is recovered exactly, ±2, ±4, ±8 and to the search boundary ±12", () => {
     // 8 px at 720p is one grid pixel; the content moves by (dx, dy).
     for (const [dx, dy] of [
-      [8, 0],
+      [16, 0],
+      [-16, 0],
+      [0, 32],
+      [0, -32],
       [64, 0],
       [-64, 0],
       [0, 64],
@@ -114,18 +236,83 @@ describe("measured on synthetic scenes", () => {
       [-96, 96],
       [0, -96],
     ] as const)
-      expect(measure(shifted(dx, dy)).fit).toEqual({ tx: dx / 8, ty: dy / 8, scalePermille: 0 });
+      expect([dx, dy, measure(shifted(dx, dy)).fit]).toEqual([
+        dx,
+        dy,
+        { tx: dx / 8, ty: dy / 8, scalePermille: 0, rollPermille: 0 },
+      ]);
   });
 
-  test("zooms measure their scale change: 1.1× about +100, 1.25× about +250 permille", () => {
-    const z11 = measure(zoom({ luma: P, width: W, height: H }, 11, 10)).fit!;
-    const z125 = measure(zoom({ luma: P, width: W, height: H }, 5, 4)).fit!;
-    expect(Math.abs(z11.scalePermille - 100)).toBeLessThanOrEqual(10);
-    expect(Math.abs(z125.scalePermille - 250)).toBeLessThanOrEqual(25);
-    for (const f of [z11, z125]) expect([Math.abs(f.tx) <= 1, Math.abs(f.ty) <= 1]).toEqual([true, true]);
+  test("a shift beyond the search (13 to 40 grid pixels) is unmeasured, not measured at the boundary", () => {
+    for (const [dx, dy] of [
+      [104, 0],
+      [-128, 0],
+      [160, 0],
+      [0, 136],
+      [200, 0],
+      [-256, 0],
+      [320, 0],
+    ] as const) {
+      const f = measure(shifted(dx, dy));
+      expect([dx, dy, f.fit]).toEqual([dx, dy, null]);
+    }
   });
 
-  test("black, flat, noise, block textures and another scene are not enough evidence, and do not match", () => {
+  test("zooms 1.1× and 1.25× are measured on two scenes, the shift staying 0", () => {
+    for (const p of [P, scene(11)]) {
+      const reference = buildAimReference([edgeMap(p, W, H)], ALL);
+      const z11 = measure(zoom({ luma: p, width: W, height: H }, 11, 10), reference).fit!;
+      const z125 = measure(zoom({ luma: p, width: W, height: H }, 5, 4), reference).fit!;
+      expect(Math.abs(z11.scalePermille - 100)).toBeLessThanOrEqual(10);
+      expect(Math.abs(z125.scalePermille - 250)).toBeLessThanOrEqual(25);
+      for (const f of [z11, z125])
+        expect([Math.abs(f.tx) <= 1, Math.abs(f.ty) <= 1, Math.abs(f.rollPermille) <= 5]).toEqual([true, true, true]);
+    }
+  });
+
+  test("a roll is measured (1000 × tan), not read as aligned; beyond 5° it is unmeasured", () => {
+    const rolled = (degrees: number) => measure(roll(P, degrees)).fit;
+    const tan = (degrees: number) => 1000 * Math.tan((degrees * Math.PI) / 180);
+    for (const [degrees, slack] of [
+      [1, 3],
+      [2, 3],
+      [3, 3],
+      [-2, 3],
+      [5, 15],
+      [-5, 15],
+    ] as const) {
+      const f = rolled(degrees)!;
+      expect([degrees, Math.abs(f.rollPermille - tan(degrees)) <= slack]).toEqual([degrees, true]);
+      expect([Math.abs(f.tx) <= 1, Math.abs(f.ty) <= 1, Math.abs(f.scalePermille) <= 10]).toEqual([true, true, true]);
+    }
+    expect(rolled(7)).toBeNull();
+    // Under a tight maxRoll even 1° fails; a looser one admits 2° but not 3°.
+    const window = (degrees: number) => {
+      const f = measure(roll(P, degrees));
+      return windowAim([f, f, f, f, f]);
+    };
+    expect(aimMatches(window(0), { maxShift: 0, maxScale: 0, maxRoll: 0 })).toBe(true);
+    expect(aimMatches(window(1), { maxShift: 0, maxScale: 10, maxRoll: 10 })).toBe(false);
+    expect(aimMatches(window(2), { maxShift: 1, maxScale: 10, maxRoll: 40 })).toBe(true);
+    expect(aimMatches(window(3), { maxShift: 1, maxScale: 10, maxRoll: 40 })).toBe(false);
+  });
+
+  test("a lattice of period 160×128 px, as is or shifted by one period, is unmeasured: every region has an alias", () => {
+    const lattice = picture((x, y) => (x % 160 < 80 && y % 128 < 64 ? 200 : 60));
+    const reference = buildAimReference([edgeMap(lattice, W, H)], ALL);
+    for (const [dx, dy] of [
+      [0, 0],
+      [160, 0],
+      [160, 128],
+      [0, 128],
+    ] as const) {
+      const f = measure(shifted(dx, dy, lattice), reference);
+      expect([dx, dy, f.fit, f.validRegions]).toEqual([dx, dy, null, 0]);
+      expect(f.regions.filter((r) => r.edges > 0).every((r) => r.rival >= r.peak)).toBe(true);
+    }
+  });
+
+  test("black, flat, noise, block textures and another scene are unmeasured, and do not match", () => {
     for (const p of [
       uniform(W, H, 0),
       uniform(W, H, 128),
@@ -139,8 +326,14 @@ describe("measured on synthetic scenes", () => {
       expect(f.validRegions).toBeLessThan(4);
       const w = windowAim([f, f, f, f, f]);
       expect(w.fit).toBeNull();
-      expect(aimMatches(w, { maxShift: 6, maxScale: 150 })).toBe(false);
+      expect(aimMatches(w, LOOSE)).toBe(false);
     }
+  });
+
+  test("per-pixel noise does not move the measurement", () => {
+    const next = xorshift32(3);
+    const noisy = P.map((v) => Math.max(0, Math.min(255, v + ((next() >>> 24) % 41) - 20)));
+    expect(measure(noisy).fit).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
   });
 
   test("a mostly-masked reference cannot measure, and the spec may not pin it", () => {
@@ -150,39 +343,44 @@ describe("measured on synthetic scenes", () => {
     expect(regionEdges(ref).map((n) => n > 0)).toEqual([...[true, true, true], ...new Array(9).fill(false)]);
     const f = measure(P, ref);
     expect([f.validRegions, f.fit]).toEqual([3, null]);
-    expect(() => checkAim(ref, { maxShift: 2, maxScale: 50 })).toThrow(ViewBlobError);
-    expect(() => checkAim(ref, { maxShift: 2, maxScale: 50 })).toThrow(/3 regions of at least 32 edges/);
+    expect(() => checkAim(ref, { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(ViewBlobError);
+    expect(() => checkAim(ref, { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(/3 regions of at least 32 edges/);
   });
 
-  test("a masked-out overlay does not vote: it stays put while the scene moves", () => {
+  test("an overlay over half the regions that stays put: unmeasured unmasked (no majority), the move masked", () => {
     // An opaque overlay over regions 0..5 (the top row and the first two of the middle row) that does not move when
-    // the scene does. Unmasked, its six regions say (0, 0) and outvote the six that see the scene move 8 grid pixels.
+    // the scene does. Unmasked, six regions say (0, 0) and six say (8, 0): no model has a majority. Masked, the six
+    // that see the scene measure the move.
     const overlay = scene(99);
     const inOverlay = (x: number, y: number) => y < 240 || (y < 480 && x < 640);
     const withOverlay = (p: Uint8Array) => p.map((v, i) => (inOverlay(i % W, Math.floor(i / W)) ? overlay[i]! : v));
     const reference = edgeMap(withOverlay(P), W, H);
     const frame = withOverlay(shifted(64, 0));
     const mask = ALL.map((_, c) => !inOverlay((c % CELLS_X) * 80, Math.floor(c / CELLS_X) * 80));
-    expect(measure(frame, buildAimReference([reference], ALL)).fit!.tx).toBe(0);
+    expect(measure(frame, buildAimReference([reference], ALL)).fit).toBeNull();
     const masked = measure(frame, buildAimReference([reference], mask));
     expect(masked.regions.slice(0, 6).map((r) => r.edges)).toEqual([0, 0, 0, 0, 0, 0]);
-    expect(masked.fit).toEqual({ tx: 8, ty: 0, scalePermille: 0 });
+    expect(masked.fit).toEqual({ tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 });
   });
 
-  test("a window: the pictures' aim from a strict majority of measured frames", () => {
+  test("a window of pictures: measured from a strict majority of agreeing frames", () => {
     const black = uniform(W, H, 0);
     const moved = shifted(64, 0);
     const three = aim([black, moved, moved, black, moved], W, H, REF);
     expect(three).toEqual({
-      fit: { tx: 8, ty: 0, scalePermille: 0 },
+      fit: { tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 },
       measuredFrames: 3,
+      agree: true,
       validRegions: [0, 12, 12, 0, 12],
     });
-    expect(aimMatches(three, { maxShift: 6, maxScale: 150 })).toBe(false);
-    expect(aimMatches(aim([P, P, P, P, P], W, H, REF), { maxShift: 0, maxScale: 0 })).toBe(true);
+    expect(aimMatches(three, LOOSE)).toBe(false);
+    expect(aimMatches(aim([P, P, P, P, P], W, H, REF), { maxShift: 0, maxScale: 0, maxRoll: 0 })).toBe(true);
     const two = aim([black, moved, black, black, P], W, H, REF);
     expect([two.fit, two.measuredFrames]).toEqual([null, 2]);
-    expect(aimMatches(two, { maxShift: 6, maxScale: 150 })).toBe(false);
+    // Two frames moved by 8 among three unmoved: the frames disagree, so the window is unmeasured, not "unmoved".
+    const split = aim([P, moved, P, moved, P], W, H, REF);
+    expect([split.fit, split.measuredFrames, split.agree]).toEqual([null, 5, false]);
+    expect(aimMatches(split, LOOSE)).toBe(false);
   });
 
   test("deterministic, and pinned", () => {
@@ -193,9 +391,9 @@ describe("measured on synthetic scenes", () => {
       measure(scene(99)),
     ];
     expect(JSON.stringify(vector)).toBe(JSON.stringify([measure(shifted(64, -64)), ...vector.slice(1)]));
-    expect(sha(encodeAimReference(REF))).toBe("a12e8cfbf1801ea9f04f9ac34bd7c9c50dfae6d6984773b9ac068ff510474fa2");
+    expect(sha(encodeAimReference(REF))).toBe("530f860fba3fb9c1ddb637de6a683a636a2649298d3f2d828e9c8d47955ad572");
     expect(sha(new TextEncoder().encode(JSON.stringify(vector)))).toBe(
-      "0318debed400bd0d643dd25259e22597796807413f419174730cfe93dba615e4",
+      "c4abfe9029c815f9b50335dc802ac10f6bbc68727d20a81588922a164fd483f0",
     );
   });
 });
@@ -223,10 +421,15 @@ describe("region rules on constructed edge maps", () => {
     }
     return m;
   })();
-  /** A frame with R's edges at each of the offsets. */
+  /** A frame with R's edges at each of the offsets (wherever they land inside the grid). */
   const copies = (...offsets: [number, number][]) => {
     const m = new Uint8Array(GRID_W * GRID_H);
-    for (let p = 0; p < m.length; p++) if (R[p]) for (const [dx, dy] of offsets) m[p + dy * GRID_W + dx] = 1;
+    for (let p = 0; p < m.length; p++)
+      if (R[p])
+        for (const [dx, dy] of offsets) {
+          const [x, y] = [(p % GRID_W) + dx, Math.floor(p / GRID_W) + dy];
+          if (x >= 0 && x < GRID_W && y >= 0 && y < GRID_H) m[y * GRID_W + x] = 1;
+        }
     return m;
   };
   const shiftOf = (frame: EdgeMap) => {
@@ -250,6 +453,34 @@ describe("region rules on constructed edge maps", () => {
     expect(f.fit).toBeNull();
   });
 
+  test("the alias guard: a copy beyond the search but within a region's size is a rival; beyond it, not", () => {
+    // A second copy of every edge 20 grid pixels right (an alias of a structure repeating every 20), 40 left, 25 or 30
+    // down. Every region whose edges all land inside the grid at that shift sees a rival as high as its peak and is
+    // void (a whole periodic picture, every region covered, is unmeasured: the lattice above).
+    const landsInside = (region: number, [dx, dy]: [number, number]) =>
+      [...R.keys()].every((p) => {
+        const [x, y] = [p % GRID_W, Math.floor(p / GRID_W)];
+        const inRegion = Math.floor(y / 30) * 4 + Math.floor(x / 40) === region;
+        return !R[p] || !inRegion || (x + dx >= 0 && x + dx < GRID_W && y + dy >= 0 && y + dy < GRID_H);
+      });
+    for (const alias of [
+      [20, 0],
+      [-40, 0],
+      [0, 25],
+      [0, -30],
+      [20, 25],
+    ] as [number, number][]) {
+      const f = frameAim(copies([0, 0], alias), R);
+      const covered = f.regions.filter((r) => landsInside(r.region, alias));
+      expect([alias, covered.length >= 6]).toEqual([alias, true]);
+      expect(covered.every((r) => r.peak === 40 && r.rival === 40 && !r.valid)).toBe(true);
+      expect(f.validRegions).toBeLessThanOrEqual(REGIONS - covered.length);
+    }
+    // 41 across or 31 down is beyond the rival reach: the peak stands alone.
+    expect(shiftOf(copies([0, 0], [41, 0]))).toEqual([0, 0]);
+    expect(shiftOf(copies([0, 0], [0, 31]))).toEqual([0, 0]);
+  });
+
   test("a region is valid iff its peak is at least 32 and 4 × rival ≤ 3 × peak", () => {
     expect(MIN_PEAK).toBe(32);
     expect(validRegion(32, 0)).toBe(true);
@@ -260,6 +491,23 @@ describe("region rules on constructed edge maps", () => {
     expect(validRegion(400, 301)).toBe(false);
   });
 
+  test("the scale step: the most valid regions, then the smallest |σ|, then the smallest σ", () => {
+    expect(chooseScale([0, 0, 0, 0, 0, 0, 0])).toBe(0);
+    expect(chooseScale([0, 5, 5, 4, 5, 5, 0])).toBe(-100);
+    expect(chooseScale([3, 0, 0, 0, 0, 0, 3])).toBe(-300);
+    expect(chooseScale([0, 0, 0, 2, 0, 3, 3])).toBe(200);
+    expect(chooseScale([1, 2, 3, 4, 5, 6, 7])).toBe(300);
+    expect(() => chooseScale([1, 2])).toThrow();
+  });
+
+  test("the scale steps zoom the reference about the grid's centre, nearest pixel", () => {
+    expect([0, 79, 80, 159].map((x) => zoomed(x, GRID_W, 0))).toEqual([0, 79, 80, 159]);
+    expect([0, 79, 80, 159].map((x) => zoomed(x, GRID_W, 100))).toEqual([-8, 79, 80, 167]);
+    expect([0, 44, 45, 89].map((y) => zoomed(y, GRID_H, -300))).toEqual([13, 44, 45, 76]);
+  });
+});
+
+describe("the frame's similarity fit and consensus", () => {
   /** Regions with the given shifts, all valid unless listed in `invalid`. */
   const regions = (shifts: [number, number][], invalid: number[] = []): RegionShift[] =>
     shifts.map(([dx, dy], region) => ({
@@ -271,103 +519,163 @@ describe("region rules on constructed edge maps", () => {
       rival: 0,
       valid: !invalid.includes(region),
     }));
+  const byRegion = (f: (column: number, row: number) => [number, number]) =>
+    Array.from({ length: REGIONS }, (_, r) => f(r % 4, Math.floor(r / 4)));
 
-  test("a frame is measured from at least 4 valid regions: lower medians of the shifts, pairs in a row or column", () => {
-    // dx by column -3, -1, 1, 3; dy by row -2, 0, 2: a zoom of 2 / 40 across and 2 / 30 down.
-    const zoomLike = Array.from({ length: REGIONS }, (_, r): [number, number] => [
-      2 * (r % 4) - 3,
-      2 * Math.floor(r / 4) - 2,
+  test("six regions unmoved and six moved by ±8 are unmeasured in both directions, however they are arranged", () => {
+    for (const d of [8, -8]) {
+      for (const moved of [
+        (c: number, r: number) => r * 4 + c >= 6, // by index
+        (c: number) => c >= 2, // the right half
+        (c: number) => c % 2 === 1, // alternate columns
+      ])
+        expect([d, fitRegions(regions(byRegion((c, r) => (moved(c, r) ? [d, 0] : [0, 0]))), 0)]).toEqual([
+          d,
+          { fit: null, consensus: 6 },
+        ]);
+      // The same in y.
+      expect(fitRegions(regions(byRegion((c) => (c >= 2 ? [0, d] : [0, 0]))), 0).fit).toBeNull();
+    }
+  });
+
+  test("a strict majority of the valid regions decides: 7 of 12 and 6 of 11 measure, 5 of 10 does not", () => {
+    const sevenFive = byRegion((c, r) => (r * 4 + c >= 7 ? [8, 0] : [0, 0]));
+    const still = { tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 };
+    expect(fitRegions(regions(sevenFive), 0)).toEqual({ fit: still, consensus: 7 });
+    expect(fitRegions(regions(sevenFive, [0]), 0)).toEqual({ fit: still, consensus: 6 });
+    expect(fitRegions(regions(sevenFive, [0, 1]), 0)).toEqual({ fit: null, consensus: 5 });
+    // Three wrong regions among nine moved by (2, -1) do not move the model.
+    const moved = regions(byRegion((c, r) => ([0, 5, 10].includes(r * 4 + c) ? [11, -12] : [2, -1])));
+    expect(fitRegions(moved, 0)).toEqual({ fit: { tx: 2, ty: -1, scalePermille: 0, rollPermille: 0 }, consensus: 9 });
+  });
+
+  test("the cross terms: a roll's shifts measure as roll, not as shift or zoom", () => {
+    // Roll by tan 50 ‰ about the centre, rounded to whole grid pixels: dy = 0.05 X across the columns (X = -60, -20, 20, 60), dx = -0.05 Y down the
+    // rows (Y = -30, 0, 30), rounded. The fit of slice 2b discarded exactly these terms and read (0, 0, 0).
+    const rolled = regions(byRegion((c, r) => [[2, 0, -2][r]!, [-3, -1, 1, 3][c]!]));
+    expect(fitRegions(rolled, 0)).toEqual({ fit: { tx: 0, ty: 0, scalePermille: 0, rollPermille: 54 }, consensus: 12 });
+    // And the mirror image: the opposite roll, exactly negated.
+    const back = regions(byRegion((c, r) => [-[2, 0, -2][r]!, -[-3, -1, 1, 3][c]!]));
+    expect(fitRegions(back, 0).fit!.rollPermille).toBe(-54);
+    // A zoom: dx = 0.05 X, dy = 0.0667 Y; measured with the step it was found at.
+    const zoomLike = regions(byRegion((c, r) => [2 * c - 3, 2 * r - 2]));
+    expect(fitRegions(zoomLike, 0)).toEqual({
+      fit: { tx: 0, ty: 0, scalePermille: 54, rollPermille: 0 },
+      consensus: 12,
+    });
+    expect(fitRegions(zoomLike, 100).fit!.scalePermille).toBe(154);
+  });
+
+  test("a model whose scale is not positive is unmeasured", () => {
+    // Shifts of -0.8 × each region's centre: a scale change of -800 permille on top of the step.
+    const collapsing = regions(byRegion((c, r) => [-0.8 * (40 * c - 60), -0.8 * (30 * r - 30)]));
+    expect(fitRegions(collapsing, 0)).toEqual({
+      fit: { tx: 0, ty: 0, scalePermille: -800, rollPermille: 0 },
+      consensus: 12,
+    });
+    expect(fitRegions(collapsing, -300)).toEqual({ fit: null, consensus: 12 });
+  });
+
+  test("measured only from at least 4 valid regions", () => {
+    const all = (valid: number[]) => Array.from({ length: REGIONS }, (_, r) => r).filter((r) => !valid.includes(r));
+    const still = byRegion(() => [0, 0]);
+    expect(fitRegions(regions(still, all([0, 1, 4])), 0)).toEqual({ fit: null, consensus: 0 });
+    expect(fitRegions(regions(still, all([0, 1, 4, 5])), 0).consensus).toBe(4);
+  });
+
+  test("every output is rounded half away from zero, so a direction is never favoured", () => {
+    expect([1, -1, 3, -3, 1, -1, 2, -2].map((n, i) => roundHalfAway(n, i < 4 ? 2 : 3))).toEqual([
+      1, -1, 2, -2, 0, 0, 1, -1,
     ]);
-    // 18 row pairs give 50, 12 column pairs 67: the lower median of the 30 is 50. dx: the 6th smallest of 12 is -1.
-    expect(fitRegions(regions(zoomLike), 0)).toEqual({ tx: -1, ty: 0, scalePermille: 50 });
-    expect(fitRegions(regions(zoomLike), 100)!.scalePermille).toBe(150);
-    // Three wrong regions (one per row) among nine moved by (2, -1) move no median: of the 30 pairs, the 15 good ones
-    // give 0, and the bad ones fall 9 below and 6 above.
-    const moved = Array.from({ length: REGIONS }, (_, r): [number, number] =>
-      [0, 5, 10].includes(r) ? [11, -12] : [2, -1],
-    );
-    expect(fitRegions(regions(moved), 0)).toEqual({ tx: 2, ty: -1, scalePermille: 0 });
-    const only = (valid: number[]) => Array.from({ length: REGIONS }, (_, r) => r).filter((r) => !valid.includes(r));
-    expect(fitRegions(regions(zoomLike, only([0, 1, 4])), 0)).toBeNull();
-    expect(fitRegions(regions(zoomLike, only([0, 1, 4, 5])), 0)).not.toBeNull();
+    // Half the regions at 0 and half at +1 or -1 (all within 1 of the mean): ±0.5 → ±1, symmetric.
+    const half = (d: number) => regions(byRegion((c) => (c % 2 ? [d, 0] : [0, 0])));
+    expect(fitRegions(half(1), 0).fit!.tx).toBe(1);
+    expect(fitRegions(half(-1), 0).fit!.tx).toBe(-1);
   });
+});
 
-  test("each pair's slope is rounded half up", () => {
-    // Regions 0, 2, 8, 10 (rows 0 and 2, columns 0 and 2): row pairs over 80, column pairs over 60.
-    const invalid = [1, 3, 4, 5, 6, 7, 9, 11];
-    const at = (dx2: number) => {
-      const s: [number, number][] = new Array(REGIONS).fill([0, 0]);
-      s[2] = [dx2, 0];
-      s[10] = [dx2, 1];
-      s[8] = [0, 1];
-      return fitRegions(regions(s, invalid), 0)!.scalePermille;
-    };
-    // Row pairs 1000 × ±1 / 80 = ±12.5, column pairs 1000 / 60 = 16.7 → 17; the lower median of four is the second.
-    expect(at(1)).toBe(13);
-    expect(at(-1)).toBe(-12);
-  });
-
-  const fit = (tx: number, ty: number, scalePermille: number): FrameAim => ({
+describe("the window: a strict majority of measured frames that all agree", () => {
+  const fit = (tx: number, ty = 0, scalePermille = 0, rollPermille = 0): FrameAim => ({
     scale: 0,
     regions: [],
     validRegions: 12,
     validByScale: [],
-    fit: { tx, ty, scalePermille },
+    consensus: 12,
+    fit: { tx, ty, scalePermille, rollPermille },
   });
-  const unmeasured: FrameAim = { scale: 0, regions: [], validRegions: 2, validByScale: [], fit: null };
+  const unmeasured: FrameAim = { scale: 0, regions: [], validRegions: 2, validByScale: [], consensus: 0, fit: null };
   const of = (frames: FrameAim[]): AimFit | null => windowAim(frames).fit;
 
-  test("a window's aim is the lower median of its measured frames, each component on its own", () => {
-    expect(of([fit(5, 0, 9), fit(-3, 1, 0), fit(0, 2, 7), fit(9, 3, 3), fit(1, 4, 1)])).toEqual({
-      tx: 1,
-      ty: 2,
-      scalePermille: 3,
-    });
-    expect(of([fit(5, 0, 9), unmeasured, fit(-3, 1, 0), fit(0, 2, 7), fit(9, 3, 3)])).toEqual({
-      tx: 0,
-      ty: 1,
-      scalePermille: 3,
-    });
-    expect(of([unmeasured, fit(5, 0, 9), unmeasured, fit(-3, 1, 0), fit(0, 2, 7)])).toEqual({
-      tx: 0,
-      ty: 1,
-      scalePermille: 7,
-    });
-    expect(of([unmeasured, fit(5, 0, 9), unmeasured, fit(-3, 1, 0), unmeasured])).toBeNull();
+  test("frames [0, 0, 8, 8] and [0, 0, -8, -8] disagree: unmeasured in both directions", () => {
+    for (const d of [8, -8]) {
+      expect(of([fit(0), fit(0), fit(d), fit(d)])).toBeNull();
+      expect(of([fit(0), fit(0), fit(0), fit(d), fit(d)])).toBeNull();
+      expect(of([fit(0), fit(0), fit(d), unmeasured, fit(0)])).toBeNull();
+      expect(of([fit(0, 0), fit(0, d), fit(0, 0)])).toBeNull();
+    }
+  });
+
+  test("three aligned and two unmeasured frames measure as aligned (the declared limit); two of five do not", () => {
+    const w = windowAim([unmeasured, fit(0), unmeasured, fit(0), fit(0)]);
+    expect([w.fit, w.measuredFrames, w.agree]).toEqual([{ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 }, 3, true]);
+    expect(of([unmeasured, fit(0), unmeasured, fit(0), unmeasured])).toBeNull();
     // A strict majority: half of an even count is not enough.
-    expect(of([fit(5, 0, 9), unmeasured, fit(-3, 1, 0), unmeasured])).toBeNull();
+    expect(of([fit(0), unmeasured, fit(0), unmeasured])).toBeNull();
   });
 
-  test("aimMatches: measured and within both tolerances, inclusive", () => {
-    const w = (tx: number, ty: number, s: number) => windowAim([fit(tx, ty, s), fit(tx, ty, s), fit(tx, ty, s)]);
-    const tol = { maxShift: 2, maxScale: 40 };
-    expect(aimMatches(w(2, -2, -40), tol)).toBe(true);
-    expect(aimMatches(w(3, 0, 0), tol)).toBe(false);
-    expect(aimMatches(w(0, -3, 0), tol)).toBe(false);
-    expect(aimMatches(w(0, 0, 41), tol)).toBe(false);
-    expect(aimMatches(w(0, 0, -41), tol)).toBe(false);
+  test("agreement: tx, ty within 1 grid pixel; scale and roll within 17 permille", () => {
+    expect(of([fit(1), fit(0), fit(1)])).toEqual({ tx: 1, ty: 0, scalePermille: 0, rollPermille: 0 });
+    expect(of([fit(1), fit(0), fit(-1)])).toBeNull();
+    expect(of([fit(0, -1), fit(0, -2), fit(0, -1)])).toEqual({ tx: 0, ty: -2, scalePermille: 0, rollPermille: 0 });
+    expect(of([fit(0, 1), fit(0, -1), fit(0, 0)])).toBeNull();
+    expect(of([fit(0, 0, 10), fit(0, 0, -7), fit(0, 0, 0)])!.scalePermille).toBe(10);
+    expect(of([fit(0, 0, 10), fit(0, 0, -8), fit(0, 0, 0)])).toBeNull();
+    expect(of([fit(0, 0, 0, -17), fit(0, 0, 0, 0), fit(0, 0, 0, -3)])!.rollPermille).toBe(-17);
+    expect(of([fit(0, 0, 0, -18), fit(0, 0, 0, 0), fit(0, 0, 0, -3)])).toBeNull();
   });
 
-  test("the scale steps zoom the reference about the grid's centre, nearest pixel", () => {
-    expect([0, 79, 80, 159].map((x) => zoomed(x, GRID_W, 0))).toEqual([0, 79, 80, 159]);
-    expect([0, 79, 80, 159].map((x) => zoomed(x, GRID_W, 100))).toEqual([-8, 79, 80, 167]);
-    expect([0, 44, 45, 89].map((y) => zoomed(y, GRID_H, -300))).toEqual([13, 44, 45, 76]);
+  test("each component is the measured frames' value of largest magnitude, the positive one on a tie", () => {
+    expect(of([fit(-1, 1, -8, 3), fit(0, 0, 8, -4), fit(-1, 1, 0, 0)])).toEqual({
+      tx: -1,
+      ty: 1,
+      scalePermille: 8,
+      rollPermille: -4,
+    });
+  });
+
+  test("aimMatches: measured and within every tolerance, inclusive", () => {
+    const w = (tx: number, ty: number, s: number, r: number) =>
+      windowAim([fit(tx, ty, s, r), fit(tx, ty, s, r), fit(tx, ty, s, r)]);
+    const tol = { maxShift: 2, maxScale: 40, maxRoll: 20 };
+    expect(aimMatches(w(2, -2, -40, 20), tol)).toBe(true);
+    expect(aimMatches(w(-2, 2, 40, -20), tol)).toBe(true);
+    expect(aimMatches(w(3, 0, 0, 0), tol)).toBe(false);
+    expect(aimMatches(w(0, -3, 0, 0), tol)).toBe(false);
+    expect(aimMatches(w(0, 0, 41, 0), tol)).toBe(false);
+    expect(aimMatches(w(0, 0, -41, 0), tol)).toBe(false);
+    expect(aimMatches(w(0, 0, 0, 21), tol)).toBe(false);
+    expect(aimMatches(w(0, 0, 0, -21), tol)).toBe(false);
+    expect(aimMatches(windowAim([unmeasured, unmeasured, unmeasured]), tol)).toBe(false);
   });
 });
 
 describe("what a spec may pin", () => {
-  test("tolerances: maxShift 0..6 grid pixels, maxScale 0..150 permille", () => {
-    checkAim(REF, { maxShift: 0, maxScale: 0 });
-    checkAim(REF, { maxShift: 6, maxScale: 150 });
-    for (const t of [
-      { maxShift: -1, maxScale: 0 },
-      { maxShift: 7, maxScale: 0 },
-      { maxShift: 0.5, maxScale: 0 },
-      { maxShift: 0, maxScale: -1 },
-      { maxShift: 0, maxScale: 151 },
-    ]) {
+  test("tolerances: maxShift 0..6 grid pixels, maxScale 0..150 and maxRoll 0..40 permille, whole numbers", () => {
+    checkAim(REF, { maxShift: 0, maxScale: 0, maxRoll: 0 });
+    checkAim(REF, { maxShift: 6, maxScale: 150, maxRoll: 40 });
+    for (const [t, name] of [
+      [{ maxShift: -1, maxScale: 0, maxRoll: 0 }, "maxShift"],
+      [{ maxShift: 7, maxScale: 0, maxRoll: 0 }, "maxShift"],
+      [{ maxShift: 0.5, maxScale: 0, maxRoll: 0 }, "maxShift"],
+      [{ maxShift: 0, maxScale: -1, maxRoll: 0 }, "maxScale"],
+      [{ maxShift: 0, maxScale: 151, maxRoll: 0 }, "maxScale"],
+      [{ maxShift: 0, maxScale: 0, maxRoll: -1 }, "maxRoll"],
+      [{ maxShift: 0, maxScale: 0, maxRoll: 41 }, "maxRoll"],
+      [{ maxShift: 0, maxScale: 0, maxRoll: 2.5 }, "maxRoll"],
+      [{ maxShift: 0, maxScale: 0, maxRoll: Number.NaN }, "maxRoll"],
+    ] as const) {
       expect(() => checkAim(REF, t)).toThrow(EngineRefusal);
-      expect(() => checkAim(REF, t)).toThrow(/must be 0\.\./);
+      expect(() => checkAim(REF, t)).toThrow(new RegExp(`${name} must be 0\\.\\.`));
     }
   });
 
@@ -380,8 +688,9 @@ describe("what a spec may pin", () => {
       });
       return m;
     };
-    checkAim(withEdges([32, 32, 32, 32]), { maxShift: 2, maxScale: 50 });
-    expect(() => checkAim(withEdges([32, 32, 32, 31, 31]), { maxShift: 2, maxScale: 50 })).toThrow(
+    const tol = { maxShift: 2, maxScale: 50, maxRoll: 10 };
+    checkAim(withEdges([32, 32, 32, 32]), tol);
+    expect(() => checkAim(withEdges([32, 32, 32, 31, 31]), tol)).toThrow(
       /3 regions of at least 32 edges, edge_alignment_v1 needs 4/,
     );
   });
@@ -398,15 +707,18 @@ describe("blob", () => {
     expect(decodeAimReference(await loadBlob(dir, pin))).toEqual(REF);
   });
 
-  test("malformed blobs are refused as configuration errors (exit 78)", () => {
+  test("malformed blobs, and the dense references of format v1, are refused as configuration errors (exit 78)", () => {
     const b = encodeAimReference(REF);
     const head = AIM_REFERENCE_TAG.length;
     const edit = (at: number, v: number) => Uint8Array.from(b, (x, i) => (i === at ? v : x));
     const pixel = (x: number, y: number) => head + 3 + y * GRID_W + x;
     const v1Reference = encodeReference(normalize(new Array(CELLS * 8).fill(1)));
+    const v1Tag = ascii("parallax/view/edge_alignment_v1/reference/v1\n");
+    const formatV1 = Uint8Array.from([...v1Tag, ...b.subarray(head)]);
     const bad: [() => unknown, RegExp][] = [
       [() => decodeAimReference(edit(0, 0x50)), /wrong tag/],
       [() => decodeAimReference(v1Reference), /wrong tag/],
+      [() => decodeAimReference(formatV1), /wrong tag/],
       [() => decodeAimReference(b.subarray(0, head - 1)), /wrong tag/],
       [() => decodeAimReference(edit(head, 159)), /159x90 pixels/],
       [() => decodeAimReference(edit(head + 1, 91)), /160x91 pixels/],
