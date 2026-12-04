@@ -7,7 +7,7 @@ CLAUDE.local.md
 # toolchains and dependencies
 node_modules/
 target/
-.tools/
+.tools
 .anchor/
 test-ledger/
 
