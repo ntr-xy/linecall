@@ -168,6 +168,7 @@ export class Engine {
     const sampled = sampledCount(frames, plan.firstSampled, every);
     if (step !== sampled) throw new Error(`decoded ${step} sampled frames, the segments hold ${sampled}`);
     const { value, metric: result } = metric.finish();
+    for (const line of metric.diagnostics()) this.log(line);
     this.log(`${step} frames detected in ${((performance.now() - t0) / 1000).toFixed(1)} s; value ${value}`);
     return this.reading({ status: "ok", value, view: view.view, metric: result }, startMs, fetched);
   }

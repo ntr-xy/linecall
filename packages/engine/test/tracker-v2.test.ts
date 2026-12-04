@@ -1,6 +1,7 @@
-// greedy_iou_v2: identity inheritance at birth (architecture §12, "Model and tracker"). Each scenario is the shape
-// of a real failure on the Tokyo window 1 captures (models/export/RESULTS.md §3.2–3.3), in exact frame units: line
-// y = 7600 from x 2500 to 8000, band ±60, iouMin 0.2, maxAge 4, contain 0.8.
+// greedy_iou_v2: shared vehicle identity (architecture §12, "Model and tracker"). A track born overlapping a live or
+// recently lost track joins its vehicle; a vehicle has one side and one counted flag. Synthetic scenarios here have
+// the shape of the Tokyo window 1 failures, in exact frame units: line y = 7600 from x 2500 to 8000, band ±60,
+// iouMin 0.2, maxAge 4, contain 0.8. test/tracker-dumps.test.ts replays the real cases from the detection dumps.
 
 import { describe, expect, test } from "bun:test";
 import { decodeSpec, type Spec } from "@parallax/core";
@@ -10,7 +11,7 @@ import type { Detection, FrameClock } from "../src/pipeline";
 
 const { spec } = decodeSpec(
   await Bun.file(
-    join(import.meta.dir, "../../../specs/6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43.json"),
+    join(import.meta.dir, "../../../specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json"),
   ).bytes(),
 );
 type Metric = Extract<Spec["metric"], { kind: "line_crossing" }>;
@@ -40,7 +41,7 @@ describe("w1 flatbed (1.68 s): a vehicle re-boxed next to the line keeps its dir
   test("v1 counts the history-less track upward (the wrong direction)", () => {
     expect(run(v1, steps)).toEqual([{ track: 2, dir: -1 }]);
   });
-  test("v2: the new track inherits 'above, not counted' and counts once, downward", () => {
+  test("v2: the new track joins the truck, which is above and not counted: one count, downward", () => {
     expect(run(v2, steps)).toEqual([{ track: 2, dir: 1 }]);
   });
 });
@@ -63,35 +64,72 @@ describe("w1 box truck (40.64 s, 640x320): a duplicate whole-vehicle box does no
       { track: 2, dir: 1 },
     ]);
   });
-  test("v2: the duplicate inherits 'below, counted' and never counts", () => {
+  test("v2: the duplicate joins the counted truck and never counts", () => {
     expect(run(v2, steps)).toEqual([{ track: 1, dir: 1 }]);
   });
 });
 
-describe("occlusion emergence: a vehicle appearing from behind another still counts", () => {
-  // A bus (track 1) approaches the line; a car hidden behind it emerges inside the bus's box (containment ≥ 0.8)
-  // while both are above the line, then both cross. The car inherits only 'above, not counted', so both count.
+describe("a long vehicle boxed twice at once counts once", () => {
+  // A bus: its whole box (track 1) and a box on its front (track 2, born overlapping it) both approach the line;
+  // the front box's bottom is lower, so it crosses first. v1 counts the bus twice.
   const bus = (y2: number) => det(4000, y2 - 1500, 5000, y2, 5);
-  const car = (y2: number) => det(4300, y2 - 400, 4700, y2, 2);
+  const front = (y2: number) => det(4000, y2 - 600, 5000, y2, 2);
+  // The front box's bottom is 140 units below the bus box's (both boxes on one vehicle, ~2% of frame height apart).
   const steps = [
     [bus(7000)],
-    [bus(7100)],
-    [bus(7200), car(7150)],
-    [bus(7400), car(7300)],
-    [bus(7700), car(7450)],
-    [bus(7900), car(7600)],
-    [bus(8100), car(7750)],
+    [bus(7100), front(7240)],
+    [bus(7250), front(7390)],
+    [bus(7400), front(7540)],
+    [bus(7550), front(7690)],
+    [bus(7700), front(7840)],
+    [bus(7850)],
   ];
-  for (const [name, metric] of [
-    ["v1", v1],
-    ["v2", v2],
-  ] as const)
-    test(`${name}: bus and car both count`, () => {
+  test("v1: twice", () => {
+    expect(run(v1, steps)).toEqual([
+      { track: 2, dir: 1 },
+      { track: 1, dir: 1 },
+    ]);
+  });
+  test("v2: once, by whichever of its tracks crosses first", () => {
+    expect(run(v2, steps)).toEqual([{ track: 2, dir: 1 }]);
+  });
+});
+
+describe("occlusion emergence", () => {
+  const bus = (y2: number) => det(4000, y2 - 1500, 5000, y2, 5);
+  test("a vehicle emerging clear of the other's box counts separately", () => {
+    // The car appears beside the bus, overlapping it by less than iouMin and contain.
+    const car = (y2: number) => det(4800, y2 - 400, 5200, y2, 2);
+    const steps = [
+      [bus(7000)],
+      [bus(7100)],
+      [bus(7200), car(7150)],
+      [bus(7400), car(7300)],
+      [bus(7700), car(7450)],
+      [bus(7900), car(7600)],
+      [bus(8100), car(7750)],
+    ];
+    for (const metric of [v1, v2])
       expect(run(metric, steps)).toEqual([
         { track: 1, dir: 1 },
         { track: 2, dir: 1 },
       ]);
-    });
+  });
+  test("accepted failure: a vehicle emerging inside the other's box joins it and is not counted", () => {
+    // The car appears inside the bus's box (containment ≥ contain): v2 takes it for part of the bus.
+    const car = (y2: number) => det(4300, y2 - 400, 4700, y2, 2);
+    const steps = [
+      [bus(7000)],
+      [bus(7100)],
+      [bus(7200), car(7150)],
+      [bus(7400), car(7300)],
+      [bus(7700), car(7450)],
+      [bus(7900), car(7600)],
+      [bus(8100), car(7750)],
+    ];
+    expect(run(v1, steps).length).toBe(2);
+    expect(run(v2, steps)).toEqual([{ track: 1, dir: 1 }]);
+  });
 });
 
 describe("what a birth may inherit from", () => {

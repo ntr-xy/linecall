@@ -88,6 +88,8 @@ export type MetricResult = { value: number; metric: OkReading["metric"] };
 export interface Metric {
   observe(sample: Sample): void;
   finish(): MetricResult;
+  /** Lines for the run's diagnostics (stderr), not part of the Reading. */
+  diagnostics(): string[];
 }
 
 /**

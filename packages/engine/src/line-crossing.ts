@@ -1,17 +1,19 @@
 // LineCrossing: vehicles crossing a counting line, by a deterministic greedy IoU tracker with a hysteresis band.
 //
-// A track's side of the line is only known when its anchor (bottom-centre of its box) is outside a band around the
-// line. A vehicle counts once, when its known side flips while its anchor projects inside the line segment, so a
-// track must be seen on one side and then the other: tracks born on the line (ID switches, nested boxes) and jitter
-// inside the band never count. The crossing is timed at the interpolated zero crossing of the anchor's signed
-// distance, and counts iff that time falls in [start, end) of the window (architecture §3.3).
+// A side of the line is only known when an anchor (bottom-centre of a box) is outside a band around the line. A
+// vehicle counts once, when its known side flips while the anchor projects inside the line segment, so it must be
+// seen on one side and then the other: jitter inside the band never counts. The crossing is timed at the
+// interpolated zero crossing of the anchor's signed distance, and counts iff that time falls in [start, end) of the
+// window (architecture §3.3). Sampling is anchored on the stream's absolute frame number (decode.ts), so readings of
+// adjacent windows see the same frames of shared footage and agree on which side of a boundary a crossing falls.
 //
-// What that guarantees: within one reading, a crossing is counted at most once and only if its time is inside the
-// window. It does not yet guarantee that adjacent windows split vehicles exactly: each reading samples every Nth
-// frame counted from its own first segment, so two windows can sample the same footage at different phases, see a
-// boundary vehicle at different instants, and time it on different sides of the boundary (counting it twice or not
-// at all). Anchoring sampling on the absolute frame number fixes this; until then the exactly-one-window property
-// holds only for crossings away from window boundaries.
+// Tracks and vehicles. greedy_iou_v1: every track is its own vehicle. greedy_iou_v2 (shared vehicle identity,
+// architecture §12): a track born from an unmatched detection that overlaps a live or recently lost
+// (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or containment ≥ contain joins that track's vehicle. A vehicle
+// has one side and one counted flag, so a long vehicle whose whole and part boxes alternate or co-exist (feeding
+// several tracks whose bottom edges straddle the band) counts once, in its direction, whichever track crosses first.
+// Accepted cost: a different vehicle emerging inside such an overlap (from behind a bus, say) joins it and is not
+// counted separately. Every join is reported (diagnostics) so its effect can be audited per run.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
 // pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
@@ -26,12 +28,14 @@ type Side = -1 | 0 | 1;
 /** An exact frame position num / den (den > 0). */
 type FramePos = { num: bigint; den: bigint };
 
+/** One vehicle, followed by one or more tracks (several only under greedy_iou_v2). */
+type Vehicle = { side: Side; counted: boolean };
+
 type Track = {
   id: number;
   box: Box;
   lastStep: number;
-  side: Side;
-  counted: boolean;
+  vehicle: Vehicle;
   /** Last observation's signed cross product and frame, to time the next zero crossing. */
   prev: { cross: bigint; frame: number } | null;
   /** Where the anchor last crossed the line itself. */
@@ -44,6 +48,8 @@ export class LineCrossing implements Metric {
   private tracks: Track[] = [];
   private nextId = 1;
   private readonly events: Event[] = [];
+  /** greedy_iou_v2 joins: the sample's frame, the joining track, the track it joined, its anchor's cross product. */
+  private readonly joins: { frame: number; track: number; parent: number; cross: bigint }[] = [];
   // Line endpoints, doubled (so a box's bottom-centre is an integer) and scaled to square units:
   // x * frame width, y * frame height.
   private readonly px: bigint;
@@ -102,22 +108,21 @@ export class LineCrossing implements Metric {
         id: this.nextId++,
         box: d.box,
         lastStep: step,
-        side: parent?.side ?? 0,
-        counted: parent?.counted ?? false,
+        vehicle: parent?.vehicle ?? { side: 0, counted: false },
         prev: null,
         zero: null,
       };
       this.tracks.push(t);
-      this.update(t, d, step, frame);
+      const cross = this.update(t, d, step, frame);
+      if (parent) this.joins.push({ frame, track: t.id, parent: parent.id, cross });
     });
   }
 
   /**
-   * greedy_iou_v2's identity inheritance: the track an unmatched detection continues, if any. A track is a vehicle,
-   * so a re-boxed or fragmented vehicle near the line must not start a history-less track that can count again or in
-   * the wrong direction. Candidates are the tracks alive before this sample (live or lost ≤ maxAgeSamples), with the
-   * box they had then; the detection must overlap it by IoU ≥ iouMin or containment ≥ contain. Best IoU wins, then
-   * containment, then the lower track id. greedy_iou_v1 has no inheritance.
+   * greedy_iou_v2: the track whose vehicle an unmatched detection joins, if any. Candidates are the tracks alive
+   * before this sample (live or lost ≤ maxAgeSamples), with the box they had then; the detection must overlap it by
+   * IoU ≥ iouMin or containment ≥ contain. Best IoU wins, then containment, then the lower track id.
+   * greedy_iou_v1 never joins.
    */
   private parentOf(box: Box, before: readonly { track: Track; box: Box }[]): Track | null {
     const tracker = this.spec.tracker;
@@ -138,12 +143,24 @@ export class LineCrossing implements Metric {
     return best?.track ?? null;
   }
 
+  /** The join census: one line per join (time from window start, distance of the anchor from the line). */
+  diagnostics(): string[] {
+    const len = Math.sqrt(Number(this.lenSq));
+    const h = Number(this.h);
+    return this.joins.map((j) => {
+      // Signed distance in 1e-4 of frame height (positive: below a left-to-right line).
+      const d = Math.round(Number(j.cross) / (len * 2 * h));
+      return `join t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${d}`;
+    });
+  }
+
   finish(): MetricResult {
     const events = [...this.events].sort((a, b) => a.tMs - b.tMs || a.track - b.track);
     return { value: events.length, metric: { kind: "line_crossing", events } };
   }
 
-  private update(t: Track, d: Detection, step: number, frame: number): void {
+  /** Observe a detection on a track; returns the anchor's signed cross product. */
+  private update(t: Track, d: Detection, step: number, frame: number): bigint {
     t.box = d.box;
     t.lastStep = step;
     // Anchor = bottom-centre, doubled: (x1 + x2, 2 * y2), in square units.
@@ -162,13 +179,15 @@ export class LineCrossing implements Metric {
     t.prev = { cross, frame };
     const outside = cross * cross > this.bandSqLenSq;
     const side: Side = !outside ? 0 : cross > 0n ? 1 : -1;
-    if (side === 0) return; // inside the band: keep the last known side
-    if (t.side !== 0 && side !== t.side && !t.counted && this.withinSegment(ax, ay)) {
-      t.counted = true;
+    if (side === 0) return cross; // inside the band: keep the last known side
+    const v = t.vehicle;
+    if (v.side !== 0 && side !== v.side && !v.counted && this.withinSegment(ax, ay)) {
+      v.counted = true;
       const tMs = this.timeMs(t.zero ?? { num: BigInt(frame), den: 1n });
       if (tMs >= 0 && tMs < this.clock.lengthMs) this.events.push({ tMs, track: t.id, dir: side, cls: d.cls });
     }
-    t.side = side;
+    v.side = side;
+    return cross;
   }
 
   /** Does the anchor (relative to P) project onto the segment P..Q? */
