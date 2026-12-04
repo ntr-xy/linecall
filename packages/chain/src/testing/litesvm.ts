@@ -98,6 +98,14 @@ export class LiteSvmChain implements Chain {
     return base58.encode(tx.signatures[0]!);
   }
 
+  /** The log messages of a transaction this chain executed successfully (for its events: `oracleEvents`). */
+  logs(signature: string): string[] {
+    const found = this.svm.getTransaction(signature as Parameters<LiteSVM["getTransaction"]>[0]);
+    if (found === null || found instanceof FailedTransactionMetadata)
+      throw new Error(`no successful transaction ${signature}`);
+    return found.logs();
+  }
+
   async signatureLanded(signature: string): Promise<boolean> {
     const found = this.svm.getTransaction(signature as Parameters<LiteSVM["getTransaction"]>[0]);
     return found !== null && !(found instanceof FailedTransactionMetadata);

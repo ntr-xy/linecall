@@ -20,7 +20,9 @@ import { BN } from "@anchor-lang/core";
 import { address, lamports } from "@solana/kit";
 import { LiteSVM } from "litesvm";
 import { join } from "node:path";
+import { parseSource, u64le, type SourceLocator } from "@parallax/core";
 import { MIN_ROUND_RETENTION_SECS, type ConfigParams } from "../accounts";
+import { fieldOffset } from "../filters";
 import { oracleIx } from "../instructions";
 import { oraclePda } from "../pda";
 import {
@@ -31,6 +33,7 @@ import {
   PMAMM_PROGRAM_ID,
   TOKEN_METADATA_PROGRAM_ID,
 } from "../programs";
+import { ALL_HOURS } from "../schedule";
 import { LiteSvmChain } from "./litesvm";
 
 /** The SBF build scripts/build-sbf.sh writes (scripts/check.sh builds every program before the TS tests). */
@@ -56,6 +59,9 @@ export const TEST_PARAMS: ConfigParams = {
 
 /** 2026-12-05T09:00:00Z. */
 export const T0 = 1_796_461_200;
+
+/** The stream test feeds watch unless told otherwise. */
+export const TEST_SOURCE: SourceLocator = parseSource("youtube:ErHJBXTmm2Q");
 
 export type TestVerifier = { authority: Keypair; verifier: PublicKey };
 
@@ -136,9 +142,10 @@ export class OracleEnv {
   }
 
   /**
-   * Gives a feed `values` (the same for every hour of the day, or per UTC hour) as finalized rounds, counted as clean rounds: the history hundreds
-   * of verified rounds would leave, written in place through the oracle's own account coder (a fixture, as in the
-   * adapter's Rust harness).
+   * Gives a feed `values` (the same for every hour of the day, or per UTC hour) as finalized rounds, counted as clean
+   * rounds: the history hundreds of verified rounds would leave (a fixture, as in the adapter's Rust harness). Only the
+   * histogram and `cleanRounds` are rewritten, in place, each encoded by the oracle's own type coder at its offset
+   * from the IDL (Anchor's whole-account encoder allocates 1000 bytes, less than a Feed).
    */
   async recordHistory(
     feed: PublicKey,
@@ -149,6 +156,8 @@ export class OracleEnv {
     const raw = oracleProgram.coder.accounts.decode("feed", Buffer.from(account.data));
     const bn = (v: bigint) => new BN(v.toString());
     const big = (v: BN) => BigInt(v.toString());
+    const data = Uint8Array.from(account.data);
+    let at = fieldOffset("oracle", "feed", "histogram");
     let recorded = 0n;
     raw.histogram.forEach((hour: { samples: number; sum: BN; sumSq: BN }, h: number) => {
       const hourValues = typeof values === "function" ? values(h) : values;
@@ -156,11 +165,11 @@ export class OracleEnv {
       hour.sum = bn(big(hour.sum) + hourValues.reduce((a, v) => a + v, 0n));
       hour.sumSq = bn(big(hour.sumSq) + hourValues.reduce((a, v) => a + v * v, 0n));
       recorded += BigInt(hourValues.length);
+      const encoded = oracleProgram.coder.types.encode("hourStats", hour);
+      data.set(encoded, at);
+      at += encoded.length;
     });
-    raw.cleanRounds = bn(big(raw.cleanRounds) + recorded);
-    const encoded = await oracleProgram.coder.accounts.encode("feed", raw);
-    const data = new Uint8Array(account.data.length);
-    data.set(encoded);
+    data.set(u64le(big(raw.cleanRounds) + recorded), fieldOffset("oracle", "feed", "cleanRounds"));
     this.svm.setAccount({ ...account, data });
   }
 
@@ -177,13 +186,19 @@ export class OracleEnv {
     return ata;
   }
 
-  /** Registers a feed created by the admin (who posts the bond); returns its address. */
+  /**
+   * Registers a feed created by the admin (who posts the bond); returns its address. By default it operates every
+   * hour, watches TEST_SOURCE, and its source operator is the admin.
+   */
   async registerFeed(feed: {
     name: string;
     specHash: Uint8Array;
     cadenceSecs?: number;
     offsetSecs?: number;
     tag?: string;
+    hours?: number;
+    source?: SourceLocator;
+    sourceOperator?: PublicKey;
   }): Promise<PublicKey> {
     const creatorToken = await this.fund(this.admin.publicKey, this.params.feedBond);
     await this.chain.send(
@@ -198,6 +213,9 @@ export class OracleEnv {
           specUri: "specs/test.json",
           cadenceSecs: feed.cadenceSecs ?? 600,
           offsetSecs: feed.offsetSecs ?? 0,
+          hours: feed.hours ?? ALL_HOURS,
+          source: feed.source ?? TEST_SOURCE,
+          sourceOperator: feed.sourceOperator ?? this.admin.publicKey,
         }),
       ],
       [this.admin],
