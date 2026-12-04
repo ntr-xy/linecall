@@ -1,15 +1,17 @@
 // A captured window on disk: `index.json` lists the segments (sq, PDT, duration) of one video, and `<sq>.ts` holds
 // each segment's bytes exactly as the feed served them. Readings replayed from a capture are the same Readings the
 // live source would have produced from the same bytes. writeCapture() produces the layout (archives, fixtures).
+// A capture that lacks the window, or holds bytes that are not its segments, is a local problem (CaptureIncomplete),
+// never a statement about the feed.
 
-import type { Spec } from "@parallax/core";
+import type { Spec, TrackingRange } from "@parallax/core";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { SegmentDefect, SegmentUnavailable } from "./errors";
+import { CaptureIncomplete, SegmentDefect } from "./errors";
 import type { SegmentSource } from "./pipeline";
 import { validateSegment, type FetchedSegment } from "./segment";
-import type { SegmentInfo } from "./window";
+import { selectWindow, type SegmentInfo } from "./window";
 
 const nat = z.int().min(0);
 export const CaptureIndex = z.strictObject({
@@ -31,24 +33,34 @@ export class DirectorySource implements SegmentSource {
 
   /** Opens a capture of the spec's source; refuses a capture of any other video. */
   static async open(dir: string, source: Spec["source"]): Promise<DirectorySource> {
-    const captured = CaptureIndex.parse(await Bun.file(join(dir, "index.json")).json());
+    let raw: unknown;
+    try {
+      raw = await Bun.file(join(dir, "index.json")).json();
+    } catch (e) {
+      throw new CaptureIncomplete(`${dir}: no readable index.json: ${(e as Error).message}`);
+    }
+    const parsed = CaptureIndex.safeParse(raw);
+    if (!parsed.success) throw new CaptureIncomplete(`${dir}/index.json: ${parsed.error.message}`);
+    const captured = parsed.data;
     if (captured.video !== source.video)
-      throw new Error(`${dir} is a capture of ${captured.video}, not ${source.video}`);
+      throw new CaptureIncomplete(`${dir} is a capture of ${captured.video}, not ${source.video}`);
     return new DirectorySource(dir, captured, source.rung);
   }
 
-  async index(): Promise<SegmentInfo[]> {
-    return this.captured.segments;
+  async plan(range: TrackingRange): Promise<SegmentInfo[]> {
+    const sel = selectWindow(this.captured.segments, range);
+    if (!sel.ok) throw new CaptureIncomplete(`${this.dir}: ${sel.reason}`);
+    return sel.segments;
   }
 
   async fetch(segment: SegmentInfo): Promise<FetchedSegment> {
     const file = Bun.file(join(this.dir, `${segment.sq}.ts`));
-    if (!(await file.exists())) throw new SegmentUnavailable(`sq ${segment.sq}: ${file.name} is not in the capture`);
+    if (!(await file.exists())) throw new CaptureIncomplete(`sq ${segment.sq}: ${file.name} is not in the capture`);
     const bytes = await file.bytes();
     try {
       return { ...segment, bytes, payloadHash: validateSegment(bytes, segment, this.rung) };
     } catch (e) {
-      if (e instanceof SegmentDefect) throw new SegmentUnavailable(`sq ${segment.sq}: ${e.message}`);
+      if (e instanceof SegmentDefect) throw new CaptureIncomplete(`sq ${segment.sq} in ${this.dir}: ${e.message}`);
       throw e;
     }
   }

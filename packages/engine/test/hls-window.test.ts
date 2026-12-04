@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { decodeSpec } from "@parallax/core";
+import { decodeSpec, trackingRange } from "@parallax/core";
 import { join } from "node:path";
 import { extinfMs, parseMediaPlaylist, PlaylistError } from "../src/hls";
-import { captureRange, planWindow, type SegmentInfo } from "../src/window";
+import { selectWindow, type SegmentInfo } from "../src/window";
 
 const BASE = "https://example.invalid/hls_playlist/itag/232/playlist/index.m3u8";
 
@@ -86,35 +86,42 @@ const run = (t0: number, n: number, first = 100): SegmentInfo[] =>
 
 test("time rule: every segment overlapping [start − preroll, end + postroll)", () => {
   const start = Date.parse("2026-12-03T22:44:00Z");
-  const range = captureRange(tokyo, start);
-  expect(range).toEqual({ startMs: start - 5000, endMs: start + 65000 });
+  const range = trackingRange(tokyo, start);
+  expect(range).toEqual({ beginMs: start - 5000, endMs: start + 65000 });
   // Segment boundaries 433 ms before each whole second (the Tokyo feed): 15 segments, not the 14 starting inside.
-  const index = run(start - 5567 - 20000, 40);
-  const plan = planWindow(index, range);
-  if (!plan.ok) throw new Error(plan.reason);
-  expect(plan.segments.length).toBe(15);
-  expect(plan.segments[0]!.pdtMs).toBe(start - 5567);
-  expect(plan.segments.at(-1)!.pdtMs).toBe(start + 64433);
+  const sel = selectWindow(run(start - 5567 - 20000, 40), range);
+  if (!sel.ok) throw new Error(sel.reason);
+  expect(sel.segments.length).toBe(15);
+  expect(sel.segments[0]!.pdtMs).toBe(start - 5567);
+  expect(sel.segments.at(-1)!.pdtMs).toBe(start + 64433);
   // A segment ending exactly at the range start, or starting exactly at its end, does not overlap.
-  const aligned = planWindow(run(start - 10000, 20), range);
+  const aligned = selectWindow(run(start - 10000, 20), range);
   if (!aligned.ok) throw new Error(aligned.reason);
   expect(aligned.segments.map((s) => s.pdtMs)).toEqual(run(start - 5000, 14).map((s) => s.pdtMs));
 });
 
-test("footage the source does not have is missing_segments; a break in the feed's timeline is feed_down", () => {
+test("an index that cannot provide the range says which way it falls short", () => {
   const start = Date.parse("2026-12-03T22:44:00Z");
-  const range = captureRange(tokyo, start);
-  const status = (index: SegmentInfo[]) => {
-    const p = planWindow(index, range);
-    return p.ok ? "ok" : p.status;
+  const range = trackingRange(tokyo, start);
+  const shortfall = (index: SegmentInfo[]) => {
+    const sel = selectWindow(index, range);
+    return sel.ok ? "ok" : sel.shortfall;
   };
-  expect(status(run(start - 10000, 20))).toBe("ok");
-  expect(status([])).toBe("missing_segments");
-  expect(status(run(start - 4000, 20))).toBe("missing_segments"); // DVR head after the range start
-  expect(status(run(start - 10000, 10))).toBe("missing_segments"); // ends before the range end
-  const holed = run(start - 10000, 20).filter((s) => s.sq !== 105);
-  expect(status(holed)).toBe("missing_segments");
-  const restarted = run(start - 10000, 20).map((s) => (s.sq >= 105 ? { ...s, pdtMs: s.pdtMs + 30000 } : s));
-  expect(status(restarted)).toBe("feed_down");
-  expect(() => planWindow([...run(0, 2)].reverse(), range)).toThrow(/not ascending/);
+  expect(shortfall(run(start - 10000, 20))).toBe("ok");
+  expect(shortfall([])).toBe("endsEarly");
+  expect(shortfall(run(start - 4000, 20))).toBe("startsLate"); // a DVR head after the range start
+  expect(shortfall(run(start + 70000, 5))).toBe("startsLate"); // everything after the range
+  expect(shortfall(run(start - 10000, 10))).toBe("endsEarly"); // the live edge before the range end
+  // Coverage of the end is exact: a run ending 1 ms short of the range end does not cover it.
+  expect(shortfall(run(start - 10000, 15))).toBe("ok"); // the last segment ends exactly at the range end
+  const shortEnd = run(start - 10000, 15).map((s, i) => (i === 14 ? { ...s, durMs: 4999 } : s));
+  expect(shortfall(shortEnd)).toBe("endsEarly");
+  // Breaks: an sq gap inside, a hole in the timeline inside, and a hole just before the range start.
+  expect(shortfall(run(start - 10000, 20).filter((s) => s.sq !== 105))).toBe("broken");
+  expect(shortfall(run(start - 10000, 20).map((s) => (s.sq >= 105 ? { ...s, pdtMs: s.pdtMs + 3000 } : s)))).toBe(
+    "broken",
+  );
+  const restartedJustBefore = run(start - 20000, 20).map((s) => (s.sq >= 103 ? { ...s, pdtMs: s.pdtMs + 2000 } : s));
+  expect(shortfall(restartedJustBefore)).toBe("broken");
+  expect(() => selectWindow([...run(0, 2)].reverse(), range)).toThrow(/not ascending/);
 });

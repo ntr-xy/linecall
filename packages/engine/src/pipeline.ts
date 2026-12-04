@@ -5,23 +5,24 @@
 // Each stage is an interface chosen by the spec's `kind` fields (see engine.ts); new detectors, metrics and view
 // checks are new implementations plus a new spec, never changes here.
 
-import type { Reading } from "@parallax/core";
+import type { Reading, TrackingRange } from "@parallax/core";
 import type { Box } from "./geometry";
 import type { FetchedSegment } from "./segment";
-import type { SegmentInfo, TimeRange } from "./window";
+import type { SegmentInfo } from "./window";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sources
 
+/**
+ * A source of a feed's segments. Its failures follow errors.ts: FeedDown and FootageMissing only on positive evidence
+ * about the feed, the non-reading errors for everything else.
+ */
 export interface SegmentSource {
   /** For diagnostics. */
   readonly description: string;
-  /**
-   * The segments the source can serve, ascending sq, including all it has around `range`.
-   * Throws FeedUnavailable or WindowNotReady.
-   */
-  index(range: TimeRange): Promise<SegmentInfo[]>;
-  /** A segment's validated bytes (segment.ts) and payload hash. Throws SegmentUnavailable. */
+  /** The contiguous segments covering `range` (window.ts), ascending sq. */
+  plan(range: TrackingRange): Promise<SegmentInfo[]>;
+  /** A planned segment's validated bytes (segment.ts) and payload hash. */
   fetch(segment: SegmentInfo): Promise<FetchedSegment>;
 }
 
@@ -34,7 +35,7 @@ export type FramePlan = {
   sampleEvery: number;
   crop: { x: number; y: number; w: number; h: number };
   scale: { w: number; h: number };
-  /** Output size; the scaled image sits top-left, the rest is `padGray`. */
+  /** Output size; the scaled image sits top-left, the rest is `pad.gray`. */
   pad: { w: number; h: number; gray: number };
   pixelFormat: "bgr24" | "gray";
 };

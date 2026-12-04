@@ -6,7 +6,7 @@
 // (codec, width, height): the detector's crop means nothing on any other picture. The payload hash is the evidence.
 
 import { MpegTsError, segmentEvidence, videoPayload, type Spec } from "@parallax/core";
-import { SegmentDefect } from "./errors";
+import { SegmentDefect, WrongRung } from "./errors";
 import { SpsError, streamFormat } from "./sps";
 import type { SegmentInfo } from "./window";
 
@@ -32,14 +32,15 @@ export function validateSegment(bytes: Uint8Array, info: SegmentInfo, rung: Rung
       throw new SegmentDefect(`not a valid segment (${bytes.length} bytes): ${e.message}`);
     throw e;
   }
+  // A well-formed body of another encode first: no retry of the same rendition can fix that.
+  if (format.codec !== rung.codec || format.width !== rung.width || format.height !== rung.height)
+    throw new WrongRung(
+      `carries ${format.width}x${format.height} ${format.codec}, the rung is ${rung.width}x${rung.height} ${rung.codec}`,
+    );
   const frames = framesIn(info.durMs, rung.fps);
   if (evidence.accessUnits !== frames)
     throw new SegmentDefect(
       `${evidence.accessUnits} access units, ${info.durMs} ms at ${rung.fps} fps needs ${frames}`,
-    );
-  if (format.codec !== rung.codec || format.width !== rung.width || format.height !== rung.height)
-    throw new SegmentDefect(
-      `carries ${format.width}x${format.height} ${format.codec}, the rung is ${rung.width}x${rung.height} ${rung.codec}`,
     );
   return evidence.payloadHash;
 }

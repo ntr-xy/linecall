@@ -6,10 +6,18 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine } from "../src/engine";
-import { EngineRefusal, FeedUnavailable, SegmentUnavailable } from "../src/errors";
-import type { SegmentSource } from "../src/pipeline";
+import {
+  CaptureIncomplete,
+  EngineRefusal,
+  FeedDown,
+  FeedInconsistent,
+  FootageMissing,
+  SourceUnreachable,
+  WindowNotReady,
+} from "../src/errors";
+import type { Decoder, Detector, FramePlan, SegmentSource, ViewCheck } from "../src/pipeline";
 import { validateSegment } from "../src/segment";
-import type { SegmentInfo } from "../src/window";
+import { selectWindow, type SegmentInfo } from "../src/window";
 
 const ROOT = join(import.meta.dir, "../../..");
 const MODELS = join(ROOT, "models");
@@ -55,55 +63,102 @@ const INDEX: SegmentInfo[] = Array.from({ length: 40 }, (_, i) => ({
   pdtMs: START - 10_000 + 2000 * i,
   durMs: 2000,
 }));
+const fetched = (s: SegmentInfo) => ({
+  ...s,
+  bytes: SEGMENT,
+  payloadHash: validateSegment(SEGMENT, s, tokyo.spec.source.rung),
+});
 
-const fake = (opts: { index?: () => SegmentInfo[]; failAt?: number }): SegmentSource => ({
+/** A source planning INDEX's window and fetching the Boston segment, failing as told. */
+const fake = (opts: { plan?: Error; failAt?: { sq: number; error: Error } }): SegmentSource => ({
   description: "fake",
-  index: async () => (opts.index ?? (() => INDEX))(),
+  plan: async (range) => {
+    if (opts.plan) throw opts.plan;
+    const sel = selectWindow(INDEX, range);
+    if (!sel.ok) throw new Error(sel.reason);
+    return sel.segments;
+  },
   fetch: async (s) => {
-    if (s.sq === opts.failAt) throw new SegmentUnavailable(`sq ${s.sq}: HTTP 404`);
-    return { ...s, bytes: SEGMENT, payloadHash: validateSegment(SEGMENT, s, tokyo.spec.source.rung) };
+    if (s.sq === opts.failAt?.sq) throw opts.failAt.error;
+    return fetched(s);
   },
 });
 
-describe("feed failures become reading statuses", async () => {
+describe("only positive evidence about the feed becomes a failed reading", async () => {
   const engine = await Engine.create(tokyo, { modelsDir: MODELS });
 
-  test("an unreachable feed is feed_down with no segments", async () => {
-    const r = await engine.read(
-      START,
-      fake({
-        index: () => {
-          throw new FeedUnavailable("offline");
-        },
-      }),
-    );
+  test("feed_down has no segments", async () => {
+    const r = await engine.read(START, fake({ plan: new FeedDown("YouTube reports post_live") }));
     expect(r).toMatchObject({ status: "feed_down", segments: [], specHash: tokyo.hash });
     expect(r.engine).toEqual({
       version: "0.1.0",
       ort: "1.31.1",
-      ffmpeg: expect.stringMatching(/^9\.0\.\d+$/),
+      ffmpeg: "9.0.2",
       modelSha256: tokyo.spec.detector.sha256,
     });
   });
 
-  test("footage the source no longer has is missing_segments, before anything is fetched", async () => {
-    const r = await engine.read(START, fake({ index: () => INDEX.slice(5) }));
-    expect(r).toMatchObject({ status: "missing_segments", segments: [] });
-  });
-
-  test("a segment that cannot be fetched is missing_segments over what was fetched", async () => {
-    // The tracking range starts at START − 5 s, inside sq 502 (START − 6 s); sq 505 fails.
-    const r = await engine.read(START, fake({ failAt: 505 }));
+  test("missing_segments before or during fetching, over what was fetched", async () => {
+    expect(await engine.read(START, fake({ plan: new FootageMissing("aged out") }))).toMatchObject({
+      status: "missing_segments",
+      segments: [],
+    });
+    // The tracking range starts at START − 5 s, inside sq 502 (START − 6 s); sq 505 is gone.
+    const r = await engine.read(START, fake({ failAt: { sq: 505, error: new FootageMissing("sq 505: HTTP 404") } }));
     expect(r.status).toBe("missing_segments");
     expect(r.segments.map((s) => s.sq)).toEqual([502, 503, 504]);
     expect(r.segments[0]).toMatchObject({ pdtMs: START - 6000, durMs: 2000 });
   });
 
-  test("a feed that stopped and restarted inside the window is feed_down", async () => {
-    // A 3 s hole in the timeline at sq 520.
-    const restarted = INDEX.map((s) => (s.sq >= 520 ? { ...s, pdtMs: s.pdtMs + 3000 } : s));
-    const r = await engine.read(START, fake({ index: () => restarted }));
-    expect(r).toMatchObject({ status: "feed_down", segments: [] });
+  test("failures that say nothing about the feed produce no reading", async () => {
+    for (const error of [
+      new SourceUnreachable("Sign in to confirm you're not a bot"),
+      new WindowNotReady("live edge", START + 65_000),
+      new FeedInconsistent("sq 510 at two times"),
+      new CaptureIncomplete("510.ts absent"),
+    ]) {
+      await expect(engine.read(START, fake({ plan: error }))).rejects.toBe(error);
+      await expect(engine.read(START, fake({ failAt: { sq: 510, error } }))).rejects.toBe(error);
+    }
+  });
+});
+
+describe("assembled engines", () => {
+  const identity = { version: "0.1.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
+  const noView: ViewCheck = { check: async () => ({ matches: true, view: { kind: "none" } }) };
+  const plan: FramePlan = {
+    sampleEvery: 3,
+    crop: { x: 0, y: 0, w: 1, h: 1 },
+    scale: { w: 1, h: 1 },
+    pad: { w: 1, h: 1, gray: 0 },
+    pixelFormat: "gray",
+  };
+  const detector: Detector = { framePlan: plan, detect: async () => [] };
+  /** A decoder yielding `n` sampled frames whatever it is given. */
+  const decoder = (n: number): Decoder => ({
+    async *frames() {
+      for (let k = 0; k < n; k++) yield { index: 3 * k, pixels: new Uint8Array(1) };
+    },
+  });
+
+  test("refuse an identity the Reading checks would reject, before any read", () => {
+    for (const bad of [
+      { ...identity, ffmpeg: "9.0" },
+      { ...identity, ort: "1.30.0" },
+      { ...identity, ffmpeg: "8.1.0" },
+    ])
+      expect(() => Engine.assemble(tokyo, { decoder: decoder(0), detector, viewCheck: noView, identity: bad })).toThrow(
+        EngineRefusal,
+      );
+  });
+
+  test("a decode that yields fewer or more frames than the segments hold is an error, not a reading", async () => {
+    // The window's 36 segments of 2 s at 30 fps hold 2160 frames: 720 sampled at every 3rd.
+    const read = (n: number) =>
+      Engine.assemble(tokyo, { decoder: decoder(n), detector, viewCheck: noView, identity }).read(START, fake({}));
+    expect((await read(720)).status).toBe("ok");
+    await expect(read(719)).rejects.toThrow(/decoded 719 sampled frames, the segments hold 720/);
+    await expect(read(721)).rejects.toThrow(/decoded 721/);
   });
 });
 
@@ -133,18 +188,22 @@ describe("cli", () => {
     expect(r.code).toBe(1);
   });
 
-  test("read prints one schema-valid Reading for a failed window", async () => {
+  test("read on a capture that lacks the window prints no reading (exit 66)", async () => {
     // A capture listing the window's segments without their files.
     const dir = await tmp();
-    await Bun.write(
-      join(dir, "index.json"),
-      JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX.map((s) => ({ ...s, durMs: 2000 })) }),
-    );
+    await Bun.write(join(dir, "index.json"), JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX }));
     const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", dir);
-    expect(r.code).toBe(0);
-    expect(r.out.endsWith("\n")).toBe(true);
-    expect(ReadingV1.parse(JSON.parse(r.out))).toMatchObject({ status: "missing_segments", segments: [] });
-    expect(r.err).toMatch(/missing_segments: sq 502: .* not in the capture/);
+    expect(r.code).toBe(66);
+    expect(r.out).toBe("");
+    expect(r.err).toMatch(/sq 502: .* not in the capture/);
+    const partial = await tmp();
+    await Bun.write(
+      join(partial, "index.json"),
+      JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX.slice(5) }),
+    );
+    expect(
+      (await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", partial)).code,
+    ).toBe(66);
   });
 
   test("read rejects a start that is not UTC ISO-8601", async () => {

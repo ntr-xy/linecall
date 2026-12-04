@@ -1,55 +1,57 @@
-// The time rule (architecture §3.3): a window [start, end) is read from every segment that overlaps
-// [start − preroll, end + postroll). Tracking runs over all of it; only crossings timed inside [start, end) count.
+// Choosing a window's segments from a source's index. The time rule itself (tracking range, overlap, contiguity,
+// coverage) is owned by @parallax/core (window.ts); this only says, when an index cannot provide the range, which
+// way it falls short, so each source can classify that by what it knows about its own footage.
 
-import type { Spec } from "@parallax/core";
-
-/** A half-open interval of wall-clock time, epoch ms. */
-export type TimeRange = { startMs: number; endMs: number };
+import { contiguous, covers, overlaps, type TimedSegment, type TrackingRange } from "@parallax/core";
 
 /** A segment's identity and place in time, as its source lists it. */
-export type SegmentInfo = { sq: number; pdtMs: number; durMs: number };
+export type SegmentInfo = TimedSegment;
 
-/** The footage a window needs: [start − preroll, start + length + postroll). */
-export function captureRange(spec: Spec, startMs: number): TimeRange {
-  const { lengthS, prerollS, postrollS } = spec.window;
-  return { startMs: startMs - prerollS * 1000, endMs: startMs + (lengthS + postrollS) * 1000 };
+export type Selection =
+  | { ok: true; segments: SegmentInfo[] }
+  | {
+      ok: false;
+      /**
+       * `broken`: around the range the index is not one unbroken run (an sq gap or a hole in the timeline);
+       * otherwise the index is one run that starts after the range begins (`startsLate`) or ends before it ends
+       * (`endsEarly`).
+       */
+      shortfall: "broken" | "startsLate" | "endsEarly";
+      reason: string;
+    };
+
+/** The segments of `index` (ascending sq and time) that overlap `range`, if they cover it. */
+export function selectWindow(index: readonly SegmentInfo[], range: TrackingRange): Selection {
+  index.forEach((s, i) => {
+    if (i > 0 && (s.sq <= index[i - 1]!.sq || s.pdtMs <= index[i - 1]!.pdtMs))
+      throw new Error(`source index not ascending at sq ${s.sq}`);
+  });
+  const lo = firstIndex(index, (s) => s.pdtMs + s.durMs > range.beginMs);
+  const hi = firstIndex(index, (s) => s.pdtMs >= range.endMs);
+  const sel = index.slice(lo, hi);
+  if (!sel.every((s) => overlaps(s, range))) throw new Error("source index overlaps itself");
+  if (covers(sel, range)) return { ok: true, segments: sel };
+  // The selection with its neighbours: a hole next to the range is as much a break as one inside it.
+  const run = [...index.slice(Math.max(lo - 1, 0), lo), ...sel, ...index.slice(hi, hi + 1)];
+  const want = `${iso(range.beginMs)}..${iso(range.endMs)}`;
+  const span = index.length ? `${iso(index[0]!.pdtMs)}..${iso(end(index.at(-1)!))}` : "nothing";
+  if (!contiguous(run)) {
+    const at = run.findIndex((s, i) => i > 0 && !contiguous([run[i - 1]!, s]));
+    const [prev, s] = [run[at - 1]!, run[at]!];
+    const why =
+      s.sq !== prev.sq + 1
+        ? `sq ${prev.sq + 1}..${s.sq - 1} absent`
+        : `${s.pdtMs - end(prev)} ms hole before sq ${s.sq}`;
+    return { ok: false, shortfall: "broken", reason: `footage around ${want} is not one run: ${why}` };
+  }
+  const shortfall =
+    lo === 0 && (sel[0]?.pdtMs ?? index[0]?.pdtMs ?? -Infinity) > range.beginMs ? "startsLate" : "endsEarly";
+  return { ok: false, shortfall, reason: `${want} needed; source has ${span}` };
 }
 
-export type WindowPlan =
-  { ok: true; segments: SegmentInfo[] } | { ok: false; status: "missing_segments" | "feed_down"; reason: string };
-
-/**
- * Choose the segments covering `range` from a source's index (ascending sq). The selection must be one unbroken run
- * of footage: consecutive sq numbers, each starting where the previous one ends, from at or before range start to at
- * or after range end. Footage the source no longer (or never) had is `missing_segments`; a hole in the feed's own
- * timeline (the stream stopped and restarted) is `feed_down`.
- */
-export function planWindow(index: readonly SegmentInfo[], range: TimeRange): WindowPlan {
-  index.forEach((s, i) => {
-    if (i > 0 && s.sq <= index[i - 1]!.sq) throw new Error(`source index not ascending at sq ${s.sq}`);
-  });
-  const sel = index.filter((s) => s.pdtMs < range.endMs && s.pdtMs + s.durMs > range.startMs);
-  const span = index.length ? `${iso(index[0]!.pdtMs)}..${iso(end(index.at(-1)!))}` : "nothing";
-  const missing = (reason: string): WindowPlan => ({ ok: false, status: "missing_segments", reason });
-  const first = sel[0];
-  const last = sel.at(-1);
-  if (!first || !last)
-    return missing(`no segment overlaps ${iso(range.startMs)}..${iso(range.endMs)}; source has ${span}`);
-  for (let i = 1; i < sel.length; i++) {
-    const prev = sel[i - 1]!;
-    const s = sel[i]!;
-    if (s.sq !== prev.sq + 1) return missing(`sq ${prev.sq + 1}..${s.sq - 1} absent from the source`);
-    if (s.pdtMs !== end(prev))
-      return {
-        ok: false,
-        status: "feed_down",
-        reason: `feed timeline broken at sq ${s.sq}: starts ${s.pdtMs - end(prev)} ms after sq ${prev.sq} ends`,
-      };
-  }
-  if (first.pdtMs > range.startMs)
-    return missing(`source footage starts at ${iso(first.pdtMs)}, after ${iso(range.startMs)}`);
-  if (end(last) < range.endMs) return missing(`source footage ends at ${iso(end(last))}, before ${iso(range.endMs)}`);
-  return { ok: true, segments: sel };
+function firstIndex<T>(xs: readonly T[], p: (x: T) => boolean): number {
+  const i = xs.findIndex(p);
+  return i === -1 ? xs.length : i;
 }
 
 const end = (s: SegmentInfo) => s.pdtMs + s.durMs;

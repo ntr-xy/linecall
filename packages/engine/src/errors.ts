@@ -1,22 +1,35 @@
-// How a read can end other than with an ok Reading. Feed failures become Reading statuses (engine.ts); the rest are
-// not readings at all and end the CLI with a distinct exit code (cli.ts).
+// How a read can end other than with an ok Reading: a closed set.
+//
+// Only positive evidence about the feed becomes a failed Reading, because a verifier commits to it:
+//   FeedDown        -> feed_down         the feed itself says it is down: YouTube resolved the video and reports it
+//                                        not live, without the rung, or without PDT; the stream ended; or its
+//                                        timeline breaks inside the window.
+//   FootageMissing  -> missing_segments  the feed positively lacks footage the window needs: segments aged out of
+//                                        every client's DVR, absent from a freshly resolved playlist, answered with
+//                                        404/410, or not available in the spec's rung from any client.
+// Everything else says nothing about the feed and must not be committed to; the CLI exits without a Reading
+// (cli.ts maps each class to an exit code): this machine could not reach YouTube or read a local capture, the
+// window has not finished, the feed contradicts itself, or this engine cannot run the spec.
 
-/** The feed cannot be reached or read at all (stream offline, no matching rendition, no PDT): `feed_down`. */
-export class FeedUnavailable extends Error {
-  override name = "FeedUnavailable";
+/** Reading status feed_down. */
+export class FeedDown extends Error {
+  override name = "FeedDown";
 }
 
-/** A listed segment could not be obtained as valid bytes, after the source's retries: `missing_segments`. */
-export class SegmentUnavailable extends Error {
-  override name = "SegmentUnavailable";
+/** Reading status missing_segments. */
+export class FootageMissing extends Error {
+  override name = "FootageMissing";
 }
 
-/** A body that is not one whole, well-formed segment (segment.ts). Sources retry these. */
-export class SegmentDefect extends Error {
-  override name = "SegmentDefect";
+/**
+ * This machine could not get an answer about the feed: tool missing or failing, unrecognised yt-dlp errors, bot
+ * checks, rate limits, network and DNS failures, timeouts, or a body that stayed defective after every retry.
+ */
+export class SourceUnreachable extends Error {
+  override name = "SourceUnreachable";
 }
 
-/** The window has not finished yet at the source's live edge. Not a reading: run again later. */
+/** The window has not finished yet at the live edge. */
 export class WindowNotReady extends Error {
   override name = "WindowNotReady";
   constructor(
@@ -28,7 +41,27 @@ export class WindowNotReady extends Error {
   }
 }
 
-/** This machine cannot run the spec as pinned (ffmpeg, ORT or model mismatch, unsupported kind). Not a reading. */
+/** The feed contradicts itself: two clients place the same sq at different times. */
+export class FeedInconsistent extends Error {
+  override name = "FeedInconsistent";
+}
+
+/** A local capture directory lacks what the window needs or holds bytes that are not its segments. */
+export class CaptureIncomplete extends Error {
+  override name = "CaptureIncomplete";
+}
+
+/** This machine cannot run the spec as pinned (ffmpeg, ORT, model mismatch, unsupported kind). */
 export class EngineRefusal extends Error {
   override name = "EngineRefusal";
+}
+
+/** A body that is not one whole, well-formed segment (segment.ts). Sources retry these. */
+export class SegmentDefect extends Error {
+  override name = "SegmentDefect";
+}
+
+/** A well-formed segment of another encode than the spec's rung. Retrying the same client cannot help. */
+export class WrongRung extends SegmentDefect {
+  override name = "WrongRung";
 }

@@ -4,10 +4,15 @@
 //   parallax read --spec specs/<hash>.json --start <ISO-8601 UTC> [--segments <capture dir>] [--save <dir>]
 //   parallax spec add <file.json>
 //
-// `read` prints exactly one Reading (canonical JSON) on stdout, for every outcome of the window, including the
-// failure statuses; diagnostics go to stderr. Exit codes: 0 a Reading was printed; 64 usage; 75 the window has not
-// finished at the live edge (retry later, nothing printed); 78 the engine refuses this spec on this machine
-// (ffmpeg/ORT/model mismatch, unsupported kind); 1 anything else.
+// `read` prints exactly one Reading (canonical JSON) on stdout when the window has one: ok, or a failure status the
+// feed positively showed (errors.ts). Diagnostics go to stderr. Exit codes:
+//   0   a Reading was printed (any status)
+//   64  usage
+//   65  the feed contradicts itself (FeedInconsistent); no Reading
+//   66  a local capture lacks the window or is not its segments (CaptureIncomplete); no Reading
+//   75  try again later: the window has not finished, or this machine could not reach the feed; no Reading
+//   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, unsupported kind); no Reading
+//   1   anything else (a bug); no Reading
 
 import { canonicalize, decodeSpec, encodeSpec } from "@parallax/core";
 import { mkdir } from "node:fs/promises";
@@ -15,9 +20,10 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DirectorySource, writeCapture } from "./directory-source";
 import { Engine } from "./engine";
-import { EngineRefusal, WindowNotReady } from "./errors";
+import { CaptureIncomplete, EngineRefusal, FeedInconsistent, SourceUnreachable, WindowNotReady } from "./errors";
 import type { SegmentSource } from "./pipeline";
 import type { FetchedSegment } from "./segment";
+import { parseRfc3339Ms } from "./time";
 import { cliTransport, YouTubeSource } from "./youtube";
 
 const REPO = resolve(import.meta.dir, "../../..");
@@ -34,9 +40,11 @@ const USAGE = `usage:
 export function parseStart(s: string): number {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s))
     throw new UsageError(`--start must be a whole UTC second, YYYY-MM-DDTHH:MM:SSZ: ${s}`);
-  const ms = Date.parse(s);
-  if (!Number.isSafeInteger(ms) || ms < 0) throw new UsageError(`--start is not a valid time: ${s}`);
-  return ms;
+  try {
+    return parseRfc3339Ms(s);
+  } catch (e) {
+    throw new UsageError(`--start: ${(e as Error).message}`);
+  }
 }
 
 async function read(args: string[]): Promise<number> {
@@ -79,7 +87,7 @@ async function read(args: string[]): Promise<number> {
 function recording(source: SegmentSource, into: FetchedSegment[]): SegmentSource {
   return {
     description: source.description,
-    index: (range) => source.index(range),
+    plan: (range) => source.plan(range),
     fetch: async (seg) => {
       const s = await source.fetch(seg);
       into.push(s);
@@ -129,6 +137,18 @@ export async function main(argv: string[]): Promise<number> {
       log(`${e.message}; retry after ${new Date(e.retryAfterMs).toISOString()}`);
       return 75;
     }
+    if (e instanceof SourceUnreachable) {
+      log(`could not reach the feed from this machine (no reading): ${e.message}`);
+      return 75;
+    }
+    if (e instanceof FeedInconsistent) {
+      log(`the feed contradicts itself (no reading): ${e.message}`);
+      return 65;
+    }
+    if (e instanceof CaptureIncomplete) {
+      log(`the capture cannot provide the window (no reading): ${e.message}`);
+      return 66;
+    }
     if (e instanceof EngineRefusal) {
       log(`refusing: ${e.message}`);
       return 78;
@@ -138,4 +158,5 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (import.meta.main) process.exit(await main(Bun.argv.slice(2)));
+// Set the exit code and let the process end on its own, so stdout is drained, never cut off.
+if (import.meta.main) process.exitCode = await main(Bun.argv.slice(2));
