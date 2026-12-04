@@ -12,11 +12,12 @@ export type Selection =
   | {
       ok: false;
       /**
-       * `broken`: around the range the index is not one unbroken run (an sq gap or a hole in the timeline);
-       * otherwise the index is one run that starts after the range begins (`startsLate`) or ends before it ends
-       * (`endsEarly`).
+       * `broken`: around the range the index is not one unbroken run, either because sq numbers are absent (`sq`)
+       * or because consecutive sq leave a hole in time (`time`, overlapping the range); otherwise the index is one
+       * run that starts after the range begins (`startsLate`) or ends before it ends (`endsEarly`).
        */
       shortfall: "broken" | "startsLate" | "endsEarly";
+      gap?: "sq" | "time";
       reason: string;
     };
 
@@ -42,7 +43,8 @@ export function selectWindow(index: readonly SegmentInfo[], range: TrackingRange
       s.sq !== prev.sq + 1
         ? `sq ${prev.sq + 1}..${s.sq - 1} absent`
         : `${s.pdtMs - end(prev)} ms hole before sq ${s.sq}`;
-    return { ok: false, shortfall: "broken", reason: `footage around ${want} is not one run: ${why}` };
+    const gap = s.sq !== prev.sq + 1 ? "sq" : "time";
+    return { ok: false, shortfall: "broken", gap, reason: `footage around ${want} is not one run: ${why}` };
   }
   const shortfall =
     lo === 0 && (sel[0]?.pdtMs ?? index[0]?.pdtMs ?? -Infinity) > range.beginMs ? "startsLate" : "endsEarly";

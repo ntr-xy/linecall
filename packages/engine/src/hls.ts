@@ -2,8 +2,9 @@
 //
 // Time rule input: a segment's wall-clock start is the last #EXT-X-PROGRAM-DATE-TIME anchor plus the exact sum of the
 // #EXTINF durations since it. All times are integer milliseconds; an EXTINF finer than 1 ms is refused rather than
-// rounded, so every engine derives the same start for the same sq. A playlist without a PDT anchor for every segment
-// is refused: the window rule cannot apply to it.
+// rounded, so every engine derives the same start for the same sq. A segment with no anchor (none yet, or a
+// discontinuity without a new one) is untimed: it is listed, but nothing about the window can be concluded from it.
+// YouTube's live playlists carry one PDT at the top and none after (S1), so every segment is timed.
 
 import { parseRfc3339Ms, TimeError } from "./time";
 import type { SegmentInfo } from "./window";
@@ -12,10 +13,15 @@ export class PlaylistError extends Error {
   override name = "PlaylistError";
 }
 
-export type PlaylistSegment = SegmentInfo & { uri: string };
+/** A listed segment; `pdtMs` is null when no PDT anchor places it in time. */
+export type PlaylistSegment = Omit<SegmentInfo, "pdtMs"> & { pdtMs: number | null; uri: string };
 
 export type MediaPlaylist = {
+  /** Every listed segment, ascending sq from #EXT-X-MEDIA-SEQUENCE, timed or not. */
   segments: PlaylistSegment[];
+  /** The first and last listed sq (null for an empty playlist): what the feed serves now, from the DVR head to the live edge. */
+  firstSq: number | null;
+  lastSq: number | null;
   /** #EXT-X-ENDLIST: the stream has ended and no segment will be added. */
   ended: boolean;
 };
@@ -58,18 +64,22 @@ export function parseMediaPlaylist(text: string, baseUrl: string): MediaPlaylist
       if (mediaSequence === null) throw new PlaylistError("segment before #EXT-X-MEDIA-SEQUENCE");
       const sq = mediaSequence + segments.length;
       // After a discontinuity the old anchor says nothing about the new timeline.
-      if (anchorMs === null || (discontinuity && !anchored))
-        throw new PlaylistError(`sq ${sq} has no #EXT-X-PROGRAM-DATE-TIME anchor: its wall-clock time is unknown`);
+      if (discontinuity && !anchored) anchorMs = null;
       const inUri = line.match(/\/sq\/(\d+)\//);
       if (inUri && Number(inUri[1]) !== sq)
         throw new PlaylistError(`URI names sq ${inUri[1]}, playlist position ${sq}`);
-      segments.push({ sq, pdtMs: anchorMs + sinceAnchorMs, durMs, uri: new URL(line, baseUrl).href });
+      segments.push({
+        sq,
+        pdtMs: anchorMs === null ? null : anchorMs + sinceAnchorMs,
+        durMs,
+        uri: new URL(line, baseUrl).href,
+      });
       sinceAnchorMs += durMs;
       durMs = null;
       discontinuity = anchored = false;
     }
   }
-  return { segments, ended };
+  return { segments, firstSq: segments[0]?.sq ?? null, lastSq: segments.at(-1)?.sq ?? null, ended };
 }
 
 function integer(s: string, what: string): number {

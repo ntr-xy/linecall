@@ -33,10 +33,10 @@ test("segment start = last PDT anchor + exact EXTINF sum; sq from MEDIA-SEQUENCE
   expect(pl.segments[2]!.uri).toBe("https://example.invalid/hls_playlist/itag/232/playlist/rel/sq/4612030/x");
 });
 
-test("a feed without PDT, or a discontinuity without a new anchor, is refused", () => {
-  expect(() => parseMediaPlaylist(playlist("#EXT-X-MEDIA-SEQUENCE:1", "#EXTINF:5.0,", "a"), BASE)).toThrow(
-    PlaylistError,
-  );
+test("segments without a PDT anchor are listed but untimed", () => {
+  const none = parseMediaPlaylist(playlist("#EXT-X-MEDIA-SEQUENCE:1", "#EXTINF:5.0,", "a"), BASE);
+  expect(none.segments.map((s) => s.pdtMs)).toEqual([null]);
+  expect([none.firstSq, none.lastSq]).toEqual([1, 1]);
   const unanchored = playlist(
     "#EXT-X-MEDIA-SEQUENCE:1",
     "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T22:00:00Z",
@@ -45,14 +45,29 @@ test("a feed without PDT, or a discontinuity without a new anchor, is refused", 
     "#EXT-X-DISCONTINUITY",
     "#EXTINF:5.0,",
     "b",
+    "#EXTINF:5.0,",
+    "c",
+    "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T23:00:00Z",
+    "#EXTINF:5.0,",
+    "d",
   );
-  expect(() => parseMediaPlaylist(unanchored, BASE)).toThrow(/no #EXT-X-PROGRAM-DATE-TIME/);
+  const pl = parseMediaPlaylist(unanchored, BASE);
+  // After a discontinuity without a new anchor the old one says nothing; the next PDT times the rest again.
+  expect(pl.segments.map((s) => s.pdtMs)).toEqual([
+    Date.parse("2026-12-03T22:00:00Z"),
+    null,
+    null,
+    Date.parse("2026-12-03T23:00:00Z"),
+  ]);
+  expect([pl.firstSq, pl.lastSq]).toEqual([1, 4]);
   // Tags apply to the next segment in any order: PDT before DISCONTINUITY is fine.
   const reordered = unanchored.replace(
     "#EXT-X-DISCONTINUITY",
-    "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T23:00:00Z\n#EXT-X-DISCONTINUITY",
+    "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T22:30:00Z\n#EXT-X-DISCONTINUITY",
   );
-  expect(parseMediaPlaylist(reordered, BASE).segments[1]!.pdtMs).toBe(Date.parse("2026-12-03T23:00:00Z"));
+  expect(parseMediaPlaylist(reordered, BASE).segments[1]!.pdtMs).toBe(Date.parse("2026-12-03T22:30:00Z"));
+  expect(() => parseMediaPlaylist("<html>", BASE)).toThrow(PlaylistError);
+  expect(() => parseMediaPlaylist("", BASE)).toThrow(PlaylistError);
 });
 
 test("sq in the URI must match the playlist position", () => {
