@@ -16,7 +16,6 @@ import {
   JcsError,
   MpegTsError,
   parseCanonical,
-  payloadHash,
   READING_STATUS,
   READING_STATUSES,
   READING_TAG,
@@ -24,6 +23,7 @@ import {
   readingDigest,
   Reveal,
   revealOf,
+  segmentEvidence,
   SPEC_TAG,
   specHash,
   statusCode,
@@ -145,7 +145,8 @@ describe("evidence", () => {
 type Mutation =
   | { kind: "truncate"; length: number }
   | { kind: "xor_byte"; offset: number; mask: number }
-  | { kind: "drop_packet"; index: number };
+  | { kind: "drop_packet"; index: number }
+  | { kind: "duplicate_packet"; index: number };
 
 function mutate(b: Uint8Array, m: Mutation): Uint8Array {
   switch (m.kind) {
@@ -162,6 +163,14 @@ function mutate(b: Uint8Array, m: Mutation): Uint8Array {
       out.set(b.subarray((m.index + 1) * 188), m.index * 188);
       return out;
     }
+    case "duplicate_packet": {
+      const at = (m.index + 1) * 188;
+      const out = new Uint8Array(b.length + 188);
+      out.set(b.subarray(0, at));
+      out.set(b.subarray(m.index * 188, at), at);
+      out.set(b.subarray(at), at + 188);
+      return out;
+    }
   }
 }
 
@@ -172,19 +181,27 @@ describe("mpegts", () => {
     test(`payload: ${f.file}`, async () => {
       const ts = await fixture(f.file);
       expect(toHex(new Bun.CryptoHasher("sha256").update(ts).digest())).toBe(f.sha256);
-      expect(toHex(payloadHash(ts))).toBe(f.payloadSha256);
+      const ev = segmentEvidence(ts);
+      expect(toHex(ev.payloadHash)).toBe(f.payloadSha256);
+      expect(ev.accessUnits).toBe(f.accessUnits);
     });
   for (const r of v.reject)
     test(`reject: ${r.name}`, async () => {
       const damaged = mutate(await fixture(r.base), r.mutation);
       expect(() => videoPayload(damaged)).toThrow(MpegTsError);
     });
+  for (const r of v.fewerAccessUnits)
+    test(`fewer access units: ${r.name}`, async () => {
+      const ev = segmentEvidence(mutate(await fixture(r.base), r.mutation));
+      expect(ev.accessUnits).toBe(r.accessUnits);
+      expect(toHex(ev.payloadHash)).toBe(r.payloadSha256);
+    });
   for (const r of v.samePayload)
     test(`same payload: ${r.name}`, async () => {
       const base = await fixture(r.base);
       const changed = mutate(base, r.mutation);
       expect(toHex(changed)).not.toBe(toHex(base));
-      expect(toHex(payloadHash(changed))).toBe(toHex(payloadHash(base)));
+      expect(segmentEvidence(changed)).toEqual(segmentEvidence(base));
     });
 });
 

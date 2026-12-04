@@ -267,78 +267,234 @@ def commitment_vectors():
 
 # --- MPEG-TS video payload -------------------------------------------------------------------------------------------
 
-def video_payload(ts: bytes) -> bytes:
-    """Concatenated PES payloads of the single H.264 stream. Written independently of the TypeScript demuxer."""
-    assert len(ts) % 188 == 0 and ts
-    packets = [ts[i:i + 188] for i in range(0, len(ts), 188)]
+class Reject(Exception):
+    pass
 
-    def header(p):
-        assert p[0] == 0x47
-        pid = ((p[1] & 0x1F) << 8) | p[2]
+
+def crc32_mpeg2(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return crc
+
+
+def video_payload(ts: bytes):
+    """(payload, access_units): concatenated PES payloads of the single H.264 stream, and the PES count.
+
+    Written independently of the TypeScript demuxer, with the same rule set: anything unaccounted for is Reject.
+    """
+    if not ts or len(ts) % 188:
+        raise Reject("length")
+    packets = []
+    for n in range(len(ts) // 188):
+        p = ts[n * 188:(n + 1) * 188]
+        if p[0] != 0x47:
+            raise Reject("sync")
+        if p[1] & 0x80:
+            raise Reject("transport error")
+        if p[3] & 0xC0:
+            raise Reject("scrambled")
         afc = (p[3] >> 4) & 3
-        start = 5 + p[4] if afc & 2 else 4
-        return pid, bool(p[1] & 0x40), p[3] & 0x0F, (p[start:] if afc & 1 else None)
+        if afc == 0:
+            raise Reject("reserved afc")
+        body, disc = 4, False
+        if afc in (2, 3):
+            n_af = p[4]
+            # Adaptation-only packets are filled by the field. With a payload the spec says <= 182, but YouTube's
+            # packager emits 183 (an empty payload that still advances the continuity counter): accepted.
+            if (afc == 2 and n_af != 183) or (afc == 3 and n_af > 183):
+                raise Reject("adaptation field length")
+            disc = n_af > 0 and bool(p[5] & 0x80)
+            body = 5 + n_af
+        packets.append({
+            "pid": ((p[1] & 0x1F) << 8) | p[2], "pusi": bool(p[1] & 0x40), "cc": p[3] & 0x0F,
+            "disc": disc, "payload": p[body:] if afc in (1, 3) else None,
+        })
 
-    def psi(payload, table_id):
-        sec = payload[1 + payload[0]:]
-        assert sec[0] == table_id
-        return sec[:3 + (((sec[1] & 0x0F) << 8) | sec[2])]
+    def section(pkt, table_id):
+        pl = pkt["payload"]
+        if not pl:
+            raise Reject("psi payload")
+        sec = pl[1 + pl[0]:]
+        if len(sec) < 3 or sec[0] != table_id or not sec[1] & 0x80:
+            raise Reject("psi header")
+        total = 3 + (((sec[1] & 0x0F) << 8) | sec[2])
+        if total > len(sec) or total < 12:
+            raise Reject("psi length")
+        sec = sec[:total]
+        if crc32_mpeg2(sec) != 0:
+            raise Reject("psi crc")
+        if sec[6] or sec[7]:
+            raise Reject("multi-section")
+        return sec
 
-    pat = psi(header(packets[0])[3], 0)
-    pmt_pid = next(((pat[i + 2] & 0x1F) << 8) | pat[i + 3] for i in range(8, len(pat) - 4, 4) if pat[i] | pat[i + 1])
-    pmt = next(psi(pl, 2) for pid, pusi, _, pl in map(header, packets) if pid == pmt_pid and pusi)
-    i, video = 12 + (((pmt[10] & 0x0F) << 8) | pmt[11]), []
-    while i < len(pmt) - 4:
-        if pmt[i] == 0x1B:
-            video.append(((pmt[i + 1] & 0x1F) << 8) | pmt[i + 2])
-        i += 5 + (((pmt[i + 3] & 0x0F) << 8) | pmt[i + 4])
-    assert len(video) == 1
-    out, cc = bytearray(), None
-    for pid, pusi, c, payload in map(header, packets):
-        if pid != video[0] or payload is None:
+    def the_one(values, what):
+        if not values or len(set(values)) != 1:
+            raise Reject(what)
+        return values[0]
+
+    def pmt_pid(pat):
+        if (len(pat) - 12) % 4:
+            raise Reject("pat loop")
+        entries = [pat[i:i + 4] for i in range(8, len(pat) - 4, 4)]
+        pids = [((e[2] & 0x1F) << 8) | e[3] for e in entries if (e[0] << 8 | e[1]) != 0]
+        if len(pids) != 1:
+            raise Reject("pat programs")
+        return pids[0]
+
+    def h264_pid(pmt):
+        i, end, pids = 12 + (((pmt[10] & 0x0F) << 8) | pmt[11]), len(pmt) - 4, []
+        while i < end:
+            if i + 5 > end:
+                raise Reject("pmt entry")
+            if pmt[i] == 0x1B:
+                pids.append(((pmt[i + 1] & 0x1F) << 8) | pmt[i + 2])
+            i += 5 + (((pmt[i + 3] & 0x0F) << 8) | pmt[i + 4])
+        if i != end or len(pids) != 1:
+            raise Reject("pmt streams")
+        return pids[0]
+
+    pmt = the_one([pmt_pid(section(k, 0)) for k in packets if k["pid"] == 0 and k["pusi"]], "pat")
+    video = the_one([h264_pid(section(k, 2)) for k in packets if k["pid"] == pmt and k["pusi"]], "pmt")
+
+    out, units, cc = bytearray(), [], None   # units: [declared payload length or None, bytes seen]
+    for k in (k for k in packets if k["pid"] == video):
+        if k["disc"]:
+            raise Reject("discontinuity")
+        if cc is not None and k["cc"] != (cc if k["payload"] is None else (cc + 1) % 16):
+            raise Reject("continuity")
+        cc = k["cc"]
+        pl = k["payload"]
+        if pl is None:
             continue
-        assert cc is None or c == (cc + 1) % 16, "continuity"
-        cc = c
-        if pusi:
-            assert payload[:3] == b"\x00\x00\x01"
-            payload = payload[9 + payload[8]:]
-        out += payload
-    return bytes(out)
+        if k["pusi"]:
+            if units and units[-1][0] is not None and units[-1][0] != units[-1][1]:
+                raise Reject("pes length")
+            if len(pl) < 9 or pl[:3] != b"\x00\x00\x01" or not 0xE0 <= pl[3] <= 0xEF or pl[6] & 0xC0 != 0x80:
+                raise Reject("pes header")
+            hdr = 9 + pl[8]
+            if hdr > len(pl):
+                raise Reject("pes header spans packets")
+            size = (pl[4] << 8) | pl[5]
+            if size and size < 3 + pl[8]:
+                raise Reject("pes length")
+            units.append([size - 3 - pl[8] if size else None, 0])
+            pl = pl[hdr:]
+        elif not units:
+            raise Reject("payload before pes")
+        units[-1][1] += len(pl)
+        out += pl
+    if not units or (units[-1][0] is not None and units[-1][0] != units[-1][1]):
+        raise Reject("no pes or pes length")
+    return bytes(out), len(units)
+
+
+def packet_info(ts: bytes):
+    """(pid, pusi, adaptation length or None, payload offset) per packet, to aim mutations at real structures."""
+    info = []
+    for n in range(len(ts) // 188):
+        p = ts[n * 188:(n + 1) * 188]
+        afc = (p[3] >> 4) & 3
+        af = p[4] if afc & 2 else None
+        info.append((((p[1] & 0x1F) << 8) | p[2], bool(p[1] & 0x40), af, n * 188 + (5 + af if afc & 2 else 4)))
+    return info
+
+
+def mutate(ts: bytes, m) -> bytes:
+    kind = m["kind"]
+    if kind == "truncate":
+        return ts[:m["length"]]
+    if kind == "xor_byte":
+        b = bytearray(ts)
+        b[m["offset"]] ^= m["mask"]
+        return bytes(b)
+    if kind == "drop_packet":
+        i = m["index"]
+        return ts[:i * 188] + ts[(i + 1) * 188:]
+    if kind == "duplicate_packet":
+        i = m["index"]
+        return ts[:(i + 1) * 188] + ts[i * 188:]
+    raise ValueError(kind)
 
 
 def mpegts_vectors():
     fixtures = []
     for f in sorted((HERE / "mpegts").glob("*.mpegts")):
         ts = f.read_bytes()
-        fixtures.append({"file": f"mpegts/{f.name}", "sha256": sha256(ts).hex(), "payloadSha256": sha256(video_payload(ts)).hex()})
-    base = "mpegts/tokyo-4612030-itag95-muxed.mpegts"
-    pat = (HERE / base).read_bytes()[:188]
-    afc = (pat[3] >> 4) & 3
-    sec = (5 + pat[4] if afc & 2 else 4) + 1 + pat[5 + pat[4] if afc & 2 else 4]  # skip adaptation field, pointer
-    pat_crc_last = sec + 3 + (((pat[sec + 1] & 0x0F) << 8) | pat[sec + 2]) - 1
-    stuffing = 6  # inside packet 0's adaptation field (the PAT packet carries 166 bytes of stuffing)
-    assert afc == 3 and pat[4] > stuffing and pat[stuffing] == 0xFF
-    # Damaged copies of a valid fixture; every one must be rejected. Packet indexes refer to the base file:
-    # 0 = PAT, 1 = PMT, 2 = first video packet (a PES start), 3 = next video packet.
+        payload, units = video_payload(ts)
+        fixtures.append({"file": f"mpegts/{f.name}", "sha256": sha256(ts).hex(), "payloadSha256": sha256(payload).hex(),
+                         "accessUnits": units})
+    by_name = {x["file"]: x for x in fixtures}
+    slice_ = "mpegts/tokyo-4612030-itag95-muxed.mpegts"
+    whole = "mpegts/boston-4849211-itag95-whole.mpegts"
+    assert by_name[slice_]["payloadSha256"] == by_name["mpegts/tokyo-4612030-itag232-video.mpegts"]["payloadSha256"], \
+        "muxed and video-only fixtures must share their video payload"
+    # The whole segment: 2 s at 30 fps, payload hash as recorded by spike S1 through ffmpeg (Annex-B passthrough).
+    assert by_name[whole]["accessUnits"] == 60
+    assert by_name[whole]["payloadSha256"] == "f3d3caf7b1614bf3295cc71371476b86b7fe10ef762a23e7de23849c8d81fa98"
+
+    s_ts, w_ts = (HERE / slice_).read_bytes(), (HERE / whole).read_bytes()
+    s_info, w_info = packet_info(s_ts), packet_info(w_ts)
+    vid = next(pid for pid, pusi, _, _ in s_info[2:3])  # packet 2 of the slice is its first video PES start
+    pat_payload = s_info[0][3]
+    pat_crc_last = pat_payload + 1 + s_ts[pat_payload] + 3 + (((s_ts[pat_payload + 2 + s_ts[pat_payload]] & 0x0F) << 8)
+                                                              | s_ts[pat_payload + 3 + s_ts[pat_payload]]) - 1
+    stuffing = 6  # inside the PAT packet's adaptation field (it carries 166 bytes of stuffing)
+    assert s_info[0][2] is not None and s_info[0][2] > stuffing and s_ts[stuffing] == 0xFF
+    # A video packet with an adaptation field that has a flags byte: its discontinuity bit is 0x80 of that byte.
+    af_pkt = next(i for i, (pid, _, af, _) in enumerate(w_info) if pid == vid and af and af > 0)
+    assert (s_ts[3] >> 4) & 3 == 3 and s_ts[4] == 166
+    # A video packet whose adaptation field fills it (183 bytes, empty payload, as YouTube emits): 183 ^ 0x0F = 184.
+    full_af = next(i for i, (pid, _, af, _) in enumerate(w_info) if pid == vid and af == 183)
+    assert (w_ts[full_af * 188 + 3] >> 4) & 3 == 3
+    # The slice's first video PES is bounded (non-zero PES_packet_length): corrupt the length's low byte.
+    pes_len_lo = s_info[2][3] + 5
+    assert (s_ts[s_info[2][3] + 4] << 8 | s_ts[pes_len_lo]) != 0
+    # The whole segment's last video PES start: truncating there leaves a valid stream that is one frame short.
+    last_unit = max(i for i, (pid, pusi, _, _) in enumerate(w_info) if pid == vid and pusi)
+
+    def m(name, base, **mutation):
+        return {"name": name, "base": base, "mutation": mutation}
+
     reject = [
-        {"name": "empty", "base": base, "mutation": {"kind": "truncate", "length": 0}},
-        {"name": "partial packet", "base": base, "mutation": {"kind": "truncate", "length": 188 * 10 + 100}},
-        {"name": "bad sync byte", "base": base, "mutation": {"kind": "xor_byte", "offset": 188 * 5, "mask": 0x01}},
-        {"name": "lost video packet", "base": base, "mutation": {"kind": "drop_packet", "index": 3}},
-        {"name": "PAT CRC corrupted", "base": base, "mutation": {"kind": "xor_byte", "offset": pat_crc_last, "mask": 0xFF}},
-        {"name": "no PAT", "base": base, "mutation": {"kind": "drop_packet", "index": 0}},
-        {"name": "no PMT", "base": base, "mutation": {"kind": "drop_packet", "index": 1}},
-        {"name": "payload before first PES start", "base": base, "mutation": {"kind": "drop_packet", "index": 2}},
-        {"name": "transport error", "base": base, "mutation": {"kind": "xor_byte", "offset": 188 * 3 + 1, "mask": 0x80}},
-        {"name": "scrambled", "base": base, "mutation": {"kind": "xor_byte", "offset": 188 * 3 + 3, "mask": 0x80}},
+        m("empty", slice_, kind="truncate", length=0),
+        m("partial packet", slice_, kind="truncate", length=188 * 10 + 100),
+        m("bad sync byte", slice_, kind="xor_byte", offset=188 * 5, mask=0x01),
+        m("lost video packet", slice_, kind="drop_packet", index=3),
+        m("repeated video packet", slice_, kind="duplicate_packet", index=3),
+        m("PAT CRC corrupted", slice_, kind="xor_byte", offset=pat_crc_last, mask=0xFF),
+        m("no PAT", slice_, kind="drop_packet", index=0),
+        m("no PMT", slice_, kind="drop_packet", index=1),
+        m("payload before first PES start", slice_, kind="drop_packet", index=2),
+        m("transport error", slice_, kind="xor_byte", offset=188 * 3 + 1, mask=0x80),
+        m("scrambled", slice_, kind="xor_byte", offset=188 * 3 + 3, mask=0x80),
+        m("PES length disagrees with its payload", slice_, kind="xor_byte", offset=pes_len_lo, mask=0x01),
+        # Packet 0 (PAT) has adaptation + payload with a 166-byte field; making it adaptation-only leaves it short.
+        m("adaptation-only packet with a short adaptation field", slice_, kind="xor_byte", offset=3, mask=0x10),
+        m("adaptation field overruns the packet", whole, kind="xor_byte", offset=full_af * 188 + 4, mask=0x0F),
+        m("discontinuity indicator on video", whole, kind="xor_byte", offset=af_pkt * 188 + 5, mask=0x80),
+        m("lost packet inside an unbounded IDR PES", whole, kind="drop_packet", index=w_info.index(
+            next(x for x in w_info if x[0] == vid and x[1])) + 1),
     ]
-    a, b = fixtures
-    assert a["payloadSha256"] == b["payloadSha256"], "muxed and video-only fixtures must share their video payload"
-    # Damaged copies whose video payload must be unchanged: these bytes are not evidence.
-    same = [
-        {"name": "adaptation-field stuffing changed", "base": base, "mutation": {"kind": "xor_byte", "offset": stuffing, "mask": 0x0F}},
-    ]
-    return {"fixtures": fixtures, "reject": reject, "samePayload": same}
+    same = [m("adaptation-field stuffing changed", slice_, kind="xor_byte", offset=stuffing, mask=0x0F)]
+    short = [dict(m("truncated at a PES boundary", whole, kind="truncate", length=last_unit * 188), accessUnits=59)]
+
+    for v in reject:
+        try:
+            video_payload(mutate((HERE / v["base"]).read_bytes(), v["mutation"]))
+        except Reject:
+            continue
+        raise AssertionError(f"reference accepted reject vector: {v['name']}")
+    for v in same:
+        base = (HERE / v["base"]).read_bytes()
+        assert mutate(base, v["mutation"]) != base and video_payload(mutate(base, v["mutation"])) == video_payload(base)
+    for v in short:
+        payload, units = video_payload(mutate((HERE / v["base"]).read_bytes(), v["mutation"]))
+        assert units == v["accessUnits"], units
+        v["payloadSha256"] = sha256(payload).hex()
+    return {"fixtures": fixtures, "reject": reject, "samePayload": same, "fewerAccessUnits": short}
 
 
 # --- Evidence root -----------------------------------------------------------------------------------------------------

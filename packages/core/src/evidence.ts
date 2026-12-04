@@ -22,5 +22,10 @@ export function evidenceRoot(segments: readonly EvidenceSegment[]): Uint8Array {
   return sha256(...parts);
 }
 
-/** sha256 of a segment's video elementary stream. */
-export const payloadHash = (segment: Uint8Array): Uint8Array => sha256(videoPayload(segment));
+export type SegmentEvidence = { payloadHash: Uint8Array; accessUnits: number };
+
+/** sha256 of a segment's video elementary stream, and its access-unit count (to check against fps × duration). */
+export function segmentEvidence(segment: Uint8Array): SegmentEvidence {
+  const { payload, accessUnits } = videoPayload(segment);
+  return { payloadHash: sha256(payload), accessUnits };
+}
