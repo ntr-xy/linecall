@@ -11,11 +11,13 @@
 // architecture §12 as amended in TRACKER-DECISIONS.md): a track born from an unmatched detection that overlaps a live
 // or recently lost (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or containment ≥ contain joins that track's
 // vehicle only when its own position cannot separate it from the vehicle: its anchor is inside the band (`band`), or
-// on the opposite side of the line from the vehicle's known side (`opposite_side`). A vehicle has one side and one
-// counted flag, so a re-boxed vehicle next to the line counts once, in its direction. Known costs: same-side whole/part
-// doubles remain; an opposite-side join counts at the birth frame (no interpolation); a distinct oncoming vehicle born
-// across the line overlapping another merges with it; a parent of unknown side takes no birth outside the band.
-// Every join is reported with its reason (diagnostics) so its effect can be audited per run.
+// on the opposite side of the line from that track's known side (`opposite_side`). Each track keeps its own side
+// (a joining track starts with its parent's); the vehicle shares only its counted flag, so a re-boxed vehicle next to
+// the line counts once, and only when one of its tracks itself leaves its previous side inside the segment. Known
+// costs: same-side whole/part doubles remain; an opposite-side join counts at the birth frame (no interpolation); a
+// distinct oncoming vehicle born across the line overlapping another merges with it; a parent of unknown side takes
+// no birth outside the band. Every join is reported with its reason, and every count with how the counting track's
+// previous side was known (diagnostics), so their effect can be audited per run.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
 // pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
@@ -30,14 +32,18 @@ export type Side = -1 | 0 | 1;
 /** An exact frame position num / den (den > 0). */
 type FramePos = { num: bigint; den: bigint };
 
-/** One vehicle, followed by one or more tracks (several only under greedy_iou_v2). */
-type Vehicle = { side: Side; counted: boolean };
+/** One vehicle, followed by one or more tracks (several only under greedy_iou_v2): it counts once. */
+type Vehicle = { counted: boolean };
 
 type Track = {
   id: number;
   box: Box;
   lastStep: number;
   vehicle: Vehicle;
+  /** The track's known side: its last observation outside the band, or, before it has one, its parent's at birth. */
+  side: Side;
+  /** Its own last observation outside the band (0: none yet). For the count census only. */
+  ownSide: Side;
   /** Last observation's signed cross product and frame, to time the next zero crossing. */
   prev: { cross: bigint; frame: number } | null;
   /** Where the anchor last crossed the line itself. */
@@ -46,15 +52,18 @@ type Track = {
 
 type Event = { tMs: number; track: number; dir: 1 | -1; cls: number };
 
-/** Why a birth joined a vehicle: its anchor was inside the band, or across the line from the vehicle's side. */
+/** Counts by how the counting track's previous side was known (LineCrossing.countCensus). */
+export type CountCensus = { crossed: number; inherited: number; unchanged: number };
+
+/** Why a birth joined a vehicle: its anchor was inside the band, or across the line from the overlapped track's side. */
 export type JoinReason = "band" | "opposite_side";
 
 /** A join greedy_iou_v2 would make, as an experimental join policy sees it. */
 export type JoinCandidate = {
   /** Side of the line the new detection's own anchor is on (0: inside the band). */
   birthSide: Side;
-  /** The vehicle it would join: its current known side and whether it has counted. */
-  vehicleSide: Side;
+  /** The track it overlaps: that track's known side, and whether its vehicle has counted. */
+  parentSide: Side;
   vehicleCounted: boolean;
   /** The anchor's signed distance from the line, 1e-4 of frame height (positive: below a left-to-right line). */
   distance: number;
@@ -72,6 +81,8 @@ export class LineCrossing implements Metric {
   private readonly events: Event[] = [];
   /** greedy_iou_v2 joins: the sample's frame, the tracks, the reason, the joining anchor's cross product. */
   private readonly joins: { frame: number; track: number; parent: number; reason: JoinReason; cross: bigint }[] = [];
+  /** Every count, by how the counting track's previous side was known (see countCensus). */
+  private readonly counts: CountCensus = { crossed: 0, inherited: 0, unchanged: 0 };
   // Line endpoints, doubled (so a box's bottom-centre is an integer) and scaled to square units:
   // x * frame width, y * frame height.
   private readonly px: bigint;
@@ -130,13 +141,17 @@ export class LineCrossing implements Metric {
       let reason: JoinReason | null = null;
       if (parent) {
         const { cross, side } = this.anchorOf(d.box);
-        const v = parent.vehicle;
-        reason = side === 0 ? "band" : v.side !== 0 && side === -v.side ? "opposite_side" : null;
+        reason = side === 0 ? "band" : parent.side !== 0 && side === -parent.side ? "opposite_side" : null;
         const policy = this.experiment.joinPolicy;
         if (
           reason &&
           policy &&
-          !policy({ birthSide: side, vehicleSide: v.side, vehicleCounted: v.counted, distance: this.distance(cross) })
+          !policy({
+            birthSide: side,
+            parentSide: parent.side,
+            vehicleCounted: parent.vehicle.counted,
+            distance: this.distance(cross),
+          })
         )
           reason = null;
         if (!reason) parent = null;
@@ -145,7 +160,9 @@ export class LineCrossing implements Metric {
         id: this.nextId++,
         box: d.box,
         lastStep: step,
-        vehicle: parent?.vehicle ?? { side: 0, counted: false },
+        vehicle: parent?.vehicle ?? { counted: false },
+        side: parent?.side ?? 0,
+        ownSide: 0,
         prev: null,
         zero: null,
       };
@@ -180,8 +197,26 @@ export class LineCrossing implements Metric {
     return best?.track ?? null;
   }
 
-  /** The join census: one line per join (time from window start, distance of the anchor from the line). */
+  /** The join census and the count census. */
   diagnostics(): string[] {
+    const c = this.counts;
+    return [
+      ...this.joinCensus(),
+      `counts ${c.crossed + c.inherited + c.unchanged}: crossed ${c.crossed}, inherited ${c.inherited}, unchanged ${c.unchanged}`,
+    ];
+  }
+
+  /**
+   * Every count (in the window or not), by how the counting track's previous side was known: `crossed`, its own
+   * earlier observation; `inherited`, its parent's side at a join (it had not yet been seen outside the band); and
+   * `unchanged`, a track whose own last side is the side it counts on: a count without a crossing, which must be 0.
+   */
+  countCensus(): CountCensus {
+    return { ...this.counts };
+  }
+
+  /** One line per join (time from window start, distance of the anchor from the line). */
+  joinCensus(): string[] {
     return this.joins.map(
       (j) =>
         `join ${j.reason} t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${this.distance(j.cross)}`,
@@ -224,13 +259,14 @@ export class LineCrossing implements Metric {
     }
     t.prev = { cross, frame };
     if (side === 0) return cross; // inside the band: keep the last known side
-    const v = t.vehicle;
-    if (v.side !== 0 && side !== v.side && !v.counted && this.withinSegment(ax, ay)) {
-      v.counted = true;
+    if (t.side !== 0 && side !== t.side && !t.vehicle.counted && this.withinSegment(ax, ay)) {
+      t.vehicle.counted = true;
+      this.counts[t.ownSide === 0 ? "inherited" : t.ownSide === side ? "unchanged" : "crossed"]++;
       const tMs = this.timeMs(t.zero ?? { num: BigInt(frame), den: 1n });
       if (tMs >= 0 && tMs < this.clock.lengthMs) this.events.push({ tMs, track: t.id, dir: side, cls: d.cls });
     }
-    v.side = side;
+    t.side = side;
+    t.ownSide = side;
     return cross;
   }
 

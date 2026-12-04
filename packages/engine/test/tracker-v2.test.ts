@@ -1,6 +1,6 @@
 // greedy_iou_v2: side-ambiguity joins (architecture §12 as amended in TRACKER-DECISIONS.md). A track born overlapping
 // a live or recently lost track joins its vehicle only when its own position cannot separate it: its anchor is inside
-// the band, or on the opposite side of the line from the vehicle's known side. In exact frame units: line y = 7600
+// the band, or on the opposite side of the line from that track's known side. In exact frame units: line y = 7600
 // from x 2500 to 8000, band ±60 (7540..7660), iouMin 0.2, maxAge 4, contain 0.8. test/replay.test.ts replays the real
 // w1 cases from the detection dumps.
 
@@ -31,7 +31,7 @@ const run = (metric: Metric, steps: Detection[][]) =>
   metricOf(metric, steps)
     .finish()
     .metric.events.map(({ track, dir }) => ({ track, dir }));
-const joins = (steps: Detection[][]) => metricOf(v2, steps).diagnostics();
+const joins = (steps: Detection[][]) => metricOf(v2, steps).joinCensus();
 
 describe("clause 1: a birth inside the band joins", () => {
   // The w1 flatbed (1.68 s): a downward truck (track 1, above the line). At step 2 a fragment box takes over track 1
@@ -53,7 +53,7 @@ describe("clause 1: a birth inside the band joins", () => {
   });
 });
 
-describe("clause 2: a birth on the opposite side of the line from the vehicle's side joins", () => {
+describe("clause 2: a birth on the opposite side of the line from the overlapped track's side joins", () => {
   // The w1 box truck (40.61 s): track 1 crosses downward and counts at step 2 (side +1). The detector then boxes the
   // cab separately (it keeps track 1) and the whole truck, whose bottom is above the band (side −1, opposite), starts
   // a track that creeps over the line.
@@ -131,6 +131,35 @@ describe("clause 4: a vehicle of unknown side takes no birth outside the band", 
   });
 });
 
+describe("a track's side is its own; the vehicle shares only its counted flag", () => {
+  // Review probe A (a0c24e4 counted it up). Track 1 sits just above the band inside the segment, creeping down. A wide
+  // box overlapping it is born below the band with its anchor beyond the segment's end (x 8200 > 8000): it joins
+  // (opposite side), but its side is its own, so the parent, which never leaves its side, does not count.
+  const parent = (y2: number) => det(7700, y2 - 600, 8100, y2);
+  const wide = det(7700, 6900, 8700, 7750);
+  const steps = [[parent(7400)], [parent(7420)], [parent(7440), wide], [parent(7450), wide], [parent(7460), wide]];
+  test("a child seen across the line outside the segment does not make its parent count", () => {
+    expect(joins(steps)).toEqual([expect.stringMatching(/^join opposite_side t=200ms track 2 -> 1 /)]);
+    expect(run(v2, steps)).toEqual([]);
+    expect(run(v1, steps)).toEqual([]);
+    expect(metricOf(v2, steps).countCensus()).toEqual({ crossed: 0, inherited: 0, unchanged: 0 });
+  });
+  test("the count census: own crossings, and crossings from a side inherited at a join", () => {
+    // Clause 1's flatbed: the band birth (track 2) starts with the truck's side and counts on its first exit.
+    const flatbed = [
+      [det(5000, 7100, 5400, 7450)],
+      [det(5000, 7150, 5400, 7500)],
+      [det(5000, 7200, 5400, 7520), det(5000, 7000, 5400, 7600)],
+      [det(5000, 7250, 5400, 7570), det(5000, 7170, 5400, 7770)],
+    ];
+    expect(metricOf(v2, flatbed).countCensus()).toEqual({ crossed: 0, inherited: 1, unchanged: 0 });
+    const car = (y2: number) => det(5000, y2 - 400, 5400, y2, 2);
+    const m = metricOf(v2, [[car(7400)], [car(7500)], [car(7700)]]);
+    expect(m.countCensus()).toEqual({ crossed: 1, inherited: 0, unchanged: 0 });
+    expect(m.diagnostics()).toEqual(["counts 1: crossed 1, inherited 0, unchanged 0"]);
+  });
+});
+
 describe("parents and thresholds", () => {
   // Track 1 crosses downward and counts at step 1 (side +1). A small box then appears inside its last box (IoU below
   // iouMin, so it starts a track rather than matching), inside the band, and then moves above the line.
@@ -161,7 +190,7 @@ describe("parents and thresholds", () => {
     expect(joins(steps(5421)).length).toBe(0);
     expect(joins(steps(5420)).length).toBe(1);
     // v1 never joins.
-    expect(metricOf(v1, steps(5420)).diagnostics()).toEqual([]);
+    expect(metricOf(v1, steps(5420)).joinCensus()).toEqual([]);
   });
 });
 

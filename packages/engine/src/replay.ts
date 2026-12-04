@@ -8,7 +8,7 @@
 
 import type { Spec } from "@parallax/core";
 import { z } from "zod";
-import { LineCrossing, type TrackerExperiment } from "./line-crossing";
+import { LineCrossing, type CountCensus, type TrackerExperiment } from "./line-crossing";
 import type { MetricResult } from "./pipeline";
 import { suppress } from "./yolox";
 
@@ -69,7 +69,7 @@ export function replay(
   spec: Spec,
   config: ReplayConfig = configOf(spec),
   experiment: TrackerExperiment = {},
-): MetricResult & { joins: string[] } {
+): MetricResult & { joins: string[]; counts: CountCensus } {
   const { header } = dump;
   if (spec.metric.kind !== "line_crossing") throw new Error("replay scores line_crossing specs");
   const lc = new LineCrossing(
@@ -82,7 +82,7 @@ export function replay(
     const cands = r.c.map(([x1, y1, x2, y2, cls, score]) => ({ score, det: { box: [x1, y1, x2, y2] as const, cls } }));
     lc.observe({ step, frame: r.f, detections: suppress(cands, config.nms, config.contain) });
   });
-  return { ...lc.finish(), joins: lc.diagnostics() };
+  return { ...lc.finish(), joins: lc.joinCensus(), counts: lc.countCensus() };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
