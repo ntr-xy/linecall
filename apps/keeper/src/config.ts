@@ -40,7 +40,7 @@ export const KeeperConfigSchema = z.strictObject({
   markets: z
     .strictObject({
       /** Collateral the keeper deposits as liquidity into each market it opens (whole mUSDC). */
-      seedUsdc: usdc.prefault("50"),
+      seedUsdc: usdc.refine((v) => v > 0n, "pm-AMM refuses an empty deposit").prefault("50"),
       /**
        * Markets open on the first window of each period of this many seconds (UTC-aligned), not on every window:
        * each market locks ~0.0278 SOL that pm-AMM never returns (its market, mints and vault, two Metaplex metadata
