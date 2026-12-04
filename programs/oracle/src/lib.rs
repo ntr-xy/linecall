@@ -18,7 +18,7 @@ pub mod pool;
 pub mod state;
 
 pub use instructions::*;
-use state::{ConfigParams, Tolerance};
+use state::{ConfigParams, SourceLocatorParts, Tolerance};
 
 declare_id!("FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH");
 
@@ -71,7 +71,9 @@ pub mod oracle {
         instructions::admin::handle_set_feed_rewarded(ctx, rewarded)
     }
 
-    /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names.
+    /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names. `source`: a valid locator
+    /// (`parallax_core::source`). `source_operator`: who may change the source (the creator may name itself).
+    #[allow(clippy::too_many_arguments)] // one per instruction argument
     pub fn register_feed(
         ctx: Context<RegisterFeed>,
         name: String,
@@ -80,8 +82,20 @@ pub mod oracle {
         spec_uri: String,
         cadence_secs: u32,
         offset_secs: u32,
+        source: SourceLocatorParts,
+        source_operator: Pubkey,
     ) -> Result<()> {
-        instructions::feed::handle_register_feed(ctx, name, tag, spec_hash, spec_uri, cadence_secs, offset_secs)
+        instructions::feed::handle_register_feed(
+            ctx,
+            name,
+            tag,
+            spec_hash,
+            spec_uri,
+            cadence_secs,
+            offset_secs,
+            source,
+            source_operator,
+        )
     }
 
     /// The feed's custodian (`Feed::custodian`): no new rounds; the bond goes back to the creator.

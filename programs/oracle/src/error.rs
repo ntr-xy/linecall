@@ -121,6 +121,10 @@ pub enum OracleError {
     NotCustodian,
     #[msg("only footage-derived statuses (ok, view_mismatch) may be revealed")]
     StatusNotCommittable,
+    #[msg("not a valid source locator (parallax_core::source)")]
+    InvalidSource,
+    #[msg("the source operator must not be the default public key")]
+    InvalidSourceOperator,
 }
 
 impl From<crate::pool::Overflow> for Error {

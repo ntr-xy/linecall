@@ -48,7 +48,7 @@ pub struct OpenRound<'info> {
 
 /// Creates the round for one window on the feed's cadence: not before the feed was registered, at most
 /// `max_open_lead_secs` ahead, and while the window is creatable (less than `OPEN_HORIZON_SECS` after it started).
-/// Snapshots the spec hash, quorum, tolerance, penalty, retention and phase deadlines. See `Round` for what a missing
+/// Snapshots the spec hash, source, quorum, tolerance, penalty, retention and phase deadlines. See `Round` for what a missing
 /// round means at each point in time.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
@@ -88,6 +88,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         settled_at: if not_opened { now } else { 0 },
         reward_per_agreeing: 0,
         result: OutcomeRecord::from(outcome),
+        source: feed.source,
     });
     // A missed window of an active feed is a failed window for anything following the feed (markets roll over it),
     // so it counts in the hour's failure rate. A retired feed's windows are not the feed failing.
@@ -105,6 +106,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         commit_start,
         commit_end,
         reveal_end,
+        source: feed.source,
     });
     if not_opened {
         emit!(RoundFinalized {

@@ -6,4 +6,5 @@ mod cadence;
 mod common;
 mod failures;
 mod lifecycle;
+mod source;
 mod vectors;

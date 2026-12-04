@@ -9,13 +9,15 @@ use std::sync::Once;
 use anchor_lang::prelude::{AccountDeserialize, Clock, Pubkey};
 use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
 use anchor_lang::solana_program::program_pack::Pack;
-use anchor_lang::{AccountSerialize, InstructionData, Space, ToAccountMetas};
+use anchor_lang::{AccountSerialize, AnchorDeserialize, Discriminator, InstructionData, Space, ToAccountMetas};
 use anchor_spl::token::spl_token;
+use base64::Engine;
 use litesvm::types::{FailedTransactionMetadata, TransactionMetadata};
 use litesvm::LiteSVM;
 use oracle::error::OracleError;
 use oracle::state::*;
 use parallax_core::commitment::{commitment, Reveal};
+use parallax_core::source::SourceLocator;
 use parallax_core::status::ReadingStatus;
 use solana_account::Account;
 use solana_keypair::Keypair;
@@ -78,6 +80,26 @@ pub fn tokyo_spec_hash() -> [u8; 32] {
     let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let case = doc["valid"].as_array().unwrap().iter().find(|c| c["name"] == "tokyo-yasukuni v1").unwrap();
     hex32(case["hash"].as_str().unwrap())
+}
+
+/// A source locator from its text form (`parallax_core::source`).
+pub fn source(text: &str) -> SourceLocatorParts {
+    SourceLocator::parse(text).unwrap().into()
+}
+
+/// The Tokyo stream every test feed is registered on.
+pub fn tokyo_source() -> SourceLocatorParts {
+    source("youtube:ErHJBXTmm2Q")
+}
+
+/// The events `E` the transaction emitted, in order.
+pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> Vec<E> {
+    meta.logs
+        .iter()
+        .filter_map(|l| l.strip_prefix("Program data: "))
+        .map(|b64| base64::engine::general_purpose::STANDARD.decode(b64).unwrap())
+        .filter_map(|data| data.strip_prefix(E::DISCRIMINATOR).map(|mut body| E::deserialize(&mut body).unwrap()))
+        .collect()
 }
 
 pub fn hex32(s: &str) -> [u8; 32] {
@@ -394,6 +416,7 @@ impl Env {
 
     // -- feeds ---------------------------------------------------------------------------------------------------------
 
+    /// Registers a feed on [`tokyo_source`] with its creator as source operator.
     pub fn try_register_feed(
         &mut self,
         creator: &Keypair,
@@ -402,6 +425,22 @@ impl Env {
         spec_hash: [u8; 32],
         cadence_secs: u32,
         offset_secs: u32,
+    ) -> TxResult {
+        let operator = creator.pubkey();
+        self.try_register_feed_with(creator, name, tag, spec_hash, cadence_secs, offset_secs, tokyo_source(), operator)
+    }
+
+    #[allow(clippy::too_many_arguments)] // one per instruction argument
+    pub fn try_register_feed_with(
+        &mut self,
+        creator: &Keypair,
+        name: &str,
+        tag: &str,
+        spec_hash: [u8; 32],
+        cadence_secs: u32,
+        offset_secs: u32,
+        source: SourceLocatorParts,
+        source_operator: Pubkey,
     ) -> TxResult {
         let creator_token = self.token_account(&creator.pubkey(), 10_000);
         let accounts = oracle::accounts::RegisterFeed {
@@ -420,6 +459,8 @@ impl Env {
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
             cadence_secs,
             offset_secs,
+            source,
+            source_operator,
         };
         self.send(&[ix(accounts, data)], creator, &[])
     }

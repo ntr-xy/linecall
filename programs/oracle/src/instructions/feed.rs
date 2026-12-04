@@ -7,7 +7,12 @@ use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{FeedRegistered, FeedRetired, FeedSpecUpdated};
-use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats};
+use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats, SourceLocatorParts};
+
+fn validate_source_operator(operator: &Pubkey) -> Result<()> {
+    require!(*operator != Pubkey::default(), OracleError::InvalidSourceOperator);
+    Ok(())
+}
 
 fn validate_spec_uri(uri: &str) -> Result<()> {
     require!(!uri.is_empty() && uri.len() <= MAX_SPEC_URI, OracleError::InvalidSpecUri);
@@ -40,12 +45,16 @@ pub fn handle_register_feed(
     spec_uri: String,
     cadence_secs: u32,
     offset_secs: u32,
+    source: SourceLocatorParts,
+    source_operator: Pubkey,
 ) -> Result<()> {
     // The seed itself bounds the name at 32 bytes; an empty name is refused here.
     require!(!name.is_empty() && name.len() <= MAX_FEED_NAME, OracleError::InvalidFeedName);
     require!(is_valid_tag(&tag), OracleError::InvalidFeedTag);
     validate_spec_uri(&spec_uri)?;
     require!(cadence_secs > 0 && offset_secs < cadence_secs, OracleError::InvalidCadence);
+    let source = source.checked()?;
+    validate_source_operator(&source_operator)?;
 
     let params = ctx.accounts.config.params;
     if params.feed_bond > 0 {
@@ -79,6 +88,8 @@ pub fn handle_register_feed(
         tag: tag_bytes,
         tag_len: tag.len() as u8,
         bump: ctx.bumps.feed,
+        source,
+        source_operator,
         name: name.clone(),
         spec_uri: spec_uri.clone(),
     });
@@ -92,6 +103,8 @@ pub fn handle_register_feed(
         cadence_secs,
         offset_secs,
         bond: params.feed_bond,
+        source,
+        source_operator,
     });
     Ok(())
 }

@@ -1,12 +1,15 @@
 //! Account layouts. Other programs (the pm-AMM adapter, buckets) deserialize `Round` and read `Feed` directly through
-//! this crate (`features = ["no-entrypoint"]`), so the layouts are **append-only at the end**: new fields go after
-//! the last field of an account and existing fields never move or change type. The rule binds from the deployment at
-//! `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH` (4 Dec 2026) on; earlier layouts were never upgraded in place.
+//! this crate (`features = ["no-entrypoint"]`), so within a deployment the layouts are **append-only at the end**: new
+//! fields go after the last field of an account and existing fields never move or change type. A layout that breaks
+//! the rule ships as a fresh deployment at new program ids, never as an in-place upgrade. The source locator
+//! (`Feed::source` and `Feed::source_operator` among the fixed fields, `Round::source` appended) is such a layout:
+//! it replaces the deployment at `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH`.
 //!
 //! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
 //! a test. Other accounts put their fixed-size fields first and strings last.
 
 use anchor_lang::prelude::*;
+use parallax_core::source::{SourceLocator, SOURCE_ID_CAPACITY};
 use parallax_core::status::ReadingStatus;
 
 use crate::constants::*;
@@ -46,6 +49,35 @@ pub struct PhaseDurations {
     pub commit_secs: u32,
     /// Length of the reveal phase.
     pub reveal_secs: u32,
+}
+
+/// Which stream a feed watches (`parallax_core::source`): its binary form's fields, `platform || id_len || id`
+/// (34 bytes, the id's bytes then zeros). The spec names the camera by its view, so the locator lives on the Feed,
+/// where its source operator can follow a stream that rotates ids, and each Round snapshots it at open.
+///
+/// Instruction data is only bytes: an instruction takes one through [`SourceLocatorParts::checked`], which accepts
+/// exactly what `SourceLocator::from_parts` accepts. Only checked values are stored.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceLocatorParts {
+    /// `parallax_core::source::Platform` code.
+    pub platform: u8,
+    pub id_len: u8,
+    pub id: [u8; SOURCE_ID_CAPACITY],
+}
+
+impl SourceLocatorParts {
+    /// The same parts, if they are a valid locator (`InvalidSource` otherwise).
+    pub fn checked(&self) -> Result<Self> {
+        SourceLocator::from_parts(self.platform, self.id_len, self.id)
+            .map(Self::from)
+            .map_err(|_| error!(OracleError::InvalidSource))
+    }
+}
+
+impl From<SourceLocator> for SourceLocatorParts {
+    fn from(locator: SourceLocator) -> Self {
+        Self { platform: locator.platform().code(), id_len: locator.id_len(), id: *locator.id_field() }
+    }
 }
 
 /// Protocol parameters, set by the config authority. Rounds and feeds snapshot what they use, so a change applies
@@ -169,6 +201,10 @@ pub struct Feed {
     pub tag: [u8; MAX_FEED_TAG],
     pub tag_len: u8,
     pub bump: u8,
+    /// The stream verifiers read. Rounds snapshot it at open.
+    pub source: SourceLocatorParts,
+    /// The only key that may change the source, so an unattended source watcher never holds the custodian's key.
+    pub source_operator: Pubkey,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,
     #[max_len(MAX_SPEC_URI)]
@@ -475,6 +511,8 @@ pub struct Round {
     pub reward_per_agreeing: u64,
     /// The outcome; read it with [`Round::outcome`].
     pub result: OutcomeRecord,
+    /// The feed's source at open. Verifiers read this stream, taking it from the Round when they read.
+    pub source: SourceLocatorParts,
 }
 
 impl Round {
@@ -632,6 +670,7 @@ mod tests {
                 settled_at: 0,
                 reward_per_agreeing: 0,
                 result: OutcomeRecord::default(),
+                source: SourceLocatorParts { platform: 0, id_len: 0, id: [0; SOURCE_ID_CAPACITY] },
             }
         }
     }
@@ -661,15 +700,16 @@ mod tests {
             settled_at: 0x1313_1313_1313_1313,
             reward_per_agreeing: 0x1414_1414_1414_1414,
             result: OutcomeRecord { tag: 0x15, value: 0x1616_1616_1616_1616, evidence_root: [0x17; 32], reason: 0x18 },
+            source: SourceLocatorParts { platform: 0x19, id_len: 0x1a, id: [0x1b; SOURCE_ID_CAPACITY] },
         };
         let mut bytes = Vec::new();
         round.try_serialize(&mut bytes).unwrap();
         assert_eq!(bytes.len(), 8 + Round::INIT_SPACE);
-        assert_eq!(bytes.len(), 232);
+        assert_eq!(bytes.len(), 266);
         assert_eq!(bytes[..8], *Round::DISCRIMINATOR);
         // (offset, length, fill byte) for each field, in order; together they cover every byte after the
         // discriminator.
-        let fields: [(usize, usize, u8); 24] = [
+        let fields: [(usize, usize, u8); 27] = [
             (8, 32, 0x01),   // feed
             (40, 8, 0x02),   // window_start
             (48, 8, 0x03),   // next_window_start
@@ -694,6 +734,9 @@ mod tests {
             (191, 8, 0x16),  // result.value
             (199, 32, 0x17), // result.evidence_root
             (231, 1, 0x18),  // result.reason
+            (232, 1, 0x19),  // source.platform
+            (233, 1, 0x1a),  // source.id_len
+            (234, 32, 0x1b), // source.id
         ];
         let mut next = 8;
         for (offset, len, fill) in fields {
@@ -702,6 +745,44 @@ mod tests {
             next = offset + len;
         }
         assert_eq!(next, bytes.len());
+    }
+
+    /// Feed keeps its fixed-size fields first and its strings last, so the source locator and its operator sit at
+    /// fixed offsets; the account's size is pinned.
+    #[test]
+    fn feed_layout_puts_the_source_before_the_strings() {
+        assert_eq!(8 + Feed::INIT_SPACE, 1217);
+        let feed = Feed {
+            creator: Pubkey::default(),
+            registered_at: 0,
+            bond: 0,
+            status: FeedStatus::Active,
+            rewarded: false,
+            spec_hash: [0; 32],
+            spec_version: 0,
+            cadence_secs: 0,
+            offset_secs: 0,
+            quorum: 0,
+            tolerance: Tolerance { abs: 0, bps: 0 },
+            rounds_opened: 0,
+            clean_rounds: 0,
+            failures: 0,
+            histogram: [HourStats::default(); HOURS_PER_DAY],
+            tag: [0; MAX_FEED_TAG],
+            tag_len: 0,
+            bump: 0x30,
+            source: SourceLocatorParts { platform: 0x31, id_len: 0x32, id: [0x33; SOURCE_ID_CAPACITY] },
+            source_operator: Pubkey::new_from_array([0x34; 32]),
+            name: "n".into(),
+            spec_uri: "u".into(),
+        };
+        let mut bytes = Vec::new();
+        feed.try_serialize(&mut bytes).unwrap();
+        assert!(bytes[..910].iter().skip(8).all(|&b| b == 0), "fixed fields before bump");
+        assert_eq!(bytes[910..913], [0x30, 0x31, 0x32]); // bump, source.platform, source.id_len
+        assert!(bytes[913..945].iter().all(|&b| b == 0x33)); // source.id
+        assert!(bytes[945..977].iter().all(|&b| b == 0x34)); // source_operator
+        assert_eq!(bytes[977..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
     }
 
     #[test]
@@ -768,6 +849,7 @@ mod tests {
             settled_at,
             reward_per_agreeing: 0,
             result: OutcomeRecord::default(),
+            source: SourceLocatorParts { platform: 0, id_len: 0, id: [0; SOURCE_ID_CAPACITY] },
         };
         let keep = MIN_ROUND_RETENTION_SECS as i64;
         assert_eq!(round(0, 1_000_300).retained_until(), Some(1_000_300 + keep));

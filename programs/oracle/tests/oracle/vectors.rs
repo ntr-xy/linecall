@@ -55,6 +55,7 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
             settled_at: 0,
             reward_per_agreeing: 0,
             result: OutcomeRecord::from(Outcome::Pending),
+            source: tokyo_source(),
         },
     );
     let operator = env.funded();

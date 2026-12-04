@@ -27,6 +27,7 @@ use oracle::state::{
     config_address, feed_address, pool_address, reward_vault_address, round_address, stake_vault_address,
     treasury_address, ConfigParams, Feed, Outcome, OutcomeRecord, PhaseDurations, Round, Tolerance,
 };
+use parallax_core::source::SourceLocator;
 use pmamm::{AUTHORITY_SEED, COLLATERAL_MINT, MARKET_SEED};
 use sha2::{Digest, Sha256};
 use solana_account::Account;
@@ -312,6 +313,8 @@ impl Env {
             spec_uri: "https://parallax.example/v1/specs/0707".into(),
             cadence_secs: cadence,
             offset_secs: offset,
+            source: SourceLocator::parse("youtube:ErHJBXTmm2Q").unwrap().into(),
+            source_operator: keeper.pubkey(),
         };
         self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
         feed_address(name)

@@ -2,7 +2,7 @@
 
 use anchor_lang::prelude::*;
 
-use crate::state::{ConfigParams, Outcome, Tolerance, VerifierStatus};
+use crate::state::{ConfigParams, Outcome, SourceLocatorParts, Tolerance, VerifierStatus};
 
 #[event]
 pub struct ConfigUpdated {
@@ -20,6 +20,8 @@ pub struct FeedRegistered {
     pub cadence_secs: u32,
     pub offset_secs: u32,
     pub bond: u64,
+    pub source: SourceLocatorParts,
+    pub source_operator: Pubkey,
 }
 
 #[event]
@@ -47,6 +49,8 @@ pub struct RoundOpened {
     pub commit_start: i64,
     pub commit_end: i64,
     pub reveal_end: i64,
+    /// The round's source snapshot (the feed's source at open).
+    pub source: SourceLocatorParts,
 }
 
 #[event]
