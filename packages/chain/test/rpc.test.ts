@@ -99,7 +99,7 @@ describe("reads", () => {
     const a = fake((method, params) => {
       expect(method).toBe("getAccountInfo");
       expect(params[0]).toBe(SYSVAR_CLOCK_PUBKEY.toBase58());
-      return { ...ctx, value: account(clock) };
+      return { ...ctx, value: { ...account(clock), owner: "Sysvar1111111111111111111111111111111111111" } };
     });
     let local = 1_000_000;
     const chain = new RpcChain({ endpoints: [a.url], ...options, clock: () => local, clockRefreshMs: 20_000 });
@@ -112,6 +112,12 @@ describe("reads", () => {
     local += 7_002;
     expect(await chain.now()).toBe(1_796_461_300);
     expect(a.calls.length).toBe(2);
+  });
+
+  test("now() refuses an account that is not the Clock sysvar", async () => {
+    const clock = Buffer.alloc(40);
+    const a = fake(() => ({ ...ctx, value: account(clock) }));
+    expect(new RpcChain({ endpoints: [a.url], ...options }).now()).rejects.toThrow(/not the Clock sysvar/);
   });
 
   test("checkCluster refuses an endpoint of another cluster", async () => {
@@ -243,7 +249,8 @@ describe("send", () => {
     const clock = Buffer.alloc(40);
     clock.writeBigInt64LE(1_000n, 32);
     const a = fake((method) => {
-      if (method === "getAccountInfo") return { ...ctx, value: account(clock) };
+      if (method === "getAccountInfo")
+        return { ...ctx, value: { ...account(clock), owner: "Sysvar1111111111111111111111111111111111111" } };
       if (method === "getLatestBlockhash") return blockhash;
       if (method === "simulateTransaction") return simulated;
       if (method === "sendTransaction") return "sig";
@@ -268,25 +275,96 @@ describe("send", () => {
 
 describe("error names", () => {
   test("Anchor framework errors of our programs are named as in LangErrorCode", () => {
-    const err = transactionError(
-      { InstructionError: [0, { Custom: 3012 }] },
-      [],
-      [`Program ${ORACLE_PROGRAM_ID.toBase58()} failed: custom program error: 0xbc4`],
-    );
+    const err = transactionError({ InstructionError: [0, { Custom: 3012 }] }, [
+      `Program ${ORACLE_PROGRAM_ID.toBase58()} failed: custom program error: 0xbc4`,
+    ]);
     expect(isProgramError(err, "AccountNotInitialized")).toBe(true);
   });
 
   test("a CPI'd program's error is attributed to the innermost failing program, unnamed if not ours", () => {
     const token = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-    const err = transactionError(
-      { InstructionError: [0, { Custom: 1 }] },
-      [],
-      [
-        `Program ${token} failed: custom program error: 0x1`,
-        `Program ${ORACLE_PROGRAM_ID.toBase58()} failed: custom program error: 0x1`,
-      ],
-    ) as ProgramError;
-    expect(err.programId.toBase58()).toBe(token);
+    const err = transactionError({ InstructionError: [0, { Custom: 1 }] }, [
+      `Program ${token} failed: custom program error: 0x1`,
+      `Program ${ORACLE_PROGRAM_ID.toBase58()} failed: custom program error: 0x1`,
+    ]) as ProgramError;
+    expect(err.programId?.toBase58()).toBe(token);
     expect(err.errorName).toBeUndefined();
+  });
+
+  test("a failure without logs is attributed to no program and named nothing", () => {
+    const err = transactionError({ InstructionError: [0, { Custom: 0 }] }, []) as ProgramError;
+    expect(err).toBeInstanceOf(ProgramError);
+    expect(err.programId).toBeNull();
+    expect(err.errorName).toBeUndefined();
+  });
+});
+
+describe("deadlines inside a send", () => {
+  const payer = Keypair.generate();
+  const ix = SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: PublicKey.default, lamports: 1 });
+  const clockAt = (secs: bigint) => {
+    const data = Buffer.alloc(40);
+    data.writeBigInt64LE(secs, 32);
+    return { ...ctx, value: { ...account(data), owner: "Sysvar1111111111111111111111111111111111111" } };
+  };
+  const blockhash = { ...ctx, value: { blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 50 } };
+
+  test("a deadline that passes during simulation stops the send before anything is broadcast", async () => {
+    let local = 1_000_000;
+    const a = fake((method) => {
+      if (method === "getAccountInfo") return clockAt(5_000n);
+      if (method === "getLatestBlockhash") return blockhash;
+      if (method === "simulateTransaction") {
+        local += 10_000; // the simulation outlasts the deadline
+        return { ...ctx, value: { err: null, logs: [], accounts: null, unitsConsumed: 1, returnData: null } };
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    const chain = new RpcChain({ endpoints: [a.url], ...options, clock: () => local });
+    const err = await chain.send([ix], [payer], { deadline: 5_005 }).catch((e) => e);
+    expect(err).toBeInstanceOf(DeadlineReached);
+    expect(err.signature).toBeNull();
+    expect(a.calls).not.toContain("sendTransaction");
+  });
+
+  test("an RPC call stops retrying at the deadline, and the send reports the deadline", async () => {
+    let local = 1_000_000;
+    let blockhashCalls = 0;
+    const a = fake((method) => {
+      if (method === "getAccountInfo") return clockAt(5_000n);
+      if (method === "getLatestBlockhash") {
+        blockhashCalls++;
+        local += 10_000; // each failed attempt takes past the deadline
+        throw new Error("down");
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    const chain = new RpcChain({ endpoints: [a.url], ...options, clock: () => local });
+    const err = await chain.send([ix], [payer], { deadline: 5_005 }).catch((e) => e);
+    expect(err).toBeInstanceOf(DeadlineReached);
+    expect(blockhashCalls).toBe(1);
+  });
+
+  test("signatureLanded searches the history and accepts only a confirmed success", async () => {
+    const statuses: Record<string, unknown> = {
+      ok: { slot: 1, confirmations: null, err: null, confirmationStatus: "finalized" },
+      failed: {
+        slot: 1,
+        confirmations: null,
+        err: { InstructionError: [0, { Custom: 1 }] },
+        confirmationStatus: "finalized",
+      },
+      processed: { slot: 1, confirmations: 0, err: null, confirmationStatus: "processed" },
+    };
+    const a = fake((method, params) => {
+      expect(method).toBe("getSignatureStatuses");
+      expect((params[1] as { searchTransactionHistory: boolean }).searchTransactionHistory).toBe(true);
+      return { ...ctx, value: [statuses[(params[0] as string[])[0]!] ?? null] };
+    });
+    const chain = new RpcChain({ endpoints: [a.url], ...options });
+    expect(await chain.signatureLanded("ok")).toBe(true);
+    expect(await chain.signatureLanded("failed")).toBe(false);
+    expect(await chain.signatureLanded("processed")).toBe(false);
+    expect(await chain.signatureLanded("unknown")).toBe(false);
   });
 });

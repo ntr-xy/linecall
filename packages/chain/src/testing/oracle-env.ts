@@ -201,8 +201,8 @@ export class OracleEnv {
     return oraclePda.feed(feed.name);
   }
 
-  /** A registered verifier whose authority is also its operator, staked and (by default) approved. */
-  async addVerifier(options: { stake?: bigint; approve?: boolean } = {}): Promise<TestVerifier> {
+  /** A registered verifier, staked and (by default) approved; its operator is its authority unless `operator` is given. */
+  async addVerifier(options: { stake?: bigint; approve?: boolean; operator?: PublicKey } = {}): Promise<TestVerifier> {
     const authority = Keypair.generate();
     this.chain.airdrop(authority.publicKey, 10);
     const stake = options.stake ?? this.params.minStake + 10n * this.params.slashAmount;
@@ -213,7 +213,7 @@ export class OracleEnv {
           authority: authority.publicKey,
           mint: this.mint,
           authorityToken,
-          operator: authority.publicKey,
+          operator: options.operator ?? authority.publicKey,
           stake,
         }),
       ],

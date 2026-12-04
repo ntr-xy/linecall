@@ -7,7 +7,7 @@
 //   RpcUnavailable        no endpoint answered within the retry budget.
 
 import { LangErrorCode } from "@anchor-lang/core";
-import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram } from "./programs";
 
 export type OracleErrorName = (typeof oracleProgram.idl)["errors"][number]["name"];
@@ -22,17 +22,25 @@ const PROGRAM_ERRORS = new Map<string, Map<number, string>>([
   [PMAMM_PROGRAM_ID.toBase58(), byCode([...oracleProgram.idl.errors, ...pmammProgram.idl.errors])],
 ]);
 
-/** A program returned an error. `errorName` is set for our programs' own errors (camelCase, as in the IDL types) and Anchor's framework errors (as in `LangErrorCode`). */
+/**
+ * A program returned an error. `programId` is the program the logs name as failing, null when there are no logs to
+ * tell (a CPI's error surfaces on the outer instruction, so the instruction's program proves nothing). `errorName`
+ * is set for our programs' own errors (camelCase, as in the IDL types) and Anchor's framework errors (as in
+ * `LangErrorCode`) when the failing program is known.
+ */
 export class ProgramError extends Error {
   override name = "ProgramError";
   constructor(
-    readonly programId: PublicKey,
+    readonly programId: PublicKey | null,
     readonly instruction: number,
     readonly code: number,
     readonly errorName: string | undefined,
     readonly logs: readonly string[],
   ) {
-    super(`${errorName ?? `custom error ${code}`} from ${programId.toBase58()} in instruction ${instruction}`);
+    super(
+      `${errorName ?? `custom error ${code}`} from ${programId?.toBase58() ?? "an unidentified program"} ` +
+        `in instruction ${instruction}`,
+    );
   }
 }
 
@@ -78,15 +86,14 @@ export function isProgramError(
 
 /**
  * The program that raised the error: the first "Program <id> failed" log line names the innermost failing program
- * (a CPI's error surfaces on the outer instruction, whose own "failed" line follows). Without logs, the
- * instruction's own program.
+ * (a CPI's error surfaces on the outer instruction, whose own "failed" line follows). Null without such a line.
  */
-function failingProgram(logs: readonly string[], fallback: PublicKey): PublicKey {
+function failingProgram(logs: readonly string[]): PublicKey | null {
   for (const line of logs) {
     const m = /^Program (\w{32,44}) failed/.exec(line);
     if (m) return new PublicKey(m[1]!);
   }
-  return fallback;
+  return null;
 }
 
 function errorName(program: PublicKey, code: number): string | undefined {
@@ -99,18 +106,13 @@ function errorName(program: PublicKey, code: number): string | undefined {
  * The error of a failed transaction from its RPC `TransactionError` JSON (`{ InstructionError: [i, { Custom: n }] }`,
  * `{ InstructionError: [i, "InvalidAccountData"] }`, `"AccountInUse"`, …).
  */
-export function transactionError(
-  err: unknown,
-  instructions: readonly TransactionInstruction[],
-  logs: readonly string[],
-): ProgramError | TransactionRejected {
+export function transactionError(err: unknown, logs: readonly string[]): ProgramError | TransactionRejected {
   if (err !== null && typeof err === "object" && "InstructionError" in err) {
     const [index, inner] = (err as { InstructionError: [number, unknown] }).InstructionError;
     if (inner !== null && typeof inner === "object" && "Custom" in inner) {
       const code = (inner as { Custom: number }).Custom;
-      const ix = instructions[index];
-      const program = failingProgram(logs, ix?.programId ?? PublicKey.default);
-      return new ProgramError(program, index, code, errorName(program, code), logs);
+      const program = failingProgram(logs);
+      return new ProgramError(program, index, code, program ? errorName(program, code) : undefined, logs);
     }
     return new TransactionRejected(`instruction ${index}: ${JSON.stringify(inner)}`, logs);
   }

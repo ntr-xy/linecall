@@ -94,9 +94,13 @@ export class LiteSvmChain implements Chain {
     const result = this.svm.sendTransaction(getTransactionDecoder().decode(tx.serialize()));
     // A fresh blockhash per transaction, so an identical retry is a new transaction (as on a real cluster).
     this.svm.expireBlockhash();
-    if (result instanceof FailedTransactionMetadata)
-      throw transactionError(errorJson(result), instructions, result.meta().logs());
+    if (result instanceof FailedTransactionMetadata) throw transactionError(errorJson(result), result.meta().logs());
     return base58.encode(tx.signatures[0]!);
+  }
+
+  async signatureLanded(signature: string): Promise<boolean> {
+    const found = this.svm.getTransaction(signature as Parameters<LiteSVM["getTransaction"]>[0]);
+    return found !== null && !(found instanceof FailedTransactionMetadata);
   }
 
   airdrop(to: PublicKey, sol: number): void {

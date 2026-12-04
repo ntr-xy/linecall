@@ -53,6 +53,22 @@ export interface Chain {
     signers: readonly [Signer, ...Signer[]],
     options?: SendOptions,
   ): Promise<string>;
+  /**
+   * Whether the transaction with this signature executed successfully and is confirmed (searching the status
+   * history): how to learn the fate of a send that ended in DeadlineReached or an RPC failure.
+   */
+  signatureLanded(signature: string): Promise<boolean>;
+}
+
+const SYSVAR_OWNER = new PublicKey("Sysvar1111111111111111111111111111111111111");
+
+/**
+ * The Clock sysvar's `unix_timestamp`: the chain time of the slot the account was read at (Clock: slot u64,
+ * epoch_start_timestamp i64, epoch u64, leader_schedule_epoch u64, unix_timestamp i64).
+ */
+export function clockUnixTimestamp(clock: AccountData): number {
+  if (!clock.owner.equals(SYSVAR_OWNER) || clock.data.length < 40) throw new Error("not the Clock sysvar");
+  return Number(clock.data.readBigInt64LE(32));
 }
 
 /** Solana devnet's genesis hash (RpcChain.checkCluster). */
@@ -192,10 +208,21 @@ export class RpcChain implements Chain {
     if (!this.#clock || this.#localMs() - this.#clock.atMs > this.#clockRefreshMs) {
       const info = await this.call("getAccountInfo(clock)", (c) => c.getAccountInfo(SYSVAR_CLOCK_PUBKEY));
       if (!info) throw new Error("the Clock sysvar is missing");
-      // Clock: slot u64, epoch_start_timestamp i64, epoch u64, leader_schedule_epoch u64, unix_timestamp i64.
-      this.#clock = { chainSecs: Number(info.data.readBigInt64LE(32)), atMs: this.#localMs() };
+      this.#clock = { chainSecs: clockUnixTimestamp(info), atMs: this.#localMs() };
     }
     return this.#clock.chainSecs + Math.floor((this.#localMs() - this.#clock.atMs) / 1000);
+  }
+
+  async signatureLanded(signature: string): Promise<boolean> {
+    const { value } = await this.call("getSignatureStatuses", (c) =>
+      c.getSignatureStatuses([signature], { searchTransactionHistory: true }),
+    );
+    const status = value[0];
+    return (
+      !!status &&
+      !status.err &&
+      (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")
+    );
   }
 
   async send(
@@ -206,6 +233,22 @@ export class RpcChain implements Chain {
     // The chain deadline as local time, from one clock reading.
     const deadlineMs =
       options.deadline === undefined ? Infinity : this.#localMs() + (options.deadline - (await this.now())) * 1000;
+    const sent = { signature: null as string | null };
+    try {
+      return await this.#send(instructions, signers, deadlineMs, sent);
+    } catch (e) {
+      // An RPC call cut short by the deadline is the deadline.
+      if (e instanceof RpcUnavailable && this.#localMs() >= deadlineMs) throw new DeadlineReached(sent.signature);
+      throw e;
+    }
+  }
+
+  async #send(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+    deadlineMs: number,
+    sent: { signature: string | null },
+  ): Promise<string> {
     let signature: string | null = null;
     for (let attempt = 0; attempt < this.#sendAttempts; attempt++) {
       if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
@@ -232,11 +275,12 @@ export class RpcChain implements Chain {
         this.#log(`send: the simulating node has not seen blockhash ${blockhash} yet; retrying`);
         continue;
       }
-      if (sim.value.err) throw transactionError(sim.value.err, instructions, sim.value.logs ?? []);
+      if (sim.value.err) throw transactionError(sim.value.err, sim.value.logs ?? []);
       if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
 
       signature = base58.encode(tx.signatures[0]!);
-      if (await this.#broadcastUntilSettled(tx.serialize(), signature, lastValidBlockHeight, instructions, deadlineMs))
+      sent.signature = signature;
+      if (await this.#broadcastUntilSettled(tx.serialize(), signature, lastValidBlockHeight, deadlineMs))
         return signature;
       this.#log(`send: ${signature} expired without landing (attempt ${attempt + 1}/${this.#sendAttempts})`);
     }
@@ -251,7 +295,6 @@ export class RpcChain implements Chain {
     raw: Uint8Array,
     signature: string,
     lastValidBlockHeight: number,
-    instructions: readonly TransactionInstruction[],
     deadlineMs: number,
   ): Promise<boolean> {
     let lastBroadcast = -Infinity;
@@ -267,9 +310,9 @@ export class RpcChain implements Chain {
           // Losing a broadcast is not losing the transaction: the status poll below decides.
           .catch((e) => this.#log(`send: broadcast of ${signature} failed: ${message(e)}`));
       }
-      if (await this.#confirmed(signature, instructions, false, deadlineMs)) return true;
+      if (await this.#confirmed(signature, false, deadlineMs)) return true;
       const height = await this.call("getBlockHeight", (c) => c.getBlockHeight(this.#commitment), deadlineMs);
-      if (height > lastValidBlockHeight) return this.#confirmed(signature, instructions, true, deadlineMs);
+      if (height > lastValidBlockHeight) return this.#confirmed(signature, true, deadlineMs);
       await sleep(this.#pollMs);
     }
   }
@@ -278,12 +321,7 @@ export class RpcChain implements Chain {
    * True if the transaction is confirmed or finalized ("processed" is not: it may still be dropped); throws the
    * decoded error if it executed and failed; false otherwise.
    */
-  async #confirmed(
-    signature: string,
-    instructions: readonly TransactionInstruction[],
-    searchTransactionHistory: boolean,
-    deadlineMs: number,
-  ): Promise<boolean> {
+  async #confirmed(signature: string, searchTransactionHistory: boolean, deadlineMs: number): Promise<boolean> {
     const { value } = await this.call(
       "getSignatureStatuses",
       (c) => c.getSignatureStatuses([signature], { searchTransactionHistory }),
@@ -300,7 +338,7 @@ export class RpcChain implements Chain {
         (t) => t?.meta?.logMessages ?? [],
         () => [],
       );
-      throw transactionError(status.err, instructions, logs);
+      throw transactionError(status.err, logs);
     }
     return status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized";
   }
