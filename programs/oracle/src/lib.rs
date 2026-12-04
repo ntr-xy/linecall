@@ -20,7 +20,7 @@ pub mod state;
 pub use instructions::*;
 use state::{ConfigParams, Tolerance};
 
-declare_id!("CT5EgbVvsqW8djdcqxegf4PSXDZWs8AJ4NMrGiKwbbAa");
+declare_id!("FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH");
 
 #[program]
 pub mod oracle {
