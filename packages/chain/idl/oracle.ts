@@ -1629,6 +1629,9 @@ export type Oracle = {
     },
     {
       "name": "updateFeedSpec",
+      "docs": [
+        "The creator, or only the config authority once the feed is rewarded (`Feed::spec_authority`)."
+      ],
       "discriminator": [
         96,
         182,
@@ -1641,15 +1644,33 @@ export type Oracle = {
       ],
       "accounts": [
         {
-          "name": "creator",
-          "signer": true,
-          "relations": [
-            "feed"
-          ]
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
         },
         {
           "name": "feed",
           "writable": true
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "`Feed::spec_authority`: the creator, or the config authority once the feed is rewarded."
+          ],
+          "signer": true
         }
       ],
       "args": [
@@ -2501,12 +2522,27 @@ export type Oracle = {
     {
       "code": 6053,
       "name": "windowExpired",
-      "msg": "the window started MIN_ROUND_RETENTION_SECS ago or more; its round can no longer be created"
+      "msg": "the window started OPEN_HORIZON_SECS ago or more; its round can no longer be created"
     },
     {
       "code": 6054,
       "name": "unknownOutcome",
       "msg": "the round's stored outcome is not one this program writes"
+    },
+    {
+      "code": 6055,
+      "name": "ineligibleFailureRate",
+      "msg": "too many of the hour's rounds failed for a market to open on it"
+    },
+    {
+      "code": 6056,
+      "name": "notSpecAuthority",
+      "msg": "only the feed's spec authority may change its spec: the creator, or the config authority once rewarded"
+    },
+    {
+      "code": 6057,
+      "name": "statusNotCommittable",
+      "msg": "only footage-derived statuses (ok, view_mismatch) may be revealed"
     }
   ],
   "types": [
@@ -3438,10 +3474,11 @@ export type Oracle = {
         "`next_window_start`.",
         "",
         "**One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than",
-        "`MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is",
-        "created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing",
-        "account means the window expired or was never opened (or its round was closed, which also happens only after the",
-        "horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.",
+        "`OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a",
+        "retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,",
+        "at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,",
+        "not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,",
+        "unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.",
         "",
         "Fixed-width: every field is at a fixed offset (see the layout test)."
       ],

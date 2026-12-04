@@ -1137,15 +1137,15 @@
     {
       "account": "market",
       "case": "unresolved",
-      "hex": "dbbed53700e3c69a090909090909090909090909090909090909090909090909090909090909090956625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f2300000000000000080808080808080808080808080808080808080808080808080808080808080890d2136b000000000200120000f7",
+      "hex": "dbbed53700e3c69a090909090909090909090909090909090909090909090909090909090909090956625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8fb7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7230000000000000090d2136b000000000200240000f7",
       "expected": {
         "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
         "threshold": "35",
-        "round": "YMN9Qj5jPNp7j14VPcML1B6xGgcPWVZUGLFU3Mnyfaf",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "windowStart": "1796461200",
         "attempts": 2,
-        "maxAttempts": 18,
+        "maxAttempts": 36,
         "status": "unresolved",
         "bump": 247
       }
@@ -1153,15 +1153,15 @@
     {
       "account": "market",
       "case": "yes",
-      "hex": "dbbed53700e3c69a090909090909090909090909090909090909090909090909090909090909090956625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f2300000000000000080808080808080808080808080808080808080808080808080808080808080890d2136b000000000200120001f7",
+      "hex": "dbbed53700e3c69a090909090909090909090909090909090909090909090909090909090909090956625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8fb7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7230000000000000090d2136b000000000200240001f7",
       "expected": {
         "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
         "threshold": "35",
-        "round": "YMN9Qj5jPNp7j14VPcML1B6xGgcPWVZUGLFU3Mnyfaf",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "windowStart": "1796461200",
         "attempts": 2,
-        "maxAttempts": 18,
+        "maxAttempts": 36,
         "status": "yes",
         "bump": 247
       }
@@ -1169,15 +1169,15 @@
     {
       "account": "market",
       "case": "no",
-      "hex": "dbbed53700e3c69a090909090909090909090909090909090909090909090909090909090909090956625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f2300000000000000080808080808080808080808080808080808080808080808080808080808080890d2136b000000000200120002f7",
+      "hex": "dbbed53700e3c69a090909090909090909090909090909090909090909090909090909090909090956625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8fb7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7230000000000000090d2136b000000000200240002f7",
       "expected": {
         "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
         "threshold": "35",
-        "round": "YMN9Qj5jPNp7j14VPcML1B6xGgcPWVZUGLFU3Mnyfaf",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "windowStart": "1796461200",
         "attempts": 2,
-        "maxAttempts": 18,
+        "maxAttempts": 36,
         "status": "no",
         "bump": 247
       }

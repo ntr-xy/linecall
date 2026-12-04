@@ -33,7 +33,7 @@ export const TEST_PARAMS: ConfigParams = {
   quorum: 2,
   tolerance: { abs: 2, bps: 300 },
   phases: { observeSecs: 90, commitSecs: 480, revealSecs: 120 },
-  roundRetentionSecs: 6 * 3600,
+  roundRetentionSecs: 12 * 3600,
   maxOpenLeadSecs: 2 * 3600,
   allocationBps: 1000,
 };
