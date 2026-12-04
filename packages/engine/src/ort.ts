@@ -30,10 +30,24 @@ const NATIVE: Record<string, Record<string, Record<string, string>>> = {
   },
 };
 
+/** Environment variables that make the dynamic loader map libraries other than the ones next to the binding. */
+const LOADER_OVERRIDES = [
+  "LD_LIBRARY_PATH",
+  "LD_PRELOAD",
+  "DYLD_LIBRARY_PATH",
+  "DYLD_FALLBACK_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_FRAMEWORK_PATH",
+];
+
 /** Refuses (EngineRefusal) unless ORT is `version` and its native files on this platform are the pinned bytes. */
 export async function checkOrt(version: string): Promise<void> {
   if (ORT_VERSION !== version)
     throw new EngineRefusal(`onnxruntime-node ${ORT_VERSION} does not match the spec's ORT ${version}`);
+  // The hashes describe the files on disk; a loader override could map other bytes into this process.
+  const overrides = LOADER_OVERRIDES.filter((v) => process.env[v] !== undefined);
+  if (overrides.length)
+    throw new EngineRefusal(`${overrides.join(", ")} set: the ORT library loaded may not be the pinned one`);
   const platform = `${process.platform}-${process.arch}`;
   const pins = NATIVE[version]?.[platform];
   if (!pins) throw new EngineRefusal(`no pinned ORT ${version} native binaries for ${platform}`);

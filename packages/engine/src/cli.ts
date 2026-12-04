@@ -10,8 +10,10 @@
 //   64  usage
 //   65  the feed contradicts itself (FeedInconsistent); no Reading
 //   66  a local capture lacks the window or is not its segments (CaptureIncomplete); no Reading
-//   75  try again later: the window has not finished, or this machine could not reach the feed; no Reading
-//   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, unsupported kind); no Reading
+//   75  try again later: the window has not finished, this machine could not reach the feed, or a step timed
+//       out; no Reading
+//   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, unsupported kind, or not the pinned yt-dlp
+//       and deno from scripts/toolchain.env); no Reading
 //   1   anything else (a bug); no Reading
 
 import { canonicalize, decodeSpec, encodeSpec } from "@parallax/core";
@@ -20,10 +22,18 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DirectorySource, writeCapture } from "./directory-source";
 import { Engine } from "./engine";
-import { CaptureIncomplete, EngineRefusal, FeedInconsistent, SourceUnreachable, WindowNotReady } from "./errors";
+import {
+  CaptureIncomplete,
+  EngineRefusal,
+  FeedInconsistent,
+  ReadTimedOut,
+  SourceUnreachable,
+  WindowNotReady,
+} from "./errors";
 import type { SegmentSource } from "./pipeline";
 import type { FetchedSegment } from "./segment";
 import { parseRfc3339Ms } from "./time";
+import { pinnedSourceTools } from "./toolchain";
 import { cliTransport, YouTubeSource } from "./youtube";
 
 const REPO = resolve(import.meta.dir, "../../..");
@@ -65,12 +75,16 @@ async function read(args: string[]): Promise<number> {
   const spec = decodeSpec(await Bun.file(values.spec).bytes());
   const engine = await Engine.create(spec, { modelsDir: values.models, log });
 
-  let source: SegmentSource = values.segments
-    ? await DirectorySource.open(values.segments, spec.spec.source)
-    : new YouTubeSource(spec.spec.source.video, spec.spec.source.rung, {
-        transport: cliTransport({ ytDlp: ytDlp(), family: Number(values.ip) as 4 | 6, env: toolsEnv() }),
-        log,
-      });
+  let source: SegmentSource;
+  if (values.segments) source = await DirectorySource.open(values.segments, spec.spec.source);
+  else {
+    const tools = await pinnedSourceTools(REPO);
+    log(`yt-dlp ${tools.ytDlpVersion} (${tools.ytDlp}), deno ${tools.denoVersion} (${tools.deno})`);
+    source = new YouTubeSource(spec.spec.source.video, spec.spec.source.rung, {
+      transport: cliTransport({ tools, family: Number(values.ip) as 4 | 6 }),
+      log,
+    });
+  }
   const saved: FetchedSegment[] = [];
   if (values.save) source = recording(source, saved);
 
@@ -95,15 +109,6 @@ function recording(source: SegmentSource, into: FetchedSegment[]): SegmentSource
     },
   };
 }
-
-/** The pinned yt-dlp in .tools/bin when installed (scripts/install-toolchain.sh), else the one on PATH. */
-const ytDlp = () => {
-  const pinned = join(REPO, ".tools/bin/yt-dlp");
-  return Bun.which("yt-dlp", { PATH: join(REPO, ".tools/bin") }) ? pinned : "yt-dlp";
-};
-/** yt-dlp finds its JS runtime (deno) on PATH. */
-const toolsEnv = () =>
-  ({ ...process.env, PATH: `${join(REPO, ".tools/bin")}:${process.env.PATH ?? ""}` }) as Record<string, string>;
 
 async function specAdd(args: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
@@ -135,6 +140,10 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (e instanceof WindowNotReady) {
       log(`${e.message}; retry after ${new Date(e.retryAfterMs).toISOString()}`);
+      return 75;
+    }
+    if (e instanceof ReadTimedOut) {
+      log(`this machine was too slow (no reading): ${e.message}`);
       return 75;
     }
     if (e instanceof SourceUnreachable) {
