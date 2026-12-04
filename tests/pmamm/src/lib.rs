@@ -23,6 +23,7 @@ use anchor_lang::{
 };
 use base64::Engine;
 use litesvm::LiteSVM;
+use oracle::schedule::ALL_HOURS;
 use oracle::state::{
     config_address, feed_address, pool_address, reward_vault_address, round_address, stake_vault_address,
     treasury_address, ConfigParams, Feed, Outcome, OutcomeRecord, PhaseDurations, Round, Tolerance,
@@ -284,17 +285,28 @@ impl Env {
     /// Records `history` as the final values of every hour of the day under the feed's current spec, through the
     /// oracle's own `Feed::record_value` (fixture: see the crate docs).
     pub fn record_history(&mut self, feed: Pubkey, history: &[u64]) {
-        let mut state: Feed = self.account(&feed);
         for hour in 0..24 {
-            for &value in history {
-                state.record_value(hour * 3_600, value).unwrap();
-            }
+            self.record_hour(feed, hour, history);
+        }
+    }
+
+    /// Records `values` as final values of UTC hour `hour` under the feed's current spec (fixture, as
+    /// [`Env::record_history`]).
+    pub fn record_hour(&mut self, feed: Pubkey, hour: i64, values: &[u64]) {
+        let mut state: Feed = self.account(&feed);
+        for &value in values {
+            state.record_value(hour * 3_600, value).unwrap();
         }
         self.put_oracle_account(&feed, &state);
     }
 
-    /// Registers a feed with no history.
+    /// Registers a feed with no history, operating every hour.
     pub fn register_feed(&mut self, name: &str, tag: &str, cadence: u32, offset: u32) -> Pubkey {
+        self.register_feed_with_hours(name, tag, cadence, offset, ALL_HOURS)
+    }
+
+    /// Registers a feed with no history and these operating hours.
+    pub fn register_feed_with_hours(&mut self, name: &str, tag: &str, cadence: u32, offset: u32, hours: u32) -> Pubkey {
         let keeper = self.keeper.insecure_clone();
         let creator_token = self.ata(&keeper.pubkey(), &COLLATERAL_MINT);
         let accounts = oracle::accounts::RegisterFeed {
@@ -313,6 +325,7 @@ impl Env {
             spec_uri: "https://parallax.example/v1/specs/0707".into(),
             cadence_secs: cadence,
             offset_secs: offset,
+            hours,
             source: SourceLocator::parse("youtube:ErHJBXTmm2Q").unwrap().into(),
             source_operator: keeper.pubkey(),
         };
@@ -327,6 +340,13 @@ impl Env {
             oracle::accounts::FeedByConfigAuthority { authority: keeper.pubkey(), config: config_address(), feed };
         let ix = oracle_ix(accounts, oracle::instruction::SetFeedRewarded { rewarded });
         self.send(&[ix], &[&keeper]).unwrap();
+    }
+
+    /// The oracle's `set_feed_hours`, by the keeper: the config authority, so the custodian of any rewarded feed.
+    pub fn set_feed_hours(&mut self, feed: Pubkey, hours: u32) {
+        let keeper = self.keeper.insecure_clone();
+        let accounts = oracle::accounts::SetFeedHours { config: config_address(), feed, authority: keeper.pubkey() };
+        self.send(&[oracle_ix(accounts, oracle::instruction::SetFeedHours { hours })], &[&keeper]).unwrap();
     }
 
     /// The oracle's `update_feed_spec`, by the keeper: the config authority, so the custodian of any rewarded feed.

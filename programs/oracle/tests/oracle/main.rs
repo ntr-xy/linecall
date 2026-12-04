@@ -5,6 +5,7 @@ mod admin;
 mod cadence;
 mod common;
 mod failures;
+mod hours;
 mod lifecycle;
 mod source;
 mod vectors;

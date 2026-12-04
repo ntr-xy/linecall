@@ -44,8 +44,8 @@ pub const OPEN_HORIZON_SECS: u32 = 6 * 3_600;
 
 /// The least time a round is kept: it is closed no earlier than this long after the later of its settlement and its
 /// window start (`Round::retained_until`), and `round_retention_secs` is at least this. Longer than
-/// [`OPEN_HORIZON_SECS`], so between the two horizons a missing round can only mean the window never had one
-/// ([`crate::state::absence_means_never_opened`]), and a closed window can never be reopened.
+/// [`OPEN_HORIZON_SECS`], so between the two horizons a missing round of an operating window can only mean the window
+/// never had one ([`crate::state::missing_round`]), and a closed window can never be reopened.
 pub const MIN_ROUND_RETENTION_SECS: u32 = 12 * 3_600;
 const _: () = assert!(OPEN_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
 

@@ -105,6 +105,7 @@ mod tests {
             source: parallax_core::source::SourceLocator::parse("youtube:ErHJBXTmm2Q").unwrap().into(),
             source_operator: Pubkey::default(),
             source_operator_appointer: Pubkey::default(),
+            hours: crate::schedule::ALL_HOURS,
             name: "tokyo".into(),
             spec_uri: "u".into(),
         }

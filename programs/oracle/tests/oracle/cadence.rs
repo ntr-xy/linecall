@@ -30,8 +30,8 @@ fn rounds_open_on_the_cadence_before_the_window() {
 
     let f = env.get::<Feed>(&feed);
     assert!(f.is_aligned(aligned) && !f.is_aligned(aligned + 1));
-    assert_eq!(f.next_window_after(next), next + CADENCE as i64);
-    assert_eq!(f.next_window_after(next - 1), next);
+    assert_eq!(f.next_operating_window_after(next).unwrap(), next + CADENCE as i64);
+    assert_eq!(f.next_operating_window_after(next - 1).unwrap(), next);
 }
 
 #[test]

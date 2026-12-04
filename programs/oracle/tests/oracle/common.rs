@@ -15,6 +15,7 @@ use base64::Engine;
 use litesvm::types::{FailedTransactionMetadata, TransactionMetadata};
 use litesvm::LiteSVM;
 use oracle::error::OracleError;
+use oracle::schedule::ALL_HOURS;
 use oracle::state::*;
 use parallax_core::commitment::{commitment, Reveal};
 use parallax_core::source::SourceLocator;
@@ -430,6 +431,7 @@ impl Env {
         self.try_register_feed_with(creator, name, tag, spec_hash, cadence_secs, offset_secs, tokyo_source(), operator)
     }
 
+    /// Registers a feed operating every hour.
     #[allow(clippy::too_many_arguments)] // one per instruction argument
     pub fn try_register_feed_with(
         &mut self,
@@ -439,6 +441,22 @@ impl Env {
         spec_hash: [u8; 32],
         cadence_secs: u32,
         offset_secs: u32,
+        source: SourceLocatorParts,
+        source_operator: Pubkey,
+    ) -> TxResult {
+        let args = (cadence_secs, offset_secs, ALL_HOURS);
+        self.try_register_feed_with_hours(creator, name, tag, spec_hash, args, source, source_operator)
+    }
+
+    /// `register_feed` with every argument; `(cadence_secs, offset_secs, hours)` together.
+    #[allow(clippy::too_many_arguments)] // one per instruction argument
+    pub fn try_register_feed_with_hours(
+        &mut self,
+        creator: &Keypair,
+        name: &str,
+        tag: &str,
+        spec_hash: [u8; 32],
+        (cadence_secs, offset_secs, hours): (u32, u32, u32),
         source: SourceLocatorParts,
         source_operator: Pubkey,
     ) -> TxResult {
@@ -459,10 +477,42 @@ impl Env {
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
             cadence_secs,
             offset_secs,
+            hours,
             source,
             source_operator,
         };
         self.send(&[ix(accounts, data)], creator, &[])
+    }
+
+    /// Registers a feed with the Tokyo spec and these operating hours, marked rewarded by the config authority;
+    /// returns (feed, creator).
+    pub fn feed_with_hours(
+        &mut self,
+        name: &str,
+        cadence_secs: u32,
+        offset_secs: u32,
+        hours: u32,
+    ) -> (Pubkey, Keypair) {
+        let creator = self.funded();
+        let operator = creator.pubkey();
+        let args = (cadence_secs, offset_secs, hours);
+        assert_ok(self.try_register_feed_with_hours(
+            &creator,
+            name,
+            "tokyo",
+            tokyo_spec_hash(),
+            args,
+            tokyo_source(),
+            operator,
+        ));
+        let admin = self.admin.insecure_clone();
+        assert_ok(self.set_feed_rewarded(&admin, feed_address(name), true));
+        (feed_address(name), creator)
+    }
+
+    pub fn set_feed_hours(&mut self, authority: &Keypair, feed: Pubkey, hours: u32) -> TxResult {
+        let accounts = oracle::accounts::SetFeedHours { config: config_address(), feed, authority: authority.pubkey() };
+        self.send(&[ix(accounts, oracle::instruction::SetFeedHours { hours })], authority, &[])
     }
 
     /// Registers a feed with the Tokyo spec, marked rewarded by the config authority; returns (feed, creator).

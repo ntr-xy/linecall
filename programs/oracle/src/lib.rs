@@ -3,7 +3,8 @@
 //!
 //! Consumers (market programs) depend on this crate with `features = ["no-entrypoint"]` and read `state::Round` and
 //! `state::Feed` directly (`state::round_address` and the other address helpers derive PDAs); `odds` holds the
-//! opening-price and eligibility rules for markets. `consensus`, `histogram` and `odds` are pure.
+//! opening-price and eligibility rules for markets, `schedule` a feed's windows and operating hours. `consensus`,
+//! `histogram`, `odds` and `schedule` are pure.
 
 use anchor_lang::prelude::*;
 
@@ -15,6 +16,7 @@ pub mod histogram;
 pub mod instructions;
 pub mod odds;
 pub mod pool;
+pub mod schedule;
 pub mod state;
 
 pub use instructions::*;
@@ -71,8 +73,9 @@ pub mod oracle {
         instructions::admin::handle_set_feed_rewarded(ctx, rewarded)
     }
 
-    /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names. `source`: a valid locator
-    /// (`parallax_core::source`). `source_operator`: who may change the source (the creator may name itself).
+    /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names. `hours`: the operating hours, a non-zero
+    /// mask of UTC hours (`schedule`). `source`: a valid locator (`parallax_core::source`). `source_operator`: who may
+    /// change the source (the creator may name itself).
     #[allow(clippy::too_many_arguments)] // one per instruction argument
     pub fn register_feed(
         ctx: Context<RegisterFeed>,
@@ -82,6 +85,7 @@ pub mod oracle {
         spec_uri: String,
         cadence_secs: u32,
         offset_secs: u32,
+        hours: u32,
         source: SourceLocatorParts,
         source_operator: Pubkey,
     ) -> Result<()> {
@@ -93,9 +97,15 @@ pub mod oracle {
             spec_uri,
             cadence_secs,
             offset_secs,
+            hours,
             source,
             source_operator,
         )
+    }
+
+    /// The feed's custodian (`Feed::custodian`): the active feed's operating hours, a non-zero mask of UTC hours.
+    pub fn set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<()> {
+        instructions::feed::handle_set_feed_hours(ctx, hours)
     }
 
     /// The feed's custodian (`Feed::custodian`): names the key that may change the feed's source.

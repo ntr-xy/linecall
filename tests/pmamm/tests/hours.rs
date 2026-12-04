@@ -1,0 +1,152 @@
+//! Operating hours: markets roll over failed windows to the feed's next operating window, and a change of hours
+//! cannot strand a market or keep it open past `max_attempts`.
+
+use anchor_lang::prelude::Pubkey;
+use oracle::constants::OPEN_HORIZON_SECS;
+use oracle::error::OracleError;
+use oracle::schedule::ALL_HOURS;
+use oracle::state::{hour_of_day, FailReason, Outcome, Round};
+use pmamm::{MarketResolved, MarketRolled, MarketStatus, WindowFailure};
+use pmamm_tests::*;
+
+const H: i64 = 3_600;
+/// 14:00Z on the harness's day (`NOW` is 14:10Z).
+const HOUR_14: i64 = NOW - 600;
+
+fn mask(hours: &[u32]) -> u32 {
+    hours.iter().fold(0, |m, h| m | 1 << h)
+}
+
+fn after_reveals(env: &Env, round: &Pubkey) -> i64 {
+    env.account::<Round>(round).reveal_end + 1
+}
+
+/// A rewarded feed with `HISTORY` in every hour, operating in `hours`.
+fn feed_with_hours(env: &mut Env, name: &str, hours: u32) -> Pubkey {
+    let feed = env.register_feed_with_hours(name, "DAY", CADENCE, 0, hours);
+    env.set_feed_rewarded(feed, true);
+    env.record_history(feed, &HISTORY);
+    feed
+}
+
+fn open_on(env: &mut Env, market_id: u64, feed: Pubkey, round: Pubkey) {
+    env.open_market(&OpenArgs { market_id, threshold: K, feed, round }).unwrap();
+}
+
+fn rolled(meta: &TransactionMetadata) -> MarketRolled {
+    let [rolled] = events::<MarketRolled>(meta).try_into().unwrap();
+    rolled
+}
+
+#[test]
+fn a_failed_window_rolls_the_market_to_the_feed_s_next_operating_window() {
+    let mut env = Env::default();
+    // Operating 14:00–14:59 and 16:00–16:59.
+    let hours = mask(&[14, 16]);
+
+    // Market 11 follows the 14:50 round of feed A; market 12 the 14:40 round of feed B, whose 14:50 never opens.
+    let (feed_a, feed_b) = (feed_with_hours(&mut env, "day-a", hours), feed_with_hours(&mut env, "day-b", hours));
+    let r50 = env.open_round(feed_a, HOUR_14 + 3_000);
+    let r40 = env.open_round(feed_b, HOUR_14 + 2_400);
+    open_on(&mut env, 11, feed_a, r50);
+    open_on(&mut env, 12, feed_b, r40);
+    env.clock_to(after_reveals(&env, &r50));
+    env.settle_round(&r50, Outcome::Failed { reason: FailReason::NoQuorum });
+    env.settle_round(&r40, Outcome::Failed { reason: FailReason::MajorityNotOk });
+
+    // Through the round's snapshot: the 14:50 round points over 15:xx at 16:00.
+    assert_eq!(env.account::<Round>(&r50).next_window_start, HOUR_14 + 2 * H);
+    let r = rolled(&env.resolve(11).unwrap());
+    assert_eq!(
+        (r.failed_window_start, r.failure, r.window_start, r.attempts),
+        (HOUR_14 + 3_000, WindowFailure::Round { reason: FailReason::NoQuorum }, HOUR_14 + 2 * H, 2)
+    );
+
+    // Through the feed's hours, for a window that never had a round: 14:50 never opened → 16:00.
+    assert_eq!(rolled(&env.resolve(12).unwrap()).window_start, HOUR_14 + 3_000);
+    env.clock_to(HOUR_14 + 3_000 + OPEN_HORIZON_SECS as i64);
+    assert_fails(env.try_open_round(feed_b, HOUR_14 + 3_000), &oracle::ID, OracleError::WindowExpired.into());
+    let r = rolled(&env.resolve(12).unwrap());
+    assert_eq!(
+        (r.failed_window_start, r.failure, r.window_start, r.attempts),
+        (HOUR_14 + 3_000, WindowFailure::NeverOpened, HOUR_14 + 2 * H, 3)
+    );
+}
+
+#[test]
+fn a_round_open_in_an_hour_that_stops_operating_still_decides_the_market() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    env.open_market(&args).unwrap();
+    let (feed, round) = (env.feed, env.round);
+    env.set_feed_hours(feed, ALL_HOURS & !mask(&[14]));
+    env.clock_to(after_reveals(&env, &round));
+    env.settle_round(&round, Outcome::Final { value: K + 1, evidence_root: [0xaa; 32] });
+    let meta = env.resolve(args.market_id).unwrap();
+    let [resolved] = events::<MarketResolved>(&meta).try_into().unwrap();
+    assert_eq!(
+        (resolved.window_start, resolved.outcome, resolved.value),
+        (WINDOW_START, MarketStatus::Yes, Some(K + 1))
+    );
+}
+
+#[test]
+fn a_followed_window_whose_hour_stops_operating_is_a_failed_window_and_the_market_moves_on() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    env.open_market(&args).unwrap();
+    let (feed, r0) = (env.feed, env.round);
+    env.clock_to(after_reveals(&env, &r0));
+    env.settle_round(&r0, Outcome::Failed { reason: FailReason::NoQuorum });
+    env.resolve(args.market_id).unwrap();
+    let w1 = WINDOW_START + CADENCE as i64; // 14:30, no round yet
+    assert_eq!(env.market(args.market_id).window_start, w1);
+
+    // The custodian stops hour 14 before 14:30 has a round: the oracle will not open it, so the market does not wait
+    // for it. It counts as a failed window and the market follows the next operating window, 15:00.
+    env.set_feed_hours(feed, ALL_HOURS & !mask(&[14]));
+    assert_fails(env.try_open_round(feed, w1), &oracle::ID, OracleError::WindowOutsideHours.into());
+    let r = rolled(&env.resolve(args.market_id).unwrap());
+    assert_eq!(
+        (r.failed_window_start, r.failure, r.window_start, r.attempts),
+        (w1, WindowFailure::OutsideHours, HOUR_14 + H, 3)
+    );
+
+    // Hour 14 back: nothing changes for the market, which follows 15:00, and is decided there.
+    env.set_feed_hours(feed, ALL_HOURS);
+    let r1500 = env.open_round(feed, HOUR_14 + H);
+    env.clock_to(after_reveals(&env, &r1500));
+    env.settle_round(&r1500, Outcome::Final { value: K - 1, evidence_root: [0xaa; 32] });
+    let meta = env.resolve(args.market_id).unwrap();
+    let [resolved] = events::<MarketResolved>(&meta).try_into().unwrap();
+    assert_eq!((resolved.window_start, resolved.attempts, resolved.outcome), (HOUR_14 + H, 3, MarketStatus::No));
+}
+
+#[test]
+fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
+    // The custodian keeps taking out the hour of whatever window the market follows: each such window is a failed
+    // one, so the market still ends, NO, after max_attempts windows.
+    let mut env = Env::default();
+    let args = env.open_args();
+    env.open_market(&args).unwrap();
+    let (feed, r0) = (env.feed, env.round);
+    env.clock_to(after_reveals(&env, &r0));
+    env.settle_round(&r0, Outcome::Failed { reason: FailReason::NoQuorum });
+    env.resolve(args.market_id).unwrap();
+    let max_attempts = env.market(args.market_id).max_attempts;
+    assert_eq!(max_attempts, 18);
+    loop {
+        let market = env.market(args.market_id);
+        env.set_feed_hours(feed, ALL_HOURS & !(1 << hour_of_day(market.window_start)));
+        let meta = env.resolve(args.market_id).unwrap();
+        if let Ok([resolved]) = <[MarketResolved; 1]>::try_from(events::<MarketResolved>(&meta)) {
+            assert_eq!((resolved.attempts, resolved.outcome, resolved.value), (max_attempts, MarketStatus::No, None));
+            break;
+        }
+        let r = rolled(&meta);
+        assert_eq!(r.failure, WindowFailure::OutsideHours);
+        // The next operating window: the first of the next hour.
+        assert_eq!(r.window_start, market.window_start - market.window_start.rem_euclid(H) + H);
+    }
+    assert_eq!(env.pm_amm_outcome(args.market_id), MarketStatus::No);
+}

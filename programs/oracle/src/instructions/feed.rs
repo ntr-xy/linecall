@@ -1,5 +1,5 @@
-//! Feeds: anyone may register one by posting the bond; only its custodian (`Feed::custodian`) may change its spec,
-//! retire it or name its source operator, and only its source operator may change its source.
+//! Feeds: anyone may register one by posting the bond; only its custodian (`Feed::custodian`) may change its spec or
+//! operating hours, retire it or name its source operator, and only its source operator may change its source.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
@@ -7,11 +7,19 @@ use anchor_spl::token::{Token, TokenAccount};
 use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
-use crate::events::{FeedRegistered, FeedRetired, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated};
+use crate::events::{
+    FeedHoursSet, FeedRegistered, FeedRetired, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated,
+};
+use crate::schedule::is_valid_hours;
 use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats, SourceLocatorParts};
 
 fn validate_source_operator(operator: &Pubkey) -> Result<()> {
     require!(*operator != Pubkey::default(), OracleError::InvalidSourceOperator);
+    Ok(())
+}
+
+fn validate_hours(hours: u32) -> Result<()> {
+    require!(is_valid_hours(hours), OracleError::InvalidHours);
     Ok(())
 }
 
@@ -46,6 +54,7 @@ pub fn handle_register_feed(
     spec_uri: String,
     cadence_secs: u32,
     offset_secs: u32,
+    hours: u32,
     source: SourceLocatorParts,
     source_operator: Pubkey,
 ) -> Result<()> {
@@ -54,6 +63,7 @@ pub fn handle_register_feed(
     require!(is_valid_tag(&tag), OracleError::InvalidFeedTag);
     validate_spec_uri(&spec_uri)?;
     require!(cadence_secs > 0 && offset_secs < cadence_secs, OracleError::InvalidCadence);
+    validate_hours(hours)?;
     let source = source.checked()?;
     validate_source_operator(&source_operator)?;
 
@@ -92,6 +102,7 @@ pub fn handle_register_feed(
         source,
         source_operator,
         source_operator_appointer: ctx.accounts.creator.key(),
+        hours,
         name: name.clone(),
         spec_uri: spec_uri.clone(),
     });
@@ -107,6 +118,7 @@ pub fn handle_register_feed(
         bond: params.feed_bond,
         source,
         source_operator,
+        hours,
     });
     Ok(())
 }
@@ -188,6 +200,33 @@ pub fn handle_retire_feed(ctx: Context<RetireFeed>) -> Result<()> {
         )?;
     }
     emit!(FeedRetired { feed: ctx.accounts.feed.key(), bond_returned: bond });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct SetFeedHours<'info> {
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut)]
+    pub feed: Account<'info, Feed>,
+    /// `Feed::custodian`: the creator, or the config authority once the feed is rewarded.
+    #[account(address = feed.custodian(&config) @ OracleError::NotCustodian)]
+    pub authority: Signer<'info>,
+}
+
+/// Sets an active feed's operating hours. Like a spec change it decides which windows run, so it is the custodian's:
+/// removing an hour fails, for the markets following them, the windows in it that have no round yet (a market
+/// rolls past such a window as a failed one), so on a rewarded feed only the config authority may. A round already
+/// open in a removed hour still runs and settles (and is recorded); from now on `open_round` refuses windows outside
+/// the new hours and rounds snapshot the next operating window under them. The history is kept: it is per hour.
+pub fn handle_set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<()> {
+    validate_hours(hours)?;
+    let feed = &mut ctx.accounts.feed;
+    require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
+    require!(hours != feed.hours, OracleError::HoursUnchanged);
+    let previous = feed.hours;
+    feed.hours = hours;
+    emit!(FeedHoursSet { feed: feed.key(), previous, hours });
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 //! Parallax pm-AMM adapter (architecture §5.2). Opens pm-AMM markets on oracle rounds with a program PDA as the
 //! market authority, resolves them from the oracle's Round accounts (read directly, never CPI'd; a failed window rolls
-//! the market to the feed's next one), and moves the creator fees that third-party trades pay into that PDA on to the
-//! oracle's reward vault.
+//! the market to the feed's next operating one), and moves the creator fees that third-party trades pay into that PDA
+//! on to the oracle's reward vault.
 //!
 //! The authority PDA is system-owned and data-less: pm-AMM's `initialize_market` makes its `authority` signer also the
 //! payer of every account it creates, so the PDA must pay while it signs by `invoke_signed`. It holds no standing
@@ -11,10 +11,10 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 use anchor_spl::token::{self, Token, TokenAccount};
-use oracle::constants::MIN_ROUND_RETENTION_SECS;
+use oracle::constants::{MIN_ROUND_RETENTION_SECS, SECONDS_PER_HOUR};
 use oracle::state::{
-    absence_means_never_opened, feed_address, reward_vault_address, round_address, window_creatable, FailReason, Feed,
-    Outcome, Phase, Round,
+    feed_address, missing_round, reward_vault_address, round_address, FailReason, Feed, MissingRound, Outcome, Phase,
+    Round,
 };
 use pm_amm::types::Side;
 
@@ -43,8 +43,9 @@ pub const MARKET_SEED: &[u8] = b"market";
 pub const COLLATERAL_MINT: Pubkey = pubkey!("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 /// Metaplex Token Metadata, which pm-AMM's `initialize_market` CPIs with the authority PDA as payer.
 pub const TOKEN_METADATA_PROGRAM: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-/// How long an outage of a feed a market rides out before it resolves NO: it follows the feed's windows starting
-/// within this long of its first one.
+/// How long an outage of a feed a market rides out before it resolves NO, in the feed's operating time: it follows
+/// as many windows as start within this long on its cadence ([`max_attempts`]), skipping windows outside the feed's
+/// operating hours.
 pub const OUTAGE_HORIZON_SECS: u32 = 3 * 3_600;
 // A market reads each window it follows before the oracle may close that window's round (MIN_ROUND_RETENTION_SECS
 // after the window start at the earliest), given a keeper that resolves within hours rather than half a day.
@@ -65,21 +66,19 @@ const _: () = assert!(OUTAGE_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
 /// its answer) on a very fast feed.
 pub const MIN_ATTEMPTS: u16 = 6;
 pub const MAX_ATTEMPTS: u16 = 36;
+// A market opens only on cadences giving at least MIN_ATTEMPTS windows, i.e. shorter than
+// OUTAGE_HORIZON_SECS / (MIN_ATTEMPTS − 1) (2160 s): at most an hour, so every UTC hour holds a window start and the
+// feed's next operating window always exists within the oracle's search horizon
+// (`oracle::schedule::operating_window_at_or_after`). A market can never be stranded for want of a next window.
+const _: () = assert!(OUTAGE_HORIZON_SECS <= (MIN_ATTEMPTS as u32 - 1) * SECONDS_PER_HOUR as u32);
 
 /// Windows a market follows on a feed with this cadence: as many as start within [`OUTAGE_HORIZON_SECS`] of the
 /// first, so `ceil(OUTAGE_HORIZON_SECS / cadence_secs)`. `cadence_secs` is at least 1, so this is at most
-/// `OUTAGE_HORIZON_SECS` and fits a u16.
+/// `OUTAGE_HORIZON_SECS` and fits a u16. Only operating windows are followed, so with operating hours the windows
+/// can span more wall time; their number is the same.
 pub fn max_attempts(cadence_secs: u32) -> u16 {
     const _: () = assert!(OUTAGE_HORIZON_SECS <= u16::MAX as u32);
     OUTAGE_HORIZON_SECS.div_ceil(cadence_secs) as u16
-}
-
-/// The cadence a round's feed runs at: the round's next window minus its own.
-fn round_cadence(round: &Round) -> Result<u32> {
-    u32::try_from(round.next_window_start - round.window_start)
-        .ok()
-        .filter(|&cadence| cadence > 0)
-        .ok_or_else(|| error!(AdapterError::InvalidRoundCadence))
 }
 
 #[program]
@@ -104,7 +103,7 @@ pub mod pmamm {
         oracle::odds::check_eligible(feed, window_start, threshold)?;
         let initial_price_bps = oracle::odds::opening_price_bps(feed, window_start, threshold);
         let name = name::market_name(feed.tag(), threshold, window_start)?;
-        let max_attempts = max_attempts(round_cadence(round)?);
+        let max_attempts = max_attempts(feed.cadence_secs);
         require!((MIN_ATTEMPTS..=MAX_ATTEMPTS).contains(&max_attempts), AdapterError::CadenceOutOfRange);
         require!(feed.rewarded, AdapterError::FeedNotRewarded);
 
@@ -189,7 +188,7 @@ pub mod pmamm {
     ///
     /// - Final: YES iff the value is more than K; the pm-AMM market resolves with the PDA signing.
     /// - A failed window (see [`WindowFailure`]): after `max_attempts` of them the market resolves NO; before that it
-    ///   follows the feed's next window.
+    ///   follows the feed's next operating window.
     /// - Pending, or no round yet while one can still be opened: nothing to do yet (an error).
     /// - No round and too late to know why (`RoundExpired`): never resolved by this instruction.
     pub fn resolve(ctx: Context<Resolve>) -> Result<()> {
@@ -300,10 +299,13 @@ pub struct OpenMarket<'info> {
 pub enum WindowFailure {
     /// The oracle's round failed.
     Round { reason: FailReason },
-    /// The window never had a round (`oracle::state::absence_means_never_opened`).
+    /// The window never had a round (`oracle::state::MissingRound::NeverOpened`).
     NeverOpened,
     /// The round measured under another spec than the market opened on: it does not answer the market's question.
     SpecChanged,
+    /// The window has no round and is outside the feed's operating hours, which changed after the market came to
+    /// follow it (`oracle::state::MissingRound::OutsideHours`): the oracle will not open it under them.
+    OutsideHours,
 }
 
 /// What the window a market follows says.
@@ -314,23 +316,30 @@ enum Followed {
 
 /// Reads the round for the market's window (already checked to be at its oracle address).
 ///
-/// A missing round account means, by the oracle's horizons: while the window is still creatable, not opened yet
+/// A missing round account means, by the oracle's horizons and the feed's operating hours
+/// (`oracle::state::missing_round`): while an operating window is still creatable, not opened yet
 /// (`RoundNotOpenedYet`: the keeper opens it, as `Failed { NotOpened }` once the window has started); then, until the
-/// retention horizon, never opened (a failed window, followed by the feed's next one); after that, unknown, since the
-/// round may have been opened and closed (`RoundExpired`: the market is never resolved from an absence it cannot
-/// read). A round of another spec than the market's is a failed window whatever its outcome.
+/// retention horizon, never opened (a failed window); a window outside the hours, until the retention horizon, has no
+/// round under them (a failed window: the custodian removed its hour after the market came to follow it); after the
+/// retention horizon, unknown, since the round may have been opened and closed (`RoundExpired`: the market is never
+/// resolved from an absence it cannot read). A failed window without a round is followed by the feed's next operating
+/// window under its current hours. A round of another spec than the market's is a failed window whatever its outcome;
+/// a failed round is followed by the next operating window it snapshotted at open.
+///
+/// A window outside the hours counts as an attempt, like any failed window, so the hours cannot keep a market open
+/// beyond `max_attempts` resolves: removing hours can push a market toward NO, as a spec change or retirement can,
+/// and is the custodian's alone (`set_feed_hours`).
 fn followed(round: &AccountInfo, feed: &Feed, market: &Market, now: i64) -> Result<Followed> {
     let window_start = market.window_start;
     if round.owner == &system_program::ID && round.data_is_empty() {
-        if absence_means_never_opened(window_start, now) {
-            let next_window_start = feed.next_window_after(window_start);
-            return Ok(Followed::Failed { failure: WindowFailure::NeverOpened, next_window_start });
-        }
-        return Err(if window_creatable(window_start, now) {
-            error!(AdapterError::RoundNotOpenedYet)
-        } else {
-            error!(AdapterError::RoundExpired)
-        });
+        let failure = match missing_round(feed.hours, window_start, now) {
+            MissingRound::NeverOpened => WindowFailure::NeverOpened,
+            MissingRound::OutsideHours => WindowFailure::OutsideHours,
+            MissingRound::NotOpenedYet => return err!(AdapterError::RoundNotOpenedYet),
+            MissingRound::Unknown => return err!(AdapterError::RoundExpired),
+        };
+        let next_window_start = feed.next_operating_window_after(window_start)?;
+        return Ok(Followed::Failed { failure, next_window_start });
     }
     require_keys_eq!(*round.owner, oracle::ID, ErrorCode::AccountOwnedByWrongProgram);
     let round = Round::try_deserialize(&mut &round.try_borrow_data()?[..])?;
@@ -387,7 +396,8 @@ pub struct Resolve<'info> {
         constraint = market.status == MarketStatus::Unresolved @ AdapterError::MarketResolved
     )]
     pub market: Account<'info, Market>,
-    /// The market's feed (owner checked by `Account`): its cadence places the next window when a round never existed.
+    /// The market's feed (owner checked by `Account`): its cadence and operating hours place the next window when a
+    /// round never existed.
     pub feed: Box<Account<'info, Feed>>,
     /// CHECK: the round the market follows, at its oracle address. It may not exist; `followed` reads it.
     #[account(address = round_address(&market.feed, market.window_start) @ AdapterError::WrongRound)]
@@ -478,8 +488,6 @@ pub enum AdapterError {
     WrongFeed,
     #[msg("the round is not the market's round on this feed")]
     WrongRound,
-    #[msg("the round's next window is not after its own")]
-    InvalidRoundCadence,
     #[msg("fees go to the oracle's reward vault for the collateral mint")]
     NotRewardVault,
     #[msg("the market is already resolved")]

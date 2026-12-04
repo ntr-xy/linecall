@@ -141,6 +141,14 @@ pub enum OracleError {
     RoundSpecOutdated,
     #[msg("the round's source already equals the feed's")]
     RoundSourceInSync,
+    #[msg("operating hours must be a non-zero mask of UTC hours 0..=23")]
+    InvalidHours,
+    #[msg("the window is outside the feed's operating hours")]
+    WindowOutsideHours,
+    #[msg("the feed's cadence reaches no operating window within the search horizon")]
+    NoOperatingWindow,
+    #[msg("the new operating hours equal the current ones")]
+    HoursUnchanged,
 }
 
 impl From<crate::pool::Overflow> for Error {

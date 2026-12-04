@@ -22,6 +22,8 @@ pub struct FeedRegistered {
     pub bond: u64,
     pub source: SourceLocatorParts,
     pub source_operator: Pubkey,
+    /// Operating hours (`Feed::hours`).
+    pub hours: u32,
 }
 
 #[event]
@@ -178,4 +180,13 @@ pub struct RoundSourceSynced {
     pub feed: Pubkey,
     pub previous: SourceLocatorParts,
     pub source: SourceLocatorParts,
+}
+
+/// The custodian changed the feed's operating hours (`Feed::hours`). Rounds already open keep running; windows from
+/// now on are operating by the new mask.
+#[event]
+pub struct FeedHoursSet {
+    pub feed: Pubkey,
+    pub previous: u32,
+    pub hours: u32,
 }

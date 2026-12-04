@@ -15,6 +15,7 @@ use parallax_core::status::ReadingStatus;
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::histogram::RecordError;
+use crate::schedule;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared value types
@@ -211,6 +212,10 @@ pub struct Feed {
     /// The operator acts only while this is `Feed::custodian`, so any change of custody (vetting, unvetting, a new
     /// config authority) retires an operator the previous custodian appointed, until the new one appoints one.
     pub source_operator_appointer: Pubkey,
+    /// Operating hours: bit h set when windows starting in UTC hour h are operating (`crate::schedule`). Only
+    /// operating windows get rounds. Valid masks only (`schedule::is_valid_hours`); set at registration, changed by
+    /// the custodian (`set_feed_hours`).
+    pub hours: u32,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,
     #[max_len(MAX_SPEC_URI)]
@@ -231,7 +236,8 @@ impl Feed {
     }
 
     /// Who may change what the feed's markets will see (its spec, `update_feed_spec`; whether it keeps running,
-    /// `retire_feed`; who may change its source, `set_feed_source_operator`): its creator until the config authority
+    /// `retire_feed`; which windows run, `set_feed_hours`; who may change its source, `set_feed_source_operator`):
+    /// its creator until the config authority
     /// vets the feed for rewards, then only the config authority. Markets open only on rewarded feeds, and a new spec or a retirement turns their following windows
     /// into failed ones, so a creator alone must not be able to push a rewarded feed's open markets towards NO.
     /// `set_feed_rewarded(false)` (config authority only) hands custody back to the creator: the config authority is
@@ -249,11 +255,18 @@ impl Feed {
         (window_start - self.offset_secs as i64).rem_euclid(self.cadence_secs as i64) == 0
     }
 
-    /// The first window on the cadence starting strictly after `t`.
-    pub fn next_window_after(&self, t: i64) -> i64 {
-        let cadence = self.cadence_secs as i64;
-        let since = (t - self.offset_secs as i64).rem_euclid(cadence);
-        t - since + cadence
+    /// Whether the window at `window_start` is in the feed's operating hours (`schedule::is_operating`).
+    pub fn is_operating(&self, window_start: i64) -> bool {
+        schedule::is_operating(self.hours, window_start)
+    }
+
+    /// The feed's first operating window starting strictly after `t`, under its current hours
+    /// (`schedule::operating_window_at_or_after`). `NoOperatingWindow` if its cadence reaches none within the
+    /// search horizon (never for a cadence of at most an hour).
+    pub fn next_operating_window_after(&self, t: i64) -> Result<i64> {
+        t.checked_add(1)
+            .and_then(|t| schedule::operating_window_at_or_after(self.cadence_secs, self.offset_secs, self.hours, t))
+            .ok_or_else(|| error!(OracleError::NoOperatingWindow))
     }
 
     /// Records a value finalized for the window at `window_start` under the current spec.
@@ -476,12 +489,13 @@ pub enum Phase {
 /// `["round", feed, window_start: i64 LE]`. Never re-keyed or retried; a consumer whose round fails follows
 /// `next_window_start`.
 ///
-/// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
-/// `OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a
-/// retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,
-/// at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,
-/// not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,
-/// unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.
+/// **One round per operating window, within a horizon.** A window in the feed's operating hours gets exactly one round
+/// if anyone opens it less than `OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or
+/// after the start, or on a retired feed) it is created already `Failed { NotOpened }`. A window outside the hours
+/// gets none. A round is closed only after `Round::retained_until`, at least `MIN_ROUND_RETENTION_SECS` after its
+/// window started. So a missing account means ([`missing_round`]): outside the hours, no round under them; before the
+/// open horizon, not opened yet; between the horizons, never opened; after the retention horizon, unknown (never
+/// opened, or opened and since closed). Consumers must read a window before its retention horizon.
 ///
 /// Fixed-width: every field is at a fixed offset (see the layout test).
 #[account]
@@ -490,7 +504,8 @@ pub struct Round {
     pub feed: Pubkey,
     /// Unix seconds. A Reading's `window.startMs` is this × 1000.
     pub window_start: i64,
-    /// The feed's next window on the cadence.
+    /// The feed's next operating window, under its operating hours at open (`Feed::next_operating_window_after`):
+    /// where a consumer goes when this window fails.
     pub next_window_start: i64,
     /// Snapshotted at open; never change.
     pub spec_hash: [u8; 32],
@@ -627,18 +642,42 @@ pub fn verifier_address(authority: &Pubkey) -> Pubkey {
 }
 
 /// Whether a round can still be created for the window starting at `window_start`, as far as time goes: less than
-/// `OPEN_HORIZON_SECS` after its start. (`open_round` also requires the window to be on the feed's cadence, not
-/// before the feed, and within `max_open_lead_secs`.)
+/// `OPEN_HORIZON_SECS` after its start. (`open_round` also requires the window to be on the feed's cadence, in its
+/// operating hours, not before the feed, and within `max_open_lead_secs`.)
 pub fn window_creatable(window_start: i64, now: i64) -> bool {
     now.saturating_sub(window_start) < OPEN_HORIZON_SECS as i64
 }
 
-/// Whether a missing round account for the window starting at `window_start` proves the window never had a round:
-/// it can no longer be created ([`window_creatable`] is false), and no round of the window can have been closed yet
-/// (`Round::retained_until` is at least `MIN_ROUND_RETENTION_SECS` after the window start). Outside this interval a
-/// missing round proves nothing: before it the round may still be opened, after it the round may have been closed.
-pub fn absence_means_never_opened(window_start: i64, now: i64) -> bool {
-    !window_creatable(window_start, now) && now.saturating_sub(window_start) < MIN_ROUND_RETENTION_SECS as i64
+/// What a missing round account for a feed's window means at `now` ([`missing_round`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingRound {
+    /// The window may still get a round: it is creatable ([`window_creatable`]) and in the operating hours.
+    NotOpenedYet,
+    /// The window is outside the feed's operating hours, so `open_round` refuses it, and no round of it can have
+    /// been closed yet: it has no round, and gets none unless the hours change back.
+    OutsideHours,
+    /// An operating window that can no longer be created, and no round of it can have been closed yet: it never had
+    /// a round (a failed window).
+    NeverOpened,
+    /// From the retention horizon: the window may have had a round that has since been closed.
+    Unknown,
+}
+
+/// What a missing round account for the window starting at `window_start`, on a feed with operating hours `hours`,
+/// proves at `now`. Until `MIN_ROUND_RETENTION_SECS` after the window starts no round of it can have been closed
+/// (`Round::retained_until`), so the absence is the window's own: outside the hours it has no round
+/// (`OutsideHours`); in them, it is not opened yet while creatable and was never opened after. From then on a round
+/// may have been opened and closed (`Unknown`). Only operating windows can be never opened.
+pub fn missing_round(hours: u32, window_start: i64, now: i64) -> MissingRound {
+    if now.saturating_sub(window_start) >= MIN_ROUND_RETENTION_SECS as i64 {
+        MissingRound::Unknown
+    } else if !schedule::is_operating(hours, window_start) {
+        MissingRound::OutsideHours
+    } else if window_creatable(window_start, now) {
+        MissingRound::NotOpenedYet
+    } else {
+        MissingRound::NeverOpened
+    }
 }
 
 /// The round for `window_start` on `feed`, whether or not it has been opened yet.
@@ -755,11 +794,11 @@ mod tests {
         assert_eq!(next, bytes.len());
     }
 
-    /// Feed keeps its fixed-size fields first and its strings last, so the source locator and its operator sit at
-    /// fixed offsets; the account's size is pinned.
+    /// Feed keeps its fixed-size fields first and its strings last, so the source locator, its operator and the
+    /// operating hours sit at fixed offsets; the account's size is pinned.
     #[test]
-    fn feed_layout_puts_the_source_before_the_strings() {
-        assert_eq!(8 + Feed::INIT_SPACE, 1249);
+    fn feed_layout_puts_the_source_and_hours_before_the_strings() {
+        assert_eq!(8 + Feed::INIT_SPACE, 1253);
         let feed = Feed {
             creator: Pubkey::default(),
             registered_at: 0,
@@ -782,6 +821,7 @@ mod tests {
             source: SourceLocatorParts { platform: 0x31, id_len: 0x32, id: [0x33; SOURCE_ID_CAPACITY] },
             source_operator: Pubkey::new_from_array([0x34; 32]),
             source_operator_appointer: Pubkey::new_from_array([0x35; 32]),
+            hours: 0x3639_3a3b,
             name: "n".into(),
             spec_uri: "u".into(),
         };
@@ -792,7 +832,8 @@ mod tests {
         assert!(bytes[913..945].iter().all(|&b| b == 0x33)); // source.id
         assert!(bytes[945..977].iter().all(|&b| b == 0x34)); // source_operator
         assert!(bytes[977..1009].iter().all(|&b| b == 0x35)); // source_operator_appointer
-        assert_eq!(bytes[1009..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
+        assert_eq!(bytes[1009..1013], [0x3b, 0x3a, 0x39, 0x36]); // hours (u32 LE)
+        assert_eq!(bytes[1013..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
     }
 
     #[test]
@@ -820,19 +861,25 @@ mod tests {
     }
 
     #[test]
-    fn the_horizons_split_a_missing_round_into_not_yet_never_and_unknown() {
-        let (w, open, keep) = (1_000_000, OPEN_HORIZON_SECS as i64, MIN_ROUND_RETENTION_SECS as i64);
-        // (now, creatable, absence means never opened)
-        for (now, creatable, never) in [
-            (w - 600, true, false),
-            (w, true, false),
-            (w + open - 1, true, false),
-            (w + open, false, true),
-            (w + keep - 1, false, true),
-            (w + keep, false, false),
-            (i64::MAX, false, false),
+    fn the_horizons_and_the_hours_split_a_missing_round() {
+        use MissingRound::*;
+        // 1_000_800 is 14:00 UTC.
+        let (w, open, keep) = (1_000_800, OPEN_HORIZON_SECS as i64, MIN_ROUND_RETENTION_SECS as i64);
+        let (all, fourteen, not_fourteen) = (schedule::ALL_HOURS, 1 << 14, schedule::ALL_HOURS & !(1 << 14));
+        // (now, creatable, operating window, window outside the hours)
+        for (now, creatable, operating, outside) in [
+            (i64::MIN, true, NotOpenedYet, OutsideHours),
+            (w - 600, true, NotOpenedYet, OutsideHours),
+            (w, true, NotOpenedYet, OutsideHours),
+            (w + open - 1, true, NotOpenedYet, OutsideHours),
+            (w + open, false, NeverOpened, OutsideHours),
+            (w + keep - 1, false, NeverOpened, OutsideHours),
+            (w + keep, false, Unknown, Unknown),
+            (i64::MAX, false, Unknown, Unknown),
         ] {
-            assert_eq!((window_creatable(w, now), absence_means_never_opened(w, now)), (creatable, never), "{now}");
+            assert_eq!(window_creatable(w, now), creatable, "{now}");
+            assert_eq!((missing_round(all, w, now), missing_round(fourteen, w, now)), (operating, operating), "{now}");
+            assert_eq!(missing_round(not_fourteen, w, now), outside, "{now}");
         }
     }
 

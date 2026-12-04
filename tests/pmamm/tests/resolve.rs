@@ -211,7 +211,7 @@ fn after_max_attempts_failed_windows_the_market_resolves_no() {
     let mut env = Env::default();
     // A 30-minute cadence: ceil(3 h / 30 min) = 6 windows, the fewest a market accepts.
     let feed = env.feed_with_history("slow", "SLOW", 1_800, 0, &HISTORY);
-    let first = env.account::<Feed>(&feed).next_window_after(NOW + 300);
+    let first = env.account::<Feed>(&feed).next_operating_window_after(NOW + 300).unwrap();
     let round = env.open_round(feed, first);
     let args = OpenArgs { feed, round, ..env.open_args() };
     opened(&mut env, args);

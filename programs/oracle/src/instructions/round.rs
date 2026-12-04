@@ -48,14 +48,16 @@ pub struct OpenRound<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Creates the round for one window on the feed's cadence: not before the feed was registered, at most
-/// `max_open_lead_secs` ahead, and while the window is creatable (less than `OPEN_HORIZON_SECS` after it started).
-/// Snapshots the spec hash, source, quorum, tolerance, penalty, retention and phase deadlines. See `Round` for what a missing
-/// round means at each point in time.
+/// Creates the round for one window on the feed's cadence and in its operating hours (a missed window or a retired
+/// feed's included): not before the feed was registered, at most `max_open_lead_secs` ahead, and while the window is
+/// creatable (less than `OPEN_HORIZON_SECS` after it started). Snapshots the spec hash, source, quorum, tolerance,
+/// penalty, retention, phase deadlines and the feed's next operating window. See `Round` for what a missing round
+/// means at each point in time.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
     require!(feed.is_aligned(window_start), OracleError::WindowNotAligned);
+    require!(feed.is_operating(window_start), OracleError::WindowOutsideHours);
     require!(window_start >= feed.registered_at, OracleError::WindowBeforeFeed);
     let now = now()?;
     require!(window_start - now <= params.max_open_lead_secs as i64, OracleError::WindowTooFar);
@@ -65,7 +67,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
     let commit_start = checked(window_start.checked_add(phases.observe_secs as i64))?;
     let commit_end = checked(commit_start.checked_add(phases.commit_secs as i64))?;
     let reveal_end = checked(commit_end.checked_add(phases.reveal_secs as i64))?;
-    let next_window_start = checked(window_start.checked_add(feed.cadence_secs as i64))?;
+    let next_window_start = feed.next_operating_window_after(window_start)?;
     let not_opened = now >= window_start || feed.status == FeedStatus::Retired;
     let outcome = if not_opened { Outcome::Failed { reason: FailReason::NotOpened } } else { Outcome::Pending };
 
@@ -93,7 +95,8 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         source: feed.source,
     });
     // A missed window of an active feed is a failed window for anything following the feed (markets roll over it),
-    // so it counts in the hour's failure rate. A retired feed's windows are not the feed failing.
+    // so it counts in the feed's failure rate. Only operating windows get here, so only they count. A retired feed's
+    // windows are not the feed failing.
     let recorded = not_opened && feed.status == FeedStatus::Active;
     if recorded {
         feed.record_failure(window_start)?;
