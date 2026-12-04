@@ -78,9 +78,8 @@ pub const ORACLE_PARAMS: ConfigParams = ConfigParams {
 pub const FEED_NAME: &str = "shinjuku-1";
 pub const FEED_TAG: &str = "SHJ1";
 pub const CADENCE: u32 = 600;
-/// Each hour of the default feed's history: final values with mean 45, twelve of them (at least
-/// `oracle::odds::MIN_FAILURE_SAMPLES` rounds per hour).
-pub const HISTORY: [u64; 12] = [35, 57, 41, 47, 35, 57, 41, 47, 35, 57, 41, 47];
+/// Each hour of the default feed's history: final values with mean 45 (4 per hour, 96 rounds feed-wide).
+pub const HISTORY: [u64; 4] = [35, 57, 41, 47];
 /// A threshold the default feed is eligible for.
 pub const K: u64 = 45;
 /// The spec every feed here registers with.

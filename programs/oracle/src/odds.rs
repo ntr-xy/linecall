@@ -6,10 +6,10 @@ use core::num::NonZeroU32;
 
 use anchor_lang::prelude::*;
 
-use crate::constants::{HOURS_PER_DAY, MAX_VALUE, SECONDS_PER_HOUR};
+use crate::constants::MAX_VALUE;
 use crate::error::OracleError;
 use crate::histogram::shrink_toward_half_bps;
-use crate::state::{hour_of_day, Feed, FeedStatus};
+use crate::state::{Feed, FeedStatus};
 
 /// Samples at which an hour's history weighs half in the opening price (two days at a 10-minute cadence).
 pub const OPENING_PRIOR_SAMPLES: NonZeroU32 = match NonZeroU32::new(12) {
@@ -25,14 +25,16 @@ pub const MIN_CLEAN_ROUNDS: u64 = 12;
 pub const MIN_HOUR_SAMPLES: u32 = 3;
 /// Eligibility: floor on the hour's mean value.
 pub const MIN_EXPECTED_VALUE: u64 = 10;
-/// Eligibility: ceiling on the share of rounds that failed (`HourStats::failure_rate_bps`), in every hour of day a
-/// market can follow (`span_secs` of [`check_eligible`]). A market that rolls over failed windows and resolves NO
-/// after enough of them (the pm-AMM adapter) prices only "value > K" when failures are rare in the hours it can
-/// reach: then several consecutive failures are improbable unless the feed's history stops describing it (an
-/// outage), which is the disclosed NO.
+/// Eligibility: ceiling on the feed's failure rate under its current spec (`Feed::failure_rate_bps`: failed rounds,
+/// including windows of an active feed that were never opened, per recorded round). Failures are a property of the
+/// feed (outages, rate limits), not of the hour of day, so they are measured feed-wide, while the hour-of-day
+/// histogram prices values. A market that rolls over failed windows and resolves NO after enough of them (the pm-AMM
+/// adapter) prices only "value > K" when failures are rare: then several consecutive failures are improbable unless
+/// the feed stops behaving as it has (an outage), which is the disclosed NO.
 pub const MAX_FAILURE_RATE_BPS: u16 = 1_000;
-/// Eligibility: rounds (finalized or failed) each of those hours must have recorded for its failure rate to count.
-pub const MIN_FAILURE_SAMPLES: u32 = 10;
+/// Eligibility: rounds (finalized or failed) the feed must have recorded under its current spec for its failure rate
+/// to count. With one round per 15 minutes, six hours.
+pub const MIN_FAILURE_SAMPLES: u32 = 24;
 
 /// Opening price of "value > `threshold`" for the window at `window_start`, in basis points: the hour of day's
 /// [`exceed_probability_bps`](crate::state::HourStats::exceed_probability_bps), shrunk toward 50% with
@@ -46,14 +48,13 @@ pub fn opening_price_bps(feed: &Feed, window_start: i64, threshold: u64) -> u16 
     shrunk.clamp(MIN_PRICE_BPS, MAX_PRICE_BPS)
 }
 
-/// Whether a market "value > `threshold`" may open on the window at `window_start` and follow the feed's windows
-/// for up to `span_secs` after it: the threshold is below `MAX_VALUE` (a final value never exceeds it), the feed is
-/// active, has [`MIN_CLEAN_ROUNDS`] clean rounds and [`MIN_HOUR_SAMPLES`] samples in the window's hour of day under
-/// its current spec, that hour's mean is at least [`MIN_EXPECTED_VALUE`], every hour of day from `window_start` to
-/// `window_start + span_secs` has at least [`MIN_FAILURE_SAMPLES`] recorded rounds of which at most
-/// [`MAX_FAILURE_RATE_BPS`] failed, and history does not already decide the market (the unshrunk probability is
-/// within the price bounds, so [`opening_price_bps`] is not clamped).
-pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64, span_secs: u32) -> Result<()> {
+/// Whether a market "value > `threshold`" may open on the window at `window_start`: the threshold is below
+/// `MAX_VALUE` (a final value never exceeds it), the feed is active, has [`MIN_CLEAN_ROUNDS`] clean rounds and
+/// [`MIN_HOUR_SAMPLES`] samples in the window's hour of day under its current spec, that hour's mean is at least
+/// [`MIN_EXPECTED_VALUE`], the feed has recorded at least [`MIN_FAILURE_SAMPLES`] rounds under its current spec of
+/// which at most [`MAX_FAILURE_RATE_BPS`] failed, and history does not already decide the market (the unshrunk
+/// probability is within the price bounds, so [`opening_price_bps`] is not clamped).
+pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64) -> Result<()> {
     require!(threshold < MAX_VALUE, OracleError::IneligibleThreshold);
     require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
     require!(feed.clean_rounds >= MIN_CLEAN_ROUNDS, OracleError::IneligibleFeedHistory);
@@ -61,29 +62,18 @@ pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64, span_secs:
     require!(stats.samples >= MIN_HOUR_SAMPLES, OracleError::IneligibleHourHistory);
     let mean = stats.mean().ok_or(OracleError::IneligibleHourHistory)?;
     require!(mean >= MIN_EXPECTED_VALUE, OracleError::IneligibleExpectedValue);
-    for hour in hours_spanned(window_start, span_secs) {
-        let stats = &feed.histogram[hour];
-        let rounds = stats.samples as u64 + stats.failures as u64;
-        require!(rounds >= MIN_FAILURE_SAMPLES as u64, OracleError::IneligibleHourHistory);
-        let failure_rate = stats.failure_rate_bps().ok_or(OracleError::IneligibleHourHistory)?;
-        require!(failure_rate <= MAX_FAILURE_RATE_BPS, OracleError::IneligibleFailureRate);
-    }
+    require!(feed.recorded_rounds() >= MIN_FAILURE_SAMPLES as u128, OracleError::IneligibleFeedHistory);
+    let failure_rate = feed.failure_rate_bps().ok_or(OracleError::IneligibleFeedHistory)?;
+    require!(failure_rate <= MAX_FAILURE_RATE_BPS, OracleError::IneligibleFailureRate);
     let p = stats.exceed_probability_bps(threshold).ok_or(OracleError::IneligibleHourHistory)?;
     require!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p), OracleError::IneligibleThreshold);
     Ok(())
 }
 
-/// The hours of day (indices of `Feed::histogram`) that `[window_start, window_start + span_secs]` touches, each once.
-fn hours_spanned(window_start: i64, span_secs: u32) -> impl Iterator<Item = usize> {
-    let first = hour_of_day(window_start);
-    let into_hour = window_start.rem_euclid(SECONDS_PER_HOUR);
-    let later = ((into_hour + span_secs as i64) / SECONDS_PER_HOUR).min(HOURS_PER_DAY as i64 - 1) as usize;
-    (0..=later).map(move |k| (first + k) % HOURS_PER_DAY)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::HOURS_PER_DAY;
     use crate::state::{HourStats, Tolerance};
 
     const NINE_AM: i64 = 1_796_461_200; // 2026-12-05T09:00:00Z
@@ -140,85 +130,63 @@ mod tests {
         assert_eq!(opening_price_bps(&feed(1200, &many), NINE_AM + 3_600, 60), 5_000);
     }
 
-    /// Four values, three times: twelve rounds, above MIN_FAILURE_SAMPLES.
-    const TRAFFIC: [u64; 12] = [35, 57, 41, 47, 35, 57, 41, 47, 35, 57, 41, 47];
-
     #[test]
     fn eligibility() {
-        let traffic = TRAFFIC;
-        assert!(check_eligible(&feed(12, &traffic), NINE_AM, 45, 0).is_ok());
-        let err = |f: &Feed, k| code(check_eligible(f, NINE_AM, k, 0).unwrap_err());
+        let traffic = [35, 57, 41, 47];
+        assert!(check_eligible(&feed(24, &traffic), NINE_AM, 45).is_ok());
+        let err = |f: &Feed, k| code(check_eligible(f, NINE_AM, k).unwrap_err());
         let n = |e: OracleError| anchor_lang::error::ERROR_CODE_OFFSET + e as u32;
         assert_eq!(err(&feed(11, &traffic), 45), n(OracleError::IneligibleFeedHistory));
-        assert_eq!(err(&feed(12, &traffic[..2]), 45), n(OracleError::IneligibleHourHistory));
-        assert_eq!(err(&feed(12, &[1, 2, 3]), 2), n(OracleError::IneligibleExpectedValue));
-        assert_eq!(err(&feed(12, &traffic), 200), n(OracleError::IneligibleThreshold));
-        assert_eq!(err(&feed(12, &traffic), 0), n(OracleError::IneligibleThreshold));
-        assert_eq!(err(&feed(12, &traffic), MAX_VALUE), n(OracleError::IneligibleThreshold));
-        assert_eq!(err(&feed(12, &traffic), u64::MAX), n(OracleError::IneligibleThreshold));
-        let mut retired = feed(12, &traffic);
+        assert_eq!(err(&feed(24, &traffic[..2]), 45), n(OracleError::IneligibleHourHistory));
+        assert_eq!(err(&feed(24, &[1, 2, 3]), 2), n(OracleError::IneligibleExpectedValue));
+        assert_eq!(err(&feed(24, &traffic), 200), n(OracleError::IneligibleThreshold));
+        assert_eq!(err(&feed(24, &traffic), 0), n(OracleError::IneligibleThreshold));
+        assert_eq!(err(&feed(24, &traffic), MAX_VALUE), n(OracleError::IneligibleThreshold));
+        assert_eq!(err(&feed(24, &traffic), u64::MAX), n(OracleError::IneligibleThreshold));
+        let mut retired = feed(24, &traffic);
         retired.status = FeedStatus::Retired;
         assert_eq!(err(&retired, 45), n(OracleError::FeedNotActive));
     }
 
     #[test]
-    fn an_hour_whose_rounds_fail_too_often_is_ineligible() {
-        // Nine samples: one failure is 10% of ten rounds (eligible), two are 2/11 = 18.2% (not).
-        let nine = [35, 57, 41, 47, 52, 38, 44, 49, 40];
-        let with_failures = |n: u32| {
-            let mut f = feed(12, &nine);
-            f.histogram[9].failures = n;
+    fn the_feed_must_have_recorded_enough_rounds_and_rarely_failed() {
+        let n = |e: OracleError| anchor_lang::error::ERROR_CODE_OFFSET + e as u32;
+        let traffic = [35, 57, 41, 47];
+        let with_failures = |clean_rounds: u64, failures: u64| {
+            let mut f = feed(clean_rounds, &traffic);
+            f.failures = failures;
             f
         };
-        assert!(check_eligible(&with_failures(1), NINE_AM, 45, 0).is_ok());
-        let err = code(check_eligible(&with_failures(2), NINE_AM, 45, 0).unwrap_err());
-        assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleFailureRate as u32);
-        // Nine rounds are too few to tell a failure rate: ineligible whatever it is.
-        let err = code(check_eligible(&with_failures(0), NINE_AM, 45, 0).unwrap_err());
-        assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleHourHistory as u32);
-    }
-
-    #[test]
-    fn every_hour_a_market_can_follow_must_have_rare_failures() {
-        let n = |e: OracleError| anchor_lang::error::ERROR_CODE_OFFSET + e as u32;
-        // A window at 09:40 followed for 3 h reaches into hour 12.
-        let window = NINE_AM + 40 * 60;
-        let span = 3 * 3_600;
-        let mut f = feed(12, &TRAFFIC);
-        // Only hour 9 has history: the later hours have no rounds to tell a failure rate from.
-        assert_eq!(code(check_eligible(&f, window, 45, span).unwrap_err()), n(OracleError::IneligibleHourHistory));
-        for hour in 10..=12 {
-            f.histogram[hour] = f.histogram[9];
-        }
-        assert!(check_eligible(&f, window, 45, span).is_ok());
-        // Failures in hour 12 (3 of 15) bar the market; in hour 13, beyond its reach, they do not.
-        let mut late = f.clone();
-        late.histogram[12].failures = 3;
-        assert_eq!(code(check_eligible(&late, window, 45, span).unwrap_err()), n(OracleError::IneligibleFailureRate));
-        let mut later = f.clone();
-        later.histogram[13].failures = 3;
-        assert!(check_eligible(&later, window, 45, span).is_ok());
-        // The hours wrap past midnight.
-        assert_eq!(hours_spanned(NINE_AM + 14 * 3_600 + 40 * 60, span).collect::<Vec<_>>(), vec![23, 0, 1, 2]);
-        assert_eq!(hours_spanned(NINE_AM, 0).collect::<Vec<_>>(), vec![9]);
+        // 23 recorded rounds are too few to tell a failure rate, whatever it is; 24 are enough.
+        assert_eq!(
+            code(check_eligible(&with_failures(23, 0), NINE_AM, 45).unwrap_err()),
+            n(OracleError::IneligibleFeedHistory)
+        );
+        assert!(check_eligible(&with_failures(22, 2), NINE_AM, 45).is_ok());
+        // 3 failures in 30 rounds is 10% (eligible); 4 in 31 is 12.9% (not). Feed-wide: the failing hours need not be
+        // the window's (hour 9's own statistics have no failures here).
+        assert!(check_eligible(&with_failures(27, 3), NINE_AM, 45).is_ok());
+        let failing = with_failures(27, 4);
+        assert_eq!(failing.histogram[9].failures, 0);
+        assert_eq!(code(check_eligible(&failing, NINE_AM, 45).unwrap_err()), n(OracleError::IneligibleFailureRate));
     }
 
     #[test]
     fn thresholds_at_or_above_max_value_are_ineligible() {
         // Traffic near MAX_VALUE: by history alone a threshold of MAX_VALUE is a coin flip, but no final value can
         // exceed MAX_VALUE, so the market would be decided.
-        let near_max = [MAX_VALUE - 6, MAX_VALUE - 2, MAX_VALUE, MAX_VALUE - 4].repeat(3);
-        let f = feed(12, &near_max);
+        let near_max = [MAX_VALUE - 6, MAX_VALUE - 2, MAX_VALUE, MAX_VALUE - 4];
+        let f = feed(24, &near_max);
         let p = f.hour_stats(NINE_AM).exceed_probability_bps(MAX_VALUE).unwrap();
         assert!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p), "{p}");
-        assert!(check_eligible(&f, NINE_AM, MAX_VALUE - 1, 0).is_ok());
-        let err = code(check_eligible(&f, NINE_AM, MAX_VALUE, 0).unwrap_err());
+        assert!(check_eligible(&f, NINE_AM, MAX_VALUE - 1).is_ok());
+        let err = code(check_eligible(&f, NINE_AM, MAX_VALUE).unwrap_err());
         assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleThreshold as u32);
     }
 
     #[test]
     fn price_and_eligibility_agree_over_the_whole_range() {
-        let f = feed(12, &[35, 57, 41, 47, 52, 38].repeat(2));
+        let f = feed(24, &[35, 57, 41, 47, 52, 38]);
         let stats = f.hour_stats(NINE_AM);
         let mut eligible = 0;
         let mut last_price = u16::MAX;
@@ -229,7 +197,7 @@ mod tests {
             last_price = price;
             let p = stats.exceed_probability_bps(k).unwrap();
             let shrunk = shrink_toward_half_bps(p, stats.samples, OPENING_PRIOR_SAMPLES);
-            if check_eligible(&f, NINE_AM, k, 0).is_ok() {
+            if check_eligible(&f, NINE_AM, k).is_ok() {
                 // An eligible market opens at its unclamped, shrunk probability.
                 eligible += 1;
                 assert_eq!(price, shrunk, "{k}");

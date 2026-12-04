@@ -182,7 +182,7 @@ fn open_market_rejects_a_feed_not_eligible_for_the_threshold() {
 fn open_market_rejects_a_threshold_whose_name_lead_would_not_survive_the_token_name_cut() {
     let mut env = Env::default();
     // Six-digit traffic: K = 100000 is eligible, but its name would lose the window start in wallets.
-    let busy = env.feed_with_history("busy", "BUSY", CADENCE, 0, &[99_990, 100_020, 100_005, 99_995].repeat(3));
+    let busy = env.feed_with_history("busy", "BUSY", CADENCE, 0, &[99_990, 100_020, 100_005, 99_995]);
     let round = env.open_round(busy, WINDOW_START);
     let args = OpenArgs { feed: busy, round, threshold: MAX_THRESHOLD + 1, ..env.open_args() };
     assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::ThresholdTooLarge.into());
@@ -231,20 +231,22 @@ fn open_market_requires_the_round_to_be_under_the_feed_s_current_spec() {
 }
 
 #[test]
-fn open_market_requires_rare_failures_in_every_hour_the_market_can_follow() {
-    // The window starts at 14:20 and the market can follow it for 3 h: hours 14 to 17.
-    let failing_hour = |env: &mut Env, hour: usize| {
+fn open_market_requires_the_feed_to_fail_rarely() {
+    // The default feed has recorded 96 finalized rounds under its spec: 10 failures (9.4%) leave it eligible, 11
+    // (10.3%) do not, wherever they happened.
+    let with_failures = |failures: u64| {
+        let mut env = Env::default();
         let mut feed: Feed = env.account(&env.feed);
-        feed.histogram[hour].failures = 3; // 3 of 15 rounds
+        assert_eq!(feed.clean_rounds, 96);
+        feed.failures = failures;
         let address = env.feed;
         env.put_oracle_account(&address, &feed);
+        env
     };
-    let mut env = Env::default();
-    failing_hour(&mut env, 17);
-    assert_fails(env.open_market(&env.open_args()), &pmamm::ID, OracleError::IneligibleFailureRate.into());
-    let mut env = Env::default();
-    failing_hour(&mut env, 18);
+    let mut env = with_failures(10);
     env.open_market(&env.open_args()).unwrap();
+    let mut env = with_failures(11);
+    assert_fails(env.open_market(&env.open_args()), &pmamm::ID, OracleError::IneligibleFailureRate.into());
 }
 
 #[test]

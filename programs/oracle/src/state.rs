@@ -229,6 +229,18 @@ impl Feed {
         Ok(())
     }
 
+    /// Failed rounds per recorded round under the current spec (`failures / (clean_rounds + failures)`), in basis
+    /// points: a property of the feed (outages, rate limits), not of the hour. `None` before any round is recorded.
+    pub fn failure_rate_bps(&self) -> Option<u16> {
+        let rounds = self.clean_rounds as u128 + self.failures as u128;
+        (rounds > 0).then(|| (self.failures as u128 * BPS as u128 / rounds) as u16)
+    }
+
+    /// Rounds recorded under the current spec, finalized or failed.
+    pub fn recorded_rounds(&self) -> u128 {
+        self.clean_rounds as u128 + self.failures as u128
+    }
+
     /// Statistics for the hour of day containing `window_start`.
     pub fn hour_stats(&self, window_start: i64) -> &HourStats {
         &self.histogram[hour_of_day(window_start)]
