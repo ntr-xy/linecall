@@ -12,6 +12,7 @@ import {
   FeedDown,
   FeedInconsistent,
   FootageMissing,
+  ReadTimedOut,
   SourceUnreachable,
   WindowNotReady,
 } from "../src/errors";
@@ -98,16 +99,15 @@ describe("only positive evidence about the feed becomes a failed reading", async
     });
   });
 
-  test("missing_segments before or during fetching, over what was fetched", async () => {
-    expect(await engine.read(START, fake({ plan: new FootageMissing("aged out") }))).toMatchObject({
-      status: "missing_segments",
-      segments: [],
-    });
-    // The tracking range starts at START − 5 s, inside sq 502 (START − 6 s); sq 505 is gone.
-    const r = await engine.read(START, fake({ failAt: { sq: 505, error: new FootageMissing("sq 505: HTTP 404") } }));
-    expect(r.status).toBe("missing_segments");
-    expect(r.segments.map((s) => s.sq)).toEqual([502, 503, 504]);
-    expect(r.segments[0]).toMatchObject({ pdtMs: START - 6000, durMs: 2000 });
+  test("missing_segments carries no segments, whether found while planning or while fetching", async () => {
+    const planning = await engine.read(START, fake({ plan: new FootageMissing("aged out") }));
+    // The tracking range starts at START − 5 s, inside sq 502 (START − 6 s); sq 505 has aged out.
+    const fetching = await engine.read(
+      START,
+      fake({ failAt: { sq: 505, error: new FootageMissing("sq 505 aged out") } }),
+    );
+    expect(planning).toMatchObject({ status: "missing_segments", segments: [] });
+    expect(fetching).toEqual(planning);
   });
 
   test("failures that say nothing about the feed produce no reading", async () => {
@@ -116,6 +116,7 @@ describe("only positive evidence about the feed becomes a failed reading", async
       new WindowNotReady("live edge", START + 65_000),
       new FeedInconsistent("sq 510 at two times"),
       new CaptureIncomplete("510.ts absent"),
+      new ReadTimedOut("ffmpeg decode was killed"),
     ]) {
       await expect(engine.read(START, fake({ plan: error }))).rejects.toBe(error);
       await expect(engine.read(START, fake({ failAt: { sq: 510, error } }))).rejects.toBe(error);

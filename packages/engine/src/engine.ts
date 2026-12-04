@@ -5,6 +5,10 @@
 // so nothing fails after a long run. read() then runs the pipeline of pipeline.ts on a window and returns a Reading
 // that passed ReadingV1 and checkReading. Only FeedDown and FootageMissing (positive evidence about the feed,
 // errors.ts) and a view mismatch become failed Readings; every other failure throws and produces no Reading.
+//
+// Failed feed readings carry no segments, whether the failure surfaced while planning or while fetching: their
+// evidence is the empty root, so two verifiers that reached the same conclusion at different moments (with the DVR
+// window, and so the available segments, sliding in between) commit to the same reading.
 
 import {
   checkReading,
@@ -63,7 +67,7 @@ export class Engine {
 
   static async create(spec: EncodedSpec, opts: EngineOptions): Promise<Engine> {
     const s = spec.spec;
-    const decoder = await FfmpegDecoder.create(s.decode, opts.ffmpeg);
+    const decoder = await FfmpegDecoder.create(s.decode, opts.ffmpeg ? { bin: opts.ffmpeg } : {});
     const manifest = await loadModelManifest(opts.modelsDir);
     let detector: Detector;
     switch (s.detector.kind) {
@@ -117,13 +121,13 @@ export class Engine {
       const planned = await source.plan(trackingRange(spec, startMs));
       for (const seg of planned) fetched.push(await source.fetch(seg));
     } catch (e) {
-      if (e instanceof FeedDown && fetched.length === 0) {
+      if (e instanceof FeedDown) {
         this.log(`feed_down: ${e.message}`);
         return this.reading({ status: "feed_down" }, startMs, []);
       }
       if (e instanceof FootageMissing) {
         this.log(`missing_segments: ${e.message}`);
-        return this.reading({ status: "missing_segments" }, startMs, fetched);
+        return this.reading({ status: "missing_segments" }, startMs, []);
       }
       throw e;
     }
