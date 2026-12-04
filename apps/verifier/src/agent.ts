@@ -103,6 +103,8 @@ export type AgentOptions = {
   maxInFlight?: number;
   /** First backoff of a round's failed step; doubles up to 60 s. Default 2 s. */
   backoffSecs?: number;
+  /** Log a summary of the rounds still waiting on something this often. Default 300 s. */
+  summaryEverySecs?: number;
   /** Random salts (tests inject a recording source). */
   randomSalt?: () => Uint8Array;
 };
@@ -136,6 +138,9 @@ export class Agent {
   #retryReadAt = new Map<string, number>();
   #backoff = new Map<string, { failures: number; atSecs: number }>();
   #settleCheckedAt = new Map<string, number>();
+  /** The last condition logged for each waiting round: a condition is logged when it changes, then summarized. */
+  #notices = new Map<string, string>();
+  #lastSummary = localSecs();
   #background = new Map<"discovery" | "cleanup", Promise<void>>();
   #lastDiscover = -Infinity;
   #lastCleanup = -Infinity;
@@ -152,6 +157,7 @@ export class Agent {
       settleCheckSecs: 60,
       maxInFlight: 4,
       backoffSecs: 2,
+      summaryEverySecs: 300,
       randomSalt: () => crypto.getRandomValues(new Uint8Array(32)),
       ...options,
     };
@@ -173,6 +179,27 @@ export class Agent {
       });
     if (localSecs() - this.#lastCleanup >= this.#o.cleanupEverySecs)
       this.#launchBackground("cleanup", () => this.cleanup(now));
+    if (localSecs() - this.#lastSummary >= this.#o.summaryEverySecs) this.#summarize();
+  }
+
+  /**
+   * Logs a round's waiting condition once, when it first holds or changes (a round re-read every pass would otherwise
+   * repeat it every pass); `#summarize` repeats the ones still holding.
+   */
+  #notice(row: RoundRow, level: "warn" | "error", text: string): void {
+    const line = `round ${row.round} (${row.state}): ${text}`;
+    if (this.#notices.get(row.round) === line) return;
+    this.#notices.set(row.round, line);
+    this.#o.log[level](line);
+  }
+
+  /** One line for every round still waiting on a condition logged earlier. */
+  #summarize(): void {
+    this.#lastSummary = localSecs();
+    const active = new Set(this.#o.store.active().map((r) => r.round));
+    for (const round of this.#notices.keys()) if (!active.has(round)) this.#notices.delete(round);
+    if (this.#notices.size > 0)
+      this.#o.log.warn(`still waiting (${this.#notices.size}): ${[...this.#notices.values()].join("; ")}`);
   }
 
   /** Runs `fn` unless the same job is still running; failures are logged. */
@@ -331,7 +358,7 @@ export class Agent {
 
   /** A missing account where one must exist: alarm, and retry (a lagging or wrong endpoint is not a decision). */
   #missing(row: RoundRow, what: string): never {
-    this.#o.log.error(`round ${row.round} (${row.state}): ${what} reads as missing; retrying`);
+    this.#notice(row, "error", `${what} reads as missing; retrying`);
     throw new Error(`${what} reads as missing`);
   }
 
@@ -360,7 +387,7 @@ export class Agent {
         if (ph === "reveal") {
           // The commit phase is over, but a commit sent near its end may still show up on this endpoint: wait for
           // the reveal phase to end before giving it up.
-          if (row.commitSig) log.warn(`round ${row.round}: our commit ${row.commitSig} is not seen yet`);
+          if (row.commitSig) this.#notice(row, "warn", `our commit ${row.commitSig} is not seen yet`);
           return;
         }
         if (ph !== "commit") {
