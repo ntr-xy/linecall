@@ -229,6 +229,10 @@ describe("reading", () => {
       const r = ReadingV1.parse(c.reading);
       expect(canonicalize(r)).toBe(c.canonical);
       expect(toHex(readingDigest(r, c.verifier))).toBe(c.digest);
+      if (c.reveal === null) {
+        expect(() => revealOf(r)).toThrow();
+        return;
+      }
       const rv = revealOf(r);
       expect([rv.value.toString(), toHex(rv.evidenceRoot), rv.status]).toEqual([
         c.reveal.value,
