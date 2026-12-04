@@ -50,10 +50,11 @@ pub struct OpenRound<'info> {
 /// `max_open_lead_secs` ahead, and less than `MIN_ROUND_RETENTION_SECS` after the window started. Snapshots the spec
 /// hash, quorum, tolerance, penalty, retention and phase deadlines.
 ///
-/// A window that has already started, or any window of a retired feed, gets its round settled at once as
-/// `Failed { NotOpened }`, so a consumer following a feed's rounds always finds one canonical round per window. A
-/// round is closed at least `MIN_ROUND_RETENTION_SECS` after its window started, so a closed window cannot be
-/// created again.
+/// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
+/// `MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is
+/// created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing
+/// account means the window expired or was never opened (or its round was closed, which also happens only after the
+/// horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
@@ -145,7 +146,7 @@ pub struct CommitReading<'info> {
 /// Commits an approved verifier whose stake covers `min_stake` plus its exposure including this round's penalty.
 pub fn handle_commit(ctx: Context<CommitReading>, commitment: [u8; 32]) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now()?) == Phase::Commit, OracleError::NotCommitPhase);
+    require!(round.phase(now()?)? == Phase::Commit, OracleError::NotCommitPhase);
     require!(round.commit_count < MAX_COMMITS, OracleError::RoundFull);
     let verifier = &mut ctx.accounts.verifier;
     require!(verifier.status == VerifierStatus::Approved, OracleError::VerifierNotApproved);
@@ -191,7 +192,7 @@ pub fn handle_reveal(
     salt: [u8; 32],
 ) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now()?) == Phase::Reveal, OracleError::NotRevealPhase);
+    require!(round.phase(now()?)? == Phase::Reveal, OracleError::NotRevealPhase);
     let commit = &mut ctx.accounts.commit;
     require!(commit.reveal.is_none(), OracleError::AlreadyRevealed);
 
@@ -235,7 +236,7 @@ pub struct Finalize<'info> {
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = now()?;
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now) == Phase::Settling, OracleError::NotSettlingPhase);
+    require!(round.phase(now)? == Phase::Settling, OracleError::NotSettlingPhase);
     let commits = ctx.remaining_accounts;
     require!(commits.len() == round.reveal_count as usize, OracleError::RevealCountMismatch);
 
@@ -318,8 +319,8 @@ pub struct CloseCommit<'info> {
 /// verifier's exposure.
 pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.is_settled(), OracleError::RoundNotSettled);
-    let outcome = round.outcome();
+    require!(round.is_settled()?, OracleError::RoundNotSettled);
+    let outcome = round.outcome()?;
     let settlement = consensus::settle(&outcome, &round.tolerance, ctx.accounts.commit.reveal.as_ref());
 
     let verifier = &mut ctx.accounts.verifier;
@@ -374,13 +375,12 @@ pub struct CloseRound<'info> {
     pub payer: UncheckedAccount<'info>,
 }
 
-/// Closes a settled round once all of its commits are closed and its `round_retention_secs` have passed since it
-/// settled.
+/// Closes a settled round once all of its commits are closed and `Round::retained_until` has passed.
 pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     let round = &ctx.accounts.round;
-    require!(round.is_settled(), OracleError::RoundNotSettled);
+    require!(round.is_settled()?, OracleError::RoundNotSettled);
     require!(round.settled_count == round.commit_count, OracleError::CommitsOpen);
-    let retained_until = checked(round.settled_at.checked_add(round.round_retention_secs as i64))?;
+    let retained_until = checked(round.retained_until())?;
     require!(now()? >= retained_until, OracleError::RetentionNotOver);
     emit!(RoundClosed { round: round.key() });
     Ok(())

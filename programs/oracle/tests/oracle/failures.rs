@@ -23,7 +23,7 @@ fn assert_fails(readings: &[Option<Reading>], reason: FailReason) {
     let all: Vec<&TestVerifier> = vs.iter().collect();
     let (round, outcome) = env.run_round(feed, T0 + 600, &all, readings);
     assert_eq!(outcome, Outcome::Failed { reason });
-    assert_eq!(env.get::<Round>(&round).phase(env.now()), Phase::Failed);
+    assert_eq!(env.get::<Round>(&round).phase(env.now()).unwrap(), Phase::Failed);
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.clean_rounds, f.failures), (0, 1));
     assert_eq!(f.histogram[9], HourStats { samples: 0, failures: 1, sum: 0, sum_sq: 0 });
@@ -136,7 +136,7 @@ fn finalize_needs_exactly_the_revealed_commits_in_order() {
     assert!(env.try_finalize_with(round, &forged).is_err());
 
     assert_ok(env.try_finalize_with(round, &revealed));
-    assert_eq!(env.get::<Round>(&round).outcome(), Outcome::Final { value: 35, evidence_root: ROOT_A });
+    assert_eq!(env.get::<Round>(&round).outcome().unwrap(), Outcome::Final { value: 35, evidence_root: ROOT_A });
 }
 
 #[test]
