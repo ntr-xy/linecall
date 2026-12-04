@@ -7,7 +7,10 @@
 // process but register it here too.
 //
 // Because those groups are not the engine's own, a signal to the engine's group would not reach them: the CLI calls
-// exitOnSignals(), so SIGTERM or SIGINT kills every live child (tool groups and the decoder) before the engine exits.
+// exitOnSignals(), so SIGTERM, SIGINT or SIGHUP kills every live child (tool groups and the decoder) before the engine
+// exits. An engine killed outright (SIGKILL) cannot do that, so each tool group carries its own deadline: a watchdog
+// in the group kills it ORPHAN_GRACE_MS after the engine's deadline. (The decoder needs none: with the engine gone,
+// its stdin ends and its stdout has no reader.)
 
 export class ToolFailure extends Error {
   override name = "ToolFailure";
@@ -37,11 +40,12 @@ export function killChildren(): void {
   for (const [pid, ownGroup] of live) kill(pid, ownGroup);
 }
 
-/** On SIGTERM or SIGINT, kill every live child, then exit with 128 + the signal number. */
+/** On SIGTERM, SIGINT or SIGHUP, kill every live child, then exit with 128 + the signal number. */
 export function exitOnSignals(): void {
   for (const [signal, n] of [
     ["SIGTERM", 15],
     ["SIGINT", 2],
+    ["SIGHUP", 1],
   ] as const)
     process.on(signal, () => {
       killChildren();
@@ -49,14 +53,23 @@ export function exitOnSignals(): void {
     });
 }
 
+/** How long past the engine's deadline a tool group's own watchdog kills it, should the engine have died. */
+export const ORPHAN_GRACE_MS = 2000;
+
 /** Run `cmd` and collect its output. ToolFailure if it cannot start or its process group outlives `timeoutMs`. */
 export async function runTool(
   cmd: string[],
   opts: { timeoutMs: number; env?: Record<string, string | undefined> },
 ): Promise<ToolResult> {
+  const bin = Bun.which(cmd[0]!, { PATH: (opts.env ? opts.env.PATH : process.env.PATH) ?? "" });
+  if (!bin) throw new ToolFailure(`${cmd[0]} could not start: not found`);
+  // The group's own deadline: a watchdog in the group, holding none of the tool's pipes (and, being a fresh shell, not
+  // carrying the tool's arguments), that kills the group; then the shell becomes the tool.
+  const deadline = ((opts.timeoutMs + ORPHAN_GRACE_MS) / 1000).toFixed(3);
+  const watchdog = `(exec /bin/sh -c '/bin/sleep ${deadline}; kill -KILL 0') </dev/null >/dev/null 2>&1 &`;
   let proc;
   try {
-    proc = Bun.spawn(cmd, {
+    proc = Bun.spawn(["/bin/sh", "-c", `${watchdog} exec "$@"`, "sh", bin, ...cmd.slice(1)], {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

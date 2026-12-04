@@ -6,7 +6,7 @@ import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
 import { FfmpegDecoder, firstSampled, sampledCount, toolVersion } from "../src/decode";
 import { EngineRefusal, ReadTimedOut } from "../src/errors";
-import { runTool, ToolFailure } from "../src/proc";
+import { ORPHAN_GRACE_MS, runTool, ToolFailure } from "../src/proc";
 import { validateSegment } from "../src/segment";
 import { withoutPicture } from "./support/nal-edit";
 
@@ -93,7 +93,7 @@ test("a tool past its deadline is killed and reported", async () => {
   expect((await runTool(["sh", "-c", "exit 3"], { timeoutMs: 5000 })).code).toBe(3);
 });
 
-for (const signal of ["SIGTERM", "SIGINT"] as const)
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
   test(`${signal} to the engine kills the tool groups it started`, async () => {
     // The verifier signals the engine's own group; tools live in groups of their own, so the engine must kill them.
     const marker = `${40 + Math.random()}`.slice(0, 8);
@@ -104,10 +104,26 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
       new TextDecoder().decode((await runTool(["pgrep", "-f", `sleep ${marker}`], { timeoutMs: 5000 })).stdout).trim();
     expect(await running()).not.toBe(""); // the tool and the child it forked
     engine.kill(signal);
-    expect(await engine.exited).toBe(128 + (signal === "SIGTERM" ? 15 : 2));
+    expect(await engine.exited).toBe(128 + { SIGTERM: 15, SIGINT: 2, SIGHUP: 1 }[signal]);
     await Bun.sleep(100);
     expect(await running()).toBe("");
   });
+
+test("an engine killed outright leaves no tool behind: the tool group ends at its own deadline", async () => {
+  const marker = `${50 + Math.random()}`.slice(0, 8);
+  const engine = Bun.spawn(["bun", join(import.meta.dir, "support/forking-engine.ts"), marker, "1000"], {
+    stdout: "pipe",
+  });
+  const reader = engine.stdout.getReader();
+  expect(new TextDecoder().decode((await reader.read()).value)).toBe("started\n");
+  const running = async () =>
+    new TextDecoder().decode((await runTool(["pgrep", "-f", `sleep ${marker}`], { timeoutMs: 5000 })).stdout).trim();
+  engine.kill("SIGKILL"); // no handler runs: the engine's own timer dies with it
+  await engine.exited;
+  expect(await running()).not.toBe(""); // orphaned, for now
+  await Bun.sleep(1000 + ORPHAN_GRACE_MS + 500);
+  expect(await running()).toBe("");
+}, 15_000);
 
 test("the deadline kills every process the tool forked, and returns on time", async () => {
   // Like the PyInstaller yt-dlp: a parent that forks a long-lived child holding the same stdout.

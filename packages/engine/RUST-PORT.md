@@ -79,5 +79,5 @@ pipe:2`, one line per frame) and must equal the access units fed in; a sampled f
 ## Process hygiene
 
 Tools run in their own process groups with deadlines that kill the group; the engine kills every live tool group and
-the decoder on SIGTERM, SIGINT and SIGHUP (`src/proc.ts`), and each tool group also ends itself at its deadline if
-the engine dies without killing it. yt-dlp and deno are hash-pinned from `scripts/toolchain.env`.
+the decoder on SIGTERM, SIGINT and SIGHUP (`src/proc.ts`), and each tool group holds a watchdog that kills the
+group `ORPHAN_GRACE_MS` after the engine's deadline, in case the engine itself was killed outright. yt-dlp and deno are hash-pinned from `scripts/toolchain.env`.
