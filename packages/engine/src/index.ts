@@ -1,6 +1,8 @@
 export * from "./deadline";
 export * from "./decode";
 export * from "./directory-source";
+/** edge_alignment_v1 (the aim check): its definition, measurement, reference rule and blob format. */
+export * as edgeAlignmentV1 from "./edge-alignment";
 export * from "./engine";
 export * from "./errors";
 export * from "./geometry";
