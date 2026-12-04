@@ -58,7 +58,7 @@ export type RpcChainOptions = {
   requestTimeoutMs?: number;
   /** Per call, across endpoints. Default 6. */
   attempts?: number;
-  /** First backoff between attempts; doubles up to 5 s. Default 300 ms. */
+  /** First backoff between attempts; doubles up to 8 s (public devnet answers 429 for seconds at a time). Default 500 ms. */
   backoffMs?: number;
   /** Fresh blockhashes per send before giving up with TransactionNotLanded. Default 3. */
   sendAttempts?: number;
@@ -96,7 +96,7 @@ export class RpcChain implements Chain {
       }),
     }));
     this.#attempts = options.attempts ?? 6;
-    this.#backoffMs = options.backoffMs ?? 300;
+    this.#backoffMs = options.backoffMs ?? 500;
     this.#sendAttempts = options.sendAttempts ?? 3;
     this.#clockRefreshMs = options.clockRefreshMs ?? 20_000;
     this.#log = options.log ?? (() => {});
@@ -118,7 +118,7 @@ export class RpcChain implements Chain {
         this.#log(
           `rpc ${what} via ${new URL(url).host} failed (attempt ${attempt + 1}/${this.#attempts}): ${message(e)}`,
         );
-        if (attempt + 1 < this.#attempts) await sleep(Math.min(this.#backoffMs * 2 ** attempt, 5_000));
+        if (attempt + 1 < this.#attempts) await sleep(Math.min(this.#backoffMs * 2 ** attempt, 8_000));
       }
     }
     throw new RpcUnavailable(`${what}: no endpoint answered in ${this.#attempts} attempts: ${message(last)}`);

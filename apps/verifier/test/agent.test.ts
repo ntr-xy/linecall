@@ -125,6 +125,7 @@ function agentFor(
     retryDelaySecs: 0,
     discoverEverySecs: 0,
     cleanupEverySecs: 0,
+    settleCheckSecs: 0,
     ...(o.salts ? { randomSalt: o.salts.next } : {}),
   });
 }

@@ -76,6 +76,8 @@ export type AgentOptions = {
   discoverEverySecs?: number;
   /** Look for closed rounds' archives this often. Default 300 s. */
   cleanupEverySecs?: number;
+  /** After the reveal phase, look for the round's settlement this often (someone else finalizes). Default 60 s. */
+  settleCheckSecs?: number;
   /** Random salts (tests inject a recording source). */
   randomSalt?: () => Uint8Array;
 };
@@ -91,6 +93,7 @@ export class Agent {
   #lastCleanup = -Infinity;
   #specs = new Map<string, EncodedSpec>();
   #shutdown = new AbortController();
+  #settleCheckedAt = new Map<string, number>();
 
   constructor(options: AgentOptions) {
     this.#o = {
@@ -98,6 +101,7 @@ export class Agent {
       retryDelaySecs: 15,
       discoverEverySecs: 30,
       cleanupEverySecs: 300,
+      settleCheckSecs: 60,
       randomSalt: () => crypto.getRandomValues(new Uint8Array(32)),
       ...options,
     };
@@ -189,7 +193,7 @@ export class Agent {
 
   async reconcile(now: number): Promise<void> {
     const { chain, store, verifier, log } = this.#o;
-    const rows = store.active().filter((r) => r.state !== "pending");
+    const rows = store.active().filter((r) => this.#due(r, now));
     if (rows.length === 0) return;
     const rounds = rows.map((r) => new PublicKey(r.round));
     const infos = await chain.accounts(rounds.flatMap((round) => [round, oraclePda.commit(round, verifier)]));
@@ -208,6 +212,29 @@ export class Agent {
         log.warn(`round ${row.round} (${row.state}): ${msg}`);
         store.note(row.round, msg);
       }
+    }
+  }
+
+  /**
+   * Whether a round's next step can be due at chain time `now`, so the chain is read only then (public RPC endpoints
+   * rate-limit per IP, and every verifier on a machine shares it): a prepared round from its commit phase on, a
+   * committed one from its reveal phase on, a revealed one after its reveal phase every `settleCheckSecs`.
+   */
+  #due(row: RoundRow, now: number): boolean {
+    switch (row.state) {
+      case "prepared":
+        return now >= row.commitStart;
+      case "committed":
+        return now >= row.commitEnd;
+      case "revealed": {
+        if (now < row.revealEnd) return false;
+        const last = this.#settleCheckedAt.get(row.round) ?? -Infinity;
+        if (localSecs() - last < this.#o.settleCheckSecs) return false;
+        this.#settleCheckedAt.set(row.round, localSecs());
+        return true;
+      }
+      default:
+        return false;
     }
   }
 
