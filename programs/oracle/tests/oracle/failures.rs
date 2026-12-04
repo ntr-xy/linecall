@@ -60,21 +60,24 @@ fn majority_not_ok_is_a_majority_of_view_mismatch_whatever_the_roots() {
 
 #[test]
 fn statuses_not_derived_from_footage_cannot_be_revealed() {
-    // A verifier that could not fetch the window abstains. One that commits feed_down or missing_segments anyway is
-    // refused at reveal and so settles as a missing reveal: penalized.
+    // A verifier that could not fetch the window abstains (parallax-core cannot even build such a reveal). One that
+    // commits to feed_down or missing_segments anyway, with bytes of its own, is refused at reveal before its
+    // commitment is checked, and so settles as a missing reveal: penalized.
     for status in [ReadingStatus::MissingSegments, ReadingStatus::FeedDown] {
         let (mut env, feed, vs) = setup(3);
         let round = env.open_round(feed, T0 + 600);
         let r = env.get::<Round>(&round);
         env.warp_to(r.commit_start);
-        let readings = [Reading::ok(35, ROOT_A), Reading::ok(35, ROOT_A), Reading::failed(status, ROOT_B)];
-        for (v, reading) in vs.iter().zip(&readings) {
-            assert_ok(env.try_commit(v, round, reading));
-        }
+        let ok = Reading::ok(35, ROOT_A);
+        assert_ok(env.try_commit(&vs[0], round, &ok));
+        assert_ok(env.try_commit(&vs[1], round, &ok));
+        let op = vs[2].operator.insecure_clone();
+        assert_ok(env.try_commit_with(&op, vs[2].address, round, [0x99; 32]));
         env.warp_to(r.commit_end);
-        assert_ok(env.try_reveal(&vs[0], round, &readings[0]));
-        assert_ok(env.try_reveal(&vs[1], round, &readings[1]));
-        assert_err(env.try_reveal(&vs[2], round, &readings[2]), OracleError::StatusNotCommittable);
+        assert_ok(env.try_reveal(&vs[0], round, &ok));
+        assert_ok(env.try_reveal(&vs[1], round, &ok));
+        let refused = RawReveal { value: 0, root: ROOT_B, status: status.code(), salt: [7; 32] };
+        assert_err(env.try_reveal_raw(&op, vs[2].address, round, refused), OracleError::StatusNotCommittable);
         assert_eq!(env.get::<Commit>(&commit_address(&round, &vs[2].address)).reveal, None, "{status:?}");
 
         env.warp_to(r.reveal_end);

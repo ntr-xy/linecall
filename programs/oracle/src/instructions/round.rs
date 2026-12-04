@@ -3,7 +3,7 @@
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
-use parallax_core::commitment::{commitment, Reveal};
+use parallax_core::commitment::{commitment, InvalidReveal, Reveal};
 use parallax_core::status::ReadingStatus;
 
 use super::vault;
@@ -192,10 +192,13 @@ pub fn handle_reveal(
     require!(commit.reveal.is_none(), OracleError::AlreadyRevealed);
 
     let status = ReadingStatus::try_from(status).map_err(|_| error!(OracleError::UnknownStatus))?;
-    let opened = Reveal::new(value, evidence_root, status).map_err(|_| error!(OracleError::ValueWithoutOk))?;
-    // Only statuses computed from the window's own footage count; a verifier that could not fetch it abstains (and
-    // one that committed such a status anyway is left unrevealed, like silence).
-    require!(status.is_footage_derived(), OracleError::StatusNotCommittable);
+    // `Reveal::new` owns what a reveal may be: only footage-derived statuses (a verifier that could not fetch the
+    // window abstains, and one that committed such a status anyway stays unrevealed, like silence), and value 0
+    // unless ok. Refused before the commitment is checked.
+    let opened = Reveal::new(value, evidence_root, status).map_err(|e| match e {
+        InvalidReveal::NotCommittable { .. } => error!(OracleError::StatusNotCommittable),
+        InvalidReveal::ValueWithoutOk { .. } => error!(OracleError::ValueWithoutOk),
+    })?;
     let expected = commitment(&round.key().to_bytes(), &ctx.accounts.verifier.key().to_bytes(), &opened, &salt);
     require!(expected == commit.commitment, OracleError::CommitmentMismatch);
 

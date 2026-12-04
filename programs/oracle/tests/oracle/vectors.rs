@@ -1,12 +1,12 @@
 //! The on-chain reveal against `vectors/commitment.json`: the program, hashing with the SBF sha256 syscall, accepts
-//! exactly each footage-derived vector's (value, evidence root, status, salt) for that vector's commitment, refuses
-//! any tampered field, and refuses the vectors of statuses that are not footage-derived (they stay valid
-//! commitments, but are not revealable). The vectors bind arbitrary round and verifier addresses, so the Round and Verifier accounts are placed at
+//! exactly each vector's (value, evidence root, status, salt) for that vector's commitment, refuses any tampered
+//! field, and refuses each invalid reveal with the error `parallax_core::commitment::Reveal::new` gives it. The vectors bind arbitrary round and verifier addresses, so the Round and Verifier accounts are placed at
 //! those addresses as fixtures; the Commit is at its real PDA.
 
 use anchor_lang::prelude::Pubkey;
 use oracle::error::OracleError;
 use oracle::state::*;
+use parallax_core::commitment::{InvalidReveal, Reveal};
 use parallax_core::status::ReadingStatus;
 use serde_json::Value;
 use solana_keypair::Keypair;
@@ -88,9 +88,8 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
 fn reveal_accepts_exactly_the_golden_vectors() {
     let doc = vectors();
     let valid = doc["valid"].as_array().unwrap();
-    assert_eq!(valid.len(), 6);
+    assert_eq!(valid.len(), 4);
     let mut env = Env::new(PARAMS);
-    let mut refused = 0;
     for case in valid {
         let name = case["name"].as_str().unwrap();
         let round = Pubkey::new_from_array(hex32(case["round"].as_str().unwrap()));
@@ -104,13 +103,6 @@ fn reveal_accepts_exactly_the_golden_vectors() {
         let reveal = |env: &mut Env, value, root, status, salt| {
             env.try_reveal_raw(&f.operator, f.verifier, f.round, RawReveal { value, root, status, salt })
         };
-
-        if !ReadingStatus::try_from(status).unwrap().is_footage_derived() {
-            assert_err(reveal(&mut env, value, root, status, salt), OracleError::StatusNotCommittable);
-            assert_eq!(env.get::<Commit>(&commit_address(&round, &verifier)).reveal, None, "{name}");
-            refused += 1;
-            continue;
-        }
 
         // Each field tampered on its own is refused. (A non-ok vector's value is 0: tamper its status to ok.)
         let (other_value, other_status) =
@@ -129,8 +121,6 @@ fn reveal_accepts_exactly_the_golden_vectors() {
         assert_eq!(commit.reveal, Some(Revealed { value, evidence_root: root, status }), "{name}");
         assert_eq!(env.get::<Round>(&round).reveal_count, 1, "{name}");
     }
-    // missing_segments and feed_down.
-    assert_eq!(refused, 2);
 }
 
 #[test]
@@ -142,10 +132,15 @@ fn reveal_refuses_the_invalid_vectors() {
     let verifier = Pubkey::new_from_array(hex32(base["verifier"].as_str().unwrap()));
     let f = fixture(&mut env, round, verifier, hex32(base["commitment"].as_str().unwrap()));
     let invalid = doc["invalidReveal"].as_array().unwrap();
-    assert_eq!(invalid.len(), 3);
+    assert_eq!(invalid.len(), 5);
     for case in invalid {
         let value: u64 = case["value"].as_str().unwrap().parse().unwrap();
         let status = status_code(case["status"].as_str().unwrap());
+        let expected = match Reveal::new(value, ROOT_A, ReadingStatus::try_from(status).unwrap()) {
+            Err(InvalidReveal::NotCommittable { .. }) => OracleError::StatusNotCommittable,
+            Err(InvalidReveal::ValueWithoutOk { .. }) => OracleError::ValueWithoutOk,
+            Ok(_) => panic!("{} is a valid reveal", case["name"]),
+        };
         assert_err(
             env.try_reveal_raw(
                 &f.operator,
@@ -153,7 +148,8 @@ fn reveal_refuses_the_invalid_vectors() {
                 f.round,
                 RawReveal { value, root: ROOT_A, status, salt: [7; 32] },
             ),
-            OracleError::ValueWithoutOk,
+            expected,
         );
     }
+    assert_eq!(env.get::<Commit>(&commit_address(&round, &verifier)).reveal, None);
 }
