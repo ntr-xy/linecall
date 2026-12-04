@@ -8,6 +8,16 @@ import { sha256Hex } from "./schema";
 const source = z.discriminatedUnion("kind", [
   /** A published file, downloaded as-is. */
   z.strictObject({ kind: z.literal("url"), url: z.url() }),
+  /**
+   * Built from published weights by models/export/export.sh, whose pinned toolchain reproduces the file byte for
+   * byte. `recipe` is the YOLOX experiment file (network size and input) under models/, and `weights` the checkpoint
+   * it loads, verified before use.
+   */
+  z.strictObject({
+    kind: z.literal("export"),
+    recipe: z.string().regex(/^export\/[\w.-]+\.py$/, "a .py file in models/export/"),
+    weights: z.strictObject({ url: z.url(), sha256: sha256Hex }),
+  }),
 ]);
 
 export const ModelManifest = z.record(
