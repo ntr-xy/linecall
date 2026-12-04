@@ -1,0 +1,626 @@
+//! Account layouts. Other programs (the pm-AMM adapter, buckets) deserialize `Round` and read `Feed` directly through
+//! this crate (`features = ["no-entrypoint"]`), so the layouts are **append-only at the end**: new fields go after
+//! the last field of an account and existing fields never move or change type.
+//!
+//! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
+//! a test. Other accounts put their fixed-size fields first and strings last.
+
+use anchor_lang::prelude::*;
+use parallax_core::status::ReadingStatus;
+
+use crate::constants::*;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Shared value types
+
+/// How far a reveal may sit from the median and still agree: `|value − median| ≤ max(abs, median · bps / 10000)`.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tolerance {
+    pub abs: u32,
+    /// At most 10000.
+    pub bps: u16,
+}
+
+impl Tolerance {
+    /// Largest allowed distance from `median`.
+    pub fn allowed(&self, median: u64) -> u64 {
+        // bps <= 10000, so the product over BPS is at most `median`.
+        let relative = (median as u128 * self.bps as u128 / BPS as u128) as u64;
+        relative.max(self.abs as u64)
+    }
+
+    pub fn within(&self, median: u64, value: u64) -> bool {
+        value.abs_diff(median) <= self.allowed(median)
+    }
+}
+
+/// Round timing, measured from the window start. Snapshotted into each Round as absolute deadlines.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhaseDurations {
+    /// Window start → commits open. Covers the window, its post-roll, segment availability and the reading itself.
+    pub observe_secs: u32,
+    /// Length of the commit phase.
+    pub commit_secs: u32,
+    /// Length of the reveal phase.
+    pub reveal_secs: u32,
+}
+
+/// Protocol parameters, set by the config authority. Rounds and feeds snapshot what they use, so a change applies
+/// to feeds registered and rounds opened afterwards.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConfigParams {
+    /// Stake a verifier needs beyond its exposure to commit (see `Verifier::exposure`).
+    pub min_stake: u64,
+    /// Bond a feed creator deposits at registration; returned when the feed retires.
+    pub feed_bond: u64,
+    /// Stake moved to the treasury per penalty (capped at the remaining stake). At most `min_stake`. Snapshotted
+    /// into each round.
+    pub slash_amount: u64,
+    /// Quorum given to new feeds.
+    pub quorum: u8,
+    /// Tolerance given to new feeds.
+    pub tolerance: Tolerance,
+    /// Phase timing for new rounds.
+    pub phases: PhaseDurations,
+    /// A settled round can be closed only this long after it settled (`Round::settled_at`). This is the window
+    /// in which consumers (market programs, which resolve permissionlessly) must read it. At least
+    /// `MIN_ROUND_RETENTION_SECS`; snapshotted into each round.
+    pub round_retention_secs: u32,
+    /// A round may open at most this long before its window starts.
+    pub max_open_lead_secs: u32,
+    /// Share of the reward vault's unallocated balance that a Final round of a rewarded feed allocates to its
+    /// agreeing reveals, in basis points (1..=10000).
+    pub allocation_bps: u16,
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Config and reward pool
+
+/// `["config"]`. Owns the stake vault, the reward vault and the treasury.
+#[account]
+#[derive(InitSpace, Debug)]
+pub struct Config {
+    pub authority: Pubkey,
+    /// The one mint of the protocol: verifier stakes, feed bonds and the reward pool. On devnet it is the pm-AMM
+    /// collateral mint, so market creator fees fund the pool directly.
+    pub mint: Pubkey,
+    pub params: ConfigParams,
+    pub bump: u8,
+    pub stake_vault_bump: u8,
+    pub reward_vault_bump: u8,
+    pub treasury_bump: u8,
+    /// Proposed by the authority; becomes the authority when it accepts.
+    pub pending_authority: Option<Pubkey>,
+}
+
+/// `["pool"]`. Verifier rewards, allocated per round (see `crate::pool`). The reward vault
+/// ([`reward_vault_address`]) holds `allocated` (owed to verifiers, not yet claimed) plus the unallocated rest
+/// (market fees and deposits waiting for the next Final round).
+#[account]
+#[derive(InitSpace, Debug)]
+pub struct RewardPool {
+    /// Allocated to agreeing verifiers and not yet paid out.
+    pub allocated: u64,
+    /// Lifetime tokens paid out.
+    pub claimed: u64,
+    pub bump: u8,
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Feed and its hour-of-day histogram
+
+/// One hour-of-day bin (UTC hour of the window start). Integer statistics of the finalized values in that hour,
+/// plus the failures. See `crate::histogram` for the derived quantities.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HourStats {
+    /// Final rounds in this hour.
+    pub samples: u32,
+    /// Failed rounds in this hour.
+    pub failures: u32,
+    /// Σ value over the samples (each value ≤ MAX_VALUE, so this cannot overflow for u32 samples).
+    pub sum: u64,
+    /// Σ value² over the samples.
+    pub sum_sq: u128,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedStatus {
+    /// Rounds may open.
+    Active,
+    /// Retired by its creator: no new rounds; the bond has been returned.
+    Retired,
+}
+
+/// `["feed", name]`. A camera with a spec, a round cadence and its history under the current spec.
+#[account]
+#[derive(InitSpace, Debug)]
+pub struct Feed {
+    pub creator: Pubkey,
+    /// When the feed was registered (unix seconds). No round exists for an earlier window.
+    pub registered_at: i64,
+    /// Bond held in the stake vault (0 once retired).
+    pub bond: u64,
+    pub status: FeedStatus,
+    /// Whether its Final rounds are allocated rewards. Set by the config authority only, so a feed nobody vetted
+    /// (say, a one-second cadence run by colluding verifiers) cannot drain the pool.
+    pub rewarded: bool,
+    /// Current spec. Rounds snapshot it at open.
+    pub spec_hash: [u8; 32],
+    /// 1 at registration, +1 per spec change.
+    pub spec_version: u32,
+    /// Windows start at `offset_secs + k · cadence_secs` (unix seconds).
+    pub cadence_secs: u32,
+    pub offset_secs: u32,
+    /// Snapshotted into each round.
+    pub quorum: u8,
+    pub tolerance: Tolerance,
+    /// Rounds opened, ever.
+    pub rounds_opened: u64,
+    /// Under the current spec version: rounds finalized with a value, rounds failed, and the hour-of-day
+    /// histogram. A new spec version resets them; rounds of an older version still settle but are not recorded.
+    pub clean_rounds: u64,
+    pub failures: u64,
+    /// Indexed by UTC hour of the window start.
+    pub histogram: [HourStats; HOURS_PER_DAY],
+    /// Short display tag (market names): the first `tag_len` bytes, ASCII letters, digits or '-'. See [`Feed::tag`].
+    pub tag: [u8; MAX_FEED_TAG],
+    pub tag_len: u8,
+    pub bump: u8,
+    #[max_len(MAX_FEED_NAME)]
+    pub name: String,
+    #[max_len(MAX_SPEC_URI)]
+    pub spec_uri: String,
+}
+
+/// Whether `tag` is a valid feed tag: 1..=`MAX_FEED_TAG` bytes of ASCII letters, digits or '-'.
+pub fn is_valid_tag(tag: &str) -> bool {
+    (1..=MAX_FEED_TAG).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+impl Feed {
+    /// The feed's tag. Only valid tags are stored (register_feed checks them), and only this program writes Feed
+    /// accounts.
+    pub fn tag(&self) -> &str {
+        let len = (self.tag_len as usize).min(MAX_FEED_TAG);
+        core::str::from_utf8(&self.tag[..len]).expect("register_feed stores ASCII tags only")
+    }
+
+    /// Whether `window_start` is on this feed's cadence.
+    pub fn is_aligned(&self, window_start: i64) -> bool {
+        (window_start - self.offset_secs as i64).rem_euclid(self.cadence_secs as i64) == 0
+    }
+
+    /// The first window on the cadence starting strictly after `t`.
+    pub fn next_window_after(&self, t: i64) -> i64 {
+        let cadence = self.cadence_secs as i64;
+        let since = (t - self.offset_secs as i64).rem_euclid(cadence);
+        t - since + cadence
+    }
+
+    /// Statistics for the hour of day containing `window_start`.
+    pub fn hour_stats(&self, window_start: i64) -> &HourStats {
+        &self.histogram[hour_of_day(window_start)]
+    }
+}
+
+/// UTC hour of day (0..24) of a unix timestamp.
+pub fn hour_of_day(unix_secs: i64) -> usize {
+    (unix_secs.rem_euclid(SECONDS_PER_DAY) / SECONDS_PER_HOUR) as usize
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Verifier
+
+/// Admission of a verifier to rounds. Registration is open (with stake); committing needs approval by the config
+/// authority. Permissionless admission against real-value stake is post-hackathon; anyone can rerun and check
+/// readings off-chain regardless.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerifierStatus {
+    /// Registered, not yet approved.
+    Pending,
+    Approved,
+    /// Approval withdrawn: commits already made still reveal and settle; no new commits.
+    Revoked,
+}
+
+/// `["verifier", authority]`. The stake identity: commitments bind this account's address. The authority owns the
+/// stake and may rotate the operator; the operator signs commits and reveals.
+#[account]
+#[derive(InitSpace, Debug)]
+pub struct Verifier {
+    pub authority: Pubkey,
+    pub operator: Pubkey,
+    pub status: VerifierStatus,
+    /// Held in the stake vault.
+    pub stake: u64,
+    /// Σ `slash_amount` of the rounds this verifier has unsettled commits in: the most its open commits can cost.
+    pub exposure: u64,
+    /// Commits not yet settled.
+    pub open_commits: u32,
+    /// Settled commits.
+    pub rounds_served: u64,
+    /// Settled commits that agreed with a final value.
+    pub agreements: u64,
+    /// Penalties applied, and the stake they moved to the reward pool.
+    pub slashes: u64,
+    pub slashed: u64,
+    /// Rewards credited from settled commits and not yet claimed.
+    pub pending_rewards: u64,
+    /// Lifetime rewards claimed.
+    pub claimed: u64,
+    pub bump: u8,
+}
+
+impl Verifier {
+    /// Stake a commit needs: `min_stake` plus the exposure including the new commit. (Commit also needs approval.)
+    pub fn commit_floor(min_stake: u64, exposure_after: u64) -> u128 {
+        min_stake as u128 + exposure_after as u128
+    }
+
+    /// Stake that must stay in place: `min_stake + exposure` while any commit is open; nothing once none are.
+    pub fn withdraw_floor(&self, min_stake: u64) -> u128 {
+        if self.open_commits > 0 {
+            min_stake as u128 + self.exposure as u128
+        } else {
+            0
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Round
+
+/// Why a round failed. Stored as one byte, its [`code`](FailReason::code) (append-only; codes never change). Borsh
+/// writes the variant position, which equals the code (a test pins both); Anchor's IDL rejects explicit
+/// discriminants, so the codes are spelled out in `code` instead.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailReason {
+    /// Fewer reveals than the quorum.
+    NoQuorum,
+    /// More non-ok reveals than ok reveals (the window was not observable).
+    MajorityNotOk,
+    /// No evidence root is held by a strict majority of the ok reveals.
+    EvidenceDisagreement,
+    /// Too few ok reveals on the majority root sit within tolerance of their median.
+    ValueSpread,
+    /// The agreed value exceeds `MAX_VALUE`.
+    ValueOutOfRange,
+    /// The round was created after its window had started, or on a retired feed: settled at once, no verifiers.
+    NotOpened,
+}
+
+impl FailReason {
+    pub const ALL: [FailReason; 6] = [
+        Self::NoQuorum,
+        Self::MajorityNotOk,
+        Self::EvidenceDisagreement,
+        Self::ValueSpread,
+        Self::ValueOutOfRange,
+        Self::NotOpened,
+    ];
+
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::NoQuorum => 0,
+            Self::MajorityNotOk => 1,
+            Self::EvidenceDisagreement => 2,
+            Self::ValueSpread => 3,
+            Self::ValueOutOfRange => 4,
+            Self::NotOpened => 5,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.code() == code)
+    }
+}
+
+/// A round's result. `Pending` until finalize. Read it with [`Round::outcome`]; it is stored as an
+/// [`OutcomeRecord`].
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Pending,
+    Final { value: u64, evidence_root: [u8; 32] },
+    Failed { reason: FailReason },
+}
+
+/// Fixed-width storage of an [`Outcome`] (42 bytes): `tag` 0 Pending, 1 Final (`value`, `evidence_root`), 2 Failed
+/// (`reason`, a `FailReason` code); unused fields are zero.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutcomeRecord {
+    pub tag: u8,
+    pub value: u64,
+    pub evidence_root: [u8; 32],
+    pub reason: u8,
+}
+
+impl OutcomeRecord {
+    pub const PENDING: u8 = 0;
+    pub const FINAL: u8 = 1;
+    pub const FAILED: u8 = 2;
+
+    /// `None` for bytes no `From<Outcome>` produced.
+    pub fn decode(&self) -> Option<Outcome> {
+        match self.tag {
+            Self::PENDING => Some(Outcome::Pending),
+            Self::FINAL => Some(Outcome::Final { value: self.value, evidence_root: self.evidence_root }),
+            Self::FAILED => FailReason::from_code(self.reason).map(|reason| Outcome::Failed { reason }),
+            _ => None,
+        }
+    }
+}
+
+impl From<Outcome> for OutcomeRecord {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Pending => Self::default(),
+            Outcome::Final { value, evidence_root } => Self { tag: Self::FINAL, value, evidence_root, reason: 0 },
+            Outcome::Failed { reason } => Self { tag: Self::FAILED, reason: reason.code(), ..Self::default() },
+        }
+    }
+}
+
+/// Where a round is at a given time. Derived from the deadlines and the outcome, never stored, so it is never stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Before the window: markets may open.
+    Open,
+    /// The window is running, or verifiers are reading it.
+    Observing,
+    /// Verifiers commit.
+    Commit,
+    /// Verifiers reveal.
+    Reveal,
+    /// Reveals are closed; waiting for finalize.
+    Settling,
+    Final,
+    Failed,
+}
+
+/// `["round", feed, window_start: i64 LE]`. One round per feed window; never re-keyed or retried. A consumer whose
+/// round fails follows `next_window_start`. Fixed-width: every field is at a fixed offset (see the layout test).
+#[account]
+#[derive(InitSpace, Debug)]
+pub struct Round {
+    pub feed: Pubkey,
+    /// Unix seconds. A Reading's `window.startMs` is this × 1000.
+    pub window_start: i64,
+    /// The feed's next window on the cadence.
+    pub next_window_start: i64,
+    /// Snapshotted at open; never change.
+    pub spec_hash: [u8; 32],
+    pub spec_version: u32,
+    pub quorum: u8,
+    pub tolerance: Tolerance,
+    pub slash_amount: u64,
+    pub round_retention_secs: u32,
+    /// Commits are accepted in `[commit_start, commit_end)`, reveals in `[commit_end, reveal_end)`, finalize from
+    /// `reveal_end`.
+    pub commit_start: i64,
+    pub commit_end: i64,
+    pub reveal_end: i64,
+    pub commit_count: u16,
+    pub reveal_count: u16,
+    /// Commits settled (rewarded or penalized) and closed after the outcome.
+    pub settled_count: u16,
+    /// Opened the round; gets the rent back at close.
+    pub payer: Pubkey,
+    pub bump: u8,
+    /// When the round settled (unix seconds); meaningful once the outcome is settled. Starts the retention period.
+    pub settled_at: i64,
+    /// Reward allocated to each agreeing reveal at finalize (0 unless Final).
+    pub reward_per_agreeing: u64,
+    /// The outcome; read it with [`Round::outcome`].
+    pub result: OutcomeRecord,
+}
+
+impl Round {
+    /// The outcome. Only this program writes Round accounts, always from an `Outcome`.
+    pub fn outcome(&self) -> Outcome {
+        self.result.decode().expect("Round.result is written from an Outcome")
+    }
+
+    pub fn phase(&self, now: i64) -> Phase {
+        match self.outcome() {
+            Outcome::Final { .. } => Phase::Final,
+            Outcome::Failed { .. } => Phase::Failed,
+            Outcome::Pending if now < self.window_start => Phase::Open,
+            Outcome::Pending if now < self.commit_start => Phase::Observing,
+            Outcome::Pending if now < self.commit_end => Phase::Commit,
+            Outcome::Pending if now < self.reveal_end => Phase::Reveal,
+            Outcome::Pending => Phase::Settling,
+        }
+    }
+
+    /// Final or Failed.
+    pub fn is_settled(&self) -> bool {
+        self.outcome() != Outcome::Pending
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Commit
+
+/// What a verifier revealed. `status` is a `parallax_core::status::ReadingStatus` code; a non-ok status has value 0.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revealed {
+    pub value: u64,
+    pub evidence_root: [u8; 32],
+    pub status: u8,
+}
+
+impl Revealed {
+    /// The status as the shared enum. Only valid codes are ever stored (reveal checks them).
+    pub fn status(&self) -> core::result::Result<ReadingStatus, parallax_core::status::UnknownStatus> {
+        ReadingStatus::try_from(self.status)
+    }
+}
+
+/// `["commit", round, verifier]`. One verifier's commitment for one round.
+#[account]
+#[derive(InitSpace, Debug)]
+pub struct Commit {
+    pub round: Pubkey,
+    pub verifier: Pubkey,
+    /// Paid the rent (the operator at commit time); gets it back at close.
+    pub payer: Pubkey,
+    /// `parallax_core::commitment::commitment(round, verifier, reveal, salt)`.
+    pub commitment: [u8; 32],
+    pub bump: u8,
+    /// Set by reveal.
+    pub reveal: Option<Revealed>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Addresses (seeds in `crate::constants`)
+
+pub fn config_address() -> Pubkey {
+    Pubkey::find_program_address(&[CONFIG_SEED], &crate::ID).0
+}
+
+pub fn pool_address() -> Pubkey {
+    Pubkey::find_program_address(&[POOL_SEED], &crate::ID).0
+}
+
+/// Token account holding stakes and feed bonds in `mint` (the config's mint).
+pub fn stake_vault_address(mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[STAKE_VAULT_SEED, mint.as_ref()], &crate::ID).0
+}
+
+/// Token account of the reward pool in `mint` (the config's mint). Anyone may transfer `mint` tokens into it.
+pub fn reward_vault_address(mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[REWARD_VAULT_SEED, mint.as_ref()], &crate::ID).0
+}
+
+/// Token account receiving slashed stake in `mint`; the config authority withdraws from it.
+pub fn treasury_address(mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[TREASURY_SEED, mint.as_ref()], &crate::ID).0
+}
+
+pub fn feed_address(name: &str) -> Pubkey {
+    Pubkey::find_program_address(&[FEED_SEED, name.as_bytes()], &crate::ID).0
+}
+
+pub fn verifier_address(authority: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[VERIFIER_SEED, authority.as_ref()], &crate::ID).0
+}
+
+/// The round for `window_start` on `feed`, whether or not it has been opened yet.
+pub fn round_address(feed: &Pubkey, window_start: i64) -> Pubkey {
+    Pubkey::find_program_address(&[ROUND_SEED, feed.as_ref(), &window_start.to_le_bytes()], &crate::ID).0
+}
+
+pub fn commit_address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[COMMIT_SEED, round.as_ref(), verifier.as_ref()], &crate::ID).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anchor_lang::{AccountSerialize, Discriminator};
+
+    /// Every Round field at its documented offset (account bytes, including the 8-byte discriminator). Consumers
+    /// may rely on these; changing one is a breaking layout change.
+    #[test]
+    fn round_layout_is_fixed() {
+        let round = Round {
+            feed: Pubkey::new_from_array([1; 32]),
+            window_start: 0x0202_0202_0202_0202,
+            next_window_start: 0x0303_0303_0303_0303,
+            spec_hash: [4; 32],
+            spec_version: 0x0505_0505,
+            quorum: 6,
+            tolerance: Tolerance { abs: 0x0707_0707, bps: 0x0808 },
+            slash_amount: 0x0909_0909_0909_0909,
+            round_retention_secs: 0x0a0a_0a0a,
+            commit_start: 0x0b0b_0b0b_0b0b_0b0b,
+            commit_end: 0x0c0c_0c0c_0c0c_0c0c,
+            reveal_end: 0x0d0d_0d0d_0d0d_0d0d,
+            commit_count: 0x0e0e,
+            reveal_count: 0x0f0f,
+            settled_count: 0x1010,
+            payer: Pubkey::new_from_array([0x11; 32]),
+            bump: 0x12,
+            settled_at: 0x1313_1313_1313_1313,
+            reward_per_agreeing: 0x1414_1414_1414_1414,
+            result: OutcomeRecord { tag: 0x15, value: 0x1616_1616_1616_1616, evidence_root: [0x17; 32], reason: 0x18 },
+        };
+        let mut bytes = Vec::new();
+        round.try_serialize(&mut bytes).unwrap();
+        assert_eq!(bytes.len(), 8 + Round::INIT_SPACE);
+        assert_eq!(bytes.len(), 232);
+        assert_eq!(bytes[..8], *Round::DISCRIMINATOR);
+        // (offset, length, fill byte) for each field, in order; together they cover every byte after the
+        // discriminator.
+        let fields: [(usize, usize, u8); 24] = [
+            (8, 32, 0x01),   // feed
+            (40, 8, 0x02),   // window_start
+            (48, 8, 0x03),   // next_window_start
+            (56, 32, 0x04),  // spec_hash
+            (88, 4, 0x05),   // spec_version
+            (92, 1, 0x06),   // quorum
+            (93, 4, 0x07),   // tolerance.abs
+            (97, 2, 0x08),   // tolerance.bps
+            (99, 8, 0x09),   // slash_amount
+            (107, 4, 0x0a),  // round_retention_secs
+            (111, 8, 0x0b),  // commit_start
+            (119, 8, 0x0c),  // commit_end
+            (127, 8, 0x0d),  // reveal_end
+            (135, 2, 0x0e),  // commit_count
+            (137, 2, 0x0f),  // reveal_count
+            (139, 2, 0x10),  // settled_count
+            (141, 32, 0x11), // payer
+            (173, 1, 0x12),  // bump
+            (174, 8, 0x13),  // settled_at
+            (182, 8, 0x14),  // reward_per_agreeing
+            (190, 1, 0x15),  // result.tag
+            (191, 8, 0x16),  // result.value
+            (199, 32, 0x17), // result.evidence_root
+            (231, 1, 0x18),  // result.reason
+        ];
+        let mut next = 8;
+        for (offset, len, fill) in fields {
+            assert_eq!(offset, next, "fields are contiguous");
+            assert!(bytes[offset..offset + len].iter().all(|&b| b == fill), "field at {offset}");
+            next = offset + len;
+        }
+        assert_eq!(next, bytes.len());
+    }
+
+    #[test]
+    fn fail_reason_codes_are_fixed() {
+        let codes: Vec<u8> = FailReason::ALL.iter().map(|r| r.code()).collect();
+        assert_eq!(codes, vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            FailReason::ALL,
+            [
+                FailReason::NoQuorum,
+                FailReason::MajorityNotOk,
+                FailReason::EvidenceDisagreement,
+                FailReason::ValueSpread,
+                FailReason::ValueOutOfRange,
+                FailReason::NotOpened,
+            ]
+        );
+        // Events carry the enum itself: its Borsh byte is the same code.
+        for reason in FailReason::ALL {
+            let mut bytes = Vec::new();
+            anchor_lang::AnchorSerialize::serialize(&reason, &mut bytes).unwrap();
+            assert_eq!(bytes, vec![reason.code()]);
+            assert_eq!(FailReason::from_code(reason.code()), Some(reason));
+        }
+    }
+
+    #[test]
+    fn outcomes_round_trip_through_the_record() {
+        let outcomes = [Outcome::Pending, Outcome::Final { value: 57, evidence_root: [9; 32] }]
+            .into_iter()
+            .chain(FailReason::ALL.into_iter().map(|reason| Outcome::Failed { reason }));
+        for outcome in outcomes {
+            assert_eq!(OutcomeRecord::from(outcome).decode(), Some(outcome));
+        }
+        assert_eq!(OutcomeRecord { tag: 3, ..Default::default() }.decode(), None);
+        assert_eq!((OutcomeRecord::PENDING, OutcomeRecord::FINAL, OutcomeRecord::FAILED), (0, 1, 2));
+        assert_eq!(OutcomeRecord { tag: OutcomeRecord::FAILED, reason: 6, ..Default::default() }.decode(), None);
+    }
+}
