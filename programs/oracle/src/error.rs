@@ -1,0 +1,68 @@
+use anchor_lang::prelude::*;
+
+/// Append-only: clients match on these codes.
+#[error_code]
+pub enum OracleError {
+    #[msg("quorum must be at least 1 and at most MAX_COMMITS")]
+    InvalidQuorum,
+    #[msg("tolerance bps must be at most 10000")]
+    InvalidTolerance,
+    #[msg("every phase duration must be positive")]
+    InvalidPhaseDurations,
+    #[msg("feed name must be 1..=32 bytes")]
+    InvalidFeedName,
+    #[msg("spec URI must be 1..=200 bytes")]
+    InvalidSpecUri,
+    #[msg("cadence must be positive and the offset smaller than it")]
+    InvalidCadence,
+    #[msg("the new spec hash equals the current one")]
+    SpecUnchanged,
+    #[msg("only the feed creator may do this")]
+    NotFeedCreator,
+    #[msg("only the verifier's authority may do this")]
+    NotVerifierAuthority,
+    #[msg("only the verifier's operator may do this")]
+    NotOperator,
+    #[msg("amount must be positive")]
+    ZeroAmount,
+    #[msg("window start is not on the feed's cadence")]
+    WindowNotAligned,
+    #[msg("a round opens before its window starts")]
+    WindowStarted,
+    #[msg("the round is not in its commit phase")]
+    NotCommitPhase,
+    #[msg("the round is not in its reveal phase")]
+    NotRevealPhase,
+    #[msg("the round can be finalized only after its reveal phase and only once")]
+    NotSettlingPhase,
+    #[msg("the round is not settled")]
+    RoundNotSettled,
+    #[msg("the round has MAX_COMMITS commits")]
+    RoundFull,
+    #[msg("the verifier's stake is below the minimum")]
+    VerifierInactive,
+    #[msg("this commit is already revealed")]
+    AlreadyRevealed,
+    #[msg("the reveal does not match the commitment")]
+    CommitmentMismatch,
+    #[msg("a reading that is not ok must reveal value 0")]
+    ValueWithoutOk,
+    #[msg("unknown reading status code")]
+    UnknownStatus,
+    #[msg("finalize needs exactly the round's revealed commits")]
+    RevealCountMismatch,
+    #[msg("finalize needs the revealed commits in strictly ascending address order")]
+    CommitsNotAscending,
+    #[msg("account is not a revealed commit of this round")]
+    NotARevealedCommit,
+    #[msg("the round still has unsettled commits")]
+    CommitsOpen,
+    #[msg("the verifier still has unsettled commits")]
+    VerifierHasOpenCommits,
+    #[msg("withdrawal exceeds the stake")]
+    InsufficientStake,
+    #[msg("the verifier has no reward shares")]
+    NoShares,
+    #[msg("arithmetic overflow")]
+    Overflow,
+}

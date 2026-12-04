@@ -1,6 +1,5 @@
 [workspace]
-# Add "programs/*" when the first program lands (cargo rejects a glob that matches nothing).
-members = ["crates/*"]
+members = ["crates/*", "programs/*"]
 resolver = "2"
 
 [workspace.package]
