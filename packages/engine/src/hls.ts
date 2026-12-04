@@ -5,6 +5,7 @@
 // rounded, so every engine derives the same start for the same sq. A playlist without a PDT anchor for every segment
 // is refused: the window rule cannot apply to it.
 
+import { parseRfc3339Ms, TimeError } from "./time";
 import type { SegmentInfo } from "./window";
 
 export class PlaylistError extends Error {
@@ -42,8 +43,12 @@ export function parseMediaPlaylist(text: string, baseUrl: string): MediaPlaylist
     if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) mediaSequence = integer(line.slice(22), "MEDIA-SEQUENCE");
     else if (line === "#EXT-X-DISCONTINUITY") discontinuity = true;
     else if (line.startsWith(PDT)) {
-      anchorMs = Date.parse(line.slice(PDT.length));
-      if (!Number.isSafeInteger(anchorMs)) throw new PlaylistError(`bad PROGRAM-DATE-TIME: ${line}`);
+      try {
+        anchorMs = parseRfc3339Ms(line.slice(PDT.length));
+      } catch (e) {
+        if (e instanceof TimeError) throw new PlaylistError(`bad PROGRAM-DATE-TIME: ${e.message}`);
+        throw e;
+      }
       sinceAnchorMs = 0;
       anchored = true;
     } else if (line.startsWith("#EXTINF:")) durMs = extinfMs(line.slice(8).split(",")[0]!);
