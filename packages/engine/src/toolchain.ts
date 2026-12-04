@@ -14,20 +14,40 @@ export type SourceTools = { ytDlp: string; deno: string; ytDlpVersion: string; d
 export async function readPins(file: string): Promise<Record<string, string>> {
   const pins: Record<string, string> = {};
   for (const line of (await Bun.file(file).text()).split("\n")) {
-    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    const m = line.match(/^([A-Za-z0-9_]+)=(.*)$/);
     if (m) pins[m[1]!] = m[2]!;
   }
   return pins;
 }
 
-/** The pinned tools in `<repo>/.tools/bin`, verified to report the pinned versions; EngineRefusal otherwise. */
+/** toolchain.env's platform triple for this machine (install-toolchain.sh supports these two). */
+export function toolchainTriple(): string {
+  const p = `${process.platform}-${process.arch}`;
+  if (p === "darwin-arm64") return "aarch64_apple_darwin";
+  if (p === "linux-x64") return "x86_64_unknown_linux_gnu";
+  throw new EngineRefusal(`no pinned yt-dlp and deno for ${p} (scripts/toolchain.env)`);
+}
+
+/**
+ * The pinned tools in `<repo>/.tools/bin`, verified byte for byte against toolchain.env (yt-dlp's release asset,
+ * the deno binary inside its pinned zip) and by the versions they report; EngineRefusal otherwise.
+ */
 export async function pinnedSourceTools(repo: string): Promise<SourceTools> {
   const pins = await readPins(join(repo, "scripts/toolchain.env"));
-  const want = { ytDlp: pins.YTDLP_VERSION, deno: pins.DENO_VERSION };
-  if (!want.ytDlp || !want.deno) throw new EngineRefusal("scripts/toolchain.env pins no YTDLP_VERSION or DENO_VERSION");
+  const triple = toolchainTriple();
+  const want = {
+    ytDlp: pins.YTDLP_VERSION,
+    deno: pins.DENO_VERSION,
+    ytDlpSha: pins[`YTDLP_SHA256_${triple}`],
+    denoSha: pins[`DENO_BIN_SHA256_${triple}`],
+  };
+  if (!want.ytDlp || !want.deno || !want.ytDlpSha || !want.denoSha)
+    throw new EngineRefusal(`scripts/toolchain.env lacks the yt-dlp or deno version or ${triple} sha256 pins`);
   const bin = join(repo, ".tools/bin");
   const ytDlp = join(bin, "yt-dlp");
   const deno = join(bin, "deno");
+  await checkSha(ytDlp, want.ytDlpSha);
+  await checkSha(deno, want.denoSha);
   const ytDlpVersion = (await version([ytDlp, "--ignore-config", "--version"])).trim();
   if (ytDlpVersion !== want.ytDlp)
     throw new EngineRefusal(
@@ -39,6 +59,13 @@ export async function pinnedSourceTools(repo: string): Promise<SourceTools> {
       `${deno} reports ${denoVersion}, the pinned deno is ${want.deno} (scripts/install-toolchain.sh)`,
     );
   return { ytDlp, deno, ytDlpVersion, denoVersion };
+}
+
+async function checkSha(file: string, sha: string): Promise<void> {
+  const f = Bun.file(file);
+  if (!(await f.exists())) throw new EngineRefusal(`${file} is missing (scripts/install-toolchain.sh)`);
+  const got = new Bun.CryptoHasher("sha256").update(await f.bytes()).digest("hex");
+  if (got !== sha) throw new EngineRefusal(`${file} has sha256 ${got}, scripts/toolchain.env pins ${sha}`);
 }
 
 async function version(cmd: string[]): Promise<string> {

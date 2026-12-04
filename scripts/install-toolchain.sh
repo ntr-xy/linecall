@@ -80,6 +80,7 @@ if ! "$DENO_DIR/deno" --version 2>/dev/null | grep -q "^deno $DENO_VERSION "; th
   rm -rf "$DENO_DIR" && mkdir -p "$DENO_DIR"
   fetch "https://github.com/denoland/deno/releases/download/v$DENO_VERSION/deno-$DASHED.zip" "$(pin DENO)" "$DENO_DIR/deno.zip"
   unzip -q "$DENO_DIR/deno.zip" -d "$DENO_DIR" && rm "$DENO_DIR/deno.zip"
+  [[ "$(sha256_of "$DENO_DIR/deno")" == "$(pin DENO_BIN)" ]] || die "deno binary does not match DENO_BIN_SHA256_$TRIPLE"
 fi
 link "$DENO_DIR/deno"
 

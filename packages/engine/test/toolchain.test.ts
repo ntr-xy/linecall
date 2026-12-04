@@ -7,23 +7,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EngineRefusal } from "../src/errors";
 import { checkOrt } from "../src/ort";
-import { pinnedSourceTools, readPins } from "../src/toolchain";
+import { pinnedSourceTools, readPins, toolchainTriple } from "../src/toolchain";
 
 const REPO = join(import.meta.dir, "../../..");
 
-/** A repo with toolchain.env pins and fake .tools/bin/{yt-dlp,deno} that report the given versions. */
-async function fakeRepo(reported: { ytDlp?: string; deno?: string }): Promise<string> {
+/**
+ * A repo with fake .tools/bin/{yt-dlp,deno} that report the given versions, and toolchain.env pins of their bytes
+ * (or of other bytes, with `wrongSha`).
+ */
+async function fakeRepo(reported: { ytDlp?: string; deno?: string }, wrongSha?: "yt-dlp" | "deno"): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "parallax-tools-"));
   await mkdir(join(dir, "scripts"));
   await mkdir(join(dir, ".tools/bin"), { recursive: true });
-  await Bun.write(join(dir, "scripts/toolchain.env"), "# pins\nYTDLP_VERSION=2026.10.26\nDENO_VERSION=2.9.8\n");
+  const shas: Record<string, string> = {};
   const script = async (name: string, out: string | undefined) => {
+    const text = `#!/bin/sh\necho '${out}'\n`;
+    shas[name] = new Bun.CryptoHasher("sha256").update(name === wrongSha ? `${text}#` : text).digest("hex");
     if (out === undefined) return;
-    await Bun.write(join(dir, ".tools/bin", name), `#!/bin/sh\necho '${out}'\n`);
+    await Bun.write(join(dir, ".tools/bin", name), text);
     await chmod(join(dir, ".tools/bin", name), 0o755);
   };
   await script("yt-dlp", reported.ytDlp);
   await script("deno", reported.deno);
+  const t = toolchainTriple();
+  await Bun.write(
+    join(dir, "scripts/toolchain.env"),
+    `# pins\nYTDLP_VERSION=2026.10.26\nYTDLP_SHA256_${t}=${shas["yt-dlp"]}\nDENO_VERSION=2.9.8\nDENO_BIN_SHA256_${t}=${shas.deno}\n`,
+  );
   return dir;
 }
 
@@ -49,7 +59,18 @@ test("any other version, or a missing tool, is refused", async () => {
   await expect(pinnedSourceTools(await fakeRepo({ ytDlp: "2026.10.26", deno: "deno 2.9.9 (stable)" }))).rejects.toThrow(
     EngineRefusal,
   );
-  await expect(pinnedSourceTools(await fakeRepo({ deno }))).rejects.toThrow(/could not start/);
+  await expect(pinnedSourceTools(await fakeRepo({ deno }))).rejects.toThrow(/missing/);
+});
+
+test("tools whose bytes differ from the pinned sha256 are refused, whatever version they report", async () => {
+  const ok = { ytDlp: "2026.10.26", deno: "deno 2.9.8 (stable, release, aarch64-apple-darwin)" };
+  await expect(pinnedSourceTools(await fakeRepo(ok, "yt-dlp"))).rejects.toThrow(/yt-dlp has sha256 .* pins/);
+  await expect(pinnedSourceTools(await fakeRepo(ok, "deno"))).rejects.toThrow(/deno has sha256 .* pins/);
+});
+
+test("the installed tools match scripts/toolchain.env", async () => {
+  const tools = await pinnedSourceTools(REPO);
+  expect([tools.ytDlpVersion, tools.denoVersion]).toEqual(["2026.10.26", "2.9.8"]);
 });
 
 const saved = process.env.DYLD_INSERT_LIBRARIES;
