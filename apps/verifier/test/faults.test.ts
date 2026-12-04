@@ -69,22 +69,30 @@ describe("a lagging endpoint never decides a round", () => {
               .then((sig) => Promise.reject(new DeadlineReached(sig))) as Promise<never>)
           : null,
     });
-    const agent = agentFor(w, v, { engine: okEngine(), chain, agent: { backoffSecs: 0 } });
+    const log = logs();
+    const agent = agentFor(w, v, { engine: okEngine(), chain, log, agent: { backoffSecs: 0 } });
     at(w, W + 70);
     await pass(agent);
     const r = await round(w);
     at(w, Number(r.commitEnd) - 1);
     await pass(agent);
     expect(state(agent, w.round)).toMatchObject({ state: "prepared" });
-    expect(state(agent, w.round).commitSig).not.toBeNull();
+    const sentSig = state(agent, w.round).commitSig;
+    expect(sentSig).not.toBeNull();
     at(w, Number(r.commitEnd) + 2);
-    view.hide = [commitPda]; // one lagging read in the reveal phase
+    view.hide = [commitPda]; // lagging reads in the reveal phase
+    await pass(agent);
+    await pass(agent);
     await pass(agent);
     expect(state(agent, w.round).state).toBe("prepared");
+    // Logged once, not on every pass.
+    expect(log.lines.filter((l) => l.includes("is not seen yet")).length).toBe(1);
     view.hide = undefined;
     await pass(agent);
     await pass(agent);
     expect(state(agent, w.round).state).toBe("revealed");
+    // The signature of the send that reached its deadline is the commit's, recorded through to the end.
+    expect(state(agent, w.round).commitSig).toBe(sentSig);
     expect((await fetchOracleAccount(w.env.chain, "commit", commitPda))!.reveal).not.toBeNull();
   });
 
@@ -257,6 +265,48 @@ describe("which refusals end a step", () => {
     expect(state(agent, w.round).state).toBe("committed");
     await pass(agent);
     expect(state(agent, w.round).state).toBe("revealed");
+  });
+
+  test.each(["notRevealPhase", "alreadyRevealed", "notCommitPhase"])(
+    "at reveal, %s (a lagging node's simulation) is retried, not given up",
+    async (name) => {
+      const w = await world(1);
+      const chain = new FaultyChain(w.env.chain, {
+        send: (n) => (n === 2 ? Promise.reject(new ProgramError(ORACLE_PROGRAM_ID, 0, 6013, name, [])) : null),
+      });
+      const agent = agentFor(w, w.verifiers[0]!, { engine: okEngine(), chain, agent: { backoffSecs: 0 } });
+      at(w, W + 70);
+      await pass(agent);
+      at(w, W + 90);
+      await pass(agent);
+      at(w, Number((await round(w)).commitEnd));
+      await pass(agent);
+      expect(state(agent, w.round).state).toBe("committed");
+      await pass(agent);
+      expect(state(agent, w.round).state).toBe("revealed");
+    },
+  );
+
+  test("a recorded reveal signature never overrides a commit that shows no reveal", async () => {
+    const w = await world(1);
+    const fake = Keypair.generate().publicKey.toBase58() + "1111111111111111111111111111111111111111";
+    const chain = new FaultyChain(w.env.chain, {
+      // The reveal "reaches its deadline" without landing, and the lookup (wrongly) answers that it landed.
+      send: (n) => (n === 2 ? Promise.reject(new DeadlineReached(fake)) : null),
+      signatureLanded: () => Promise.resolve(true),
+    });
+    const agent = agentFor(w, w.verifiers[0]!, { engine: okEngine(), chain, agent: { backoffSecs: 0 } });
+    at(w, W + 70);
+    await pass(agent);
+    at(w, W + 90);
+    await pass(agent);
+    at(w, Number((await round(w)).commitEnd));
+    await pass(agent);
+    expect(state(agent, w.round).revealSig).toBe(fake);
+    await finalize(w);
+    await pass(agent);
+    // Our commit is still there and shows no reveal: that is authoritative.
+    expect(state(agent, w.round).state).not.toBe("revealed");
   });
 
   test.each(["commitmentMismatch", "statusNotCommittable", "valueWithoutOk", "unknownStatus", "notOperator"])(
@@ -470,6 +520,28 @@ describe("archive cleanup", () => {
     const agent = agentFor(w, w.verifiers[0]!, { engine: okEngine() });
     await pass(agent);
     expect(existsSync(archive)).toBe(true);
+  });
+
+  test("cleanup runs in the background, and never twice at once", async () => {
+    const { w, archive } = await settled();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let cleanupReads = 0;
+    const chain = new FaultyChain(w.env.chain, {
+      accounts: (a) =>
+        a.length === 1 && a[0]!.equals(w.round) ? (cleanupReads++, gate.then(() => w.env.chain.accounts(a))) : null,
+    });
+    const agent = agentFor(w, w.verifiers[0]!, { engine: okEngine(), chain });
+    const r = await round(w);
+    at(w, Number(r.windowStart) + r.roundRetentionSecs + 60);
+    const within = (p: Promise<void>) =>
+      Promise.race([p.then(() => "returned"), Bun.sleep(1_000).then(() => "blocked")]);
+    expect(await within(agent.tick())).toBe("returned");
+    expect(await within(agent.tick())).toBe("returned");
+    expect(cleanupReads).toBe(1);
+    release();
+    await agent.idle();
+    expect(existsSync(archive)).toBe(true); // the round account still exists
   });
 
   test("a round account reading as missing before the retention horizon does not delete the archive", async () => {
