@@ -1,51 +1,69 @@
-// Calibrate sobel_orientation_v1 for one camera under the protocol declared before any calibration score
-// (TRACKER-DECISIONS.md, "view calibration protocol"): leave-one-window-out scores of the positives, the declared
-// negatives against the final reference and mask, the threshold rule's verdict, and the mask.
+// Calibrate the view check's two kinds, identity (sobel_orientation_v1) and aim (edge_alignment_v1), for every target
+// camera of one manifest, under the protocol declared before any score (TRACKER-DECISIONS.md, "view calibration
+// protocol" and its amendment "identity and aim, after the split"): leave-one-window-out results of the positives, the
+// declared negatives of each check's policy, each check's verdict, the identity mask and the aim reference's maps.
 //
 //   bun packages/engine/scripts/calibrate-view.ts --manifest <file.json> --out <prefix> [--write-blobs <dir>]
 //
-// The manifest (paths absolute, or relative to the manifest's directory):
-//   { "camera": "Tokyo", "video": "ErHJBXTmm2Q", "zone": "JST", "utcOffsetMinutes": 540,
-//     "status": "provisional" | "final", "spec": "<spec file: its decode recipe and rung>",
-//     "positives": ["<capture dir>", ...],
-//     "negatives": [{ "path": "<capture dir or loose .ts>", "required": true | false, "note": "..." }, ...] }
-// A capture directory is spikes/s1-segments' `<session>@<itag>[+<tag>]` (report.json + <sq>.ts); its segments are read
-// by sq from report.json, the directory is never listed, and any path mentioning `heldout` is refused before it is
-// touched. The transforms of the positives and the synthetic pictures are fixed by the protocol (src/view-calibration.ts),
-// not by the manifest. Writes <prefix>.json and <prefix>.md; with --write-blobs, and only on a pass, the mask and
-// reference blobs (storeBlob) and prints their sha256. Deterministic: the same inputs give the same bytes.
+// The manifest (view-calibration.ts `Manifest`; paths absolute, or relative to the manifest's directory):
+//   { "status": "provisional" | "final", "spec": "<spec file: its decode recipe and rung>",
+//     "cameras": [{ "name", "video", "zone", "utcOffsetMinutes", "location": { "lat", "lon" },
+//                   "overlays": [{ "x", "y", "w", "h", "what" }], "positives": ["<capture dir>", ...] }, ...],
+//     "otherCameras": [{ "path": "<capture dir or loose .ts>", "note": "...", "sameCameraAs"?: "<target video>" }] }
+// It must name the declared target cameras and every declared other-camera negative (checkDeclared). Every input is
+// refused if it names a held-out capture, by its path and by its resolved path, before it is read
+// (view-calibration-input.ts). The transforms and synthetic pictures are the protocol's, not the manifest's. Writes
+// <prefix>.json (embedding the manifest and its sha256, and both policies) and <prefix>.md. --write-blobs is refused
+// unless the manifest's status is "final", and writes blobs only for a camera whose two checks both pass.
+// Deterministic: the same inputs give the same bytes.
 
-import { contiguous, decodeSpec, overlaps, segmentEvidence, videoPayload } from "@parallax/core";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { decodeSpec } from "@parallax/core";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { z } from "zod";
 import {
-  Deadline,
+  edgeAlignmentV1 as aimKind,
+  EngineRefusal,
   FfmpegDecoder,
-  firstPicture,
-  firstSliceType,
-  READ_BUDGET_MS,
-  selectWindow,
   sobelOrientationV1 as v1,
   storeBlob,
-  streamFormat,
-  validateSegment,
-  viewPictures,
-  type FetchedSegment,
 } from "../src/index";
 import {
+  aimMask,
+  aimReference,
+  aimRule,
+  AIM_POLICY,
+  AIM_TOLERANCE,
+  appearanceOf,
   calibrate,
+  checkDeclared,
+  evaluateAim,
+  IDENTITY_POLICY,
   leaveOneOut,
+  Manifest,
   maskCells,
   maskPicture,
+  midpoint,
+  nearBoundary,
+  OTHER_CAMERAS,
+  overlayCells,
   refuseHeldOut,
-  REPORTED_TRANSFORMS,
-  REQUIRED_TRANSFORMS,
+  sunElevation,
   SYNTHETICS,
   thresholdRule,
+  TRANSFORMS,
   windowScore,
-  type Transform,
+  type AimWindow,
 } from "../src/view-calibration";
+import { readInput, readWindow, type CalibrationWindow } from "../src/view-calibration-input";
+import {
+  manifestRecord,
+  reportMarkdown,
+  type AimNegative,
+  type CalibrationReport,
+  type CameraReport,
+  type IdentityNegative,
+  type PositiveReport,
+} from "../src/view-calibration-report";
 
 const ROOT = join(import.meta.dir, "../../..");
 const SELF_TEST = join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts");
@@ -61,298 +79,279 @@ if (!values.manifest || !values.out) {
   console.error("usage: calibrate-view.ts --manifest <file.json> --out <prefix> [--write-blobs <dir>]");
   process.exit(64);
 }
-
-const Manifest = z.strictObject({
-  camera: z.string().min(1),
-  video: z.string().min(1),
-  zone: z.string().min(1),
-  utcOffsetMinutes: z.int(),
-  status: z.enum(["provisional", "final"]),
-  spec: z.string().min(1),
-  positives: z.array(z.string().min(1)).min(2),
-  negatives: z.array(z.strictObject({ path: z.string().min(1), required: z.boolean(), note: z.string() })).min(1),
-});
-const manifestDir = dirname(resolve(values.manifest));
 for (const ext of [".json", ".md"])
   if (resolve(values.out + ext) === resolve(values.manifest)) {
     console.error(`--out ${values.out} would overwrite the manifest`);
     process.exit(64);
   }
+const manifestBytes = await readInput(values.manifest);
+const manifest = Manifest.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes)));
+checkDeclared(manifest);
+if (values["write-blobs"] && manifest.status !== "final") {
+  console.error(`--write-blobs needs a final manifest; this one is ${manifest.status}`);
+  process.exit(64);
+}
+const manifestDir = dirname(resolve(values.manifest));
 const at = (p: string) => (isAbsolute(p) ? p : join(manifestDir, p));
-const manifest = Manifest.parse(await Bun.file(values.manifest).json());
-const positives = manifest.positives.map(at);
-const negatives = manifest.negatives.map((n) => ({ ...n, path: at(n.path) }));
-// Before any input is touched.
-for (const p of [...positives, ...negatives.map((n) => n.path)]) refuseHeldOut(p);
+const cameras = manifest.cameras.map((c) => ({ ...c, positives: c.positives.map(at) }));
+const others = manifest.otherCameras.map((o) => ({ ...o, path: at(o.path) }));
+// By name, before any input is touched.
+for (const p of [at(manifest.spec), ...cameras.flatMap((c) => c.positives), ...others.map((o) => o.path)])
+  refuseHeldOut(p);
 
-const { spec } = decodeSpec(await Bun.file(at(manifest.spec)).bytes());
+const { spec } = decodeSpec(await readInput(at(manifest.spec)));
 const rung = spec.source.rung;
 const { width: W, height: H } = rung;
 const decoder = await FfmpegDecoder.create(spec.decode);
 await decoder.selfTest(await Bun.file(SELF_TEST).bytes());
 
-// ---------------------------------------------------------------------------------------------------------------
-// Windows: the pictures the view check scores
-
-type Window = {
-  label: string;
-  path: string;
-  video: string;
-  /** The span read: the capture's own window, or null for a loose segment file. */
-  span: { startMs: number; endMs: number } | null;
-  /** The window's segments (sq), and the sampled positions' sq. */
-  sqs: number[];
-  sampled: number[];
-  /** Why the window is not the whole span (a negative capture that does not hold it), or null. */
-  partial: string | null;
-  pictures: Uint8Array[];
+const iso = (ms: number) => new Date(ms).toISOString();
+const local = (ms: number, c: (typeof cameras)[number]) => {
+  const t = new Date(ms + c.utcOffsetMinutes * 60_000).toISOString();
+  return `${t.slice(0, 10)} ${t.slice(11, 16)} ${c.zone}`;
 };
+const where = (w: CalibrationWindow) =>
+  [w.span ? `sampled sq ${w.sampled.join(", ")}` : "", w.partial ?? ""].filter(Boolean).join("; ");
 
-const Report = z.object({
-  video: z.string(),
-  window: z.object({ start: z.iso.datetime(), end: z.iso.datetime() }),
-  segments: z.array(z.object({ sq: z.int().min(0), pdt: z.iso.datetime(), durationS: z.number().positive() })),
+// ---------------------------------------------------------------------------------------------------------------
+// Every window, read once
+
+const positives = new Map<string, CalibrationWindow[]>();
+for (const c of cameras) {
+  const read: CalibrationWindow[] = [];
+  for (const dir of c.positives) {
+    const w = await readWindow(dir, true, rung, decoder);
+    if (w.video !== c.video) throw new Error(`positive ${dir} is a capture of ${w.video}, not ${c.video}`);
+    if (!w.span) throw new Error(`positive ${dir} is not a capture window`);
+    const same = read.find((p) => p.span!.startMs < w.span!.endMs && w.span!.startMs < p.span!.endMs);
+    if (same) throw new Error(`positives ${same.path} and ${dir} overlap: one window counts once`);
+    read.push(w);
+    console.error(`${c.name} positive ${w.label}: sampled sq ${w.sampled.join(", ")}`);
+  }
+  positives.set(c.video, read);
+}
+const otherWindows: { window: CalibrationWindow; note: string; sameCameraAs: string | undefined }[] = [];
+for (const o of others) {
+  const window = await readWindow(o.path, false, rung, decoder);
+  otherWindows.push({ window, note: o.note, sameCameraAs: o.sameCameraAs });
+  console.error(`other camera ${window.label}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Each camera, both checks
+
+const featuresOf = (pictures: readonly Uint8Array[]) => pictures.map((p) => v1.features(p, W, H));
+const usedBy = (name: string) => ({
+  identity: IDENTITY_POLICY.required.includes(name) ? true : IDENTITY_POLICY.reported.includes(name) ? false : null,
+  aim: AIM_POLICY.required.includes(name) ? true : AIM_POLICY.reported.includes(name) ? false : null,
 });
 
-const wholeMs = (s: number, what: string) => {
-  const ms = s * 1000;
-  if (!Number.isInteger(ms)) throw new Error(`${what}: a duration of ${s} s is not a whole number of ms`);
-  return ms;
-};
+const reports: CameraReport[] = [];
+const finals = new Map<string, { identity: ReturnType<typeof calibrate>; aim: Uint8Array[] }>();
+for (const c of cameras) {
+  const pos = positives.get(c.video)!;
+  const excluded = overlayCells(c.overlays);
+  const mask = aimMask(c.overlays);
 
-/**
- * A capture directory read as the engine reads a window: selectWindow over the capture's span, every segment
- * validated. A capture that does not hold its whole span is refused if `whole` (a positive), else read as its segments
- * overlapping the span, which must be one unbroken run (protocol amendment).
- */
-async function captureWindow(dir: string, whole: boolean): Promise<Window> {
-  refuseHeldOut(dir);
-  const report = Report.parse(await Bun.file(join(dir, "report.json")).json());
-  const span = { startMs: Date.parse(report.window.start), endMs: Date.parse(report.window.end) };
-  const index = report.segments.map((s) => ({
-    sq: s.sq,
-    pdtMs: Date.parse(s.pdt),
-    durMs: wholeMs(s.durationS, `${dir} sq ${s.sq}`),
+  // Identity: leave one window out across all positives, and the final reference and mask.
+  const posFeatures = pos.map((w) => featuresOf(w.pictures));
+  const loo = leaveOneOut(posFeatures, excluded);
+  const identityFinal = calibrate(posFeatures, excluded);
+  const identityScore = (pictures: readonly Uint8Array[]) =>
+    windowScore(featuresOf(pictures), identityFinal.reference, identityFinal.mask);
+
+  // Aim: appearance groups by the sun at each window's midpoint, leave one window out, the final reference.
+  const suns = pos.map((w) => sunElevation(c.location.lat, c.location.lon, midpoint(w.span!)));
+  const aimWindows: AimWindow[] = pos.map((w, i) => ({
+    appearance: appearanceOf(suns[i]!),
+    maps: w.pictures.map((p) => aimKind.edgeMap(p, W, H)),
   }));
-  const range = { beginMs: span.startMs, endMs: span.endMs };
-  const sel = selectWindow(index, range);
-  const infos = sel.ok ? sel.segments : index.filter((s) => overlaps(s, range));
-  if (!sel.ok && (whole || !infos.length || !contiguous(infos))) throw new Error(`${dir}: ${sel.reason}`);
-  const segments: FetchedSegment[] = [];
-  for (const s of infos) {
-    const bytes = await Bun.file(join(dir, `${s.sq}.ts`)).bytes();
-    segments.push({ ...s, bytes, payloadHash: validateSegment(bytes, s, rung) });
+  const aimFinal = aimReference(aimWindows, mask);
+  let referenceRefusal: string | null = null;
+  try {
+    aimKind.checkAim(aimFinal.reference, AIM_TOLERANCE);
+  } catch (e) {
+    if (!(e instanceof EngineRefusal)) throw e;
+    referenceRefusal = e.message;
   }
-  const sampled = v1.sampledSegments(segments.length).map((i) => segments[i]!.sq);
-  const pictures = await viewPictures(segments, rung, decoder, Deadline.after(READ_BUDGET_MS));
-  const label = `${report.video} ${report.window.start} ${basename(dir)}`;
-  const partial = sel.ok ? null : `partial: ${sel.reason}`;
-  return { label, path: dir, video: report.video, span, sqs: segments.map((s) => s.sq), sampled, partial, pictures };
-}
 
-/** A loose segment file: a window of one segment, its first frame at every sampled position. */
-async function looseWindow(file: string): Promise<Window> {
-  refuseHeldOut(file);
-  const bytes = await Bun.file(file).bytes();
-  const es = videoPayload(bytes).payload;
-  const format = streamFormat(es);
-  if (format.codec !== rung.codec || format.width !== W || format.height !== H)
-    throw new Error(`${file} is ${format.width}x${format.height} ${format.codec}, the rung is ${W}x${H} ${rung.codec}`);
-  if (firstSliceType(es) !== 5) throw new Error(`${file} does not start with an IDR slice`);
-  const { payloadHash, accessUnits } = segmentEvidence(bytes);
-  // No index lists it, so it has no place in time; only its bytes are decoded.
-  const segment: FetchedSegment = { sq: 0, pdtMs: 0, durMs: 1, bytes, payloadHash };
-  const picture = await firstPicture(segment, accessUnits, rung, decoder, Deadline.after(READ_BUDGET_MS));
-  const picks = v1.sampledSegments(1);
-  const video = basename(file).replace(/\.ts$/, "");
-  return {
-    label: `${video} (loose ${basename(file)})`,
-    path: file,
-    video,
-    span: null,
-    sqs: [0],
-    sampled: picks,
-    partial: null,
-    pictures: picks.map(() => picture),
-  };
-}
-
-const readWindow = (path: string, whole: boolean) =>
-  path.endsWith(".ts") ? looseWindow(path) : captureWindow(path, whole);
-const featuresOf = (pictures: readonly Uint8Array[]) => pictures.map((p) => v1.features(p, W, H));
-
-const iso = (ms: number) => new Date(ms).toISOString();
-const local = (ms: number) => {
-  const t = new Date(ms + manifest.utcOffsetMinutes * 60_000).toISOString();
-  return `${t.slice(0, 10)} ${t.slice(11, 16)} ${manifest.zone}`;
-};
-
-// ---------------------------------------------------------------------------------------------------------------
-// Positives
-
-const pos: Window[] = [];
-for (const dir of positives) {
-  const w = await readWindow(dir, true);
-  if (w.video !== manifest.video) throw new Error(`positive ${dir} is a capture of ${w.video}, not ${manifest.video}`);
-  if (!w.span) throw new Error(`positive ${dir} is not a capture window`);
-  const same = pos.find((p) => p.span!.startMs < w.span!.endMs && w.span!.startMs < p.span!.endMs);
-  if (same) throw new Error(`positives ${same.path} and ${dir} overlap: one window counts once`);
-  pos.push(w);
-  console.error(`positive ${w.label}: sampled sq ${w.sampled.join(", ")}`);
-}
-const posFeatures = pos.map((w) => featuresOf(w.pictures));
-const loo = leaveOneOut(posFeatures);
-const final = calibrate(posFeatures);
-const finalCells = maskCells(final.mask);
-
-// ---------------------------------------------------------------------------------------------------------------
-// Negatives, all against the final reference and mask
-
-type Scored = { name: string; required: boolean; kind: string; note: string; score: number; frames: number[] };
-const scored: Scored[] = [];
-const score = (frames: ReturnType<typeof featuresOf>) => windowScore(frames, final.reference, final.mask);
-
-for (const n of negatives) {
-  const w = await readWindow(n.path, false);
-  if (n.required && w.video === manifest.video)
-    throw new Error(`required negative ${n.path} is a capture of the camera itself (${w.video})`);
-  const where = [w.span ? `sampled sq ${w.sampled.join(", ")}` : "", w.partial ?? ""].filter(Boolean).join("; ");
-  scored.push({
-    name: w.label,
-    required: n.required,
-    kind: "camera",
-    note: [n.note, where].filter(Boolean).join("; "),
-    ...score(featuresOf(w.pictures)),
+  const positiveReports: PositiveReport[] = pos.map((w, i) => {
+    const ref = aimReference(aimWindows, mask, i);
+    const result = aimKind.aim(w.pictures, W, H, ref.reference);
+    console.error(`${c.name} aim LOO ${w.label}: ${result.fit ? JSON.stringify(result.fit) : "unmeasured"}`);
+    return {
+      window: w.label,
+      path: w.path,
+      real: w.real,
+      span: { start: iso(w.span!.startMs), end: iso(w.span!.endMs), local: local(w.span!.startMs, c) },
+      segments: w.sqs.length,
+      sampled: w.sampled,
+      midpoint: iso(midpoint(w.span!)),
+      sun: suns[i]!,
+      appearance: aimWindows[i]!.appearance,
+      nearBoundary: nearBoundary(suns[i]!),
+      identity: {
+        looScore: loo[i]!.score,
+        looFrames: loo[i]!.frames,
+        looMaskCells: loo[i]!.maskCells,
+        inSampleScore: identityScore(w.pictures).score,
+      },
+      aim: {
+        noSibling: ref.noSibling,
+        appearances: ref.appearances,
+        result,
+        matches: aimKind.aimMatches(result, AIM_TOLERANCE),
+      },
+    };
   });
-  console.error(`negative ${w.label}: ${scored.at(-1)!.score}`);
-}
-const transformed = (t: Transform, required: boolean) =>
-  pos.map((w) => ({
-    name: `${t.name}: ${w.label}`,
-    required,
-    kind: "transform",
-    note: "",
-    ...score(featuresOf(w.pictures.map((luma) => t.apply({ luma, width: W, height: H })))),
-  }));
-for (const t of REQUIRED_TRANSFORMS) scored.push(...transformed(t, true));
-for (const t of REPORTED_TRANSFORMS) scored.push(...transformed(t, false));
-for (const s of SYNTHETICS)
-  scored.push({ name: s.name, required: true, kind: "synthetic", note: "", ...score(featuresOf(s.frames(W, H))) });
 
-const required = scored.filter((s) => s.required);
-const verdict = thresholdRule(
-  loo.map((l) => l.score),
-  required.map((s) => s.score),
-  finalCells,
-);
-const worst = required.filter((s) => s.score === verdict.n).map((s) => s.name);
+  // Negatives: each scored by the checks whose policy names it, required or reported as the policy says.
+  const identityNegatives: IdentityNegative[] = [];
+  const aimNegatives: AimNegative[] = [];
+  const negative = (
+    name: string,
+    kind: "camera" | "transform" | "synthetic",
+    pictures: readonly Uint8Array[],
+    note: string,
+    use: { identity: boolean | null; aim: boolean | null },
+  ) => {
+    if (use.identity !== null)
+      identityNegatives.push({ name, required: use.identity, kind, note, ...identityScore(pictures) });
+    if (use.aim !== null)
+      aimNegatives.push({
+        name,
+        required: use.aim,
+        kind,
+        note,
+        evaluations: evaluateAim(
+          { pictures, width: W, height: H },
+          aimFinal.reference,
+          aimFinal.appearances,
+          AIM_TOLERANCE,
+        ),
+      });
+    console.error(`${c.name} negative ${name}`);
+  };
+
+  const cameraUse = usedBy(OTHER_CAMERAS);
+  const reportedOnly = {
+    identity: cameraUse.identity === null ? null : false,
+    aim: cameraUse.aim === null ? null : false,
+  };
+  for (const o of otherWindows) {
+    const same = o.sameCameraAs === c.video;
+    if (!same && o.window.video === c.video)
+      throw new Error(`required negative ${o.window.path} is a capture of the camera itself (${c.video})`);
+    const note = [o.note, same ? "the same camera under another id: reported" : "", where(o.window)];
+    negative(
+      o.window.label,
+      "camera",
+      o.window.pictures,
+      note.filter(Boolean).join("; "),
+      same ? reportedOnly : cameraUse,
+    );
+  }
+  for (const other of cameras.filter((x) => x.video !== c.video))
+    for (const w of positives.get(other.video)!)
+      negative(w.label, "camera", w.pictures, `${other.name} positive; ${where(w)}`, cameraUse);
+  for (const t of TRANSFORMS) {
+    const use = usedBy(t.name);
+    if (use.identity === null && use.aim === null) continue;
+    for (const w of pos)
+      negative(
+        `${t.name}: ${w.label}`,
+        "transform",
+        t.apply({ pictures: w.pictures, width: W, height: H, overlays: c.overlays }),
+        "",
+        use,
+      );
+  }
+  for (const s of SYNTHETICS) negative(s.name, "synthetic", s.frames(W, H), "", usedBy(s.name));
+
+  const requiredIdentity = identityNegatives.filter((n) => n.required);
+  const identityVerdict = thresholdRule(
+    loo.map((l) => l.score),
+    requiredIdentity.map((n) => n.score),
+    maskCells(identityFinal.mask),
+  );
+  const aimVerdict = aimRule(
+    referenceRefusal,
+    positiveReports.map((p) => ({ name: p.window, result: p.aim.result, matches: p.aim.matches })),
+    aimNegatives.filter((n) => n.required),
+  );
+  reports.push({
+    name: c.name,
+    video: c.video,
+    location: c.location,
+    overlays: c.overlays,
+    overlayCells: excluded.filter(Boolean).length,
+    positives: positiveReports,
+    identity: {
+      final: {
+        maskCells: maskCells(identityFinal.mask),
+        edgedCells: identityFinal.edged,
+        stabilityCutoff: identityFinal.cutoff,
+        mask: maskPicture(identityFinal.mask),
+      },
+      negatives: identityNegatives,
+      verdict: {
+        ...identityVerdict,
+        nFrom: requiredIdentity.filter((n) => n.score === identityVerdict.n).map((n) => n.name),
+      },
+    },
+    aim: {
+      appearances: aimFinal.appearances,
+      mapEdges: aimFinal.reference.map((m) => m.filter((v) => v !== 0).length),
+      mapRegionEdges: aimFinal.reference.map((m) => aimKind.regionEdges(m)),
+      referenceRefusal,
+      negatives: aimNegatives,
+      verdict: aimVerdict,
+    },
+  });
+  finals.set(c.video, { identity: identityFinal, aim: aimFinal.reference });
+  console.error(`${c.name}: identity ${identityVerdict.verdict}, aim ${aimVerdict.verdict}`);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Report
 
-const report = {
-  camera: manifest.camera,
-  video: manifest.video,
+const report: CalibrationReport = {
   status: manifest.status,
+  manifest: manifestRecord(manifestBytes),
   spec: { rung, ffmpeg: decoder.version },
-  positives: pos.map((w, i) => ({
-    window: w.label,
-    path: w.path,
-    span: { start: iso(w.span!.startMs), end: iso(w.span!.endMs), local: local(w.span!.startMs) },
-    segments: w.sqs.length,
-    sampled: w.sampled,
-    looScore: loo[i]!.score,
-    looFrames: loo[i]!.frames,
-    looMaskCells: loo[i]!.maskCells,
-    inSampleScore: score(posFeatures[i]!).score,
-  })),
-  final: {
-    maskCells: finalCells,
-    edgedCells: final.edged,
-    stabilityCutoff: final.cutoff,
-    mask: maskPicture(final.mask),
-  },
-  negatives: scored,
-  verdict: { ...verdict, nFrom: worst },
+  policies: { identity: IDENTITY_POLICY, aim: AIM_POLICY },
+  tolerance: AIM_TOLERANCE,
+  cameras: reports,
 };
-
-const md: string[] = [];
-const line = (s = "") => md.push(s);
-line(`## ${manifest.camera} \`${manifest.video}\` — ${manifest.status.toUpperCase()}`);
-line();
-line(`Rung ${W}x${H} ${rung.codec} ${rung.fps} fps; ffmpeg ${decoder.version} (self-test passed).`);
-line();
-line("### Positives (leave-one-window-out)");
-line();
-line("| window | span start, local | segments | sampled sq | LOO score | LOO frames | LOO mask cells | in-sample |");
-line("|---|---|---|---|---|---|---|---|");
-for (const p of report.positives)
-  line(
-    `| ${p.window} | ${p.span.local} | ${p.segments} | ${p.sampled.join(", ")} | **${p.looScore}** | ` +
-      `${p.looFrames.join(", ")} | ${p.looMaskCells} | ${p.inSampleScore} |`,
-  );
-if (pos.length === 2) {
-  line();
-  line("Only two positive windows: each leave-one-out score rests on a reference of one other window (weak).");
-}
-line();
-line(
-  `### Final mask: ${finalCells} cells (of ${final.edged} with edges in the reference; stability cutoff ${final.cutoff})`,
-);
-line();
-line("```");
-line(report.final.mask);
-line("```");
-line();
-for (const [title, rows] of [
-  ["Required negatives", scored.filter((s) => s.required)],
-  ["Reported only (not required to fail)", scored.filter((s) => !s.required)],
-] as const) {
-  line(`### ${title}`);
-  line();
-  line("| negative | kind | score | frames | note |");
-  line("|---|---|---|---|---|");
-  for (const s of rows) line(`| ${s.name} | ${s.kind} | **${s.score}** | ${s.frames.join(", ")} | ${s.note} |`);
-  line();
-}
-line("### Each negative's highest window score");
-line();
-line("| negative | required | windows | highest | lowest |");
-line("|---|---|---|---|---|");
-const byName = new Map<string, Scored[]>();
-for (const s of scored) {
-  const key = s.kind === "transform" ? s.name.slice(0, s.name.indexOf(":")) : s.name;
-  byName.set(key, [...(byName.get(key) ?? []), s]);
-}
-for (const [name, rows] of byName) {
-  const scores = rows.map((r) => r.score);
-  line(
-    `| ${name} | ${rows[0]!.required ? "yes" : "no"} | ${rows.length} | ${Math.max(...scores)} | ${Math.min(...scores)} |`,
-  );
-}
-line();
-line("### Verdict");
-line();
-line(`P = ${verdict.p} (least LOO score), N = ${verdict.n} (${worst.join("; ")}), margin P - N = ${verdict.margin}.`);
-line();
-line(
-  verdict.verdict === "pass"
-    ? `**PASS**: threshold floor((P + N) / 2) = ${verdict.threshold}.`
-    : `**INSUFFICIENT** (${verdict.why}): sobel_orientation_v1 does not separate this camera under the declared rules.`,
-);
-line();
-
 await Bun.write(`${values.out}.json`, JSON.stringify(report, null, 2) + "\n");
-await Bun.write(`${values.out}.md`, md.join("\n"));
-console.error(`wrote ${values.out}.json and ${values.out}.md: ${verdict.verdict}, P ${verdict.p}, N ${verdict.n}`);
+await Bun.write(`${values.out}.md`, reportMarkdown(report));
+console.error(`wrote ${values.out}.json and ${values.out}.md`);
 
 if (values["write-blobs"]) {
-  if (verdict.verdict !== "pass") {
-    console.error(`no blobs: the verdict is ${verdict.verdict}`);
-    process.exit(1);
+  const dir = values["write-blobs"];
+  for (const c of reports) {
+    const v = c.identity.verdict;
+    if (v.verdict !== "pass" || c.aim.verdict.verdict !== "pass") {
+      console.error(`no blobs for ${c.name}: identity ${v.verdict}, aim ${c.aim.verdict.verdict}`);
+      continue;
+    }
+    const f = finals.get(c.video)!;
+    v1.checkView(f.identity.mask, f.identity.reference, v.threshold);
+    aimKind.checkAim(f.aim, AIM_TOLERANCE);
+    const blobs = {
+      camera: c.name,
+      identity: {
+        kind: "sobel_orientation_v1",
+        mask: await storeBlob(dir, v1.encodeMask(f.identity.mask)),
+        reference: await storeBlob(dir, v1.encodeReference(f.identity.reference)),
+        threshold: v.threshold,
+      },
+      aim: {
+        kind: "edge_alignment_v1",
+        reference: await storeBlob(dir, aimKind.encodeAimReference(f.aim)),
+        ...AIM_TOLERANCE,
+      },
+    };
+    console.log(JSON.stringify(blobs));
   }
-  v1.checkView(final.mask, final.reference, verdict.threshold);
-  const mask = await storeBlob(values["write-blobs"], v1.encodeMask(final.mask));
-  const reference = await storeBlob(values["write-blobs"], v1.encodeReference(final.reference));
-  console.log(JSON.stringify({ kind: "sobel_orientation_v1", mask, reference, threshold: verdict.threshold }));
 }

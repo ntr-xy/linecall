@@ -1,0 +1,148 @@
+// The view calibration report (F2, F5, F6): it embeds the manifest's bytes and sha256 and both policies, and its
+// Markdown shows every verdict, failure and flag the rules produce. Built here from hand-made results.
+
+import { describe, expect, test } from "bun:test";
+import type { AimFit, AimResult } from "../src/edge-alignment";
+import { AIM_POLICY, AIM_TOLERANCE, IDENTITY_POLICY, type AimEvaluation } from "../src/view-calibration";
+import {
+  manifestRecord,
+  nearestAimNegative,
+  reportMarkdown,
+  toleranceRatio,
+  type AimNegative,
+  type CalibrationReport,
+  type CameraReport,
+} from "../src/view-calibration-report";
+
+const result = (fit: AimFit | null): AimResult => ({
+  fit,
+  measuredFrames: fit ? 5 : 0,
+  agree: true,
+  validRegions: [9, 8, 9, 9, 7],
+  reference: 0,
+  measuredByMap: [fit ? 5 : 0],
+});
+const fit = (tx: number, ty = 0, scalePermille = 0, rollPermille = 0) => ({ tx, ty, scalePermille, rollPermille });
+const ev = (against: string, f: AimFit | null, matches = false): AimEvaluation => ({
+  against,
+  result: result(f),
+  matches,
+});
+
+const MANIFEST = new TextEncoder().encode('{"status":"provisional"}\n');
+const camera = (aimNegatives: AimNegative[]): CameraReport => ({
+  name: "Tokyo",
+  video: "ErHJBXTmm2Q",
+  location: { lat: 35.694, lon: 139.703 },
+  overlays: [{ x: 0, y: 0, w: 24, h: 20, what: "weather panel" }],
+  overlayCells: 6,
+  positives: [
+    {
+      window: "ErHJBXTmm2Q 2026-12-04T13:29:55.000Z C@95+night",
+      path: "/a",
+      real: "/a",
+      span: { start: "2026-12-04T13:29:55.000Z", end: "2026-12-04T13:31:05.000Z", local: "2026-12-04 22:29 JST" },
+      segments: 15,
+      sampled: [1, 2, 3, 4, 5],
+      midpoint: "2026-12-04T13:30:30.000Z",
+      sun: -0.3,
+      appearance: "twilight",
+      nearBoundary: true,
+      identity: { looScore: 860, looFrames: [860, 861, 859, 860, 862], looMaskCells: 70, inSampleScore: 880 },
+      aim: { noSibling: true, appearances: ["night"], result: result(null), matches: false },
+    },
+  ],
+  identity: {
+    final: { maskCells: 70, edgedCells: 144, stabilityCutoff: 3500, mask: "#".repeat(16) },
+    negatives: [{ name: "mirror: w", required: true, kind: "transform", note: "", score: 640, frames: [640] }],
+    verdict: { verdict: "pass", p: 860, n: 640, margin: 220, threshold: 750, nFrom: ["mirror: w"] },
+  },
+  aim: {
+    appearances: ["day", "night"],
+    mapEdges: [1500, 1400],
+    mapRegionEdges: [Array(12).fill(120), Array(12).fill(110)],
+    referenceRefusal: null,
+    negatives: aimNegatives,
+    verdict: {
+      verdict: "fail",
+      failures: ["positive w: unmeasured"],
+      availability: { windows: 0, of: 1, frames: 0, ofFrames: 5 },
+    },
+  },
+});
+
+describe("the report", () => {
+  test("the manifest record is its bytes as text and their sha256", () => {
+    expect(manifestRecord(MANIFEST)).toEqual({
+      sha256: new Bun.CryptoHasher("sha256").update(MANIFEST).digest("hex"),
+      text: '{"status":"provisional"}\n',
+    });
+    expect(() => manifestRecord(Uint8Array.of(0xff))).toThrow();
+  });
+
+  test("how near a measured fit comes to the tolerance; unmeasured is never near", () => {
+    expect(toleranceRatio(null, AIM_TOLERANCE)).toBeNull();
+    expect(toleranceRatio(fit(0), AIM_TOLERANCE)).toBe(0);
+    expect(toleranceRatio(fit(8), AIM_TOLERANCE)).toBe(4);
+    expect(toleranceRatio(fit(1, 0, 0, -34), AIM_TOLERANCE)).toBe(1);
+    const negatives: AimNegative[] = [
+      {
+        name: "a",
+        required: true,
+        kind: "transform",
+        note: "",
+        evaluations: [ev("map 0", fit(8)), ev("selection", null)],
+      },
+      { name: "b", required: true, kind: "transform", note: "", evaluations: [ev("map 0", fit(0, 4))] },
+      { name: "c", required: false, kind: "transform", note: "", evaluations: [ev("map 0", fit(1))] },
+    ];
+    expect(nearestAimNegative(negatives, AIM_TOLERANCE)).toEqual({
+      name: "b",
+      against: "map 0",
+      fit: fit(0, 4),
+      ratio: 2,
+    });
+    expect(
+      nearestAimNegative(
+        [negatives[0]!].map((n) => ({ ...n, evaluations: [ev("x", null)] })),
+        AIM_TOLERANCE,
+      ),
+    ).toBeNull();
+  });
+
+  test("the Markdown shows the manifest's sha256, both policies, every verdict, failure and flag", () => {
+    const report: CalibrationReport = {
+      status: "provisional",
+      manifest: manifestRecord(MANIFEST),
+      spec: { rung: { width: 1280, height: 720, fps: 30, codec: "avc1.4d401f" }, ffmpeg: "9.0.2" },
+      policies: { identity: IDENTITY_POLICY, aim: AIM_POLICY },
+      tolerance: AIM_TOLERANCE,
+      cameras: [
+        camera([
+          {
+            name: "overlay-preserving shift 64 px up: w",
+            required: true,
+            kind: "transform",
+            note: "",
+            evaluations: [ev("map 0 (day)", fit(0, -8)), ev("map 1 (night)", fit(0, 1), true), ev("selection", null)],
+          },
+        ]),
+      ],
+    };
+    const md = reportMarkdown(report);
+    expect(md).toStartWith("# View calibration — PROVISIONAL");
+    expect(md).toContain(`Manifest sha256 \`${report.manifest.sha256}\``);
+    expect(md).toContain(`- **identity** (\`sobel_orientation_v1\`): ${IDENTITY_POLICY.rule}`);
+    expect(md).toContain(`  - required: ${AIM_POLICY.required.join("; ")}`);
+    expect(md).toContain(
+      "| Tokyo `ErHJBXTmm2Q` | 860 / 640 / 220 | pass, threshold 750 | windows 0/1, frames 0/5 | **fail** (1) |",
+    );
+    expect(md).toContain("-0.30° 2026-12-04T13:30:30.000Z **near a boundary** | twilight |");
+    expect(md).toContain("unmeasured (night; **no sibling**; chose 0)");
+    expect(md).toContain("- (0, 0, 24, 20) weather panel");
+    expect(md).toContain("map 1 (night): (0, 1, 0, 0) 5/5 **MATCH**");
+    expect(md).toContain("- positive w: unmeasured");
+    expect(md).toContain("P = 860, N = 640 (mirror: w), margin 220: **PASS**, threshold 750.");
+    expect(md).toContain("Tolerance maxShift 2, maxScale 34, maxRoll 34. Final reference: map 0 day 1500 edges");
+  });
+});
