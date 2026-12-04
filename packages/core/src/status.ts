@@ -10,7 +10,16 @@ export const READING_STATUS = {
 
 export type ReadingStatus = keyof typeof READING_STATUS;
 export const READING_STATUSES = Object.keys(READING_STATUS) as [ReadingStatus, ...ReadingStatus[]];
-export const FAILED_STATUSES = READING_STATUSES.filter((s) => s !== "ok") as Exclude<ReadingStatus, "ok">[];
+
+export function isReadingStatus(name: unknown): name is ReadingStatus {
+  return typeof name === "string" && Object.hasOwn(READING_STATUS, name);
+}
+
+/** The u8 code of a status name. Throws on anything that is not exactly a known name. */
+export function statusCode(name: string): number {
+  if (!isReadingStatus(name)) throw new Error(`unknown reading status ${JSON.stringify(name)}`);
+  return READING_STATUS[name];
+}
 
 export function statusFromCode(code: number): ReadingStatus {
   const found = READING_STATUSES.find((s) => READING_STATUS[s] === code);

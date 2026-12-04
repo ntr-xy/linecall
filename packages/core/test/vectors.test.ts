@@ -22,14 +22,14 @@ import {
   READING_TAG,
   ReadingV1,
   readingDigest,
-  reveal,
+  Reveal,
   revealOf,
   SPEC_TAG,
   specHash,
+  statusCode,
   statusFromCode,
   toHex,
   videoPayload,
-  type ReadingStatus,
 } from "../src";
 
 const VECTORS = join(import.meta.dir, "../../../vectors");
@@ -54,6 +54,10 @@ describe("status", () => {
     );
     for (const s of v.statuses) expect(statusFromCode(s.code)).toBe(s.name);
     expect(() => statusFromCode(READING_STATUSES.length)).toThrow();
+  });
+  test("names are exact and own", () => {
+    for (const bad of ["OK", "missing-segments", "constructor", "toString", "__proto__", ""])
+      expect(() => statusCode(bad)).toThrow();
   });
 });
 
@@ -104,7 +108,7 @@ describe("commitment", () => {
       const input = {
         round: fromHex(c.round),
         verifier: fromHex(c.verifier),
-        reveal: reveal(BigInt(c.value), fromHex(c.evidenceRoot), c.status as ReadingStatus),
+        reveal: Reveal.of(BigInt(c.value), fromHex(c.evidenceRoot), c.status),
         salt: fromHex(c.salt),
       };
       const pre = commitmentPreimage(input);
@@ -112,9 +116,20 @@ describe("commitment", () => {
       expect(toHex(pre)).toBe(c.preimage);
       expect(toHex(commitment(input))).toBe(c.commitment);
     });
+  test("a reveal can't be forged structurally or built with a bad root or status", () => {
+    const forged = { value: 5n, evidenceRoot: new Uint8Array(31), status: "feed_down" } as unknown as Reveal;
+    const z = new Uint8Array(32);
+    expect(() => commitmentPreimage({ round: z, verifier: z, reveal: forged, salt: z })).toThrow();
+    expect(() => Reveal.of(0n, new Uint8Array(31), "ok")).toThrow();
+    expect(() => Reveal.of(0n, z, "bogus")).toThrow();
+    expect(() => Reveal.of(1n << 64n, z, "ok")).toThrow();
+    const r = Reveal.of(1n, z, "ok");
+    r.evidenceRoot[0] = 9;
+    expect(r.evidenceRoot[0]).toBe(0);
+  });
   for (const c of v.invalidReveal)
     test(`invalid reveal: ${c.name}`, () =>
-      expect(() => reveal(BigInt(c.value), new Uint8Array(32), c.status as ReadingStatus)).toThrow());
+      expect(() => Reveal.of(BigInt(c.value), new Uint8Array(32), c.status)).toThrow());
 });
 
 type Seg = { sq: string; payloadHash: string };

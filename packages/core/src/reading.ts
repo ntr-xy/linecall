@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import { ascii, fromHex, sha256, toHex } from "./bytes";
-import { reveal, type Reveal } from "./commitment";
+import { Reveal } from "./commitment";
 import { evidenceRoot } from "./evidence";
 import { canonicalBytes } from "./jcs";
 import { ascending, milli, nat, pos, pubkey, sha256Hex, signature } from "./schema";
@@ -102,7 +102,7 @@ export const readingDigest = (r: Reading): Uint8Array => sha256(READING_TAG, can
 
 /** The (value, evidence root, status) a verifier commits to for this reading. */
 export const revealOf = (r: Reading): Reveal =>
-  reveal(r.status === "ok" ? BigInt(r.value) : 0n, fromHex(r.evidenceRoot), r.status);
+  Reveal.of(r.status === "ok" ? BigInt(r.value) : 0n, fromHex(r.evidenceRoot), r.status);
 
 /** A Reading as published by a verifier: ed25519 signature by the operator key over readingDigest(reading). */
 export const SignedReadingV1 = z.strictObject({

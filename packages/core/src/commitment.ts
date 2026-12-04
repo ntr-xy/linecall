@@ -5,29 +5,48 @@
 // round = Round account address, verifier = Verifier account address. A non-ok status always carries value 0.
 
 import { ascii, bytes32, sha256, u64le } from "./bytes";
-import { READING_STATUS, type ReadingStatus } from "./status";
+import { statusCode, type ReadingStatus } from "./status";
 
 export const COMMIT_TAG = ascii("parallax/commit/v1\n");
 
-export type Reveal = { readonly value: bigint; readonly evidenceRoot: Uint8Array; readonly status: ReadingStatus };
+/**
+ * What a verifier reveals about a window. Opaque: Reveal.of is the only constructor, so every Reveal has a u64
+ * value, a 32-byte root, a known status, and value 0 unless the status is ok (as Rust's private fields enforce).
+ */
+export class Reveal {
+  readonly #root: Uint8Array;
 
-/** The only way to build a Reveal: enforces 32-byte root, u64 value, and value 0 for every non-ok status. */
-export function reveal(value: bigint, evidenceRoot: Uint8Array, status: ReadingStatus): Reveal {
-  if (status !== "ok" && value !== 0n) throw new Error(`a ${status} reveal must carry value 0, got ${value}`);
-  u64le(value);
-  return { value, evidenceRoot: bytes32(evidenceRoot, "evidence root"), status };
+  private constructor(
+    readonly value: bigint,
+    root: Uint8Array,
+    readonly status: ReadingStatus,
+  ) {
+    this.#root = root;
+  }
+
+  static of(value: bigint, evidenceRoot: Uint8Array, status: string): Reveal {
+    statusCode(status);
+    if (status !== "ok" && value !== 0n) throw new Error(`a ${status} reveal must carry value 0, got ${value}`);
+    u64le(value);
+    return new Reveal(value, bytes32(evidenceRoot, "evidence root").slice(), status as ReadingStatus);
+  }
+
+  get evidenceRoot(): Uint8Array {
+    return this.#root.slice();
+  }
 }
 
 export type CommitInput = { round: Uint8Array; verifier: Uint8Array; reveal: Reveal; salt: Uint8Array };
 
 export function commitmentPreimage({ round, verifier, reveal: r, salt }: CommitInput): Uint8Array {
+  if (!(r instanceof Reveal)) throw new Error("reveal must be built with Reveal.of");
   const parts = [
     COMMIT_TAG,
     bytes32(round, "round"),
     bytes32(verifier, "verifier"),
     u64le(r.value),
     r.evidenceRoot,
-    Uint8Array.of(READING_STATUS[r.status]),
+    Uint8Array.of(statusCode(r.status)),
     bytes32(salt, "salt"),
   ];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
