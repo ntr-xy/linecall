@@ -24,15 +24,22 @@ export class Deadline {
     return left;
   }
 
-  /** `work`'s outcome, or ReadTimedOut if the deadline comes first. */
+  /**
+   * `work`'s outcome, or ReadTimedOut if the deadline comes first (or has already passed, even if `work` has settled).
+   * `work` is always raced, never left behind, so a rejection it brings after losing is handled.
+   */
   async race<T>(work: Promise<T>, what: string): Promise<T> {
-    const left = this.remainingMs(what);
+    const left = this.atMs - Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const expiry = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(this.expired(what)), left);
-    });
+    const expiry =
+      left <= 0
+        ? Promise.reject(this.expired(what))
+        : new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(this.expired(what)), left);
+          });
     try {
-      return await Promise.race([work, expiry]);
+      // Expiry first: when both have already settled, the earlier entry wins.
+      return await Promise.race([expiry, work]);
     } finally {
       clearTimeout(timer);
     }
@@ -52,8 +59,9 @@ export class Deadline {
         yield r.value;
       }
     } finally {
-      // Stopped early (expiry, or the consumer): let the producer clean up (the decoder kills its ffmpeg).
-      if (!finished) void it.return?.();
+      // Stopped early (expiry, or the consumer): let the producer clean up (the decoder kills its ffmpeg). Raced like
+      // any stage: after expiry the producer may never get to it, and a failure is the consumer's to see.
+      if (!finished && it.return) await this.race(it.return(), what);
     }
   }
 
