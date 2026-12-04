@@ -1,9 +1,10 @@
 //! The consensus rule: how a round's reveals become its outcome, and how each commit is settled against it.
 //!
-//! Let `ok` be the reveals with status ok and `bad` the others. A round is **Final** iff, in order:
+//! Let `ok` be the reveals with status ok and `bad` the others. Reveal admits only footage-derived statuses
+//! (`ReadingStatus::is_footage_derived`), so on-chain `bad` reveals are view_mismatch: the verifier read the window
+//! and found the camera's view did not match the spec. A round is **Final** iff, in order:
 //! 1. `ok + bad ≥ quorum` (else `NoQuorum`);
-//! 2. `bad ≤ ok` (else `MajorityNotOk`, whatever roots the bad reveals carry: a verifier missing segments fetched a
-//!    different subset, so its root legitimately differs);
+//! 2. `bad ≤ ok` (else `MajorityNotOk`: a majority saw a mismatched view; the roots of bad reveals are not compared);
 //! 3. one evidence root is held by a strict majority of the ok reveals (else `EvidenceDisagreement`);
 //! 4. with `median` the lower median of the values of the ok reveals on that root, the reveals that [`agree`](agrees)
 //!    with `(median, root)` number at least the quorum and are a strict majority of the ok reveals (else

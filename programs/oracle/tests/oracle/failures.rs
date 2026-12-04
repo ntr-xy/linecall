@@ -45,17 +45,48 @@ fn no_quorum() {
 }
 
 #[test]
-fn majority_not_ok_whatever_the_roots() {
-    // Verifiers that could not read the window fetched different segments, so their roots differ; that does not
+fn majority_not_ok_is_a_majority_of_view_mismatch_whatever_the_roots() {
+    // Two verifiers found the view did not match the spec; their roots are not compared, so differing ones do not
     // make this a root disagreement.
     assert_fails(
         &[
             Some(Reading::ok(35, ROOT_A)),
-            Some(Reading::failed(ReadingStatus::MissingSegments, ROOT_B)),
-            Some(Reading::failed(ReadingStatus::FeedDown, ROOT_C)),
+            Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_B)),
+            Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_C)),
         ],
         FailReason::MajorityNotOk,
     );
+}
+
+#[test]
+fn statuses_not_derived_from_footage_cannot_be_revealed() {
+    // A verifier that could not fetch the window abstains (parallax-core cannot even build such a reveal). One that
+    // commits to feed_down or missing_segments anyway, with bytes of its own, is refused at reveal before its
+    // commitment is checked, and so settles as a missing reveal: penalized.
+    for status in [ReadingStatus::MissingSegments, ReadingStatus::FeedDown] {
+        let (mut env, feed, vs) = setup(3);
+        let round = env.open_round(feed, T0 + 600);
+        let r = env.get::<Round>(&round);
+        env.warp_to(r.commit_start);
+        let ok = Reading::ok(35, ROOT_A);
+        assert_ok(env.try_commit(&vs[0], round, &ok));
+        assert_ok(env.try_commit(&vs[1], round, &ok));
+        let op = vs[2].operator.insecure_clone();
+        assert_ok(env.try_commit_with(&op, vs[2].address, round, [0x99; 32]));
+        env.warp_to(r.commit_end);
+        assert_ok(env.try_reveal(&vs[0], round, &ok));
+        assert_ok(env.try_reveal(&vs[1], round, &ok));
+        let refused = RawReveal { value: 0, root: ROOT_B, status: status.code(), salt: [7; 32] };
+        assert_err(env.try_reveal_raw(&op, vs[2].address, round, refused), OracleError::StatusNotCommittable);
+        assert_eq!(env.get::<Commit>(&commit_address(&round, &vs[2].address)).reveal, None, "{status:?}");
+
+        env.warp_to(r.reveal_end);
+        let all: Vec<&TestVerifier> = vs.iter().collect();
+        assert_ok(env.try_finalize(round, &all[..2]));
+        assert_eq!(env.get::<Round>(&round).outcome().unwrap(), Outcome::Final { value: 35, evidence_root: ROOT_A });
+        assert_ok(env.try_close_commit(round, vs[2].address));
+        assert_eq!(env.get::<Verifier>(&vs[2].address).slashes, 1, "{status:?}");
+    }
 }
 
 #[test]
@@ -66,8 +97,8 @@ fn a_tie_with_non_ok_reveals_is_decided_by_the_ok_reveals() {
     let readings = [
         Some(Reading::ok(35, ROOT_A)),
         Some(Reading::ok(36, ROOT_A)),
-        Some(Reading::failed(ReadingStatus::MissingSegments, ROOT_B)),
-        Some(Reading::failed(ReadingStatus::FeedDown, ROOT_C)),
+        Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_B)),
+        Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_C)),
     ];
     assert_ok(env.deposit_rewards(100));
     let (round, outcome) = env.run_round(feed, T0 + 600, &all, &readings);
@@ -169,7 +200,7 @@ fn reveal_is_checked_against_the_commitment() {
     let round = env.open_round(feed, T0 + 600);
     let deadlines = env.get::<Round>(&round);
     env.warp_to(deadlines.commit_start);
-    let reading = Reading::failed(ReadingStatus::FeedDown, ROOT_B);
+    let reading = Reading::failed(ReadingStatus::ViewMismatch, ROOT_B);
     assert_ok(env.try_commit(v, round, &reading));
     env.warp_to(deadlines.commit_end);
 
@@ -179,7 +210,8 @@ fn reveal_is_checked_against_the_commitment() {
         (RawReveal { value: 1, ..exact }, OracleError::ValueWithoutOk), // a non-ok status carries value 0
         (RawReveal { status: 9, ..exact }, OracleError::UnknownStatus),
         (RawReveal { salt: [0x5a; 32], ..exact }, OracleError::CommitmentMismatch),
-        (RawReveal { status: ReadingStatus::MissingSegments.code(), ..exact }, OracleError::CommitmentMismatch),
+        (RawReveal { status: ReadingStatus::Ok.code(), ..exact }, OracleError::CommitmentMismatch),
+        (RawReveal { status: ReadingStatus::MissingSegments.code(), ..exact }, OracleError::StatusNotCommittable),
         (RawReveal { root: ROOT_A, ..exact }, OracleError::CommitmentMismatch),
     ];
     for (raw, error) in tampered {

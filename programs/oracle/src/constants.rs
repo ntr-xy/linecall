@@ -38,10 +38,16 @@ pub const MAX_COMMITS: u16 = 16;
 /// the round (`FailReason::ValueOutOfRange`).
 pub const MAX_VALUE: u64 = u32::MAX as u64;
 
-/// Smallest `round_retention_secs` (consumers get at least this long to read a settled round), and how long after
-/// its window starts a round can still be created. A round is only ever closed this long after its window started,
-/// so a closed window can never be reopened.
-pub const MIN_ROUND_RETENTION_SECS: u32 = 6 * 3_600;
+/// How long after its window starts a round can still be created (`open_round`; opened at or after the start it is
+/// `Failed { NotOpened }`). See [`crate::state::window_creatable`].
+pub const OPEN_HORIZON_SECS: u32 = 6 * 3_600;
+
+/// The least time a round is kept: it is closed no earlier than this long after the later of its settlement and its
+/// window start (`Round::retained_until`), and `round_retention_secs` is at least this. Longer than
+/// [`OPEN_HORIZON_SECS`], so between the two horizons a missing round can only mean the window never had one
+/// ([`crate::state::absence_means_never_opened`]), and a closed window can never be reopened.
+pub const MIN_ROUND_RETENTION_SECS: u32 = 12 * 3_600;
+const _: () = assert!(OPEN_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
 
 /// Basis-point denominator (tolerance, shrink weights, probabilities).
 pub const BPS: u64 = 10_000;

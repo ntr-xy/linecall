@@ -12,10 +12,12 @@
     "format": "prettier --write . && cargo fmt --all",
     "fetch-models": "bun scripts/fetch-models.ts",
     "fetch-programs": "bun scripts/fetch-programs.ts",
+    "verify-programs": "bun scripts/verify-programs.ts",
     "check:deps": "bun scripts/check-deps.ts"
   },
   "dependencies": {
-    "@parallax/core": "workspace:*"
+    "@parallax/core": "workspace:*",
+    "@parallax/engine": "workspace:*"
   },
   "devDependencies": {
     "@anchor-lang/core": "1.2.2",

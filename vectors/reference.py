@@ -249,8 +249,6 @@ def commitment_vectors():
         ("ok zero", 0, "ok"),
         ("ok u64 max", 2**64 - 1, "ok"),
         ("view mismatch", 0, "view_mismatch"),
-        ("missing segments", 0, "missing_segments"),
-        ("feed down", 0, "feed_down"),
     ]
     out = []
     for i, (name, value, status) in enumerate(cases):
@@ -263,7 +261,9 @@ def commitment_vectors():
             "evidenceRoot": root.hex(), "status": status, "salt": salt.hex(),
             "preimage": pre.hex(), "commitment": sha256(pre).hex(),
         })
+    # Refused by the Reveal constructors: a value without ok, and any status not derived from footage.
     invalid = [{"name": f"{s} with a value", "value": "1", "status": s} for s, _ in STATUS[1:]]
+    invalid += [{"name": f"{s} (not committable)", "value": "0", "status": s} for s, _ in STATUS if s not in FOOTAGE_DERIVED]
     return {"tag": COMMIT_TAG.decode(), "preimageLength": 156, "valid": out, "invalidReveal": invalid}
 
 
@@ -589,7 +589,8 @@ def reading_vectors(specs):
         c = jcs(r).encode()
         valid.append({"name": name, "reading": r, "canonical": c.decode(), "verifier": base58(verifier),
                       "digest": sha256(READING_TAG, verifier, c).hex(),
-                      "reveal": {"value": str(value), "evidenceRoot": r["evidenceRoot"], "status": r["status"]}})
+                      "reveal": {"value": str(value), "evidenceRoot": r["evidenceRoot"], "status": r["status"]}
+                      if r["status"] in FOOTAGE_DERIVED else None})
 
     def with_(r, **kv):
         return dict(r, **kv)

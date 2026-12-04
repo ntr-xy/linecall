@@ -1,0 +1,81 @@
+// The decoder and tool runner against real processes: a normal run completes, a stopped consumer kills ffmpeg, a
+// deadline kills a hung tool.
+
+import { expect, test } from "bun:test";
+import { decodeSpec } from "@parallax/core";
+import { join } from "node:path";
+import { FfmpegDecoder, toolVersion } from "../src/decode";
+import { ReadTimedOut } from "../src/errors";
+import { runTool, ToolFailure } from "../src/proc";
+import { validateSegment } from "../src/segment";
+
+const ROOT = join(import.meta.dir, "../../..");
+const { spec } = decodeSpec(
+  await Bun.file(join(ROOT, "specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json")).bytes(),
+);
+// A real whole segment: 2 s at 30 fps, 720p (vectors/mpegts).
+const bytes = await Bun.file(join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts")).bytes();
+const info = { sq: 4849211, pdtMs: 0, durMs: 2000 };
+const segment = { ...info, bytes, payloadHash: validateSegment(bytes, info, spec.source.rung) };
+const plan = {
+  sampleEvery: 3,
+  crop: { x: 0, y: 0, w: 64, h: 32 },
+  scale: { w: 32, h: 16 },
+  pad: { w: 32, h: 32, gray: 114 },
+  pixelFormat: "bgr24" as const,
+};
+
+test("ffmpeg's version is reported as major.minor.patch", async () => {
+  expect(await toolVersion("ffmpeg")).toMatch(/^9\.0\.\d+$/);
+});
+
+test("a decode runs to completion: every 3rd of 60 frames, each the padded plan size", async () => {
+  const decoder = await FfmpegDecoder.create(spec.decode);
+  const frames = [];
+  for await (const f of decoder.frames([segment], plan)) frames.push(f);
+  expect(frames.map((f) => f.index)).toEqual(Array.from({ length: 20 }, (_, k) => 3 * k));
+  expect(frames.every((f) => f.pixels.length === 32 * 32 * 3)).toBe(true);
+  // The padding is the plan's gray.
+  expect(frames[0]!.pixels.at(-1)).toBe(114);
+});
+
+test("a consumer that stops early leaves no ffmpeg running", async () => {
+  const decoder = await FfmpegDecoder.create(spec.decode);
+  const before = await ffmpegCount();
+  for await (const _ of decoder.frames([segment, segment, segment], plan)) break;
+  await Bun.sleep(200);
+  expect(await ffmpegCount()).toBeLessThanOrEqual(before);
+});
+
+test("a tool past its deadline is killed and reported", async () => {
+  await expect(runTool(["sleep", "5"], { timeoutMs: 200 })).rejects.toThrow(ToolFailure);
+  await expect(runTool(["no-such-tool-parallax"], { timeoutMs: 1000 })).rejects.toThrow(/could not start/);
+  expect((await runTool(["sh", "-c", "exit 3"], { timeoutMs: 5000 })).code).toBe(3);
+});
+
+test("the deadline kills every process the tool forked, and returns on time", async () => {
+  // Like the PyInstaller yt-dlp: a parent that forks a long-lived child holding the same stdout.
+  const marker = `${30 + Math.random()}`.slice(0, 8);
+  const t0 = performance.now();
+  await expect(
+    runTool(["sh", "-c", `(sleep ${marker}; echo late) & sleep ${marker}`], { timeoutMs: 300 }),
+  ).rejects.toThrow(/did not finish within 300 ms/);
+  expect(performance.now() - t0).toBeLessThan(300 + 1500);
+  await Bun.sleep(100);
+  const left = await runTool(["pgrep", "-f", `sleep ${marker}`], { timeoutMs: 5000 });
+  expect(new TextDecoder().decode(left.stdout).trim()).toBe("");
+});
+
+test("a decode past its deadline is a retryable timeout, not a failure", async () => {
+  const decoder = await FfmpegDecoder.create(spec.decode, { deadlineMs: 1 });
+  const run = async () => {
+    for await (const _ of decoder.frames([segment, segment, segment], plan)) await Bun.sleep(50);
+  };
+  await expect(run()).rejects.toThrow(ReadTimedOut);
+});
+
+/** ffmpeg processes that are children of this test process. */
+async function ffmpegCount(): Promise<number> {
+  const r = await runTool(["pgrep", "-P", String(process.pid), "ffmpeg"], { timeoutMs: 5000 });
+  return new TextDecoder().decode(r.stdout).trim().split("\n").filter(Boolean).length;
+}

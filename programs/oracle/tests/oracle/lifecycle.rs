@@ -207,7 +207,7 @@ fn penalties_go_to_the_treasury_and_non_ok_reveals_are_neutral() {
         Some(Reading::ok(36, ROOT_A)),
         Some(Reading::ok(50, ROOT_A)), // ok but out of tolerance: penalty
         None,                          // never reveals: penalty
-        Some(Reading::failed(ReadingStatus::FeedDown, ROOT_B)), // could not read: neither
+        Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_B)), // saw another view: neither
     ];
     assert_ok(env.deposit_rewards(90));
     let (round, outcome) = env.run_round(feed, T0 + 600, &all, &readings);

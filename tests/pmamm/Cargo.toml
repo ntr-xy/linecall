@@ -1,0 +1,33 @@
+[package]
+name = "pmamm-tests"
+version = "0.1.0"
+description = "LiteSVM tests of the pmamm adapter against its SBF build and the pinned devnet pm-AMM and Metaplex binaries"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# A separate crate so `anchor idl build` (which compiles pmamm's test targets) never compiles these, and so the
+# idl-build feature of pmamm never decides what they see.
+[dependencies]
+pmamm = { path = "../../programs/pmamm" }
+oracle = { path = "../../programs/oracle", features = ["no-entrypoint"] }
+anchor-lang.workspace = true
+anchor-spl.workspace = true
+# 0.16 is the newest LiteSVM whose Agave crates (4.2) build on the pinned host Rust 1.95.
+litesvm = "=0.16.0"
+base64 = "0.22"
+serde_json = "1"
+sha2 = "0.10"
+solana-account = "4"
+solana-compute-budget-interface = "3"
+solana-keypair = "3"
+solana-program-option = "3"
+solana-program-pack = "3"
+solana-signer = "3"
+solana-transaction = "4"
+spl-associated-token-account-interface = "2"
+spl-token-interface = "2"
+
+[lints.rust]
+# declare_program! output tests these; this crate has no idl-build feature, so pm-AMM's error enum is always generated.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))', 'cfg(feature, values("idl-build"))'] }

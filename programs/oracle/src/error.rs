@@ -111,10 +111,16 @@ pub enum OracleError {
     InvalidAllocation,
     #[msg("the window started before the feed was registered")]
     WindowBeforeFeed,
-    #[msg("the window started MIN_ROUND_RETENTION_SECS ago or more; its round can no longer be created")]
+    #[msg("the window started OPEN_HORIZON_SECS ago or more; its round can no longer be created")]
     WindowExpired,
     #[msg("the round's stored outcome is not one this program writes")]
     UnknownOutcome,
+    #[msg("too many of the hour's rounds failed for a market to open on it")]
+    IneligibleFailureRate,
+    #[msg("only the feed's custodian may do this: its creator, or the config authority once it is rewarded")]
+    NotCustodian,
+    #[msg("only footage-derived statuses (ok, view_mismatch) may be revealed")]
+    StatusNotCommittable,
 }
 
 impl From<crate::pool::Overflow> for Error {

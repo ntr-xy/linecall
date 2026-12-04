@@ -3,6 +3,7 @@
     "programId": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
     "cluster": "devnet",
     "sha256": "f8c52a12d4355fd6f1b9d82fd1e593513d7492791ec47f7e293cf697f5063460",
+    "deploySlot": 511269300,
     "description": "pm-AMM, sparkfun-labs/pm-amm @ d5b407b (MIT); the pmamm adapter CPIs it",
     "idl": { "path": "idls/pm_amm.json", "sha256": "c1b26cbf6cae4a69d74766aeca635594a03a2bd1f386ea5e0616a5ff4de3795e" }
   },
@@ -10,6 +11,7 @@
     "programId": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s",
     "cluster": "devnet",
     "sha256": "bb0842f6d5740eabe8f9fb3b723b9ecd89cadf9f48ef9ad6a9dc6cfa8a9658e4",
+    "deploySlot": 363279440,
     "description": "Metaplex Token Metadata; pm-AMM's initialize_market CPIs it"
   }
 }

@@ -15,7 +15,7 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "oracle/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
@@ -23,20 +23,8 @@ custom-panic = []
 [dependencies]
 anchor-lang.workspace = true
 anchor-spl.workspace = true
-
-[dev-dependencies]
-# 0.16 is the newest LiteSVM whose Agave crates (4.2) build on the pinned host Rust 1.95.
-litesvm = "=0.16.0"
-base64 = "0.22"
-solana-account = "4"
-solana-compute-budget-interface = "3"
-solana-keypair = "3"
-solana-program-option = "3"
-solana-program-pack = "3"
-solana-signer = "3"
-solana-transaction = "4"
-spl-associated-token-account-interface = "2"
-spl-token-interface = "2"
+# Round and Feed layouts, their address helpers and the market odds; read directly, never CPI'd.
+oracle = { path = "../oracle", features = ["no-entrypoint"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

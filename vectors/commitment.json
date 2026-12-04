@@ -45,28 +45,6 @@
       "salt": "5a199e18de07aaf61cf5f4cd5b71743900eb350bec3ab3e97e5a850cf0b01437",
       "preimage": "706172616c6c61782f636f6d6d69742f76310af65eb1faf015354cf5ad6daa9e19cddcd1e4dc4537d226e7b62b554cf92e60b363fe7c7ed473cd83e54f6436dfe0e6c0e1e93c67b463bcdcbe0604f0e0e459b70000000000000000d3316d1b73405add6667f7f34c9bdd120cb92ea149fb4b6dc893e078df23703d015a199e18de07aaf61cf5f4cd5b71743900eb350bec3ab3e97e5a850cf0b01437",
       "commitment": "61e0db1383e333cf552e74fa13764e5a79bb89c4b2933806dea982117892a340"
-    },
-    {
-      "name": "missing segments",
-      "round": "28208fa227bef3d8918a443a2ba8698035a320015a29afef53d65365fdd858eb",
-      "verifier": "e5d0c0d2e43967566b39076ebec16b90809428c8978453c2eb686af8abfff6c8",
-      "value": "0",
-      "evidenceRoot": "e302abc1e4883f4a3147826ebc65db3101cdcca2912b1f29954882182cb6efc4",
-      "status": "missing_segments",
-      "salt": "2305dc8416afae5e4a2f2b5621dcf265c3b96df285b4c628a67fca5f7e04f41c",
-      "preimage": "706172616c6c61782f636f6d6d69742f76310a28208fa227bef3d8918a443a2ba8698035a320015a29afef53d65365fdd858ebe5d0c0d2e43967566b39076ebec16b90809428c8978453c2eb686af8abfff6c80000000000000000e302abc1e4883f4a3147826ebc65db3101cdcca2912b1f29954882182cb6efc4022305dc8416afae5e4a2f2b5621dcf265c3b96df285b4c628a67fca5f7e04f41c",
-      "commitment": "b743a404b57aead85c217b7c14f0f1be47b8d3a565b5a1665e40b6c2af7acc24"
-    },
-    {
-      "name": "feed down",
-      "round": "3a63b9153f30f4abd458749db6ebc2d4f5bdec8d311d95a7d10a70ff6d9077d3",
-      "verifier": "f987545b9042f6e2503b6b1dcf44890b19a919bba5c0d3bebc39161abffda99e",
-      "value": "0",
-      "evidenceRoot": "d4febee1682bf2e32a5c29b7b67f185eddd951ba2d084a1ada8bc5054ecc9c43",
-      "status": "feed_down",
-      "salt": "de008165c9e8c288027adb1caf1555af913818d7c4280c60cc16ee79f5c9dd62",
-      "preimage": "706172616c6c61782f636f6d6d69742f76310a3a63b9153f30f4abd458749db6ebc2d4f5bdec8d311d95a7d10a70ff6d9077d3f987545b9042f6e2503b6b1dcf44890b19a919bba5c0d3bebc39161abffda99e0000000000000000d4febee1682bf2e32a5c29b7b67f185eddd951ba2d084a1ada8bc5054ecc9c4303de008165c9e8c288027adb1caf1555af913818d7c4280c60cc16ee79f5c9dd62",
-      "commitment": "c251019186d77466ed5fd0510e18fc1cbfd9e7dc58e8dcd300462d0c88b80766"
     }
   ],
   "invalidReveal": [
@@ -83,6 +61,16 @@
     {
       "name": "feed_down with a value",
       "value": "1",
+      "status": "feed_down"
+    },
+    {
+      "name": "missing_segments (not committable)",
+      "value": "0",
+      "status": "missing_segments"
+    },
+    {
+      "name": "feed_down (not committable)",
+      "value": "0",
       "status": "feed_down"
     }
   ]

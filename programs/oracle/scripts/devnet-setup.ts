@@ -157,7 +157,7 @@ if (!existingFeed) {
 } else if (hex(existingFeed.specHash) !== specCase.hash) {
   const sig = await program.methods
     .updateFeedSpec(specHash, specUri)
-    .accountsPartial({ creator: wallet.publicKey, feed })
+    .accountsPartial({ authority: wallet.publicKey, config, feed })
     .rpc();
   console.log(`update_feed_spec ${FEED.name}: ${explorer(sig)}`);
 } else console.log(`feed ${FEED.name}: spec up to date`);

@@ -1,6 +1,10 @@
-//! LiteSVM harness: loads the SBF build (`scripts/build-sbf.sh oracle`), creates the config and a stake mint, and
-//! wraps every instruction. Token accounts are written directly as SPL Token state; everything else goes through
+//! LiteSVM harness: loads the SBF build (`scripts/build-sbf.sh oracle`, rebuilt once per process), creates the
+//! config and a stake mint, and wraps every instruction. Token accounts are written directly as SPL Token state; everything else goes through
 //! the program.
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::Once;
 
 use anchor_lang::prelude::{AccountDeserialize, Clock, Pubkey};
 use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
@@ -19,7 +23,29 @@ use solana_message::Message;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
 
-pub const PROGRAM_SO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/oracle.so");
+/// The oracle's SBF build, made once per test process with the only supported build route (`scripts/build-sbf.sh`;
+/// incremental, so quick when fresh), so a test never runs a stale binary. In a target dir of its own: the IDL step
+/// compiles this crate for the host with other features, which in this cargo's target dir would replace rlibs the
+/// test run still links.
+pub fn program_so() -> Vec<u8> {
+    static BUILD: Once = Once::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = root.join("target/sbf-harness");
+    BUILD.call_once(|| {
+        let out = Command::new(root.join("scripts/build-sbf.sh"))
+            .arg("oracle")
+            .env("CARGO_TARGET_DIR", &target)
+            .output()
+            .expect("run scripts/build-sbf.sh");
+        assert!(
+            out.status.success(),
+            "scripts/build-sbf.sh oracle failed:\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    });
+    std::fs::read(target.join("deploy/oracle.so")).expect("written by scripts/build-sbf.sh oracle")
+}
 
 /// 2026-12-05T09:00:00Z: on every cadence used here, UTC hour 9.
 pub const T0: i64 = 1_796_461_200;
@@ -32,7 +58,7 @@ pub const PARAMS: ConfigParams = ConfigParams {
     quorum: 2,
     tolerance: Tolerance { abs: 2, bps: 0 },
     phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
-    round_retention_secs: 21_600,
+    round_retention_secs: 43_200,
     max_open_lead_secs: 7_200,
     allocation_bps: 10_000,
 };
@@ -165,7 +191,7 @@ impl Env {
     /// The program deployed with `admin` as upgrade authority and a stake mint, without a config.
     pub fn bare() -> Self {
         let mut svm = LiteSVM::new();
-        svm.add_program_from_file(oracle::ID, PROGRAM_SO).expect("build first: scripts/build-sbf.sh oracle");
+        svm.add_program(oracle::ID, &program_so()).unwrap();
         let admin = Keypair::new();
         svm.airdrop(&admin.pubkey(), 100_000_000_000).unwrap();
 
@@ -407,29 +433,30 @@ impl Env {
         (feed_address(name), creator)
     }
 
-    pub fn update_feed_spec(&mut self, creator: &Keypair, feed: Pubkey, spec_hash: [u8; 32]) -> TxResult {
-        let accounts = oracle::accounts::UpdateFeedSpec { creator: creator.pubkey(), feed };
+    pub fn update_feed_spec(&mut self, authority: &Keypair, feed: Pubkey, spec_hash: [u8; 32]) -> TxResult {
+        let accounts =
+            oracle::accounts::UpdateFeedSpec { config: config_address(), feed, authority: authority.pubkey() };
         let data = oracle::instruction::UpdateFeedSpec {
             spec_hash,
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
         };
-        self.send(&[ix(accounts, data)], creator, &[])
+        self.send(&[ix(accounts, data)], authority, &[])
     }
 
-    pub fn retire_feed(&mut self, creator: &Keypair, feed: Pubkey, destination: Pubkey) -> TxResult {
+    pub fn retire_feed(&mut self, authority: &Keypair, feed: Pubkey, destination: Pubkey) -> TxResult {
         let accounts = oracle::accounts::RetireFeed {
-            creator: creator.pubkey(),
             config: config_address(),
             feed,
             destination,
             stake_vault: stake_vault_address(&self.mint),
             token_program: spl_token::ID,
+            authority: authority.pubkey(),
         };
-        self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], creator, &[])
+        self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], authority, &[])
     }
 
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {
-        let accounts = oracle::accounts::UpdateFeedSpec { creator: creator.pubkey(), feed };
+        let accounts = oracle::accounts::SetFeedSpecUri { creator: creator.pubkey(), feed };
         let data = oracle::instruction::SetFeedSpecUri { spec_uri: spec_uri.to_string() };
         self.send(&[ix(accounts, data)], creator, &[])
     }

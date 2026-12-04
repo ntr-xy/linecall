@@ -1,0 +1,215 @@
+// Engine refusals and failure statuses (no inference: every case ends before detection), and the CLI contract.
+
+import { describe, expect, test } from "bun:test";
+import { decodeSpec, encodeSpec, ReadingV1, type Spec } from "@parallax/core";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Engine } from "../src/engine";
+import {
+  CaptureIncomplete,
+  EngineRefusal,
+  FeedDown,
+  FeedInconsistent,
+  FootageMissing,
+  ReadTimedOut,
+  SourceUnreachable,
+  WindowNotReady,
+} from "../src/errors";
+import type { Decoder, Detector, FramePlan, SegmentSource, ViewCheck } from "../src/pipeline";
+import { validateSegment } from "../src/segment";
+import { selectWindow, type SegmentInfo } from "../src/window";
+
+const ROOT = join(import.meta.dir, "../../..");
+const MODELS = join(ROOT, "models");
+const SPEC_FILE = join(ROOT, "specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json");
+const tokyo = decodeSpec(await Bun.file(SPEC_FILE).bytes());
+const variant = (edit: (s: Spec) => unknown) => encodeSpec(edit(structuredClone(tokyo.spec)));
+const tmp = () => mkdtemp(join(tmpdir(), "parallax-engine-"));
+
+describe("the engine refuses to run a spec this machine does not match", () => {
+  test("ffmpeg major.minor", async () => {
+    const spec = variant((s) => ({ ...s, decode: { ...s.decode, ffmpeg: "8.1" } }));
+    await expect(Engine.create(spec, { modelsDir: MODELS })).rejects.toThrow(
+      /ffmpeg 9\.0\.\d+ does not match the spec's ffmpeg 8\.1/,
+    );
+  });
+  test("ORT version", async () => {
+    const spec = variant((s) => ({ ...s, detector: { ...s.detector, ort: "1.30.0" } }));
+    await expect(Engine.create(spec, { modelsDir: MODELS })).rejects.toThrow(EngineRefusal);
+  });
+  test("model bytes", async () => {
+    const dir = await tmp();
+    const sha = tokyo.spec.detector.sha256;
+    await Bun.write(join(dir, "manifest.json"), await Bun.file(join(MODELS, "manifest.json")).text());
+    const manifest = await Bun.file(join(MODELS, "manifest.json")).json();
+    await Bun.write(join(dir, manifest[sha].file), "not the model");
+    await expect(Engine.create(tokyo, { modelsDir: dir })).rejects.toThrow(/has sha256 [0-9a-f]{64}, the spec pins/);
+  });
+  test("an unimplemented view kind", async () => {
+    const spec = variant((s) => ({
+      ...s,
+      view: { kind: "sobel_orientation_v1", mask: "0".repeat(64), reference: "1".repeat(64), threshold: 700 },
+    }));
+    await expect(Engine.create(spec, { modelsDir: MODELS })).rejects.toThrow(/does not implement view kind/);
+  });
+});
+
+// A real whole segment: 2 s at 30 fps (vectors/mpegts).
+const SEGMENT = await Bun.file(join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts")).bytes();
+const START = Date.parse("2026-12-03T22:44:00Z");
+/** 2 s segments from 10 s before the window to 10 s after it. */
+const INDEX: SegmentInfo[] = Array.from({ length: 40 }, (_, i) => ({
+  sq: 500 + i,
+  pdtMs: START - 10_000 + 2000 * i,
+  durMs: 2000,
+}));
+const fetched = (s: SegmentInfo) => ({
+  ...s,
+  bytes: SEGMENT,
+  payloadHash: validateSegment(SEGMENT, s, tokyo.spec.source.rung),
+});
+
+/** A source planning INDEX's window and fetching the Boston segment, failing as told. */
+const fake = (opts: { plan?: Error; failAt?: { sq: number; error: Error } }): SegmentSource => ({
+  description: "fake",
+  plan: async (range) => {
+    if (opts.plan) throw opts.plan;
+    const sel = selectWindow(INDEX, range);
+    if (!sel.ok) throw new Error(sel.reason);
+    return sel.segments;
+  },
+  fetch: async (s) => {
+    if (s.sq === opts.failAt?.sq) throw opts.failAt.error;
+    return fetched(s);
+  },
+});
+
+describe("only positive evidence about the feed becomes a failed reading", async () => {
+  const engine = await Engine.create(tokyo, { modelsDir: MODELS });
+
+  test("feed_down has no segments", async () => {
+    const r = await engine.read(START, fake({ plan: new FeedDown("YouTube reports post_live") }));
+    expect(r).toMatchObject({ status: "feed_down", segments: [], specHash: tokyo.hash });
+    expect(r.engine).toEqual({
+      version: "0.1.0",
+      ort: "1.31.1",
+      ffmpeg: "9.0.2",
+      modelSha256: tokyo.spec.detector.sha256,
+    });
+  });
+
+  test("missing_segments carries no segments, whether found while planning or while fetching", async () => {
+    const planning = await engine.read(START, fake({ plan: new FootageMissing("aged out") }));
+    // The tracking range starts at START − 5 s, inside sq 502 (START − 6 s); sq 505 has aged out.
+    const fetching = await engine.read(
+      START,
+      fake({ failAt: { sq: 505, error: new FootageMissing("sq 505 aged out") } }),
+    );
+    expect(planning).toMatchObject({ status: "missing_segments", segments: [] });
+    expect(fetching).toEqual(planning);
+  });
+
+  test("failures that say nothing about the feed produce no reading", async () => {
+    for (const error of [
+      new SourceUnreachable("Sign in to confirm you're not a bot"),
+      new WindowNotReady("live edge", START + 65_000),
+      new FeedInconsistent("sq 510 at two times"),
+      new CaptureIncomplete("510.ts absent"),
+      new ReadTimedOut("ffmpeg decode was killed"),
+    ]) {
+      await expect(engine.read(START, fake({ plan: error }))).rejects.toBe(error);
+      await expect(engine.read(START, fake({ failAt: { sq: 510, error } }))).rejects.toBe(error);
+    }
+  });
+});
+
+describe("assembled engines", () => {
+  const identity = { version: "0.1.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
+  const noView: ViewCheck = { check: async () => ({ matches: true, view: { kind: "none" } }) };
+  const plan: FramePlan = {
+    sampleEvery: 3,
+    crop: { x: 0, y: 0, w: 1, h: 1 },
+    scale: { w: 1, h: 1 },
+    pad: { w: 1, h: 1, gray: 0 },
+    pixelFormat: "gray",
+  };
+  const detector: Detector = { framePlan: plan, detect: async () => [] };
+  /** A decoder yielding `n` sampled frames whatever it is given. */
+  const decoder = (n: number): Decoder => ({
+    async *frames() {
+      for (let k = 0; k < n; k++) yield { index: 3 * k, pixels: new Uint8Array(1) };
+    },
+  });
+
+  test("refuse an identity the Reading checks would reject, before any read", () => {
+    for (const bad of [
+      { ...identity, ffmpeg: "9.0" },
+      { ...identity, ort: "1.30.0" },
+      { ...identity, ffmpeg: "8.1.0" },
+    ])
+      expect(() => Engine.assemble(tokyo, { decoder: decoder(0), detector, viewCheck: noView, identity: bad })).toThrow(
+        EngineRefusal,
+      );
+  });
+
+  test("a decode that yields fewer or more frames than the segments hold is an error, not a reading", async () => {
+    // The window's 36 segments of 2 s at 30 fps hold 2160 frames: 720 sampled at every 3rd.
+    const read = (n: number) =>
+      Engine.assemble(tokyo, { decoder: decoder(n), detector, viewCheck: noView, identity }).read(START, fake({}));
+    expect((await read(720)).status).toBe("ok");
+    await expect(read(719)).rejects.toThrow(/decoded 719 sampled frames, the segments hold 720/);
+    await expect(read(721)).rejects.toThrow(/decoded 721/);
+  });
+});
+
+const cli = async (...args: string[]) => {
+  const p = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), ...args], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return { out, err, code };
+};
+
+describe("cli", () => {
+  test("spec add stores the canonical bytes under their hash (vectors/spec_hash.json)", async () => {
+    const vectors = await Bun.file(join(ROOT, "vectors/spec_hash.json")).json();
+    const v = vectors.valid.find((x: { name: string }) => x.name === "tokyo-yasukuni v1");
+    const dir = await tmp();
+    const input = join(dir, "tokyo.json");
+    await Bun.write(input, JSON.stringify(JSON.parse(v.canonical), null, 4)); // any formatting
+    const r = await cli("spec", "add", input, "--dir", join(dir, "specs"));
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${v.hash}\n`);
+    expect(await Bun.file(join(dir, "specs", `${v.hash}.json`)).text()).toBe(v.canonical);
+  });
+
+  test("spec add refuses an invalid spec", async () => {
+    const dir = await tmp();
+    await Bun.write(join(dir, "bad.json"), JSON.stringify({ ...tokyo.spec, consensus: { quorum: 2 } }));
+    const r = await cli("spec", "add", join(dir, "bad.json"), "--dir", dir);
+    expect(r.code).toBe(1);
+  });
+
+  test("read on a capture that lacks the window prints no reading (exit 66)", async () => {
+    // A capture listing the window's segments without their files.
+    const dir = await tmp();
+    await Bun.write(join(dir, "index.json"), JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX }));
+    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", dir);
+    expect(r.code).toBe(66);
+    expect(r.out).toBe("");
+    expect(r.err).toMatch(/sq 502: .* not in the capture/);
+    const partial = await tmp();
+    await Bun.write(
+      join(partial, "index.json"),
+      JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX.slice(5) }),
+    );
+    expect(
+      (await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", partial)).code,
+    ).toBe(66);
+  });
+
+  test("read rejects a start that is not UTC ISO-8601", async () => {
+    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03 22:44:00");
+    expect(r.code).toBe(64);
+    expect(r.out).toBe("");
+  });
+});

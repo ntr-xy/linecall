@@ -366,11 +366,7 @@
       "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76\",\"status\":\"missing_segments\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
       "digest": "93ed1e672a6036379cd94f3b7976bc6236066a49d209df39764735e8fb8c0c91",
-      "reveal": {
-        "value": "0",
-        "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
-        "status": "missing_segments"
-      }
+      "reveal": null
     },
     {
       "name": "feed down",
@@ -394,11 +390,7 @@
       "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f\",\"schema\":1,\"segments\":[],\"specHash\":\"b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
       "digest": "4fb7355f5ac9bcffb676752db58041105570e1d7c5b254de2fbda98fc8a4e5cd",
-      "reveal": {
-        "value": "0",
-        "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
-        "status": "feed_down"
-      }
+      "reveal": null
     }
   ],
   "invalid": [

@@ -1,7 +1,7 @@
 //! Feeds: rounds open only on the cadence, ahead of their window but not too far, once; the tag; spec versions
 //! with their own history; consensus terms; retirement.
 
-use oracle::constants::MIN_ROUND_RETENTION_SECS;
+use oracle::constants::{MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS};
 use oracle::error::OracleError;
 use oracle::state::*;
 
@@ -39,7 +39,7 @@ fn a_missed_window_gets_a_round_that_has_already_failed() {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
     let vs = env.verifiers(2);
-    let expiry = MIN_ROUND_RETENTION_SECS as i64;
+    let expiry = OPEN_HORIZON_SECS as i64;
 
     // At the very second the window starts it is already missed.
     let w1 = T0 + 600;
@@ -49,13 +49,15 @@ fn a_missed_window_gets_a_round_that_has_already_failed() {
     assert_eq!(r.outcome().unwrap(), Outcome::Failed { reason: FailReason::NotOpened });
     assert_eq!((r.settled_at, r.phase(env.now()).unwrap()), (w1, Phase::Failed));
     assert_eq!(r.next_window_start, w1 + CADENCE as i64);
-    // Nobody can take part, and it is not the feed's failure.
+    // Nobody can take part. For anything following the feed it is a failed window, so it counts in the hour's
+    // failure rate.
     env.warp_to(r.commit_start);
     assert_err(env.try_commit(&vs[0], round, &Reading::ok(1, ROOT_A)), OracleError::NotCommitPhase);
     let f = env.get::<Feed>(&feed);
-    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (1, 0, 0));
+    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (1, 0, 1));
+    assert_eq!(f.histogram[9], HourStats { samples: 0, failures: 1, sum: 0, sum_sq: 0 });
 
-    // Up to a second before MIN_ROUND_RETENTION_SECS after the window starts; not at it.
+    // Up to a second before OPEN_HORIZON_SECS after the window starts; not at it.
     let w2 = T0 + 1_200;
     env.warp_to(w2 + expiry);
     assert_err(env.try_open_round(feed, w2), OracleError::WindowExpired);
@@ -125,6 +127,21 @@ fn registration_validates_the_feed_and_its_tag() {
 }
 
 #[test]
+fn an_unrewarded_feed_s_spec_is_its_creator_s_to_change() {
+    let mut env = Env::new(PARAMS);
+    let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.set_feed_rewarded(&admin, feed, false));
+    assert_err(env.update_feed_spec(&admin, feed, [0x22; 32]), OracleError::NotCustodian);
+    assert_ok(env.update_feed_spec(&creator, feed, [0x22; 32]));
+    // Rewarded again: the creator can no longer change it, the config authority can.
+    assert_ok(env.set_feed_rewarded(&admin, feed, true));
+    assert_err(env.update_feed_spec(&creator, feed, [0x33; 32]), OracleError::NotCustodian);
+    assert_ok(env.update_feed_spec(&admin, feed, [0x33; 32]));
+    assert_eq!(env.get::<Feed>(&feed).spec_version, 3);
+}
+
+#[test]
 fn a_spec_version_has_its_own_history() {
     let mut env = Env::new(PARAMS);
     let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
@@ -142,9 +159,12 @@ fn a_spec_version_has_its_own_history() {
     // A round opened under v1 that settles after the switch to v2.
     let early = env.open_round(feed, T0 + 1_200);
     let stranger = env.funded();
-    assert_err(env.update_feed_spec(&stranger, feed, v2), OracleError::NotFeedCreator);
-    assert_err(env.update_feed_spec(&creator, feed, v1), OracleError::SpecUnchanged);
-    assert_ok(env.update_feed_spec(&creator, feed, v2));
+    // The feed is rewarded: only the config authority may change its spec, not even its creator.
+    let admin = env.admin.insecure_clone();
+    assert_err(env.update_feed_spec(&stranger, feed, v2), OracleError::NotCustodian);
+    assert_err(env.update_feed_spec(&creator, feed, v2), OracleError::NotCustodian);
+    assert_err(env.update_feed_spec(&admin, feed, v1), OracleError::SpecUnchanged);
+    assert_ok(env.update_feed_spec(&admin, feed, v2));
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.spec_hash, f.spec_version), (v2, 2));
     assert!(f.spec_uri.ends_with(&hex::encode(v2)));
@@ -209,17 +229,24 @@ fn retiring_a_feed_returns_the_bond_and_stops_new_rounds() {
     let open = env.open_round(feed, T0 + 600);
     let destination = env.token_account(&creator.pubkey(), 0);
 
+    // The feed is rewarded: only the config authority retires it, not its creator; the bond still goes to the
+    // creator.
     let stranger = env.funded();
+    let admin = env.admin.insecure_clone();
     let elsewhere = env.token_account(&stranger.pubkey(), 0);
-    assert_err(env.retire_feed(&stranger, feed, elsewhere), OracleError::NotFeedCreator);
-    assert_ok(env.retire_feed(&creator, feed, destination));
+    assert_err(env.retire_feed(&stranger, feed, destination), OracleError::NotCustodian);
+    assert_err(env.retire_feed(&creator, feed, destination), OracleError::NotCustodian);
+    assert_anchor_err(env.retire_feed(&admin, feed, elsewhere), anchor_lang::error::ErrorCode::ConstraintTokenOwner);
+    assert_ok(env.retire_feed(&admin, feed, destination));
     assert_eq!(env.balance(&destination), PARAMS.feed_bond);
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.status, f.bond), (FeedStatus::Retired, 0));
-    assert_err(env.retire_feed(&creator, feed, destination), OracleError::FeedNotActive);
+    assert_err(env.retire_feed(&admin, feed, destination), OracleError::FeedNotActive);
     // Windows after retirement get rounds that have already failed, so consumers rolling forward find them.
     let after = env.open_round(feed, T0 + 1_200);
     assert_eq!(env.get::<Round>(&after).outcome().unwrap(), Outcome::Failed { reason: FailReason::NotOpened });
+    // A retired feed is not failing: those windows are not recorded.
+    assert_eq!(env.get::<Feed>(&feed).failures, 0);
 
     // A round opened before retirement still runs to the end.
     let deadlines = env.get::<Round>(&open);
@@ -238,12 +265,25 @@ fn retiring_a_feed_returns_the_bond_and_stops_new_rounds() {
 }
 
 #[test]
+fn an_unrewarded_feed_is_its_creator_s_to_retire() {
+    let mut env = Env::new(PARAMS);
+    let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let destination = env.token_account(&creator.pubkey(), 0);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.set_feed_rewarded(&admin, feed, false));
+    assert_err(env.retire_feed(&admin, feed, destination), OracleError::NotCustodian);
+    assert_ok(env.retire_feed(&creator, feed, destination));
+    assert_eq!((env.get::<Feed>(&feed).status, env.balance(&destination)), (FeedStatus::Retired, PARAMS.feed_bond));
+}
+
+#[test]
 fn a_round_settled_before_its_window_is_kept_from_the_window_start() {
     // A retired feed's future window settles at once (NotOpened), before the window starts.
     let mut env = Env::new(PARAMS);
     let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
     let destination = env.token_account(&creator.pubkey(), 0);
-    assert_ok(env.retire_feed(&creator, feed, destination));
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.retire_feed(&admin, feed, destination));
     let w = env.now() + PARAMS.max_open_lead_secs as i64;
     let w = w - w.rem_euclid(CADENCE as i64);
     let round = env.open_round(feed, w);

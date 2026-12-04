@@ -1,11 +1,12 @@
 //! The on-chain reveal against `vectors/commitment.json`: the program, hashing with the SBF sha256 syscall, accepts
-//! exactly each vector's (value, evidence root, status, salt) for that vector's commitment, and refuses any tampered
-//! field. The vectors bind arbitrary round and verifier addresses, so the Round and Verifier accounts are placed at
+//! exactly each vector's (value, evidence root, status, salt) for that vector's commitment, refuses any tampered
+//! field, and refuses each invalid reveal with the error `parallax_core::commitment::Reveal::new` gives it. The vectors bind arbitrary round and verifier addresses, so the Round and Verifier accounts are placed at
 //! those addresses as fixtures; the Commit is at its real PDA.
 
 use anchor_lang::prelude::Pubkey;
 use oracle::error::OracleError;
 use oracle::state::*;
+use parallax_core::commitment::{InvalidReveal, Reveal};
 use parallax_core::status::ReadingStatus;
 use serde_json::Value;
 use solana_keypair::Keypair;
@@ -87,7 +88,7 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
 fn reveal_accepts_exactly_the_golden_vectors() {
     let doc = vectors();
     let valid = doc["valid"].as_array().unwrap();
-    assert_eq!(valid.len(), 6);
+    assert_eq!(valid.len(), 4);
     let mut env = Env::new(PARAMS);
     for case in valid {
         let name = case["name"].as_str().unwrap();
@@ -103,14 +104,9 @@ fn reveal_accepts_exactly_the_golden_vectors() {
             env.try_reveal_raw(&f.operator, f.verifier, f.round, RawReveal { value, root, status, salt })
         };
 
-        // Each field tampered on its own is refused.
-        let other_value = if status == ReadingStatus::Ok.code() { value ^ 1 } else { value };
-        let other_status = if status == ReadingStatus::Ok.code() {
-            status
-        } else {
-            status % 3 + 1 // another non-ok status, still value 0
-        };
-        assert!(other_value != value || other_status != status, "{name}");
+        // Each field tampered on its own is refused. (A non-ok vector's value is 0: tamper its status to ok.)
+        let (other_value, other_status) =
+            if status == ReadingStatus::Ok.code() { (value ^ 1, status) } else { (value, ReadingStatus::Ok.code()) };
         let mut other_root = root;
         other_root[31] ^= 1;
         let mut other_salt = salt;
@@ -136,10 +132,15 @@ fn reveal_refuses_the_invalid_vectors() {
     let verifier = Pubkey::new_from_array(hex32(base["verifier"].as_str().unwrap()));
     let f = fixture(&mut env, round, verifier, hex32(base["commitment"].as_str().unwrap()));
     let invalid = doc["invalidReveal"].as_array().unwrap();
-    assert_eq!(invalid.len(), 3);
+    assert_eq!(invalid.len(), 5);
     for case in invalid {
         let value: u64 = case["value"].as_str().unwrap().parse().unwrap();
         let status = status_code(case["status"].as_str().unwrap());
+        let expected = match Reveal::new(value, ROOT_A, ReadingStatus::try_from(status).unwrap()) {
+            Err(InvalidReveal::NotCommittable { .. }) => OracleError::StatusNotCommittable,
+            Err(InvalidReveal::ValueWithoutOk { .. }) => OracleError::ValueWithoutOk,
+            Ok(_) => panic!("{} is a valid reveal", case["name"]),
+        };
         assert_err(
             env.try_reveal_raw(
                 &f.operator,
@@ -147,7 +148,8 @@ fn reveal_refuses_the_invalid_vectors() {
                 f.round,
                 RawReveal { value, root: ROOT_A, status, salt: [7; 32] },
             ),
-            OracleError::ValueWithoutOk,
+            expected,
         );
     }
+    assert_eq!(env.get::<Commit>(&commit_address(&round, &verifier)).reveal, None);
 }

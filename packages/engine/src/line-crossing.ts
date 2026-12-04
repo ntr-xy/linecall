@@ -1,0 +1,159 @@
+// LineCrossing: vehicles crossing a counting line, by a deterministic greedy IoU tracker with a hysteresis band.
+//
+// A track's side of the line is only known when its anchor (bottom-centre of its box) is outside a band around the
+// line. A vehicle counts once, when its known side flips while its anchor projects inside the line segment, so a
+// track must be seen on one side and then the other: tracks born on the line (ID switches, nested boxes) and jitter
+// inside the band never count. The crossing is timed at the interpolated zero crossing of the anchor's signed
+// distance, and counts iff that time falls in [start, end) of the window (architecture §3.3).
+//
+// What that guarantees: within one reading, a crossing is counted at most once and only if its time is inside the
+// window. It does not yet guarantee that adjacent windows split vehicles exactly: each reading samples every Nth
+// frame counted from its own first segment, so two windows can sample the same footage at different phases, see a
+// boundary vehicle at different instants, and time it on different sides of the boundary (counting it twice or not
+// at all). Anchoring sampling on the absolute frame number fixes this; until then the exactly-one-window property
+// holds only for crossings away from window boundaries.
+//
+// All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
+// pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
+
+import type { Spec } from "@parallax/core";
+import { compareFractions, iou, iouAtLeast, type Box } from "./geometry";
+import type { Detection, FrameClock, Metric, MetricResult, Sample } from "./pipeline";
+
+type LineCrossingSpec = Extract<Spec["metric"], { kind: "line_crossing" }>;
+type Side = -1 | 0 | 1;
+
+/** An exact frame position num / den (den > 0). */
+type FramePos = { num: bigint; den: bigint };
+
+type Track = {
+  id: number;
+  box: Box;
+  lastStep: number;
+  side: Side;
+  counted: boolean;
+  /** Last observation's signed cross product and frame, to time the next zero crossing. */
+  prev: { cross: bigint; frame: number } | null;
+  /** Where the anchor last crossed the line itself. */
+  zero: FramePos | null;
+};
+
+type Event = { tMs: number; track: number; dir: 1 | -1; cls: number };
+
+export class LineCrossing implements Metric {
+  private tracks: Track[] = [];
+  private nextId = 1;
+  private readonly events: Event[] = [];
+  // Line endpoints, doubled (so a box's bottom-centre is an integer) and scaled to square units:
+  // x * frame width, y * frame height.
+  private readonly px: bigint;
+  private readonly py: bigint;
+  private readonly dx: bigint;
+  private readonly dy: bigint;
+  private readonly w: bigint;
+  private readonly h: bigint;
+  private readonly lenSq: bigint;
+  /** (band in the same doubled square units)² × |PQ|², to compare against cross² without a square root. */
+  private readonly bandSqLenSq: bigint;
+
+  constructor(
+    private readonly spec: LineCrossingSpec,
+    frame: { w: number; h: number },
+    private readonly clock: FrameClock,
+  ) {
+    const [x1, y1, x2, y2] = spec.line.map(BigInt) as [bigint, bigint, bigint, bigint];
+    this.w = BigInt(frame.w);
+    this.h = BigInt(frame.h);
+    this.px = 2n * x1 * this.w;
+    this.py = 2n * y1 * this.h;
+    this.dx = 2n * (x2 - x1) * this.w;
+    this.dy = 2n * (y2 - y1) * this.h;
+    this.lenSq = this.dx * this.dx + this.dy * this.dy;
+    const band = 2n * BigInt(spec.band) * this.h;
+    this.bandSqLenSq = band * band * this.lenSq;
+  }
+
+  observe({ step, frame, detections }: Sample): void {
+    const { iouMin, maxAgeSamples } = this.spec.tracker;
+    this.tracks = this.tracks.filter((t) => step - t.lastStep <= maxAgeSamples);
+
+    // Greedy assignment: best IoU first; ties by track id, then detection order.
+    const pairs: { t: number; d: number; v: { num: number; den: number } }[] = [];
+    this.tracks.forEach((t, ti) =>
+      detections.forEach((d, di) => {
+        if (iouAtLeast(t.box, d.box, iouMin)) pairs.push({ t: ti, d: di, v: iou(t.box, d.box) });
+      }),
+    );
+    pairs.sort((a, b) => compareFractions(b.v, a.v) || this.tracks[a.t]!.id - this.tracks[b.t]!.id || a.d - b.d);
+    const usedT = new Set<number>();
+    const usedD = new Set<number>();
+    for (const { t, d } of pairs) {
+      if (usedT.has(t) || usedD.has(d)) continue;
+      usedT.add(t);
+      usedD.add(d);
+      this.update(this.tracks[t]!, detections[d]!, step, frame);
+    }
+    detections.forEach((d, di) => {
+      if (usedD.has(di)) return;
+      const t: Track = {
+        id: this.nextId++,
+        box: d.box,
+        lastStep: step,
+        side: 0,
+        counted: false,
+        prev: null,
+        zero: null,
+      };
+      this.tracks.push(t);
+      this.update(t, d, step, frame);
+    });
+  }
+
+  finish(): MetricResult {
+    const events = [...this.events].sort((a, b) => a.tMs - b.tMs || a.track - b.track);
+    return { value: events.length, metric: { kind: "line_crossing", events } };
+  }
+
+  private update(t: Track, d: Detection, step: number, frame: number): void {
+    t.box = d.box;
+    t.lastStep = step;
+    // Anchor = bottom-centre, doubled: (x1 + x2, 2 * y2), in square units.
+    const ax = BigInt(d.box[0] + d.box[2]) * this.w - this.px;
+    const ay = 2n * BigInt(d.box[3]) * this.h - this.py;
+    const cross = this.dx * ay - this.dy * ax; // > 0: right of P→Q in image coordinates (below a left-to-right line)
+    // The anchor reached the line since the last observation: it changed side, or (integer coordinates make this
+    // possible) it lies exactly on the line, in which case the zero crossing is this frame. A start on the line was
+    // already recorded as the previous observation's zero.
+    if (t.prev && t.prev.cross !== 0n && (cross === 0n || t.prev.cross > 0n !== cross > 0n)) {
+      // zero = prev.frame + (frame − prev.frame) · prev / (prev − cross)
+      const den = t.prev.cross - cross;
+      const num = BigInt(t.prev.frame) * den + BigInt(frame - t.prev.frame) * t.prev.cross;
+      t.zero = den > 0n ? { num, den } : { num: -num, den: -den };
+    }
+    t.prev = { cross, frame };
+    const outside = cross * cross > this.bandSqLenSq;
+    const side: Side = !outside ? 0 : cross > 0n ? 1 : -1;
+    if (side === 0) return; // inside the band: keep the last known side
+    if (t.side !== 0 && side !== t.side && !t.counted && this.withinSegment(ax, ay)) {
+      t.counted = true;
+      const tMs = this.timeMs(t.zero ?? { num: BigInt(frame), den: 1n });
+      if (tMs >= 0 && tMs < this.clock.lengthMs) this.events.push({ tMs, track: t.id, dir: side, cls: d.cls });
+    }
+    t.side = side;
+  }
+
+  /** Does the anchor (relative to P) project onto the segment P..Q? */
+  private withinSegment(ax: bigint, ay: bigint): boolean {
+    const dot = ax * this.dx + ay * this.dy;
+    return dot >= 0n && dot <= this.lenSq;
+  }
+
+  /** floor(offsetMs + frame · 1000 / fps) for an exact frame position. */
+  private timeMs(f: FramePos): number {
+    const fps = BigInt(this.clock.fps);
+    const n = BigInt(this.clock.offsetMs) * fps * f.den + f.num * 1000n;
+    const d = fps * f.den;
+    const q = n / d;
+    return Number(n % d !== 0n && n < 0n ? q - 1n : q);
+  }
+}
