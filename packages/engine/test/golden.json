@@ -101,7 +101,7 @@
         }
       ],
       "expected": {
-        "evidenceRoot": "ded7ebfd26c43d6b9705ddf7be3c2fd4a72a8a1649e444174bd8a999c37d33e1",
+        "evidenceRoot": "2360db6b6dfbf121cfebd4ecc30705adbfadb1fbbc07962a36aecd79795c2122",
         "value": 38,
         "events": [
           {
@@ -669,7 +669,7 @@
         }
       ],
       "expected": {
-        "evidenceRoot": "e7d41d3d5184df500e9a9314256056edd7117b0fb75faad4ae552d8d5d81997c",
+        "evidenceRoot": "01757bf5f2e4b77ec580c9c12e4ede861f5f29f332dfe31e14aa2cd2666dec39",
         "value": 52,
         "events": [
           {
@@ -1405,7 +1405,7 @@
         }
       ],
       "expected": {
-        "evidenceRoot": "e3222c660058934d89727083581856251b613e65e4b2d8b99f7009e819b4f464",
+        "evidenceRoot": "c5da3c6c575ace50541fbadc87630e131fa9544552015edcb341674f346e067a",
         "value": 5,
         "events": [
           {
