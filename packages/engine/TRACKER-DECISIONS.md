@@ -413,5 +413,37 @@ frame on this dense scene (7 steps × 12 regions × 625 shifts); real frames hav
 
 ### Sanity probe
 
-To be run after this entry is committed, on dev captures only (never a `heldout` directory), with no constant changed
-afterwards; recorded below.
+Run once after this entry was committed (4f95447), on dev captures only (no `heldout` directory; refused by name), and
+nothing was changed afterwards. Tokyo's six non-held-out windows (3 Dec 20:30Z, 22:44Z, 23:37Z `C@95+roll2`; 4 Dec
+13:30Z, 14:30Z, 15:30Z `C@95+night`; 05:30 and 22:30–00:30 JST dark, 07:44 and 08:37 JST daylight), five pictures
+each through `viewPictures` (decoder self-test passed). Mask: all cells (drawing the aim mask is calibration's rule;
+Tokyo has a weather/clock overlay in the top-left, about region 0, which this probe did not mask). The reference from
+all 30 frames has 833–1078 edges per region.
+
+| window | in-sample (tx, ty, scale), measured frames | leave-one-window-out | LOO valid regions per frame |
+|---|---|---|---|
+| 20:30Z (05:30 JST, dark) | (0, 0, 0), 5/5 | (0, 0, 0), 5/5 | 10, 10, 11, 11, 12 |
+| 22:44Z (07:44 JST, day) | (0, 0, 0), 5/5 | **unmeasured**, 0/5 | 2, 3, 2, 3, 3 |
+| 23:37Z (08:37 JST, day) | (0, 0, 0), 5/5 | (0, 0, 0), 4/5 | 4, 4, 2, 4, 4 |
+| 13:30Z (22:30 JST, night) | (0, 0, 0), 5/5 | (0, 0, 0), 5/5 | 11, 12, 12, 10, 9 |
+| 14:30Z (23:30 JST, night) | (0, 0, 0), 5/5 | (0, 0, 0), 5/5 | 12, 12, 10, 9, 12 |
+| 15:30Z (00:30 JST, night) | (0, 0, 0), 5/5 | (0, 0, 0), 5/5 | 12, 11, 10, 11, 11 |
+
+Transforms of each window's pictures (view-calibration.ts `translate`, `zoom`) against the all-window reference, in
+window order: every 16, 32 and 64 px shift in all four directions measured exactly (±2, ±4, ±8 grid pixels on the
+moved axis, 0 on the other, scale 0) in every window, except 64 px down of 23:37Z (2 of 5 frames measured:
+unmeasured). Zoom 1.1×: 100 permille in the four dark windows, unmeasured in both daylight windows. Zoom 1.25×:
+unmeasured in all six. Other cameras against Tokyo's reference: NYC `ZxCeWQ3Lcig` 20:40Z and Jackson Town Square
+`3MUS7A8OTXo` 17:30Z, unmeasured (0 valid regions in every frame).
+
+Read: where it measures, it measures the right thing exactly, and a 64 px re-aim (8 grid pixels) is outside any
+tolerance a spec may pin. Every failure is "unmeasured", which does not match: conservative, as declared. The weak
+case is **daylight, not night**: against a reference built mostly from dark frames (4 of 5), a daylight window keeps
+only 2–4 distinct regions and one of the two failed outright; the edges stable across lighting are fewer than the
+night ones that dominate the majority. Whether a reference built from a balanced set of lighting (and a mask without
+the overlay) fixes that is for the calibration of slice 3a' to measure; nothing here was tuned. Large zooms are rejected as
+unmeasured rather than measured (the scale steps recover 1.25× on synthetic scenes but not on these frames).
+
+CPU: about 0.85 s per window (five frames, 7 scale steps × 12 regions × 625 shifts each), user + system, at load
+average about 11, on top of the five decodes identity already does (the pictures are shared). That is roughly half of
+identity's whole check including decodes; a cost to weigh against the verifier's budget in slice 4.
