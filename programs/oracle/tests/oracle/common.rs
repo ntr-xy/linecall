@@ -651,7 +651,7 @@ impl Env {
         }
         self.warp_to(round.reveal_end);
         assert_ok(self.try_finalize(round_address, verifiers));
-        (round_address, self.get::<Round>(&round_address).outcome())
+        (round_address, self.get::<Round>(&round_address).outcome().unwrap())
     }
 
     // -- rewards -------------------------------------------------------------------------------------------------------

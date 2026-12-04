@@ -9,6 +9,7 @@ use anchor_lang::prelude::*;
 use parallax_core::status::ReadingStatus;
 
 use crate::constants::*;
+use crate::error::OracleError;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared value types
@@ -270,49 +271,59 @@ impl Verifier {
 // ---------------------------------------------------------------------------------------------------------------------
 // Round
 
-/// Why a round failed. Stored as one byte, its [`code`](FailReason::code) (append-only; codes never change). Borsh
-/// writes the variant position, which equals the code (a test pins both); Anchor's IDL rejects explicit
-/// discriminants, so the codes are spelled out in `code` instead.
-#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FailReason {
-    /// Fewer reveals than the quorum.
-    NoQuorum,
-    /// More non-ok reveals than ok reveals (the window was not observable).
-    MajorityNotOk,
-    /// No evidence root is held by a strict majority of the ok reveals.
-    EvidenceDisagreement,
-    /// Too few ok reveals on the majority root sit within tolerance of their median.
-    ValueSpread,
-    /// The agreed value exceeds `MAX_VALUE`.
-    ValueOutOfRange,
-    /// The round was created after its window had started, or on a retired feed: settled at once, no verifiers.
-    NotOpened,
+/// Declares [`FailReason`] from one list of `Variant = code`, so the enum, [`FailReason::ALL`],
+/// [`FailReason::code`] and [`FailReason::from_code`] cannot disagree: a variant without a code does not compile.
+macro_rules! fail_reasons {
+    ($($(#[doc = $doc:literal])* $variant:ident = $code:literal,)+) => {
+        /// Why a round failed. Stored as one byte, its [`code`](FailReason::code) (append-only; codes never change).
+        /// Borsh writes the variant position, which must equal the code: checked at compile time below, since
+        /// Anchor's IDL rejects explicit discriminants.
+        #[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum FailReason {
+            $($(#[doc = $doc])* $variant,)+
+        }
+
+        impl FailReason {
+            pub const ALL: [FailReason; [$($code),+].len()] = [$(FailReason::$variant,)+];
+
+            pub const fn code(self) -> u8 {
+                match self {
+                    $(FailReason::$variant => $code,)+
+                }
+            }
+
+            pub const fn from_code(code: u8) -> Option<Self> {
+                match code {
+                    $($code => Some(FailReason::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        // Codes are the variant positions 0, 1, 2, …, so the Borsh byte is the code.
+        const _: () = {
+            let mut i = 0;
+            while i < FailReason::ALL.len() {
+                assert!(FailReason::ALL[i].code() as usize == i);
+                i += 1;
+            }
+        };
+    };
 }
 
-impl FailReason {
-    pub const ALL: [FailReason; 6] = [
-        Self::NoQuorum,
-        Self::MajorityNotOk,
-        Self::EvidenceDisagreement,
-        Self::ValueSpread,
-        Self::ValueOutOfRange,
-        Self::NotOpened,
-    ];
-
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::NoQuorum => 0,
-            Self::MajorityNotOk => 1,
-            Self::EvidenceDisagreement => 2,
-            Self::ValueSpread => 3,
-            Self::ValueOutOfRange => 4,
-            Self::NotOpened => 5,
-        }
-    }
-
-    pub fn from_code(code: u8) -> Option<Self> {
-        Self::ALL.into_iter().find(|r| r.code() == code)
-    }
+fail_reasons! {
+    /// Fewer reveals than the quorum.
+    NoQuorum = 0,
+    /// More non-ok reveals than ok reveals (the window was not observable).
+    MajorityNotOk = 1,
+    /// No evidence root is held by a strict majority of the ok reveals.
+    EvidenceDisagreement = 2,
+    /// Too few ok reveals on the majority root sit within tolerance of their median.
+    ValueSpread = 3,
+    /// The agreed value exceeds `MAX_VALUE`.
+    ValueOutOfRange = 4,
+    /// The round was created after its window had started, or on a retired feed: settled at once, no verifiers.
+    NotOpened = 5,
 }
 
 /// A round's result. `Pending` until finalize. Read it with [`Round::outcome`]; it is stored as an
@@ -415,13 +426,13 @@ pub struct Round {
 }
 
 impl Round {
-    /// The outcome. Only this program writes Round accounts, always from an `Outcome`.
-    pub fn outcome(&self) -> Outcome {
-        self.result.decode().expect("Round.result is written from an Outcome")
+    /// The outcome. Fails (`UnknownOutcome`) only on bytes this program never writes.
+    pub fn outcome(&self) -> Result<Outcome> {
+        self.result.decode().ok_or_else(|| error!(OracleError::UnknownOutcome))
     }
 
-    pub fn phase(&self, now: i64) -> Phase {
-        match self.outcome() {
+    pub fn phase(&self, now: i64) -> Result<Phase> {
+        Ok(match self.outcome()? {
             Outcome::Final { .. } => Phase::Final,
             Outcome::Failed { .. } => Phase::Failed,
             Outcome::Pending if now < self.window_start => Phase::Open,
@@ -429,7 +440,7 @@ impl Round {
             Outcome::Pending if now < self.commit_end => Phase::Commit,
             Outcome::Pending if now < self.reveal_end => Phase::Reveal,
             Outcome::Pending => Phase::Settling,
-        }
+        })
     }
 
     /// The earliest time the round may be closed: `round_retention_secs` after the later of its settlement and its
@@ -441,8 +452,8 @@ impl Round {
     }
 
     /// Final or Failed.
-    pub fn is_settled(&self) -> bool {
-        self.outcome() != Outcome::Pending
+    pub fn is_settled(&self) -> Result<bool> {
+        Ok(self.outcome()? != Outcome::Pending)
     }
 }
 
@@ -526,6 +537,33 @@ pub fn commit_address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
 mod tests {
     use super::*;
     use anchor_lang::{AccountSerialize, Discriminator};
+
+    impl Round {
+        fn default_for_tests() -> Self {
+            Round {
+                feed: Pubkey::default(),
+                window_start: 0,
+                next_window_start: 0,
+                spec_hash: [0; 32],
+                spec_version: 0,
+                quorum: 0,
+                tolerance: Tolerance { abs: 0, bps: 0 },
+                slash_amount: 0,
+                round_retention_secs: 0,
+                commit_start: 0,
+                commit_end: 0,
+                reveal_end: 0,
+                commit_count: 0,
+                reveal_count: 0,
+                settled_count: 0,
+                payer: Pubkey::default(),
+                bump: 0,
+                settled_at: 0,
+                reward_per_agreeing: 0,
+                result: OutcomeRecord::default(),
+            }
+        }
+    }
 
     /// Every Round field at its documented offset (account bytes, including the 8-byte discriminator). Consumers
     /// may rely on these; changing one is a breaking layout change.
@@ -628,6 +666,11 @@ mod tests {
             assert_eq!(OutcomeRecord::from(outcome).decode(), Some(outcome));
         }
         assert_eq!(OutcomeRecord { tag: 3, ..Default::default() }.decode(), None);
+        let mut round = Round::default_for_tests();
+        round.result = OutcomeRecord { tag: 3, ..Default::default() };
+        let err = round.outcome().unwrap_err();
+        assert_eq!(err, error!(OracleError::UnknownOutcome));
+        assert!(round.phase(0).is_err() && round.is_settled().is_err());
         assert_eq!((OutcomeRecord::PENDING, OutcomeRecord::FINAL, OutcomeRecord::FAILED), (0, 1, 2));
         assert_eq!(OutcomeRecord { tag: OutcomeRecord::FAILED, reason: 6, ..Default::default() }.decode(), None);
     }

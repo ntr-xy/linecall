@@ -145,7 +145,7 @@ pub struct CommitReading<'info> {
 /// Commits an approved verifier whose stake covers `min_stake` plus its exposure including this round's penalty.
 pub fn handle_commit(ctx: Context<CommitReading>, commitment: [u8; 32]) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now()?) == Phase::Commit, OracleError::NotCommitPhase);
+    require!(round.phase(now()?)? == Phase::Commit, OracleError::NotCommitPhase);
     require!(round.commit_count < MAX_COMMITS, OracleError::RoundFull);
     let verifier = &mut ctx.accounts.verifier;
     require!(verifier.status == VerifierStatus::Approved, OracleError::VerifierNotApproved);
@@ -191,7 +191,7 @@ pub fn handle_reveal(
     salt: [u8; 32],
 ) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now()?) == Phase::Reveal, OracleError::NotRevealPhase);
+    require!(round.phase(now()?)? == Phase::Reveal, OracleError::NotRevealPhase);
     let commit = &mut ctx.accounts.commit;
     require!(commit.reveal.is_none(), OracleError::AlreadyRevealed);
 
@@ -235,7 +235,7 @@ pub struct Finalize<'info> {
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = now()?;
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now) == Phase::Settling, OracleError::NotSettlingPhase);
+    require!(round.phase(now)? == Phase::Settling, OracleError::NotSettlingPhase);
     let commits = ctx.remaining_accounts;
     require!(commits.len() == round.reveal_count as usize, OracleError::RevealCountMismatch);
 
@@ -318,8 +318,8 @@ pub struct CloseCommit<'info> {
 /// verifier's exposure.
 pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
     let round = &mut ctx.accounts.round;
-    require!(round.is_settled(), OracleError::RoundNotSettled);
-    let outcome = round.outcome();
+    require!(round.is_settled()?, OracleError::RoundNotSettled);
+    let outcome = round.outcome()?;
     let settlement = consensus::settle(&outcome, &round.tolerance, ctx.accounts.commit.reveal.as_ref());
 
     let verifier = &mut ctx.accounts.verifier;
@@ -377,7 +377,7 @@ pub struct CloseRound<'info> {
 /// Closes a settled round once all of its commits are closed and `Round::retained_until` has passed.
 pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     let round = &ctx.accounts.round;
-    require!(round.is_settled(), OracleError::RoundNotSettled);
+    require!(round.is_settled()?, OracleError::RoundNotSettled);
     require!(round.settled_count == round.commit_count, OracleError::CommitsOpen);
     let retained_until = checked(round.retained_until())?;
     require!(now()? >= retained_until, OracleError::RetentionNotOver);
