@@ -4,6 +4,7 @@ use anchor_lang::prelude::Pubkey;
 use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::{system_program, InstructionData, Space, ToAccountMetas};
 use oracle::error::OracleError;
+use oracle::schedule::ALL_HOURS;
 use oracle::state::{reward_vault_address, treasury_address, FailReason, Feed, Outcome};
 use pm_amm::error::PmAmmError;
 use pmamm::cost::open_cost_bound;
@@ -218,16 +219,28 @@ fn open_market_requires_a_cadence_of_six_to_thirty_six_windows_in_the_outage_hor
 }
 
 #[test]
-fn open_market_requires_the_round_to_be_under_the_feed_s_current_spec() {
-    // The opening price comes from the feed's current-spec history; it must be the spec the market's round measures.
+fn open_market_requires_the_round_to_be_of_the_feed_s_current_stats_epoch() {
+    // The opening price comes from the feed's current-epoch history; the market's round must belong to that epoch.
+    // New hours and a new spec each start one; the feed is given eligible history in each before a market is tried.
     let mut env = Env::default();
-    let feed = env.feed;
-    env.update_feed_spec(feed, [8; 32]);
-    env.record_history(feed, &HISTORY);
-    assert_fails(env.open_market(&env.open_args()), &pmamm::ID, AdapterError::RoundSpecNotCurrent.into());
-    // A round of the current spec opens.
-    let round = env.open_round(feed, WINDOW_START + CADENCE as i64);
-    env.open_market(&OpenArgs { round, ..env.open_args() }).unwrap();
+    let base = env.open_args();
+    let open = |round, market_id| OpenArgs { market_id, round, ..base };
+    let not_current = AdapterError::RoundEpochNotCurrent.into();
+
+    // New hours (every hour but 03:00): the round opened before them is refused; one opened after them opens.
+    env.set_feed_hours(base.feed, ALL_HOURS & !(1 << 3));
+    env.record_history(base.feed, &HISTORY);
+    assert_fails(env.open_market(&open(env.round, 7)), &pmamm::ID, not_current);
+    let round = env.open_round(base.feed, WINDOW_START + 600);
+    env.open_market(&open(round, 7)).unwrap();
+
+    // A new spec: a round of the previous one is refused; one of the new spec opens.
+    let previous_spec = env.open_round(base.feed, WINDOW_START + 1_200);
+    env.update_feed_spec(base.feed, [8; 32]);
+    env.record_history(base.feed, &HISTORY);
+    assert_fails(env.open_market(&open(previous_spec, 8)), &pmamm::ID, not_current);
+    let round = env.open_round(base.feed, WINDOW_START + 1_800);
+    env.open_market(&open(round, 8)).unwrap();
 }
 
 #[test]

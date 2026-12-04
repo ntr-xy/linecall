@@ -87,19 +87,19 @@ pub mod pmamm {
 
     /// Open the market "value > `threshold`" on an oracle round. Permissionless.
     ///
-    /// The round must be accepting markets: still `Phase::Open` (pending, before its window starts), and opened under
-    /// the feed's current spec, whose history prices it. The feed must be rewarded (vetted by the oracle's config
-    /// authority), have a cadence giving `MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at
-    /// that window; the market opens at the feed's opening price
-    /// (`oracle::odds::FeedPricing::{check_eligible, opening_price_bps}`, from one pricing of the feed). The market
-    /// records the round's spec hash: only rounds of that spec decide it. pm-AMM's `end_ts` is the window start, so
-    /// trading stops when counting starts; pm-AMM requires it to be more than 300 s away. `market_id` is pm-AMM's
-    /// market PDA seed (caller-chosen, so a squatted id costs only a retry).
+    /// The round must be accepting markets: still `Phase::Open` (pending, before its window starts), and opened in
+    /// the feed's current stats epoch (`Feed::stats_epoch`; a new spec or new hours starts one), whose history prices
+    /// it. The feed must be rewarded (vetted by the oracle's config authority), have a cadence giving
+    /// `MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at that window; the market opens at
+    /// the feed's opening price (`oracle::odds::FeedPricing::{check_eligible, opening_price_bps}`, from one pricing
+    /// of the feed). The market records the round's spec hash: only rounds of that spec decide it. pm-AMM's `end_ts`
+    /// is the window start, so trading stops when counting starts; pm-AMM requires it to be more than 300 s away.
+    /// `market_id` is pm-AMM's market PDA seed (caller-chosen, so a squatted id costs only a retry).
     pub fn open_market(ctx: Context<OpenMarket>, market_id: u64, threshold: u64) -> Result<()> {
         let (feed, round) = (&ctx.accounts.feed, &ctx.accounts.round);
         require!(round.phase(Clock::get()?.unix_timestamp)? == Phase::Open, AdapterError::RoundNotAcceptingMarkets);
         let window_start = round.window_start;
-        require!(round.spec_version == feed.spec_version, AdapterError::RoundSpecNotCurrent);
+        require!(round.stats_epoch == feed.stats_epoch, AdapterError::RoundEpochNotCurrent);
         // The feed's pooled dispersion ratio, computed once for both.
         let pricing = oracle::odds::FeedPricing::of(feed);
         pricing.check_eligible(window_start, threshold)?;
@@ -512,8 +512,11 @@ pub enum AdapterError {
     OpenCostAboveBound,
     #[msg("the authority PDA gained lamports during initialize_market")]
     AuthorityCredited,
-    #[msg("the round was opened under an older spec than the feed's: its history does not price it")]
-    RoundSpecNotCurrent,
+    #[msg(
+        "the round was opened in an earlier stats epoch than the feed's (before a spec or hours change): its history \
+         does not price it"
+    )]
+    RoundEpochNotCurrent,
 }
 
 #[cfg(test)]
