@@ -72,8 +72,9 @@ pub struct RoundFinalized {
     pub window_start: i64,
     pub outcome: Outcome,
     pub reveal_count: u16,
-    /// Reward shares minted (agreeing reveals of a Final round).
-    pub shares: u16,
+    /// Agreeing reveals, and the reward allocated to each (0 unless Final).
+    pub agreeing: u16,
+    pub reward_per_agreeing: u64,
     /// Whether the feed's statistics recorded it (the round's spec version is the feed's current one).
     pub recorded: bool,
 }
@@ -82,9 +83,11 @@ pub struct RoundFinalized {
 pub struct CommitSettled {
     pub round: Pubkey,
     pub verifier: Pubkey,
-    /// Reward share earned.
-    pub rewarded: bool,
-    /// Stake moved to the reward pool by a penalty (0 if none, or if the verifier had no stake left).
+    /// The reveal agreed with the final value.
+    pub agreed: bool,
+    /// Reward credited to the verifier (its round's per-reveal allocation if it agreed).
+    pub reward: u64,
+    /// Stake moved to the treasury by a penalty (0 if none, or if the verifier had no stake left).
     pub slashed: u64,
     pub penalized: bool,
 }
@@ -123,4 +126,22 @@ pub struct FeedRetired {
 pub struct VerifierStatusChanged {
     pub verifier: Pubkey,
     pub status: VerifierStatus,
+}
+
+#[event]
+pub struct AuthorityProposed {
+    pub authority: Pubkey,
+    pub proposed: Option<Pubkey>,
+}
+
+#[event]
+pub struct AuthorityChanged {
+    pub previous: Pubkey,
+    pub authority: Pubkey,
+}
+
+#[event]
+pub struct TreasuryWithdrawn {
+    pub destination: Pubkey,
+    pub amount: u64,
 }

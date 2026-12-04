@@ -36,7 +36,7 @@ pub const PARAMS: ConfigParams = ConfigParams {
     max_open_lead_secs: 7_200,
 };
 
-/// What `Env::verifier` stakes: the minimum plus four penalties, so a verifier can have several commits open.
+/// What `Env::verifier` stakes: the minimum plus four penalties, so a verifier can have up to four commits open.
 pub const STAKE: u64 = PARAMS.min_stake + 4 * PARAMS.slash_amount;
 
 pub const ROOT_A: [u8; 32] = [0xaa; 32];
@@ -70,6 +70,19 @@ pub fn assert_err(result: TxResult, expected: OracleError) {
                 "expected {expected:?} ({code}), got {got}\n{:#?}",
                 failed.meta.logs
             );
+        }
+    }
+}
+
+/// Asserts that the transaction failed with an Anchor framework error.
+#[track_caller]
+pub fn assert_anchor_err(result: TxResult, expected: anchor_lang::error::ErrorCode) {
+    let code = expected as u32;
+    match result {
+        Ok(_) => panic!("expected {expected:?}, but the transaction succeeded"),
+        Err(failed) => {
+            let got = format!("{:?}", failed.err);
+            assert!(got.ends_with(&format!("Custom({code}))")), "expected {expected:?} ({code}), got {got}");
         }
     }
 }
@@ -201,6 +214,7 @@ impl Env {
             mint: self.mint,
             stake_vault: stake_vault_address(&self.mint),
             reward_vault: reward_vault_address(&self.mint),
+            treasury: treasury_address(&self.mint),
             token_program: spl_token::ID,
             system_program: anchor_lang::system_program::ID,
         };
@@ -244,6 +258,17 @@ impl Env {
             ix(accounts, oracle::instruction::RevokeVerifier {})
         };
         self.send(&[instruction], authority, &[])
+    }
+
+    pub fn withdraw_treasury(&mut self, authority: &Keypair, destination: Pubkey, amount: u64) -> TxResult {
+        let accounts = oracle::accounts::WithdrawTreasury {
+            authority: authority.pubkey(),
+            config: config_address(),
+            treasury: treasury_address(&self.mint),
+            destination,
+            token_program: spl_token::ID,
+        };
+        self.send(&[ix(accounts, oracle::instruction::WithdrawTreasury { amount })], authority, &[])
     }
 
     pub fn approve_verifier(&mut self, authority: &Keypair, verifier: Pubkey) -> TxResult {
@@ -575,7 +600,7 @@ impl Env {
             commit,
             payer,
             stake_vault: stake_vault_address(&self.mint),
-            reward_vault: reward_vault_address(&self.mint),
+            treasury: treasury_address(&self.mint),
             token_program: spl_token::ID,
         };
         let cranker = self.admin.insecure_clone();
@@ -588,7 +613,7 @@ impl Env {
     }
 
     pub fn try_close_round_with(&mut self, round: Pubkey, payer: Pubkey) -> TxResult {
-        let accounts = oracle::accounts::CloseRound { config: config_address(), round, payer };
+        let accounts = oracle::accounts::CloseRound { round, payer };
         let cranker = self.funded();
         self.send(&[ix(accounts, oracle::instruction::CloseRound {})], &cranker, &[])
     }
@@ -617,7 +642,7 @@ impl Env {
         }
         self.warp_to(round.reveal_end);
         assert_ok(self.try_finalize(round_address, verifiers));
-        (round_address, self.get::<Round>(&round_address).outcome)
+        (round_address, self.get::<Round>(&round_address).outcome())
     }
 
     // -- rewards -------------------------------------------------------------------------------------------------------
@@ -636,13 +661,17 @@ impl Env {
     }
 
     pub fn claim_rewards(&mut self, v: &TestVerifier) -> TxResult {
+        self.claim_rewards_to(v, v.token)
+    }
+
+    pub fn claim_rewards_to(&mut self, v: &TestVerifier, destination: Pubkey) -> TxResult {
         let accounts = oracle::accounts::ClaimRewards {
             authority: v.authority.pubkey(),
             config: config_address(),
             pool: pool_address(),
             verifier: v.address,
             reward_vault: reward_vault_address(&self.mint),
-            destination: v.token,
+            destination,
             token_program: spl_token::ID,
         };
         let authority = v.authority.insecure_clone();

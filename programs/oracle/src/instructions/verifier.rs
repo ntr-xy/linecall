@@ -49,13 +49,13 @@ pub fn handle_register_verifier(ctx: Context<RegisterVerifier>, operator: Pubkey
         operator,
         status: VerifierStatus::Pending,
         stake,
+        exposure: 0,
         open_commits: 0,
         rounds_served: 0,
         agreements: 0,
         slashes: 0,
         slashed: 0,
-        shares: 0,
-        reward_debt: 0,
+        pending_rewards: 0,
         claimed: 0,
         bump: ctx.bumps.verifier,
     });
@@ -92,12 +92,15 @@ pub fn handle_add_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
     Ok(())
 }
 
-/// Only with no unsettled commits, so a pending penalty can't be dodged.
+/// Down to `Verifier::stake_floor`: `min_stake + exposure` while commits are open (so pending penalties stay
+/// covered), everything once none are.
 pub fn handle_withdraw_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
     require!(amount > 0, OracleError::ZeroAmount);
+    let min_stake = ctx.accounts.config.params.min_stake;
     let verifier = &mut ctx.accounts.verifier;
-    require!(verifier.open_commits == 0, OracleError::VerifierHasOpenCommits);
-    verifier.stake = verifier.stake.checked_sub(amount).ok_or(OracleError::InsufficientStake)?;
+    let remaining = verifier.stake.checked_sub(amount).ok_or(OracleError::InsufficientStake)?;
+    require!(remaining as u128 >= Verifier::stake_floor(min_stake, verifier.exposure), OracleError::InsufficientStake);
+    verifier.stake = remaining;
     vault::pay_out(
         &ctx.accounts.token_program,
         &ctx.accounts.stake_vault,

@@ -19,7 +19,8 @@ fn only_the_upgrade_authority_creates_the_config() {
     assert_eq!((config.authority, config.mint, config.params), (admin.pubkey(), env.mint, PARAMS));
     assert_eq!(env.balance(&stake_vault_address(&env.mint)), 0);
     assert_eq!(env.balance(&reward_vault_address(&env.mint)), 0);
-    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 0);
+    assert_eq!(env.get::<RewardPool>(&pool_address()).allocated, 0);
+    assert_eq!(env.balance(&treasury_address(&env.mint)), 0);
     // Once.
     assert!(env.init_config(&admin, PARAMS).is_err());
 }
@@ -40,6 +41,8 @@ fn config_updates_are_validated_and_apply_to_new_rounds() {
         ),
         (ConfigParams { min_stake: 0, ..PARAMS }, OracleError::InvalidMinStake),
         (ConfigParams { max_open_lead_secs: 0, ..PARAMS }, OracleError::InvalidOpenLead),
+        (ConfigParams { slash_amount: PARAMS.min_stake + 1, ..PARAMS }, OracleError::InvalidSlashAmount),
+        (ConfigParams { round_retention_secs: 3_599, ..PARAMS }, OracleError::InvalidRetention),
     ];
     for (params, error) in bad {
         assert_err(env.update_config(&admin, params), error);
@@ -63,12 +66,14 @@ fn the_config_authority_hands_over_in_two_steps() {
     let stranger = env.funded();
     assert_err(env.propose_authority(&stranger, Some(stranger.pubkey())), OracleError::NotConfigAuthority);
     assert_err(env.accept_authority(&successor), OracleError::NotPendingAuthority);
-    assert_ok(env.propose_authority(&admin, Some(successor.pubkey())));
+    let proposed = assert_ok(env.propose_authority(&admin, Some(successor.pubkey())));
+    assert!(proposed.logs.iter().any(|l| l.starts_with("Program data: ")), "AuthorityProposed event");
     assert_eq!(env.get::<Config>(&config_address()).pending_authority, Some(successor.pubkey()));
     // Proposing changes nothing yet; only the proposed key can accept.
     assert_ok(env.update_config(&admin, PARAMS));
     assert_err(env.accept_authority(&stranger), OracleError::NotPendingAuthority);
-    assert_ok(env.accept_authority(&successor));
+    let accepted = assert_ok(env.accept_authority(&successor));
+    assert!(accepted.logs.iter().any(|l| l.starts_with("Program data: ")), "AuthorityChanged event");
     let config = env.get::<Config>(&config_address());
     assert_eq!((config.authority, config.pending_authority), (successor.pubkey(), None));
     assert_err(env.update_config(&admin, PARAMS), OracleError::NotConfigAuthority);

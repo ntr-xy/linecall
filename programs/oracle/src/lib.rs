@@ -45,6 +45,11 @@ pub mod oracle {
         instructions::admin::handle_accept_authority(ctx)
     }
 
+    /// Config authority only: moves slashed stake out of the treasury.
+    pub fn withdraw_treasury(ctx: Context<WithdrawTreasury>, amount: u64) -> Result<()> {
+        instructions::admin::handle_withdraw_treasury(ctx, amount)
+    }
+
     /// Config authority only: admits a registered verifier to commit.
     pub fn approve_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
         instructions::admin::handle_approve_verifier(ctx)

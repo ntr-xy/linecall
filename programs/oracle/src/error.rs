@@ -29,8 +29,6 @@ pub enum OracleError {
     ZeroAmount,
     #[msg("window start is not on the feed's cadence")]
     WindowNotAligned,
-    #[msg("a round opens before its window starts")]
-    WindowStarted,
     #[msg("the round is not in its commit phase")]
     NotCommitPhase,
     #[msg("the round is not in its reveal phase")]
@@ -59,15 +57,11 @@ pub enum OracleError {
     NotARevealedCommit,
     #[msg("the round still has unsettled commits")]
     CommitsOpen,
-    #[msg("the verifier still has unsettled commits")]
-    VerifierHasOpenCommits,
-    #[msg("withdrawal exceeds the stake")]
+    #[msg("withdrawal would leave less than min_stake + exposure while commits are open, or exceeds the stake")]
     InsufficientStake,
-    #[msg("the verifier has no reward shares")]
-    NoShares,
     #[msg("arithmetic overflow")]
     Overflow,
-    #[msg("the reward vault holds nothing for these shares")]
+    #[msg("the verifier has no pending rewards")]
     NothingToClaim,
     #[msg("the round's retention period has not passed")]
     RetentionNotOver,
@@ -107,8 +101,12 @@ pub enum OracleError {
     WrongPayer,
     #[msg("no authority change is pending for this signer")]
     NotPendingAuthority,
-    #[msg("the reward accumulator overflowed")]
+    #[msg("reward accounting overflowed")]
     RewardOverflow,
+    #[msg("slash_amount must be at most min_stake")]
+    InvalidSlashAmount,
+    #[msg("round_retention_secs must be at least MIN_ROUND_RETENTION_SECS")]
+    InvalidRetention,
 }
 
 impl From<crate::pool::Overflow> for Error {

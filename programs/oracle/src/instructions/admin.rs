@@ -1,12 +1,16 @@
 //! Config: created once by the program's upgrade authority. The config authority tunes parameters, admits
-//! verifiers, sets feed consensus terms and hands over its role in two steps.
+//! verifiers, sets feed consensus terms, withdraws slashed stake from the treasury and hands over its role in two
+//! steps.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Mint, Token, TokenAccount};
 
+use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
-use crate::events::{ConfigUpdated, FeedTermsUpdated, VerifierStatusChanged};
+use crate::events::{
+    AuthorityChanged, AuthorityProposed, ConfigUpdated, FeedTermsUpdated, TreasuryWithdrawn, VerifierStatusChanged,
+};
 use crate::program::Oracle;
 use crate::state::{Config, ConfigParams, Feed, RewardPool, Tolerance, Verifier, VerifierStatus};
 
@@ -22,6 +26,8 @@ impl ConfigParams {
         let p = &self.phases;
         require!(p.observe_secs > 0 && p.commit_secs > 0 && p.reveal_secs > 0, OracleError::InvalidPhaseDurations);
         require!(self.min_stake > 0, OracleError::InvalidMinStake);
+        require!(self.slash_amount <= self.min_stake, OracleError::InvalidSlashAmount);
+        require!(self.round_retention_secs >= MIN_ROUND_RETENTION_SECS, OracleError::InvalidRetention);
         require!(self.max_open_lead_secs > 0, OracleError::InvalidOpenLead);
         Ok(())
     }
@@ -44,6 +50,8 @@ pub struct InitConfig<'info> {
     pub stake_vault: Account<'info, TokenAccount>,
     #[account(init, payer = authority, seeds = [REWARD_VAULT_SEED, mint.key().as_ref()], bump, token::mint = mint, token::authority = config)]
     pub reward_vault: Account<'info, TokenAccount>,
+    #[account(init, payer = authority, seeds = [TREASURY_SEED, mint.key().as_ref()], bump, token::mint = mint, token::authority = config)]
+    pub treasury: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
@@ -57,15 +65,10 @@ pub fn handle_init_config(ctx: Context<InitConfig>, params: ConfigParams) -> Res
         bump: ctx.bumps.config,
         stake_vault_bump: ctx.bumps.stake_vault,
         reward_vault_bump: ctx.bumps.reward_vault,
+        treasury_bump: ctx.bumps.treasury,
         pending_authority: None,
     });
-    ctx.accounts.pool.set_inner(RewardPool {
-        total_shares: 0,
-        acc_per_share: 0,
-        accounted: 0,
-        claimed: 0,
-        bump: ctx.bumps.pool,
-    });
+    ctx.accounts.pool.set_inner(RewardPool { allocated: 0, claimed: 0, bump: ctx.bumps.pool });
     emit!(ConfigUpdated { params });
     Ok(())
 }
@@ -87,6 +90,7 @@ pub fn handle_update_config(ctx: Context<ConfigAuthority>, params: ConfigParams)
 /// Step one of handing over the config: the authority names its successor (or `None` to cancel).
 pub fn handle_propose_authority(ctx: Context<ConfigAuthority>, new_authority: Option<Pubkey>) -> Result<()> {
     ctx.accounts.config.pending_authority = new_authority;
+    emit!(AuthorityProposed { authority: ctx.accounts.config.authority, proposed: new_authority });
     Ok(())
 }
 
@@ -101,8 +105,37 @@ pub struct AcceptAuthority<'info> {
 pub fn handle_accept_authority(ctx: Context<AcceptAuthority>) -> Result<()> {
     let config = &mut ctx.accounts.config;
     require!(config.pending_authority == Some(ctx.accounts.new_authority.key()), OracleError::NotPendingAuthority);
+    let previous = config.authority;
     config.authority = ctx.accounts.new_authority.key();
     config.pending_authority = None;
+    emit!(AuthorityChanged { previous, authority: config.authority });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct WithdrawTreasury<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = authority @ OracleError::NotConfigAuthority)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [TREASURY_SEED, config.mint.as_ref()], bump = config.treasury_bump)]
+    pub treasury: Account<'info, TokenAccount>,
+    /// Never the treasury itself: Anchor refuses the same mutable account twice.
+    #[account(mut, token::mint = config.mint)]
+    pub destination: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// Moves slashed stake out of the treasury.
+pub fn handle_withdraw_treasury(ctx: Context<WithdrawTreasury>, amount: u64) -> Result<()> {
+    require!(amount > 0, OracleError::ZeroAmount);
+    vault::pay_out(
+        &ctx.accounts.token_program,
+        &ctx.accounts.treasury,
+        &ctx.accounts.destination,
+        &ctx.accounts.config,
+        amount,
+    )?;
+    emit!(TreasuryWithdrawn { destination: ctx.accounts.destination.key(), amount });
     Ok(())
 }
 

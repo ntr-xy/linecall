@@ -23,17 +23,44 @@ fn rounds_open_on_the_cadence_before_the_window() {
     assert!(env.try_open_round(feed, aligned).is_err());
     assert_eq!(env.get::<Feed>(&feed).rounds_opened, 1);
 
-    // A window that has started (or passed) can no longer be opened.
     let next = aligned + CADENCE as i64;
     env.warp_to(next);
-    assert_err(env.try_open_round(feed, next), OracleError::WindowStarted);
-    assert_err(env.try_open_round(feed, T0 + 120), OracleError::WindowStarted);
     assert_ok(env.try_open_round(feed, next + CADENCE as i64));
 
     let f = env.get::<Feed>(&feed);
     assert!(f.is_aligned(aligned) && !f.is_aligned(aligned + 1));
     assert_eq!(f.next_window_after(next), next + CADENCE as i64);
     assert_eq!(f.next_window_after(next - 1), next);
+}
+
+#[test]
+fn a_missed_window_gets_a_round_that_has_already_failed() {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let vs = env.verifiers(2);
+    // The window started a second ago, and one from yesterday: both get canonical failed rounds, at once.
+    env.warp_to(T0 + 601);
+    for window_start in [T0 + 600, T0 - 86_400] {
+        let round = env.open_round(feed, window_start);
+        let r = env.get::<Round>(&round);
+        assert_eq!(r.outcome(), Outcome::Failed { reason: FailReason::NotOpened });
+        assert_eq!((r.settled_at, r.phase(env.now())), (T0 + 601, Phase::Failed));
+        assert_eq!(r.next_window_start, window_start + CADENCE as i64);
+        // Nobody can take part, and it is not the feed's failure.
+        env.warp_to(r.commit_start.max(env.now()));
+        assert_err(env.try_commit(&vs[0], round, &Reading::ok(1, ROOT_A)), OracleError::NotCommitPhase);
+        env.warp_to(T0 + 601);
+    }
+    let f = env.get::<Feed>(&feed);
+    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (2, 0, 0));
+    assert_err(env.try_open_round(feed, T0 + 601), OracleError::WindowNotAligned);
+    // Closed like any settled round, after the retention it snapshotted (a later config change does not apply).
+    let round = round_address(&feed, T0 + 600);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.update_config(&admin, ConfigParams { round_retention_secs: 7_200, ..PARAMS }));
+    assert_err(env.try_close_round(round), OracleError::RetentionNotOver);
+    env.warp_to(T0 + 601 + PARAMS.round_retention_secs as i64);
+    assert_ok(env.try_close_round(round));
 }
 
 #[test]
@@ -115,7 +142,7 @@ fn a_spec_version_has_its_own_history() {
     }
     env.warp_to(e.reveal_end);
     assert_ok(env.try_finalize(early, &both));
-    assert!(matches!(env.get::<Round>(&early).outcome, Outcome::Final { .. }));
+    assert!(matches!(env.get::<Round>(&early).outcome(), Outcome::Final { .. }));
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.clean_rounds, f.histogram[9]), (0, HourStats::default()));
 
@@ -165,7 +192,9 @@ fn retiring_a_feed_returns_the_bond_and_stops_new_rounds() {
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.status, f.bond), (FeedStatus::Retired, 0));
     assert_err(env.retire_feed(&creator, feed, destination), OracleError::FeedNotActive);
-    assert_err(env.try_open_round(feed, T0 + 1_200), OracleError::FeedNotActive);
+    // Windows after retirement get rounds that have already failed, so consumers rolling forward find them.
+    let after = env.open_round(feed, T0 + 1_200);
+    assert_eq!(env.get::<Round>(&after).outcome(), Outcome::Failed { reason: FailReason::NotOpened });
 
     // A round opened before retirement still runs to the end.
     let deadlines = env.get::<Round>(&open);
@@ -180,5 +209,5 @@ fn retiring_a_feed_returns_the_bond_and_stops_new_rounds() {
     }
     env.warp_to(deadlines.reveal_end);
     assert_ok(env.try_finalize(open, &[&vs[0], &vs[1]]));
-    assert!(matches!(env.get::<Round>(&open).outcome, Outcome::Final { .. }));
+    assert!(matches!(env.get::<Round>(&open).outcome(), Outcome::Final { .. }));
 }

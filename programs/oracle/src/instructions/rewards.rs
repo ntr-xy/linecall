@@ -1,4 +1,5 @@
-//! The reward pool: anyone deposits; a verifier claims what its shares have earned (see `crate::pool`).
+//! The reward pool: anyone deposits; a verifier claims the rewards its agreeing reveals were allocated (see
+//! `crate::pool`).
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
@@ -46,16 +47,16 @@ pub struct ClaimRewards<'info> {
     pub verifier: Account<'info, Verifier>,
     #[account(mut, seeds = [REWARD_VAULT_SEED, config.mint.as_ref()], bump = config.reward_vault_bump)]
     pub reward_vault: Account<'info, TokenAccount>,
+    /// Never the reward vault itself: Anchor refuses the same mutable account twice.
     #[account(mut, token::mint = config.mint)]
     pub destination: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
 
-/// Pays the verifier everything its shares have earned so far (see `crate::pool`).
+/// Pays the verifier its pending rewards.
 pub fn handle_claim_rewards(ctx: Context<ClaimRewards>) -> Result<()> {
-    require!(ctx.accounts.verifier.shares > 0, OracleError::NoShares);
-    let amount = ctx.accounts.pool.claim(ctx.accounts.reward_vault.amount, &mut ctx.accounts.verifier)?;
-    require!(amount > 0, OracleError::NothingToClaim);
+    require!(ctx.accounts.verifier.pending_rewards > 0, OracleError::NothingToClaim);
+    let amount = ctx.accounts.pool.pay(&mut ctx.accounts.verifier)?;
     vault::pay_out(
         &ctx.accounts.token_program,
         &ctx.accounts.reward_vault,

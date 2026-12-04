@@ -1,10 +1,9 @@
 //! Account layouts. Other programs (the pm-AMM adapter, buckets) deserialize `Round` and read `Feed` directly through
-//! this crate (`features = ["no-entrypoint"]`), so the layouts are **append-only**: new fields go at the end of an
-//! account and existing fields never move or change type.
+//! this crate (`features = ["no-entrypoint"]`), so the layouts are **append-only at the end**: new fields go after
+//! the last field of an account and existing fields never move or change type.
 //!
-//! Offsets are stable: every account puts its fixed-size fields first and its one variable-size field (a Borsh enum
-//! with data, or strings) last. `Round` has every field at a fixed offset; its `outcome` is last, so only its tail
-//! varies with the variant.
+//! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
+//! a test. Other accounts put their fixed-size fields first and strings last.
 
 use anchor_lang::prelude::*;
 use parallax_core::status::ReadingStatus;
@@ -50,11 +49,12 @@ pub struct PhaseDurations {
 /// to feeds registered and rounds opened afterwards.
 #[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConfigParams {
-    /// Stake a verifier needs to commit (plus `slash_amount` per commit it has open).
+    /// Stake a verifier needs beyond its exposure to commit (see `Verifier::exposure`).
     pub min_stake: u64,
     /// Bond a feed creator deposits at registration; returned when the feed retires.
     pub feed_bond: u64,
-    /// Stake moved to the reward pool per penalty (capped at the remaining stake). Snapshotted into each round.
+    /// Stake moved to the treasury per penalty (capped at the remaining stake). At most `min_stake`. Snapshotted
+    /// into each round.
     pub slash_amount: u64,
     /// Quorum given to new feeds.
     pub quorum: u8,
@@ -63,7 +63,8 @@ pub struct ConfigParams {
     /// Phase timing for new rounds.
     pub phases: PhaseDurations,
     /// A settled round can be closed only this long after it settled (`Round::settled_at`). This is the window
-    /// in which consumers (market programs, which resolve permissionlessly) must read it.
+    /// in which consumers (market programs, which resolve permissionlessly) must read it. At least
+    /// `MIN_ROUND_RETENTION_SECS`; snapshotted into each round.
     pub round_retention_secs: u32,
     /// A round may open at most this long before its window starts.
     pub max_open_lead_secs: u32,
@@ -72,7 +73,7 @@ pub struct ConfigParams {
 // ---------------------------------------------------------------------------------------------------------------------
 // Config and reward pool
 
-/// `["config"]`. Owns both vaults.
+/// `["config"]`. Owns the stake vault, the reward vault and the treasury.
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct Config {
@@ -84,24 +85,20 @@ pub struct Config {
     pub bump: u8,
     pub stake_vault_bump: u8,
     pub reward_vault_bump: u8,
+    pub treasury_bump: u8,
     /// Proposed by the authority; becomes the authority when it accepts.
     pub pending_authority: Option<Pubkey>,
 }
 
-/// `["pool"]`. Verifier rewards, as a reward-per-share accumulator (see `crate::pool`). Every agreeing reveal of a
-/// Final round is one share, minted when the round finalizes. Tokens that reach the reward vault
-/// ([`reward_vault_address`]: market fees, deposits, slashed stake) are split over the shares that exist when they
-/// are next folded in; tokens that arrive while there are no shares wait for the first shares.
+/// `["pool"]`. Verifier rewards, allocated per round (see `crate::pool`). The reward vault
+/// ([`reward_vault_address`]) holds `allocated` (owed to verifiers, not yet claimed) plus the unallocated rest
+/// (market fees and deposits waiting for the next Final round).
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct RewardPool {
-    /// Shares minted, ever (shares are never burned).
-    pub total_shares: u64,
-    /// Σ (tokens folded in / total_shares at the time), scaled by `pool::ACC_SCALE`.
-    pub acc_per_share: u128,
-    /// The part of the reward vault's balance already folded into `acc_per_share` and not yet claimed.
-    pub accounted: u64,
-    /// Lifetime tokens claimed.
+    /// Allocated to agreeing verifiers and not yet paid out.
+    pub allocated: u64,
+    /// Lifetime tokens paid out.
     pub claimed: u64,
     pub bump: u8,
 }
@@ -228,7 +225,9 @@ pub struct Verifier {
     pub status: VerifierStatus,
     /// Held in the stake vault.
     pub stake: u64,
-    /// Commits not yet settled. Stake can be withdrawn only at zero.
+    /// Σ `slash_amount` of the rounds this verifier has unsettled commits in: the most its open commits can cost.
+    pub exposure: u64,
+    /// Commits not yet settled.
     pub open_commits: u32,
     /// Settled commits.
     pub rounds_served: u64,
@@ -237,22 +236,22 @@ pub struct Verifier {
     /// Penalties applied, and the stake they moved to the reward pool.
     pub slashes: u64,
     pub slashed: u64,
-    /// Reward shares credited (never burned).
-    pub shares: u64,
-    /// `pool::ACC_SCALE`-scaled rewards already accounted for these shares (paid, or accrued before a share
-    /// existed). Owed = `shares · acc_per_share − reward_debt`, in scaled units.
-    pub reward_debt: u128,
+    /// Rewards credited from settled commits and not yet claimed.
+    pub pending_rewards: u64,
     /// Lifetime rewards claimed.
     pub claimed: u64,
     pub bump: u8,
 }
 
 impl Verifier {
-    /// Stake needed to make another commit: the minimum plus one penalty for each commit already open. (Commit
-    /// also requires approval.)
-    pub fn stake_required(&self, config: &Config) -> u128 {
-        let p = &config.params;
-        self.open_commits as u128 * p.slash_amount as u128 + p.min_stake as u128
+    /// Stake that must stay in place: `min_stake + exposure` while any commit is open, nothing otherwise. Commit
+    /// requires it to hold after adding the round's `slash_amount` to the exposure (and approval).
+    pub fn stake_floor(min_stake: u64, exposure: u64) -> u128 {
+        if exposure == 0 {
+            0
+        } else {
+            min_stake as u128 + exposure as u128
+        }
     }
 }
 
@@ -272,14 +271,72 @@ pub enum FailReason {
     ValueSpread,
     /// The agreed value exceeds `MAX_VALUE`.
     ValueOutOfRange,
+    /// The round was created after its window had started, or on a retired feed: settled at once, no verifiers.
+    NotOpened,
 }
 
-/// A round's result. `Pending` until finalize.
-#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+impl FailReason {
+    pub const ALL: [FailReason; 6] = [
+        Self::NoQuorum,
+        Self::MajorityNotOk,
+        Self::EvidenceDisagreement,
+        Self::ValueSpread,
+        Self::ValueOutOfRange,
+        Self::NotOpened,
+    ];
+
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.code() == code)
+    }
+}
+
+/// A round's result. `Pending` until finalize. Read it with [`Round::outcome`]; it is stored as an
+/// [`OutcomeRecord`].
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Pending,
     Final { value: u64, evidence_root: [u8; 32] },
     Failed { reason: FailReason },
+}
+
+/// Fixed-width storage of an [`Outcome`] (42 bytes): `tag` 0 Pending, 1 Final (`value`, `evidence_root`), 2 Failed
+/// (`reason`, a `FailReason` code); unused fields are zero.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutcomeRecord {
+    pub tag: u8,
+    pub value: u64,
+    pub evidence_root: [u8; 32],
+    pub reason: u8,
+}
+
+impl OutcomeRecord {
+    pub const PENDING: u8 = 0;
+    pub const FINAL: u8 = 1;
+    pub const FAILED: u8 = 2;
+
+    /// `None` for bytes no `From<Outcome>` produced.
+    pub fn decode(&self) -> Option<Outcome> {
+        match self.tag {
+            Self::PENDING => Some(Outcome::Pending),
+            Self::FINAL => Some(Outcome::Final { value: self.value, evidence_root: self.evidence_root }),
+            Self::FAILED => FailReason::from_code(self.reason).map(|reason| Outcome::Failed { reason }),
+            _ => None,
+        }
+    }
+}
+
+impl From<Outcome> for OutcomeRecord {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Pending => Self::default(),
+            Outcome::Final { value, evidence_root } => Self { tag: Self::FINAL, value, evidence_root, reason: 0 },
+            Outcome::Failed { reason } => Self { tag: Self::FAILED, reason: reason.code(), ..Self::default() },
+        }
+    }
 }
 
 /// Where a round is at a given time. Derived from the deadlines and the outcome, never stored, so it is never stale.
@@ -300,7 +357,7 @@ pub enum Phase {
 }
 
 /// `["round", feed, window_start: i64 LE]`. One round per feed window; never re-keyed or retried. A consumer whose
-/// round fails follows `next_window_start`. Every field is at a fixed offset; `outcome` is last.
+/// round fails follows `next_window_start`. Fixed-width: every field is at a fixed offset (see the layout test).
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct Round {
@@ -315,6 +372,7 @@ pub struct Round {
     pub quorum: u8,
     pub tolerance: Tolerance,
     pub slash_amount: u64,
+    pub round_retention_secs: u32,
     /// Commits are accepted in `[commit_start, commit_end)`, reveals in `[commit_end, reveal_end)`, finalize from
     /// `reveal_end`.
     pub commit_start: i64,
@@ -327,17 +385,22 @@ pub struct Round {
     /// Opened the round; gets the rent back at close.
     pub payer: Pubkey,
     pub bump: u8,
-    /// When finalize ran (unix seconds); meaningful once the outcome is settled. Starts the retention period.
+    /// When the round settled (unix seconds); meaningful once the outcome is settled. Starts the retention period.
     pub settled_at: i64,
-    /// The pool's `acc_per_share` when this round's shares were minted (at finalize). Each agreeing commit's share
-    /// earns from here on, whenever its commit is closed.
-    pub acc_at_settle: u128,
-    pub outcome: Outcome,
+    /// Reward allocated to each agreeing reveal at finalize (0 unless Final).
+    pub reward_per_agreeing: u64,
+    /// The outcome; read it with [`Round::outcome`].
+    pub result: OutcomeRecord,
 }
 
 impl Round {
+    /// The outcome. Only this program writes Round accounts, always from an `Outcome`.
+    pub fn outcome(&self) -> Outcome {
+        self.result.decode().expect("Round.result is written from an Outcome")
+    }
+
     pub fn phase(&self, now: i64) -> Phase {
-        match self.outcome {
+        match self.outcome() {
             Outcome::Final { .. } => Phase::Final,
             Outcome::Failed { .. } => Phase::Failed,
             Outcome::Pending if now < self.window_start => Phase::Open,
@@ -350,7 +413,7 @@ impl Round {
 
     /// Final or Failed.
     pub fn is_settled(&self) -> bool {
-        self.outcome != Outcome::Pending
+        self.outcome() != Outcome::Pending
     }
 }
 
@@ -408,6 +471,11 @@ pub fn reward_vault_address(mint: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[REWARD_VAULT_SEED, mint.as_ref()], &crate::ID).0
 }
 
+/// Token account receiving slashed stake in `mint`; the config authority withdraws from it.
+pub fn treasury_address(mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[TREASURY_SEED, mint.as_ref()], &crate::ID).0
+}
+
 pub fn feed_address(name: &str) -> Pubkey {
     Pubkey::find_program_address(&[FEED_SEED, name.as_bytes()], &crate::ID).0
 }
@@ -423,4 +491,90 @@ pub fn round_address(feed: &Pubkey, window_start: i64) -> Pubkey {
 
 pub fn commit_address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[COMMIT_SEED, round.as_ref(), verifier.as_ref()], &crate::ID).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anchor_lang::{AccountSerialize, Discriminator};
+
+    /// Every Round field at its documented offset (account bytes, including the 8-byte discriminator). Consumers
+    /// may rely on these; changing one is a breaking layout change.
+    #[test]
+    fn round_layout_is_fixed() {
+        let round = Round {
+            feed: Pubkey::new_from_array([1; 32]),
+            window_start: 0x0202_0202_0202_0202,
+            next_window_start: 0x0303_0303_0303_0303,
+            spec_hash: [4; 32],
+            spec_version: 0x0505_0505,
+            quorum: 6,
+            tolerance: Tolerance { abs: 0x0707_0707, bps: 0x0808 },
+            slash_amount: 0x0909_0909_0909_0909,
+            round_retention_secs: 0x0a0a_0a0a,
+            commit_start: 0x0b0b_0b0b_0b0b_0b0b,
+            commit_end: 0x0c0c_0c0c_0c0c_0c0c,
+            reveal_end: 0x0d0d_0d0d_0d0d_0d0d,
+            commit_count: 0x0e0e,
+            reveal_count: 0x0f0f,
+            settled_count: 0x1010,
+            payer: Pubkey::new_from_array([0x11; 32]),
+            bump: 0x12,
+            settled_at: 0x1313_1313_1313_1313,
+            reward_per_agreeing: 0x1414_1414_1414_1414,
+            result: OutcomeRecord { tag: 0x15, value: 0x1616_1616_1616_1616, evidence_root: [0x17; 32], reason: 0x18 },
+        };
+        let mut bytes = Vec::new();
+        round.try_serialize(&mut bytes).unwrap();
+        assert_eq!(bytes.len(), 8 + Round::INIT_SPACE);
+        assert_eq!(bytes.len(), 232);
+        assert_eq!(bytes[..8], *Round::DISCRIMINATOR);
+        // (offset, length, fill byte) for each field, in order; together they cover every byte after the
+        // discriminator.
+        let fields: [(usize, usize, u8); 24] = [
+            (8, 32, 0x01),   // feed
+            (40, 8, 0x02),   // window_start
+            (48, 8, 0x03),   // next_window_start
+            (56, 32, 0x04),  // spec_hash
+            (88, 4, 0x05),   // spec_version
+            (92, 1, 0x06),   // quorum
+            (93, 4, 0x07),   // tolerance.abs
+            (97, 2, 0x08),   // tolerance.bps
+            (99, 8, 0x09),   // slash_amount
+            (107, 4, 0x0a),  // round_retention_secs
+            (111, 8, 0x0b),  // commit_start
+            (119, 8, 0x0c),  // commit_end
+            (127, 8, 0x0d),  // reveal_end
+            (135, 2, 0x0e),  // commit_count
+            (137, 2, 0x0f),  // reveal_count
+            (139, 2, 0x10),  // settled_count
+            (141, 32, 0x11), // payer
+            (173, 1, 0x12),  // bump
+            (174, 8, 0x13),  // settled_at
+            (182, 8, 0x14),  // reward_per_agreeing
+            (190, 1, 0x15),  // result.tag
+            (191, 8, 0x16),  // result.value
+            (199, 32, 0x17), // result.evidence_root
+            (231, 1, 0x18),  // result.reason
+        ];
+        let mut next = 8;
+        for (offset, len, fill) in fields {
+            assert_eq!(offset, next, "fields are contiguous");
+            assert!(bytes[offset..offset + len].iter().all(|&b| b == fill), "field at {offset}");
+            next = offset + len;
+        }
+        assert_eq!(next, bytes.len());
+    }
+
+    #[test]
+    fn outcomes_round_trip_through_the_record() {
+        let outcomes = [Outcome::Pending, Outcome::Final { value: 57, evidence_root: [9; 32] }]
+            .into_iter()
+            .chain(FailReason::ALL.into_iter().map(|reason| Outcome::Failed { reason }));
+        for outcome in outcomes {
+            assert_eq!(OutcomeRecord::from(outcome).decode(), Some(outcome));
+        }
+        assert_eq!(OutcomeRecord { tag: 3, ..Default::default() }.decode(), None);
+        assert_eq!(OutcomeRecord { tag: OutcomeRecord::FAILED, reason: 6, ..Default::default() }.decode(), None);
+    }
 }

@@ -6,6 +6,7 @@
 //! | RewardPool | `["pool"]` |
 //! | stake vault (token account: stakes and feed bonds) | `["stake_vault", mint]` |
 //! | reward vault (token account: the pool's tokens) | `["reward_vault", mint]` |
+//! | treasury (token account: slashed stake) | `["treasury", mint]` |
 //! | Feed | `["feed", name]` |
 //! | Verifier | `["verifier", authority]` |
 //! | Round | `["round", feed, window_start: i64 LE]` |
@@ -15,6 +16,7 @@ pub const CONFIG_SEED: &[u8] = b"config";
 pub const POOL_SEED: &[u8] = b"pool";
 pub const STAKE_VAULT_SEED: &[u8] = b"stake_vault";
 pub const REWARD_VAULT_SEED: &[u8] = b"reward_vault";
+pub const TREASURY_SEED: &[u8] = b"treasury";
 pub const FEED_SEED: &[u8] = b"feed";
 pub const VERIFIER_SEED: &[u8] = b"verifier";
 pub const ROUND_SEED: &[u8] = b"round";
@@ -35,6 +37,9 @@ pub const MAX_COMMITS: u16 = 16;
 /// u64 per hour; values up to `u32::MAX` keep both exact for any `u32` sample count. A larger agreed value fails
 /// the round (`FailReason::ValueOutOfRange`).
 pub const MAX_VALUE: u64 = u32::MAX as u64;
+
+/// Smallest `round_retention_secs`: consumers get at least an hour to read a settled round.
+pub const MIN_ROUND_RETENTION_SECS: u32 = 3_600;
 
 /// Basis-point denominator (tolerance, shrink weights, probabilities).
 pub const BPS: u64 = 10_000;

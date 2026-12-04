@@ -12,7 +12,8 @@ use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{CommitRevealed, CommitSettled, Committed, RoundClosed, RoundFinalized, RoundOpened};
 use crate::state::{
-    Commit, Config, Feed, FeedStatus, Outcome, Phase, Revealed, RewardPool, Round, Verifier, VerifierStatus,
+    Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase, Revealed, RewardPool, Round, Verifier,
+    VerifierStatus,
 };
 
 fn now() -> Result<i64> {
@@ -45,15 +46,16 @@ pub struct OpenRound<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Opens the round for one window on the feed's cadence, before the window starts and at most
-/// `max_open_lead_secs` ahead. Snapshots the spec hash, quorum, tolerance, penalty and phase deadlines.
+/// Creates the round for one window on the feed's cadence, at most `max_open_lead_secs` ahead. Snapshots the spec
+/// hash, quorum, tolerance, penalty, retention and phase deadlines.
+///
+/// A window that has already started, or any window of a retired feed, gets its round settled at once as
+/// `Failed { NotOpened }`, so a consumer following a feed's rounds always finds one canonical round per window.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
-    require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
     require!(feed.is_aligned(window_start), OracleError::WindowNotAligned);
     let now = now()?;
-    require!(now < window_start, OracleError::WindowStarted);
     require!(window_start - now <= params.max_open_lead_secs as i64, OracleError::WindowTooFar);
 
     let phases = params.phases;
@@ -61,6 +63,8 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
     let commit_end = checked(commit_start.checked_add(phases.commit_secs as i64))?;
     let reveal_end = checked(commit_end.checked_add(phases.reveal_secs as i64))?;
     let next_window_start = checked(window_start.checked_add(feed.cadence_secs as i64))?;
+    let not_opened = now >= window_start || feed.status == FeedStatus::Retired;
+    let outcome = if not_opened { Outcome::Failed { reason: FailReason::NotOpened } } else { Outcome::Pending };
 
     ctx.accounts.round.set_inner(Round {
         feed: feed.key(),
@@ -71,6 +75,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         quorum: feed.quorum,
         tolerance: feed.tolerance,
         slash_amount: params.slash_amount,
+        round_retention_secs: params.round_retention_secs,
         commit_start,
         commit_end,
         reveal_end,
@@ -79,13 +84,14 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         settled_count: 0,
         payer: ctx.accounts.payer.key(),
         bump: ctx.bumps.round,
-        settled_at: 0,
-        acc_at_settle: 0,
-        outcome: Outcome::Pending,
+        settled_at: if not_opened { now } else { 0 },
+        reward_per_agreeing: 0,
+        result: OutcomeRecord::from(outcome),
     });
     feed.rounds_opened = feed.rounds_opened.checked_add(1).ok_or(OracleError::Overflow)?;
+    let round = ctx.accounts.round.key();
     emit!(RoundOpened {
-        round: ctx.accounts.round.key(),
+        round,
         feed: feed.key(),
         window_start,
         spec_hash: feed.spec_hash,
@@ -93,6 +99,18 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         commit_end,
         reveal_end,
     });
+    if not_opened {
+        emit!(RoundFinalized {
+            round,
+            feed: feed.key(),
+            window_start,
+            outcome,
+            reveal_count: 0,
+            agreeing: 0,
+            reward_per_agreeing: 0,
+            recorded: false,
+        });
+    }
     Ok(())
 }
 
@@ -119,15 +137,19 @@ pub struct CommitReading<'info> {
     pub system_program: Program<'info, System>,
 }
 
+/// Commits an approved verifier whose stake covers `min_stake` plus its exposure including this round's penalty.
 pub fn handle_commit(ctx: Context<CommitReading>, commitment: [u8; 32]) -> Result<()> {
     let round = &mut ctx.accounts.round;
     require!(round.phase(now()?) == Phase::Commit, OracleError::NotCommitPhase);
     require!(round.commit_count < MAX_COMMITS, OracleError::RoundFull);
     let verifier = &mut ctx.accounts.verifier;
     require!(verifier.status == VerifierStatus::Approved, OracleError::VerifierNotApproved);
-    require!(verifier.stake as u128 >= verifier.stake_required(&ctx.accounts.config), OracleError::VerifierInactive);
+    let exposure = verifier.exposure.checked_add(round.slash_amount).ok_or(OracleError::Overflow)?;
+    let floor = Verifier::stake_floor(ctx.accounts.config.params.min_stake, exposure);
+    require!(verifier.stake as u128 >= floor, OracleError::VerifierInactive);
 
     round.commit_count += 1;
+    verifier.exposure = exposure;
     verifier.open_commits = verifier.open_commits.checked_add(1).ok_or(OracleError::Overflow)?;
     ctx.accounts.commit.set_inner(Commit {
         round: round.key(),
@@ -202,8 +224,9 @@ pub struct Finalize<'info> {
 }
 
 /// Settles the round from all of its reveals, passed as remaining accounts (every revealed commit of the round, in
-/// strictly ascending address order). Mints the round's reward shares (see `crate::pool`) and, if the round is of
-/// the feed's current spec version, records it in the feed's statistics and hour-of-day histogram.
+/// strictly ascending address order). A Final round is allocated the reward vault's unallocated balance, split
+/// equally between its agreeing reveals (see `crate::pool`). If the round is of the feed's current spec version it
+/// is recorded in the feed's statistics and hour-of-day histogram.
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = now()?;
     let round = &mut ctx.accounts.round;
@@ -223,22 +246,26 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let (outcome, agreeing) = consensus::tally(&reveals, round.quorum, &round.tolerance);
     let feed = &mut ctx.accounts.feed;
     let recorded = round.spec_version == feed.spec_version;
-    if recorded {
-        let hour = &mut feed.histogram[crate::state::hour_of_day(round.window_start)];
-        match outcome {
-            Outcome::Final { value, .. } => {
+    let hour = &mut feed.histogram[crate::state::hour_of_day(round.window_start)];
+    let reward_per_agreeing = match outcome {
+        Outcome::Final { value, .. } => {
+            if recorded {
                 hour.record(value)?;
                 feed.clean_rounds = feed.clean_rounds.checked_add(1).ok_or(OracleError::Overflow)?;
             }
-            Outcome::Failed { .. } => {
+            ctx.accounts.pool.allocate(ctx.accounts.reward_vault.amount, agreeing as u64)?
+        }
+        Outcome::Failed { .. } => {
+            if recorded {
                 hour.record_failure()?;
                 feed.failures = feed.failures.checked_add(1).ok_or(OracleError::Overflow)?;
             }
-            Outcome::Pending => unreachable!("tally always decides"),
+            0
         }
-    }
-    round.acc_at_settle = ctx.accounts.pool.mint(ctx.accounts.reward_vault.amount, agreeing as u64)?;
-    round.outcome = outcome;
+        Outcome::Pending => unreachable!("tally always decides"),
+    };
+    round.reward_per_agreeing = reward_per_agreeing;
+    round.result = outcome.into();
     round.settled_at = now;
     emit!(RoundFinalized {
         round: round.key(),
@@ -246,7 +273,8 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         window_start: round.window_start,
         outcome,
         reveal_count: round.reveal_count,
-        shares: agreeing as u16,
+        agreeing: agreeing as u16,
+        reward_per_agreeing,
         recorded,
     });
     Ok(())
@@ -269,24 +297,27 @@ pub struct CloseCommit<'info> {
     pub payer: UncheckedAccount<'info>,
     #[account(mut, seeds = [STAKE_VAULT_SEED, config.mint.as_ref()], bump = config.stake_vault_bump)]
     pub stake_vault: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [REWARD_VAULT_SEED, config.mint.as_ref()], bump = config.reward_vault_bump)]
-    pub reward_vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [TREASURY_SEED, config.mint.as_ref()], bump = config.treasury_bump)]
+    pub treasury: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
 
 /// Settles one commit against its settled round (see `consensus::settle`) and closes it, returning the rent to
-/// whoever paid it. An agreeing commit credits its verifier the share minted at finalize; a penalty moves the
-/// round's `slash_amount` (at most the remaining stake) into the reward vault.
+/// whoever paid it. An agreeing commit credits its verifier the round's `reward_per_agreeing`; a penalty moves the
+/// round's `slash_amount` (at most the remaining stake) to the treasury. Either way the round's penalty leaves the
+/// verifier's exposure.
 pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
     let round = &mut ctx.accounts.round;
     require!(round.is_settled(), OracleError::RoundNotSettled);
-    let settlement = consensus::settle(&round.outcome, &round.tolerance, ctx.accounts.commit.reveal.as_ref());
+    let outcome = round.outcome();
+    let settlement = consensus::settle(&outcome, &round.tolerance, ctx.accounts.commit.reveal.as_ref());
 
     let verifier = &mut ctx.accounts.verifier;
-    let mut slashed = 0;
+    let (mut reward, mut slashed) = (0, 0);
     match settlement {
         Settlement::Reward => {
-            verifier.credit_share(round.acc_at_settle)?;
+            reward = round.reward_per_agreeing;
+            verifier.credit(reward)?;
             verifier.agreements = verifier.agreements.checked_add(1).ok_or(OracleError::Overflow)?;
         }
         Settlement::Penalty => {
@@ -297,6 +328,7 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
         }
         Settlement::Nothing => {}
     }
+    verifier.exposure -= round.slash_amount;
     verifier.open_commits -= 1;
     verifier.rounds_served = verifier.rounds_served.checked_add(1).ok_or(OracleError::Overflow)?;
     round.settled_count += 1;
@@ -305,7 +337,7 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
         vault::pay_out(
             &ctx.accounts.token_program,
             &ctx.accounts.stake_vault,
-            &ctx.accounts.reward_vault,
+            &ctx.accounts.treasury,
             &ctx.accounts.config,
             slashed,
         )?;
@@ -313,7 +345,8 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
     emit!(CommitSettled {
         round: ctx.accounts.round.key(),
         verifier: ctx.accounts.verifier.key(),
-        rewarded: settlement == Settlement::Reward,
+        agreed: settlement == Settlement::Reward,
+        reward,
         slashed,
         penalized: settlement == Settlement::Penalty,
     });
@@ -324,8 +357,6 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
 
 #[derive(Accounts)]
 pub struct CloseRound<'info> {
-    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
-    pub config: Account<'info, Config>,
     #[account(mut, close = payer, has_one = payer @ OracleError::WrongPayer)]
     pub round: Account<'info, Round>,
     /// CHECK: receives the round's rent; must be the round's payer (`has_one` above).
@@ -333,13 +364,13 @@ pub struct CloseRound<'info> {
     pub payer: UncheckedAccount<'info>,
 }
 
-/// Closes a settled round once all of its commits are closed and `round_retention_secs` have passed since it
+/// Closes a settled round once all of its commits are closed and its `round_retention_secs` have passed since it
 /// settled.
 pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     let round = &ctx.accounts.round;
     require!(round.is_settled(), OracleError::RoundNotSettled);
     require!(round.settled_count == round.commit_count, OracleError::CommitsOpen);
-    let retained_until = checked(round.settled_at.checked_add(ctx.accounts.config.params.round_retention_secs as i64))?;
+    let retained_until = checked(round.settled_at.checked_add(round.round_retention_secs as i64))?;
     require!(now()? >= retained_until, OracleError::RetentionNotOver);
     emit!(RoundClosed { round: round.key() });
     Ok(())

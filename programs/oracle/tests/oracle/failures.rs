@@ -31,10 +31,10 @@ fn assert_fails(readings: &[Option<Reading>], reason: FailReason) {
     for (v, reading) in vs.iter().zip(readings) {
         assert_ok(env.try_close_commit(round, v.address));
         let verifier = env.get::<Verifier>(&v.address);
-        assert_eq!(verifier.shares, 0);
+        assert_eq!(verifier.pending_rewards, 0);
         assert_eq!(verifier.slashes, reading.is_none() as u64, "{reason:?}");
     }
-    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 0);
+    assert_eq!(env.get::<RewardPool>(&pool_address()).allocated, 0);
 }
 
 #[test]
@@ -69,9 +69,11 @@ fn a_tie_with_non_ok_reveals_is_decided_by_the_ok_reveals() {
         Some(Reading::failed(ReadingStatus::MissingSegments, ROOT_B)),
         Some(Reading::failed(ReadingStatus::FeedDown, ROOT_C)),
     ];
-    let (_, outcome) = env.run_round(feed, T0 + 600, &all, &readings);
+    assert_ok(env.deposit_rewards(100));
+    let (round, outcome) = env.run_round(feed, T0 + 600, &all, &readings);
     assert_eq!(outcome, Outcome::Final { value: 35, evidence_root: ROOT_A });
-    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 2);
+    // The two agreeing reveals share the pool; the non-ok ones get nothing.
+    assert_eq!(env.get::<Round>(&round).reward_per_agreeing, 50);
     // One ok against one non-ok: the single ok reveal is below the quorum of 2.
     assert_fails(
         &[Some(Reading::ok(35, ROOT_A)), Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_A))],
@@ -134,7 +136,7 @@ fn finalize_needs_exactly_the_revealed_commits_in_order() {
     assert!(env.try_finalize_with(round, &forged).is_err());
 
     assert_ok(env.try_finalize_with(round, &revealed));
-    assert_eq!(env.get::<Round>(&round).outcome, Outcome::Final { value: 35, evidence_root: ROOT_A });
+    assert_eq!(env.get::<Round>(&round).outcome(), Outcome::Final { value: 35, evidence_root: ROOT_A });
 }
 
 #[test]
