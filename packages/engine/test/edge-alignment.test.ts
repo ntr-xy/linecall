@@ -15,7 +15,9 @@ import {
   AIM_REFERENCE_TAG,
   aimMatches,
   buildAimReference,
+  buildAppearance,
   checkAim,
+  chooseReference,
   chooseScale,
   decodeAimReference,
   EDGE_BUDGET,
@@ -70,7 +72,7 @@ function roll(p: Uint8Array, degrees: number): Uint8Array {
   });
 }
 const P = scene(7);
-const REF = buildAimReference([edgeMap(P, W, H)], ALL);
+const REF = buildAppearance([edgeMap(P, W, H)], ALL);
 const shifted = (dx: number, dy: number, p = P) => translate({ luma: p, width: W, height: H }, dx, dy);
 const measure = (picture: Uint8Array, reference = REF) => frameAim(edgeMap(picture, W, H), reference);
 const LOOSE = { maxShift: 6, maxScale: 150, maxRoll: 40 };
@@ -200,7 +202,7 @@ describe("the reference", () => {
       return m;
     };
     const p = 5 * GRID_W + 5;
-    const ref = (...frames: EdgeMap[]) => buildAimReference(frames, ALL)[p];
+    const ref = (...frames: EdgeMap[]) => buildAppearance(frames, ALL)[p];
     expect(ref(map({ [p]: 3 }), map({ [p]: 3 }), map({}))).toBe(3); // 2 of 3
     expect(ref(map({ [p]: 3 }), map({}))).toBe(0); // 1 of 2 is no majority
     expect(ref(map({ [p]: 3 }), map({ [p]: 5 }), map({ [p]: 5 }))).toBe(5); // commonest bin
@@ -208,10 +210,20 @@ describe("the reference", () => {
     expect(ref(map({ [p]: 6 }), map({ [p]: 2 }), map({ [p]: 6 }), map({ [p]: 2 }))).toBe(2);
     // Pixel (5, 5) is in cell 0: masked out, it is never a reference edge.
     const off = ALL.map((_, c) => c !== 0);
-    expect(buildAimReference([map({ [p]: 3 })], off)[p]).toBe(0);
-    expect(() => buildAimReference([], ALL)).toThrow();
-    expect(() => buildAimReference([map({})], ALL.slice(1))).toThrow();
-    expect(() => buildAimReference([new Uint8Array(10)], ALL)).toThrow();
+    expect(buildAppearance([map({ [p]: 3 })], off)[p]).toBe(0);
+    expect(() => buildAppearance([], ALL)).toThrow();
+    expect(() => buildAppearance([map({})], ALL.slice(1))).toThrow();
+    expect(() => buildAppearance([new Uint8Array(10)], ALL)).toThrow();
+  });
+
+  test("a reference is one map per group of frames, 1 to 3 groups, in the groups' order", () => {
+    const [a, b] = [edgeMap(P, W, H), edgeMap(scene(11), W, H)];
+    const two = buildAimReference([[a], [b, b, a]], ALL);
+    expect(two).toEqual([buildAppearance([a], ALL), buildAppearance([b, b, a], ALL)]);
+    expect(buildAimReference([[a, a, b]], ALL)).toEqual([buildAppearance([a, a, b], ALL)]);
+    expect(() => buildAimReference([], ALL)).toThrow(/1\.\.3 appearances, not 0/);
+    expect(() => buildAimReference([[a], [b], [a], [b]], ALL)).toThrow(/1\.\.3 appearances, not 4/);
+    expect(() => buildAimReference([[a], []], ALL)).toThrow(/1\.\.65535 frames, not 0/);
   });
 });
 
@@ -263,7 +275,7 @@ describe("measured on synthetic scenes", () => {
 
   test("zooms 1.1× and 1.25× are measured on two scenes, the shift staying 0", () => {
     for (const p of [P, scene(11)]) {
-      const reference = buildAimReference([edgeMap(p, W, H)], ALL);
+      const reference = buildAppearance([edgeMap(p, W, H)], ALL);
       const z11 = measure(zoom({ luma: p, width: W, height: H }, 11, 10), reference).fit!;
       const z125 = measure(zoom({ luma: p, width: W, height: H }, 5, 4), reference).fit!;
       expect(Math.abs(z11.scalePermille - 100)).toBeLessThanOrEqual(10);
@@ -302,7 +314,7 @@ describe("measured on synthetic scenes", () => {
 
   test("a lattice of period 160×128 px, as is or shifted by one period, is unmeasured: every region has an alias", () => {
     const lattice = picture((x, y) => (x % 160 < 80 && y % 128 < 64 ? 200 : 60));
-    const reference = buildAimReference([edgeMap(lattice, W, H)], ALL);
+    const reference = buildAppearance([edgeMap(lattice, W, H)], ALL);
     for (const [dx, dy] of [
       [0, 0],
       [160, 0],
@@ -342,12 +354,18 @@ describe("measured on synthetic scenes", () => {
   test("a mostly-masked reference cannot measure, and the spec may not pin it", () => {
     // Only the cells of regions 0, 1 and 2 (cell rows 0..2, columns 0..11) are in the mask.
     const mask = ALL.map((_, c) => Math.floor(c / CELLS_X) < 3 && c % CELLS_X < 12);
-    const ref = buildAimReference([edgeMap(P, W, H)], mask);
+    const ref = buildAppearance([edgeMap(P, W, H)], mask);
     expect(regionEdges(ref).map((n) => n > 0)).toEqual([...[true, true, true], ...new Array(9).fill(false)]);
     const f = measure(P, ref);
     expect([f.validRegions, f.fit]).toEqual([3, null]);
-    expect(() => checkAim(ref, { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(ViewBlobError);
-    expect(() => checkAim(ref, { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(/3 regions of at least 32 edges/);
+    expect(() => checkAim([ref], { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(ViewBlobError);
+    expect(() => checkAim([ref], { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(
+      /map 0 has 3 regions of at least 32 edges/,
+    );
+    // Every map must be measurable, not just one of them.
+    expect(() => checkAim([REF, ref], { maxShift: 2, maxScale: 50, maxRoll: 10 })).toThrow(
+      /map 1 has 3 regions of at least 32 edges/,
+    );
   });
 
   test("an overlay over half the regions that stays put: unmeasured unmasked (no majority), the move masked", () => {
@@ -360,8 +378,8 @@ describe("measured on synthetic scenes", () => {
     const reference = edgeMap(withOverlay(P), W, H);
     const frame = withOverlay(shifted(64, 0));
     const mask = ALL.map((_, c) => !inOverlay((c % CELLS_X) * 80, Math.floor(c / CELLS_X) * 80));
-    expect(measure(frame, buildAimReference([reference], ALL)).fit).toBeNull();
-    const masked = measure(frame, buildAimReference([reference], mask));
+    expect(measure(frame, buildAppearance([reference], ALL)).fit).toBeNull();
+    const masked = measure(frame, buildAppearance([reference], mask));
     expect(masked.regions.slice(0, 6).map((r) => r.edges)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(masked.fit).toEqual({ tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 });
   });
@@ -369,22 +387,68 @@ describe("measured on synthetic scenes", () => {
   test("a window of pictures: measured from a strict majority of agreeing frames", () => {
     const black = uniform(W, H, 0);
     const moved = shifted(64, 0);
-    const three = aim([black, moved, moved, black, moved], W, H, REF);
+    const three = aim([black, moved, moved, black, moved], W, H, [REF]);
     expect(three).toEqual({
       fit: { tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 },
       measuredFrames: 3,
       agree: true,
       validRegions: [0, 12, 12, 0, 12],
+      reference: 0,
+      measuredByMap: [3],
     });
     expect(aimMatches(three, LOOSE)).toBe(false);
-    expect(aimMatches(aim([P, P, P, P, P], W, H, REF), { maxShift: 0, maxScale: 0, maxRoll: 0 })).toBe(true);
-    const two = aim([black, moved, black, black, P], W, H, REF);
+    expect(aimMatches(aim([P, P, P, P, P], W, H, [REF]), { maxShift: 0, maxScale: 0, maxRoll: 0 })).toBe(true);
+    const two = aim([black, moved, black, black, P], W, H, [REF]);
     expect([two.fit, two.measuredFrames]).toEqual([null, 2]);
     // Two frames moved by 8 among three unmoved: the frames disagree, so the window is unmeasured, not "unmoved".
-    const split = aim([P, moved, P, moved, P], W, H, REF);
+    const split = aim([P, moved, P, moved, P], W, H, [REF]);
     expect([split.fit, split.measuredFrames, split.agree]).toEqual([null, 5, false]);
     expect(aimMatches(split, LOOSE)).toBe(false);
+    // With one map, the window is exactly windowAim over the frames measured against it.
+    const pictures = [black, moved, P, moved, moved];
+    const { reference, measuredByMap, ...window } = aim(pictures, W, H, [REF]);
+    expect([reference, measuredByMap]).toEqual([0, [4]]);
+    expect(window).toEqual(windowAim(pictures.map((p) => measure(p))));
+    expect(() => aim(pictures, W, H, [])).toThrow(/1\.\.3 appearance maps, not 0/);
   });
+
+  test("several maps: a moved scene fails against every order of them; frames never mix maps", () => {
+    // A dark, low-contrast copy of the scene keeps other edges (the rank budget): a second appearance of it.
+    const dark = (p: Uint8Array) => p.map((v) => Math.floor(v / 4) + (v > 200 ? 40 : 0));
+    const DARK = buildAppearance([edgeMap(dark(P), W, H)], ALL);
+    const OTHER = buildAppearance([edgeMap(scene(99), W, H)], ALL);
+    const moved = shifted(64, 0);
+    for (const reference of [
+      [REF, DARK],
+      [DARK, REF],
+      [OTHER, REF],
+      [REF, OTHER, DARK],
+    ]) {
+      const w = aim([moved, moved, dark(moved), moved, dark(moved)], W, H, reference);
+      expect([w.fit?.tx, aimMatches(w, LOOSE)]).toEqual([8, false]);
+    }
+    // Against [OTHER, REF] the window uses map 1, every one of its frames measured there.
+    const chosen = aim([moved, moved, moved, moved, moved], W, H, [OTHER, REF]);
+    expect([chosen.reference, chosen.measuredByMap, chosen.fit]).toEqual([
+      1,
+      [0, 5],
+      { tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 },
+    ]);
+    // Three aligned frames and two moved ones are never split between maps (aligned against one, the moved ones
+    // unmeasured against it but "explained" by the other): every frame is read against the one chosen map, which
+    // sees all five, and they disagree.
+    const mixed = aim([P, P, P, dark(moved), dark(moved)], W, H, [REF, DARK]);
+    expect([mixed.measuredByMap, mixed.measuredFrames, mixed.agree, mixed.fit]).toEqual([[5, 5], 5, false, null]);
+    // Two frames measured only against one map and two only against the other are two frames each, not four: no
+    // strict majority against either map, so the window is unmeasured.
+    const black = uniform(W, H, 0);
+    const halves = aim([P, P, scene(99), scene(99), black], W, H, [REF, OTHER]);
+    expect([halves.measuredByMap, halves.reference, halves.fit]).toEqual([[2, 2], 0, null]);
+    // Three frames against the chosen map and two moved ones measured only against the other: the window reads the
+    // chosen map's three (the declared limit for frames it cannot measure), not a mixture.
+    const three = aim([P, P, P, shifted(64, 0, scene(99)), shifted(64, 0, scene(99))], W, H, [REF, OTHER]);
+    expect([three.measuredByMap, three.reference, three.measuredFrames]).toEqual([[3, 2], 0, 3]);
+  }, 30_000); // six windows of five frames against two or three maps each: seconds of CPU
 
   test("deterministic, and pinned", () => {
     const vector = [
@@ -394,7 +458,7 @@ describe("measured on synthetic scenes", () => {
       measure(scene(99)),
     ];
     expect(JSON.stringify(vector)).toBe(JSON.stringify([measure(shifted(64, -64)), ...vector.slice(1)]));
-    expect(sha(encodeAimReference(REF))).toBe("530f860fba3fb9c1ddb637de6a683a636a2649298d3f2d828e9c8d47955ad572");
+    expect(sha(encodeAimReference([REF]))).toBe("544eaee6ff97969854753c6fdcf3f62dc0ece438eaf5ca24998a868a4a3abb75");
     expect(sha(new TextEncoder().encode(JSON.stringify(vector)))).toBe(
       "c4abfe9029c815f9b50335dc802ac10f6bbc68727d20a81588922a164fd483f0",
     );
@@ -653,6 +717,35 @@ describe("the window: a strict majority of measured frames that all agree", () =
     });
   });
 
+  test("the window's map: the most measured frames, then the most consensus over them, then the lowest index", () => {
+    const at = (consensus: number): FrameAim => ({ ...fit(0), consensus });
+    const none = (consensus: number): FrameAim => ({ ...unmeasured, consensus });
+    // Most measured frames, whatever the consensus.
+    expect(
+      chooseReference([
+        [at(12), at(12), none(6), none(6), none(6)],
+        [at(7), at(7), at(7), none(6), none(6)],
+      ]),
+    ).toBe(1);
+    // Equal measured frames: the most consensus over the measured frames; an unmeasured frame's consensus counts nothing.
+    expect(
+      chooseReference([
+        [at(9), at(9), at(9), none(6), none(6)],
+        [at(9), at(9), at(10), none(0), none(0)],
+      ]),
+    ).toBe(1);
+    expect(
+      chooseReference([
+        [at(9), at(9), at(10), none(0), none(0)],
+        [at(9), at(9), at(9), none(6), none(6)],
+      ]),
+    ).toBe(0);
+    // A full tie: the lowest index.
+    expect(chooseReference([[unmeasured], [unmeasured], [unmeasured]])).toBe(0);
+    expect(chooseReference([[none(3)], [at(5)], [at(5)]])).toBe(1);
+    expect(() => chooseReference([])).toThrow();
+  });
+
   test("aimMatches: measured and within every tolerance, inclusive", () => {
     const w = (tx: number, ty: number, s: number, r: number) =>
       windowAim([fit(tx, ty, s, r), fit(tx, ty, s, r), fit(tx, ty, s, r)]);
@@ -671,8 +764,8 @@ describe("the window: a strict majority of measured frames that all agree", () =
 
 describe("what a spec may pin", () => {
   test("tolerances: maxShift 0..6 grid pixels, maxScale 0..150 and maxRoll 0..40 permille, whole numbers", () => {
-    checkAim(REF, { maxShift: 0, maxScale: 0, maxRoll: 0 });
-    checkAim(REF, { maxShift: 6, maxScale: 150, maxRoll: 40 });
+    checkAim([REF], { maxShift: 0, maxScale: 0, maxRoll: 0 });
+    checkAim([REF], { maxShift: 6, maxScale: 150, maxRoll: 40 });
     for (const [t, name] of [
       [{ maxShift: -1, maxScale: 0, maxRoll: 0 }, "maxShift"],
       [{ maxShift: 7, maxScale: 0, maxRoll: 0 }, "maxShift"],
@@ -684,8 +777,8 @@ describe("what a spec may pin", () => {
       [{ maxShift: 0, maxScale: 0, maxRoll: 2.5 }, "maxRoll"],
       [{ maxShift: 0, maxScale: 0, maxRoll: Number.NaN }, "maxRoll"],
     ] as const) {
-      expect(() => checkAim(REF, t)).toThrow(EngineRefusal);
-      expect(() => checkAim(REF, t)).toThrow(new RegExp(`${name} must be 0\\.\\.`));
+      expect(() => checkAim([REF], t)).toThrow(EngineRefusal);
+      expect(() => checkAim([REF], t)).toThrow(new RegExp(`${name} must be 0\\.\\.`));
     }
   });
 
@@ -699,48 +792,67 @@ describe("what a spec may pin", () => {
       return m;
     };
     const tol = { maxShift: 2, maxScale: 50, maxRoll: 10 };
-    checkAim(withEdges([32, 32, 32, 32]), tol);
-    expect(() => checkAim(withEdges([32, 32, 32, 31, 31]), tol)).toThrow(
-      /3 regions of at least 32 edges, edge_alignment_v1 needs 4/,
+    checkAim([withEdges([32, 32, 32, 32])], tol);
+    expect(() => checkAim([withEdges([32, 32, 32, 31, 31])], tol)).toThrow(
+      /map 0 has 3 regions of at least 32 edges, edge_alignment_v1 needs 4/,
     );
+    expect(() => checkAim([], tol)).toThrow(ViewBlobError);
   });
 });
 
 describe("blob", () => {
-  test("round trips, through the blob store too", async () => {
-    const bytes = encodeAimReference(REF);
-    expect(bytes.length).toBe(AIM_REFERENCE_TAG.length + 3 + GRID_W * GRID_H);
-    expect(decodeAimReference(bytes)).toEqual(REF);
+  const SECOND = buildAppearance([edgeMap(scene(11), W, H)], ALL);
+
+  test("round trips K = 1, 2 and 3 maps in order, through the blob store too", async () => {
+    for (const reference of [[REF], [REF, SECOND], [SECOND, REF]]) {
+      const bytes = encodeAimReference(reference);
+      expect(bytes.length).toBe(AIM_REFERENCE_TAG.length + 4 + reference.length * GRID_W * GRID_H);
+      expect(decodeAimReference(bytes)).toEqual(reference);
+    }
+    const three = [REF, SECOND, buildAppearance([edgeMap(scene(99), W, H)], ALL)];
+    expect(decodeAimReference(encodeAimReference(three))).toEqual(three);
+    const bytes = encodeAimReference([REF, SECOND]);
     const dir = await mkdtemp(join(tmpdir(), "parallax-aim-"));
     const pin = await storeBlob(dir, bytes);
     expect(pin).toBe(sha(bytes));
-    expect(decodeAimReference(await loadBlob(dir, pin))).toEqual(REF);
+    expect(decodeAimReference(await loadBlob(dir, pin))).toEqual([REF, SECOND]);
   });
 
-  test("malformed blobs, and the dense references of format v1, are refused as configuration errors (exit 78)", () => {
-    const b = encodeAimReference(REF);
+  test("malformed blobs, and those of formats v1 and v2, are refused as configuration errors (exit 78)", () => {
+    const b = encodeAimReference([REF, SECOND]);
     const head = AIM_REFERENCE_TAG.length;
     const edit = (at: number, v: number) => Uint8Array.from(b, (x, i) => (i === at ? v : x));
-    const pixel = (x: number, y: number) => head + 3 + y * GRID_W + x;
+    const pixel = (map: number, x: number, y: number) => head + 4 + map * GRID_W * GRID_H + y * GRID_W + x;
     const v1Reference = encodeReference(normalize(new Array(CELLS * 8).fill(1)));
-    const v1Tag = ascii("parallax/view/edge_alignment_v1/reference/v1\n");
-    const formatV1 = Uint8Array.from([...v1Tag, ...b.subarray(head)]);
+    const formatV2 = Uint8Array.from([
+      ...ascii("parallax/view/edge_alignment_v1/reference/v2\n"),
+      ...[GRID_W, GRID_H, 8],
+      ...REF,
+    ]);
+    const twice = Uint8Array.from([...b.subarray(0, head + 3), 2, ...REF, ...REF]);
     const bad: [() => unknown, RegExp][] = [
       [() => decodeAimReference(edit(0, 0x50)), /wrong tag/],
       [() => decodeAimReference(v1Reference), /wrong tag/],
-      [() => decodeAimReference(formatV1), /wrong tag/],
+      [() => decodeAimReference(formatV2), /wrong tag/],
       [() => decodeAimReference(b.subarray(0, head - 1)), /wrong tag/],
       [() => decodeAimReference(edit(head, 159)), /159x90 pixels/],
       [() => decodeAimReference(edit(head + 1, 91)), /160x91 pixels/],
       [() => decodeAimReference(edit(head + 2, 9)), /9 bins/],
       [() => decodeAimReference(b.subarray(0, head + 2)), /undefined bins/],
+      [() => decodeAimReference(b.subarray(0, head + 3)), /appearance maps, not undefined/],
+      [() => decodeAimReference(edit(head + 3, 0)), /1\.\.3 appearance maps, not 0/],
+      [() => decodeAimReference(edit(head + 3, 4)), /1\.\.3 appearance maps, not 4/],
+      [() => decodeAimReference(edit(head + 3, 1)), /bytes/],
+      [() => decodeAimReference(edit(head + 3, 3)), /bytes/],
       [() => decodeAimReference(b.subarray(0, b.length - 1)), /bytes/],
       [() => decodeAimReference(Uint8Array.from([...b, 0])), /bytes/],
-      [() => decodeAimReference(edit(pixel(5, 5), 9)), /is 9, not 0\.\.8/],
-      [() => decodeAimReference(edit(pixel(0, 40), 1)), /border/],
-      [() => decodeAimReference(edit(pixel(159, 40), 1)), /border/],
-      [() => decodeAimReference(edit(pixel(40, 0), 1)), /border/],
-      [() => decodeAimReference(edit(pixel(40, 89), 1)), /border/],
+      [() => decodeAimReference(edit(pixel(0, 5, 5), 9)), /map 0 pixel \d+ is 9, not 0\.\.8/],
+      [() => decodeAimReference(edit(pixel(1, 5, 5), 9)), /map 1 pixel \d+ is 9, not 0\.\.8/],
+      [() => decodeAimReference(edit(pixel(0, 0, 40), 1)), /border/],
+      [() => decodeAimReference(edit(pixel(1, 159, 40), 1)), /border/],
+      [() => decodeAimReference(edit(pixel(0, 40, 0), 1)), /border/],
+      [() => decodeAimReference(edit(pixel(1, 40, 89), 1)), /border/],
+      [() => decodeAimReference(twice), /maps 0 and 1 are identical/],
     ];
     for (const [f, why] of bad) {
       expect(f).toThrow(ViewBlobError);
@@ -750,7 +862,10 @@ describe("blob", () => {
     // The encoder writes only what the decoder accepts.
     const border = Uint8Array.from(REF);
     border[0] = 1;
-    expect(() => encodeAimReference(border)).toThrow(/border/);
-    expect(() => encodeAimReference(new Uint8Array(10))).toThrow(/10 pixels/);
+    expect(() => encodeAimReference([SECOND, border])).toThrow(/map 1 pixel 0 is on the grid's border/);
+    expect(() => encodeAimReference([new Uint8Array(10)])).toThrow(/10 pixels/);
+    expect(() => encodeAimReference([])).toThrow(/not 0/);
+    expect(() => encodeAimReference([REF, SECOND, REF])).toThrow(/maps 0 and 2 are identical/);
+    expect(() => encodeAimReference([REF, SECOND, REF, SECOND])).toThrow(/not 4/);
   });
 });

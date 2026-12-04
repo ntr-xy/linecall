@@ -26,14 +26,16 @@
 //      number of edges.
 // Grid pixel p holds 1 + its bin if it is an edge, else 0. Only interior pixels can be edges.
 //
-// Reference (buildAimReference(), for the calibration tool): from N frames' edge maps and a cell mask (16×9 cells of
-// 10×10 grid pixels, sobel_orientation_v1's cells), pixel p is a reference edge iff its cell is in the mask and p is an
-// edge in a strict majority of the frames (in any bin); its bin is the bin it has in the most of those frames, the
-// lowest such bin on a tie. Only reference edges vote, so a masked-out area (a burned-in clock or logo, which stays
-// put when the camera turns) never votes for "unmoved", and moving traffic, seldom in the same pixel in most frames,
-// drops out by the majority. The mask is applied when the reference is built and is not stored: the reference blob is
-// exactly the set of pixels that vote. Only the reference is masked, not the frame: after a re-aim, scenery moves into
-// what were masked cells and must still be found there.
+// Reference: K appearance maps, 1 ≤ K ≤ MAX_APPEARANCES = 3, in order (calibration groups its frames by appearance,
+// e.g. day and night; the kind knows only K maps). Each map (buildAppearance(), for the calibration tool) is built from
+// one group of frames' edge maps and a cell mask (16×9 cells of 10×10 grid pixels, sobel_orientation_v1's cells):
+// pixel p is a reference edge iff its cell is in the mask and p is an edge in a strict majority of the group's frames
+// (in any bin); its bin is the bin it has in the most of those frames, the lowest such bin on a tie. Only reference
+// edges vote, so a masked-out area (a burned-in clock or logo, which stays put when the camera turns) never votes for
+// "unmoved", and moving traffic, seldom in the same pixel in most frames, drops out by the majority. The mask is
+// applied when a map is built and is not stored: each map is exactly the set of pixels that vote. Only the reference
+// is masked, not the frame: after a re-aim, scenery moves into what were masked cells and must still be found there.
+// buildAimReference() builds one map per group, in the groups' order.
 //
 // Match: a reference edge of bin b standing at p matches a frame at shift (dx, dy) iff q = p + (dx, dy) is inside the
 // grid and the frame has an edge exactly at q whose bin is b or a neighbour of b (cyclically, b - 1 and b + 1 mod 8).
@@ -62,7 +64,7 @@
 // Scale step of a frame (chooseScale()): the step with the most valid regions; on a tie the smallest |σ|, then the
 // smallest σ.
 //
-// Fit of a frame (fitRegions()), over that step's valid regions. A region whose unzoomed centre is P = (X, Y) grid
+// Fit of a frame against one map (frameAim(), fitRegions()), over that step's valid regions. A region whose unzoomed centre is P = (X, Y) grid
 // pixels from the grid's centre (X in -60, -20, 20, 60; Y in -30, 0, 30) shifts, under the model, by
 //   (α X - β Y + tx, β X + α Y + ty),
 // the frame showing the reference transformed by (1 + σ / 1000 + α) I + β J (J the quarter turn) and moved by
@@ -79,7 +81,13 @@
 //      α) (1000 × the tangent of the roll; + is clockwise on screen), each rounded half away from zero, so that -x
 //      gives -round(x): no direction of movement is favoured.
 //
-// Window (windowAim()): measured iff a strict majority of its frames (3 of 5) is measured and every two measured frames
+// The window's map (chooseReference(), aim()): every frame is measured against every map, and the window uses ONE map:
+// the one against which the most frames are measured; on a tie the one whose measured frames have the most consensus
+// regions in total; on a tie the lowest index. Frames measured against different maps are never combined. The choice
+// looks only at how much was measured, never at the values, and every map is the same static scene from the reference
+// pose (appearance changes which edges are present, not where), so a moved view measures as moved against any map.
+//
+// Window (windowAim(), over the chosen map's frames): measured iff a strict majority of its frames (3 of 5) is measured and every two measured frames
 // agree: tx and ty within AGREE_SHIFT = 1 grid pixel, scalePermille and rollPermille within AGREE_PERMILLE = 17 (the
 // change that moves the outermost region centres, 60 grid pixels from the centre, by one grid pixel). Each component is
 // then the measured frames' value of largest magnitude, the positive one on a tie, so the window matches only if every
@@ -91,15 +99,15 @@
 //
 // What a spec may pin (checkAim(); the engine refuses anything else, exit 78): maxShift 0..6 grid pixels (SEARCH / 2),
 // maxScale 0..150 permille (half the scale steps' reach) and maxRoll 0..40 permille (below half the largest roll
-// measured on synthetic scenes, 5°, 87 permille), and a reference with at least MIN_VALID_REGIONS regions holding at
-// least MIN_PEAK reference edges each (otherwise no frame could be measured).
+// measured on synthetic scenes, 5°, 87 permille), and a reference whose every map has at least MIN_VALID_REGIONS regions
+// holding at least MIN_PEAK reference edges each (otherwise no frame could be measured against it).
 //
 // Blob (one encoder, one decoder; its sha256 pins it in the spec):
-//   reference  "parallax/view/edge_alignment_v1/reference/v2\n", u8 width (160), u8 height (90), u8 bins (8), then
-//              160 × 90 bytes row-major: 0 (not a reference edge) or 1 + bin (1..8).
-// A blob is exactly these bytes: anything else (another tag, other dimensions or bins, a missing or trailing byte, a
-// value above 8, an edge on the grid's border, where no pixel has a gradient) is refused, so each reference has
-// exactly one encoding.
+//   reference  "parallax/view/edge_alignment_v1/reference/v3\n", u8 width (160), u8 height (90), u8 bins (8), u8 K
+//              (1..3), then K maps of 160 × 90 bytes row-major: 0 (not a reference edge) or 1 + bin (1..8).
+// A blob is exactly these bytes: anything else (another tag, other dimensions or bins, K outside 1..3, a missing or
+// trailing byte, a value above 8, an edge on the grid's border, where no pixel has a gradient, two identical maps) is
+// refused, so each reference has exactly one encoding.
 
 import { ascii } from "@parallax/core";
 import { EngineRefusal } from "./errors";
@@ -118,6 +126,11 @@ import {
 
 /** A grid's edges: GRID_W × GRID_H bytes row-major, 0 or 1 + the pixel's orientation bin. */
 export type EdgeMap = Uint8Array;
+/** A reference: one map per appearance, 1..MAX_APPEARANCES of them, in order. */
+export type AimReference = readonly EdgeMap[];
+
+/** The most appearance maps a reference holds. */
+export const MAX_APPEARANCES = 3;
 
 /** The aim's own magnitude floor: above anything a flat picture's rounding alone can give (|gx|, |gy| ≤ 4). */
 export const AIM_MAGNITUDE_FLOOR = 10;
@@ -232,10 +245,10 @@ const checkMap = (map: EdgeMap, what: string) => {
   if (map.length !== PIXELS) throw new Error(`${what} has ${map.length} pixels, not ${GRID_W}x${GRID_H}`);
 };
 
-/** The reference of a set of frames' edge maps over a cell mask (see the file header). 1..65535 frames. */
-export function buildAimReference(frames: readonly EdgeMap[], mask: Mask): EdgeMap {
+/** One appearance's map from a group of frames' edge maps over a cell mask (see the file header). 1..65535 frames. */
+export function buildAppearance(frames: readonly EdgeMap[], mask: Mask): EdgeMap {
   if (frames.length === 0 || frames.length > 65535)
-    throw new Error(`a reference needs 1..65535 frames, not ${frames.length}`);
+    throw new Error(`an appearance needs 1..65535 frames, not ${frames.length}`);
   if (mask.length !== CELLS) throw new Error(`a mask has ${CELLS} cells, not ${mask.length}`);
   frames.forEach((f, i) => checkMap(f, `frame ${i}`));
   const out = new Uint8Array(PIXELS);
@@ -257,6 +270,13 @@ export function buildAimReference(frames: readonly EdgeMap[], mask: Mask): EdgeM
       out[p] = 1 + best;
     }
   return out;
+}
+
+/** The reference of 1..MAX_APPEARANCES groups of frames, one map per group in order (see the file header). */
+export function buildAimReference(groups: readonly (readonly EdgeMap[])[], mask: Mask): EdgeMap[] {
+  if (groups.length === 0 || groups.length > MAX_APPEARANCES)
+    throw new Error(`a reference has 1..${MAX_APPEARANCES} appearances, not ${groups.length}`);
+  return groups.map((frames) => buildAppearance(frames, mask));
 }
 
 /** A region's measured shift (see the file header). */
@@ -518,9 +538,46 @@ export function windowAim(frames: readonly FrameAim[]): WindowAim {
   };
 }
 
-/** The aim of a window's pictures (width × height luma planes) against a reference. */
-export function aim(pictures: readonly Uint8Array[], width: number, height: number, reference: EdgeMap): WindowAim {
-  return windowAim(pictures.map((p) => frameAim(edgeMap(p, width, height), reference)));
+/**
+ * The map a window uses, from its frames measured against each map (in the reference's order): the most measured
+ * frames, then the most consensus regions over the measured frames, then the lowest index (see the file header).
+ */
+export function chooseReference(byMap: readonly (readonly FrameAim[])[]): number {
+  if (byMap.length === 0) throw new Error("a reference has at least one map");
+  const score = (frames: readonly FrameAim[]) => {
+    const measured = frames.filter((f) => f.fit !== null);
+    return [measured.length, measured.reduce((t, f) => t + f.consensus, 0)] as const;
+  };
+  let best = 0;
+  byMap.forEach((frames, i) => {
+    const [[m, c], [bm, bc]] = [score(frames), score(byMap[best]!)];
+    if (m > bm || (m === bm && c > bc)) best = i;
+  });
+  return best;
+}
+
+export type AimResult = WindowAim & {
+  /** The index of the map the window used, and how many frames measured against each map. */
+  reference: number;
+  measuredByMap: number[];
+};
+
+/** The aim of a window's pictures (width × height luma planes) against a reference (see the file header). */
+export function aim(
+  pictures: readonly Uint8Array[],
+  width: number,
+  height: number,
+  reference: AimReference,
+): AimResult {
+  checkAppearances(reference.length, (m) => new Error(m));
+  const maps = pictures.map((p) => edgeMap(p, width, height));
+  const byMap = reference.map((r) => maps.map((m) => frameAim(m, r)));
+  const chosen = chooseReference(byMap);
+  return {
+    ...windowAim(byMap[chosen]!),
+    reference: chosen,
+    measuredByMap: byMap.map((frames) => frames.filter((f) => f.fit !== null).length),
+  };
 }
 
 export type AimTolerance = { maxShift: number; maxScale: number; maxRoll: number };
@@ -554,25 +611,35 @@ const checkTolerance = (name: string, value: number, max: number) => {
 };
 
 /**
- * Refuses what a spec may not pin (see the file header): a tolerance out of range (EngineRefusal), or a reference
- * with fewer than MIN_VALID_REGIONS regions of at least MIN_PEAK edges (ViewBlobError).
+ * Refuses what a spec may not pin (see the file header): a tolerance out of range (EngineRefusal), or a reference with
+ * a map of fewer than MIN_VALID_REGIONS regions of at least MIN_PEAK edges (ViewBlobError).
  */
-export function checkAim(reference: EdgeMap, { maxShift, maxScale, maxRoll }: AimTolerance): void {
+export function checkAim(reference: AimReference, { maxShift, maxScale, maxRoll }: AimTolerance): void {
   checkTolerance("maxShift", maxShift, MAX_SHIFT_TOLERANCE);
   checkTolerance("maxScale", maxScale, MAX_SCALE_TOLERANCE);
   checkTolerance("maxRoll", maxRoll, MAX_ROLL_TOLERANCE);
-  const usable = regionEdges(reference).filter((n) => n >= MIN_PEAK).length;
-  if (usable < MIN_VALID_REGIONS)
-    throw new ViewBlobError(
-      `the reference has ${usable} regions of at least ${MIN_PEAK} edges, edge_alignment_v1 needs ${MIN_VALID_REGIONS}`,
-    );
+  checkAppearances(reference.length, (m) => new ViewBlobError(m));
+  reference.forEach((map, i) => {
+    const usable = regionEdges(map).filter((n) => n >= MIN_PEAK).length;
+    if (usable < MIN_VALID_REGIONS)
+      throw new ViewBlobError(
+        `reference map ${i} has ${usable} regions of at least ${MIN_PEAK} edges, edge_alignment_v1 needs ` +
+          `${MIN_VALID_REGIONS}`,
+      );
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Blob
 
-export const AIM_REFERENCE_TAG = ascii("parallax/view/edge_alignment_v1/reference/v2\n");
-const HEAD = AIM_REFERENCE_TAG.length + 3;
+export const AIM_REFERENCE_TAG = ascii("parallax/view/edge_alignment_v1/reference/v3\n");
+const HEAD = AIM_REFERENCE_TAG.length + 4;
+
+/** Refuses a count of appearance maps outside 1..MAX_APPEARANCES. */
+function checkAppearances(k: number | undefined, error: (message: string) => Error): void {
+  if (k === undefined || !Number.isInteger(k) || k < 1 || k > MAX_APPEARANCES)
+    throw error(`a reference has 1..${MAX_APPEARANCES} appearance maps, not ${k}`);
+}
 
 /** The first border pixel holding an edge, or -1. */
 const borderEdge = (map: EdgeMap) => {
@@ -583,35 +650,41 @@ const borderEdge = (map: EdgeMap) => {
   return -1;
 };
 
-function checkReferenceMap(map: EdgeMap, error: (message: string) => Error): void {
-  if (map.length !== PIXELS) throw error(`a reference has ${map.length} pixels, not ${PIXELS}`);
-  const over = map.findIndex((v) => v > BINS);
-  if (over >= 0) throw error(`reference pixel ${over} is ${map[over]}, not 0..${BINS}`);
-  const edge = borderEdge(map);
-  if (edge >= 0) throw error(`reference pixel ${edge} is on the grid's border, where nothing is an edge`);
+function checkReference(reference: AimReference, error: (message: string) => Error): void {
+  checkAppearances(reference.length, error);
+  reference.forEach((map, i) => {
+    if (map.length !== PIXELS) throw error(`reference map ${i} has ${map.length} pixels, not ${PIXELS}`);
+    const over = map.findIndex((v) => v > BINS);
+    if (over >= 0) throw error(`reference map ${i} pixel ${over} is ${map[over]}, not 0..${BINS}`);
+    const edge = borderEdge(map);
+    if (edge >= 0) throw error(`reference map ${i} pixel ${edge} is on the grid's border, where nothing is an edge`);
+    const same = reference.findIndex((other, j) => j < i && other.every((v, p) => v === map[p]));
+    if (same >= 0) throw error(`reference maps ${same} and ${i} are identical`);
+  });
 }
 
-export function encodeAimReference(reference: EdgeMap): Uint8Array {
-  checkReferenceMap(reference, (m) => new Error(m));
-  const out = new Uint8Array(HEAD + PIXELS);
+export function encodeAimReference(reference: AimReference): Uint8Array {
+  checkReference(reference, (m) => new Error(m));
+  const out = new Uint8Array(HEAD + reference.length * PIXELS);
   out.set(AIM_REFERENCE_TAG);
-  out.set([GRID_W, GRID_H, BINS], AIM_REFERENCE_TAG.length);
-  out.set(reference, HEAD);
+  out.set([GRID_W, GRID_H, BINS, reference.length], AIM_REFERENCE_TAG.length);
+  reference.forEach((map, i) => out.set(map, HEAD + i * PIXELS));
   return out;
 }
 
-export function decodeAimReference(bytes: Uint8Array): EdgeMap {
+export function decodeAimReference(bytes: Uint8Array): EdgeMap[] {
   const tag = AIM_REFERENCE_TAG;
   if (bytes.length < tag.length || !tag.every((x, i) => bytes[i] === x))
     throw new ViewBlobError("not an edge_alignment_v1 reference (wrong tag)");
-  const [w, h, bins] = [bytes[tag.length], bytes[tag.length + 1], bytes[tag.length + 2]];
+  const [w, h, bins, k] = [bytes[tag.length], bytes[tag.length + 1], bytes[tag.length + 2], bytes[tag.length + 3]];
   if (w !== GRID_W || h !== GRID_H || bins !== BINS)
     throw new ViewBlobError(
       `a reference of ${w}x${h} pixels, ${bins} bins; edge_alignment_v1 has ${GRID_W}x${GRID_H}, ${BINS}`,
     );
-  if (bytes.length !== HEAD + PIXELS)
-    throw new ViewBlobError(`a reference of ${bytes.length} bytes, edge_alignment_v1 has ${HEAD + PIXELS}`);
-  const reference = bytes.slice(HEAD);
-  checkReferenceMap(reference, (m) => new ViewBlobError(m));
+  checkAppearances(k, (m) => new ViewBlobError(m));
+  if (bytes.length !== HEAD + k! * PIXELS)
+    throw new ViewBlobError(`a reference of ${k} maps has ${HEAD + k! * PIXELS} bytes, not ${bytes.length}`);
+  const reference = Array.from({ length: k! }, (_, i) => bytes.slice(HEAD + i * PIXELS, HEAD + (i + 1) * PIXELS));
+  checkReference(reference, (m) => new ViewBlobError(m));
   return reference;
 }
