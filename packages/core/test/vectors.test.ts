@@ -1,0 +1,193 @@
+// The shared golden vectors in vectors/ (written by vectors/reference.py, an independent implementation).
+// crates/parallax-core runs the same files for the layouts it implements.
+
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+  canonicalize,
+  COMMIT_TAG,
+  commitment,
+  commitmentPreimage,
+  decodeSpec,
+  encodeSpec,
+  EVIDENCE_TAG,
+  evidenceRoot,
+  fromHex,
+  JcsError,
+  MpegTsError,
+  parseCanonical,
+  payloadHash,
+  READING_STATUS,
+  READING_STATUSES,
+  READING_TAG,
+  ReadingV1,
+  readingDigest,
+  reveal,
+  revealOf,
+  SPEC_TAG,
+  specHash,
+  statusFromCode,
+  toHex,
+  videoPayload,
+  type ReadingStatus,
+} from "../src";
+
+const VECTORS = join(import.meta.dir, "../../../vectors");
+const load = (name: string) => Bun.file(join(VECTORS, name)).json();
+const text = (b: Uint8Array) => new TextDecoder().decode(b);
+const utf8 = (s: string) => new TextEncoder().encode(s);
+const V = {
+  status: await load("status.json"),
+  jcs: await load("jcs.json"),
+  spec: await load("spec_hash.json"),
+  commitment: await load("commitment.json"),
+  evidence: await load("evidence.json"),
+  mpegts: await load("mpegts.json"),
+  reading: await load("reading.json"),
+};
+
+describe("status", () => {
+  const v = V.status;
+  test("table matches", () => {
+    expect(v.statuses.map((s: { name: string; code: number }) => [s.name, s.code])).toEqual(
+      Object.entries(READING_STATUS),
+    );
+    for (const s of v.statuses) expect(statusFromCode(s.code)).toBe(s.name);
+    expect(() => statusFromCode(READING_STATUSES.length)).toThrow();
+  });
+});
+
+describe("jcs", () => {
+  const v = V.jcs;
+  for (const c of v.canonicalize)
+    test(`canonicalize: ${c.name}`, () => {
+      const out = canonicalize(JSON.parse(c.input));
+      expect(out).toBe(c.canonical);
+      expect(canonicalize(parseCanonical(utf8(out)))).toBe(out); // canonical output is accepted as canonical bytes
+    });
+  for (const c of v.rejectValue)
+    test(`reject value: ${c.name}`, () => expect(() => canonicalize(JSON.parse(c.input))).toThrow(JcsError));
+  for (const c of v.rejectBytes)
+    test(`reject bytes: ${c.name}`, () => expect(() => parseCanonical(fromHex(c.hex))).toThrow(JcsError));
+});
+
+describe("spec", () => {
+  const v = V.spec;
+  test("tag", () => expect(text(SPEC_TAG)).toBe(v.tag));
+  for (const c of v.valid)
+    test(`valid: ${c.name}`, () => {
+      const bytes = utf8(c.canonical);
+      const decoded = decodeSpec(bytes);
+      expect(decoded.hash).toBe(c.hash);
+      expect(specHash(bytes)).toBe(c.hash);
+      const encoded = encodeSpec(JSON.parse(c.canonical));
+      expect(text(encoded.bytes)).toBe(c.canonical);
+      expect(encoded.hash).toBe(c.hash);
+    });
+  for (const c of v.invalid)
+    test(`schema rejects: ${c.name}`, () => {
+      expect(() => decodeSpec(utf8(c.canonical))).toThrow();
+      expect(() => encodeSpec(JSON.parse(c.canonical))).toThrow();
+    });
+  for (const c of v.notCanonical)
+    test(`not canonical: ${c.name}`, () => {
+      expect(() => decodeSpec(utf8(c.text))).toThrow(JcsError);
+      expect(() => specHash(utf8(c.text))).toThrow(JcsError);
+    });
+});
+
+describe("commitment", () => {
+  const v = V.commitment;
+  test("tag", () => expect(text(COMMIT_TAG)).toBe(v.tag));
+  for (const c of v.valid)
+    test(c.name, () => {
+      const input = {
+        round: fromHex(c.round),
+        verifier: fromHex(c.verifier),
+        reveal: reveal(BigInt(c.value), fromHex(c.evidenceRoot), c.status as ReadingStatus),
+        salt: fromHex(c.salt),
+      };
+      const pre = commitmentPreimage(input);
+      expect(pre.length).toBe(v.preimageLength);
+      expect(toHex(pre)).toBe(c.preimage);
+      expect(toHex(commitment(input))).toBe(c.commitment);
+    });
+  for (const c of v.invalidReveal)
+    test(`invalid reveal: ${c.name}`, () =>
+      expect(() => reveal(BigInt(c.value), new Uint8Array(32), c.status as ReadingStatus)).toThrow());
+});
+
+type Seg = { sq: string; payloadHash: string };
+const segs = (list: Seg[]) => list.map((s) => ({ sq: Number(s.sq), payloadHash: fromHex(s.payloadHash) }));
+
+describe("evidence", () => {
+  const v = V.evidence;
+  test("tag", () => expect(text(EVIDENCE_TAG)).toBe(v.tag));
+  for (const c of v.valid) test(c.name, () => expect(toHex(evidenceRoot(segs(c.segments)))).toBe(c.root));
+  for (const c of v.reject) test(`reject: ${c.name}`, () => expect(() => evidenceRoot(segs(c.segments))).toThrow());
+});
+
+type Mutation =
+  | { kind: "truncate"; length: number }
+  | { kind: "xor_byte"; offset: number; mask: number }
+  | { kind: "drop_packet"; index: number };
+
+function mutate(b: Uint8Array, m: Mutation): Uint8Array {
+  switch (m.kind) {
+    case "truncate":
+      return b.slice(0, m.length);
+    case "xor_byte": {
+      const out = b.slice();
+      out[m.offset]! ^= m.mask;
+      return out;
+    }
+    case "drop_packet": {
+      const out = new Uint8Array(b.length - 188);
+      out.set(b.subarray(0, m.index * 188));
+      out.set(b.subarray((m.index + 1) * 188), m.index * 188);
+      return out;
+    }
+  }
+}
+
+describe("mpegts", () => {
+  const v = V.mpegts;
+  const fixture = (file: string) => Bun.file(join(VECTORS, file)).bytes();
+  for (const f of v.fixtures)
+    test(`payload: ${f.file}`, async () => {
+      const ts = await fixture(f.file);
+      expect(toHex(new Bun.CryptoHasher("sha256").update(ts).digest())).toBe(f.sha256);
+      expect(toHex(payloadHash(ts))).toBe(f.payloadSha256);
+    });
+  for (const r of v.reject)
+    test(`reject: ${r.name}`, async () => {
+      const damaged = mutate(await fixture(r.base), r.mutation);
+      expect(() => videoPayload(damaged)).toThrow(MpegTsError);
+    });
+  for (const r of v.samePayload)
+    test(`same payload: ${r.name}`, async () => {
+      const base = await fixture(r.base);
+      const changed = mutate(base, r.mutation);
+      expect(toHex(changed)).not.toBe(toHex(base));
+      expect(toHex(payloadHash(changed))).toBe(toHex(payloadHash(base)));
+    });
+});
+
+describe("reading", () => {
+  const v = V.reading;
+  test("tag", () => expect(text(READING_TAG)).toBe(v.tag));
+  for (const c of v.valid)
+    test(c.name, () => {
+      const r = ReadingV1.parse(c.reading);
+      expect(canonicalize(r)).toBe(c.canonical);
+      expect(toHex(readingDigest(r))).toBe(c.digest);
+      const rv = revealOf(r);
+      expect([rv.value.toString(), toHex(rv.evidenceRoot), rv.status]).toEqual([
+        c.reveal.value,
+        c.reveal.evidenceRoot,
+        c.reveal.status,
+      ]);
+    });
+  for (const c of v.invalid)
+    test(`invalid: ${c.name}`, () => expect(ReadingV1.safeParse(c.reading).success).toBe(false));
+});

@@ -1,0 +1,20 @@
+{
+  "statuses": [
+    {
+      "name": "ok",
+      "code": 0
+    },
+    {
+      "name": "view_mismatch",
+      "code": 1
+    },
+    {
+      "name": "missing_segments",
+      "code": 2
+    },
+    {
+      "name": "feed_down",
+      "code": 3
+    }
+  ]
+}

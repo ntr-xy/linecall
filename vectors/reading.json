@@ -1,0 +1,700 @@
+{
+  "tag": "parallax/reading/v1\n",
+  "valid": [
+    {
+      "name": "ok",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":1,\"segments\":[{\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341015000,\"sq\":4612664},{\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341020000,\"sq\":4612665},{\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341025000,\"sq\":4612666}],\"specHash\":\"48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9\",\"status\":\"ok\",\"value\":2,\"view\":{\"kind\":\"none\"},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "digest": "8a687c69382566179f5299613b91340691523bc37886f534ed922f9063b53023",
+      "reveal": {
+        "value": "2",
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "status": "ok"
+      }
+    },
+    {
+      "name": "view mismatch",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 412,
+          "threshold": 700
+        }
+      },
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42\",\"schema\":1,\"segments\":[{\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341015000,\"sq\":4612664},{\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341020000,\"sq\":4612665},{\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341025000,\"sq\":4612666}],\"specHash\":\"48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9\",\"status\":\"view_mismatch\",\"view\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "digest": "9cdaeae666d188b65173d8ccf5fcd0258e53466bfd9d5b1cd6e9e79c6887cf18",
+      "reveal": {
+        "value": "0",
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "status": "view_mismatch"
+      }
+    },
+    {
+      "name": "feed down",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down"
+      },
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2\",\"schema\":1,\"segments\":[],\"specHash\":\"48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "digest": "0ea552be2c4b69e50247317e7e904af73ed52cddcdf6310a0e937741e0d9895c",
+      "reveal": {
+        "value": "0",
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "status": "feed_down"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "value disagrees with events",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 3,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "failed reading with a value",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down",
+        "value": 0
+      }
+    },
+    {
+      "name": "failed reading with a metric",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down",
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "view mismatch without a sobel view",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "name": "evidence root does not match segments",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "segments not ascending",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "event outside the window",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 60000,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "events out of order",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            },
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown field",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        },
+        "count": 2
+      }
+    },
+    {
+      "name": "schema 2",
+      "reading": {
+        "schema": 2,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bad direction",
+      "reading": {
+        "schema": 1,
+        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341015000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341020000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341025000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          }
+        ],
+        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": 0,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

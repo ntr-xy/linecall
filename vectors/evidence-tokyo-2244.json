@@ -1,0 +1,53 @@
+{
+  "source": "spike S1, Tokyo ErHJBXTmm2Q, window 2026-12-03T22:44:00Z, session C@95 (muxed); A@232 and B@232 give the same list",
+  "segments": [
+    [
+      4612030,
+      "fee18abc7b37ab7cfa238f3f335a7735c3b0c357cb2714f5afdd6c7e5a15cfea"
+    ],
+    [
+      4612031,
+      "5be2d7a0abe0f1992bcc169622b261c231e4cddd4d27511ff88ec4b236186a8f"
+    ],
+    [
+      4612032,
+      "e50bb78fb1959e8bcd2514a98f543c51a3d61a1837be6f1be808b00f17a154b1"
+    ],
+    [
+      4612033,
+      "37a7452970184164e3f282ecf0bff5d6496acca3bc278887d9dbeb87240eca6b"
+    ],
+    [
+      4612034,
+      "b6c9d918e7a56a2edff6c758d16a2d9ed9e1694072409e0973d587b67bf1cf4b"
+    ],
+    [
+      4612035,
+      "d9c748c12ee5090a5b95627e2ac04324bed7762bd5607daa986a69e1800d0931"
+    ],
+    [
+      4612036,
+      "6dae8c4c118fbc5139d39d0107f007c7c33620f1bbb75cb5eb5620cf3c1bb8f8"
+    ],
+    [
+      4612037,
+      "6f40e0c2e76929b8aa7864ef8426936fd9a11e408b1c16b09e33f5321953ff83"
+    ],
+    [
+      4612038,
+      "e7649a7540db690bc1463cb00ffdd09518eee5452fe85db3b476de6efc6f0203"
+    ],
+    [
+      4612039,
+      "accbef8a8818f4a85e7f3f6c1b6ed3254e91743c409a673a31ddd6b0ea08ac9b"
+    ],
+    [
+      4612040,
+      "aa76480b166fca1aec1de05660e0f7d10f8c5f14c26e56457a4e3e13f2ed53af"
+    ],
+    [
+      4612041,
+      "43cadc26365b5daba42d358a91cfde8eb4b019cc43cbcb891e9c7a478c568567"
+    ]
+  ]
+}

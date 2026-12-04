@@ -1,0 +1,164 @@
+{
+  "canonicalize": [
+    {
+      "name": "empty object",
+      "input": "{}",
+      "canonical": "{}"
+    },
+    {
+      "name": "empty array",
+      "input": "[]",
+      "canonical": "[]"
+    },
+    {
+      "name": "literals",
+      "input": "[null, true, false]",
+      "canonical": "[null,true,false]"
+    },
+    {
+      "name": "integers",
+      "input": "[0, -1, 1, 9007199254740991, -9007199254740991]",
+      "canonical": "[0,-1,1,9007199254740991,-9007199254740991]"
+    },
+    {
+      "name": "negative zero is zero",
+      "input": "-0",
+      "canonical": "0"
+    },
+    {
+      "name": "whitespace removed",
+      "input": " { \"a\" : [ 1 , 2 ] } ",
+      "canonical": "{\"a\":[1,2]}"
+    },
+    {
+      "name": "keys sorted",
+      "input": "{\"b\":1,\"a\":2,\"c\":{\"z\":0,\"y\":1}}",
+      "canonical": "{\"a\":2,\"b\":1,\"c\":{\"y\":1,\"z\":0}}"
+    },
+    {
+      "name": "key order is by code unit, not length",
+      "input": "{\"aa\":1,\"b\":2,\"a\":3}",
+      "canonical": "{\"a\":3,\"aa\":1,\"b\":2}"
+    },
+    {
+      "name": "uppercase sorts before lowercase",
+      "input": "{\"a\":1,\"B\":2,\"_\":3}",
+      "canonical": "{\"B\":2,\"_\":3,\"a\":1}"
+    },
+    {
+      "name": "UTF-16 order, not code point order",
+      "input": "{\"\\ue000\":1,\"\\ud83d\\ude00\":2}",
+      "canonical": "{\"😀\":2,\"\":1}"
+    },
+    {
+      "name": "short escapes",
+      "input": "\"\\b\\f\\n\\r\\t\\\"\\\\\"",
+      "canonical": "\"\\b\\f\\n\\r\\t\\\"\\\\\""
+    },
+    {
+      "name": "other controls as lowercase \\u00xx",
+      "input": "\"\\u0000\\u001f\\u000B\"",
+      "canonical": "\"\\u0000\\u001f\\u000b\""
+    },
+    {
+      "name": "slash and DEL are not escaped",
+      "input": "\"\\/\\u007f\"",
+      "canonical": "\"/\""
+    },
+    {
+      "name": "non-ASCII as literal UTF-8",
+      "input": "\"\\u00e9\\u4e2d\\ud83d\\ude00\"",
+      "canonical": "\"é中😀\""
+    },
+    {
+      "name": "nesting",
+      "input": "{\"x\":[{\"b\":[],\"a\":{}}]}",
+      "canonical": "{\"x\":[{\"a\":{},\"b\":[]}]}"
+    },
+    {
+      "name": "integer spelled with exponent or fraction",
+      "input": "[1E2, 1.0, 5e0]",
+      "canonical": "[100,1,5]"
+    }
+  ],
+  "rejectValue": [
+    {
+      "name": "fraction",
+      "input": "1.5"
+    },
+    {
+      "name": "unsafe integer",
+      "input": "9007199254740992"
+    },
+    {
+      "name": "unsafe negative integer",
+      "input": "-9007199254740992"
+    },
+    {
+      "name": "float in nested object",
+      "input": "{\"a\":[0.1]}"
+    },
+    {
+      "name": "overflow to infinity",
+      "input": "1e400"
+    },
+    {
+      "name": "lone high surrogate",
+      "input": "\"\\ud800\""
+    },
+    {
+      "name": "lone low surrogate in key",
+      "input": "{\"\\udc00\":1}"
+    }
+  ],
+  "rejectBytes": [
+    {
+      "name": "whitespace",
+      "hex": "7b2261223a20317d"
+    },
+    {
+      "name": "unsorted keys",
+      "hex": "7b2262223a312c2261223a327d"
+    },
+    {
+      "name": "duplicate keys",
+      "hex": "7b2261223a312c2261223a317d"
+    },
+    {
+      "name": "fraction spelling of an integer",
+      "hex": "7b2261223a312e307d"
+    },
+    {
+      "name": "exponent spelling",
+      "hex": "7b2261223a3165327d"
+    },
+    {
+      "name": "negative zero",
+      "hex": "7b2261223a2d307d"
+    },
+    {
+      "name": "unnecessary escape",
+      "hex": "7b2261223a225c7530303431227d"
+    },
+    {
+      "name": "uppercase hex escape",
+      "hex": "225c753030314622"
+    },
+    {
+      "name": "trailing newline",
+      "hex": "7b2261223a317d0a"
+    },
+    {
+      "name": "byte order mark",
+      "hex": "efbbbf7b2261223a317d"
+    },
+    {
+      "name": "invalid UTF-8",
+      "hex": "22ff22"
+    },
+    {
+      "name": "not JSON",
+      "hex": "7b613a317d"
+    }
+  ]
+}

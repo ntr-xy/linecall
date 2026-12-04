@@ -1,0 +1,53 @@
+{
+  "format": "Q48 fixed point; amounts in collateral base units; integers as decimal strings",
+  "cases": [
+    {
+      "b": "100000000",
+      "probsBps": [5000, 5000],
+      "initialQ": ["0", "0"],
+      "pricesQ48": ["140737488355328", "140737488355328"],
+      "trades": [
+        { "outcome": 0, "shares": "1", "buyCost": "1", "sellPayoutAfterBuy": "0" },
+        { "outcome": 1, "shares": "7000000", "buyCost": "3561238", "sellPayoutAfterBuy": "3561237" },
+        { "outcome": 0, "shares": "500000000", "buyCost": "431356817", "sellPayoutAfterBuy": "431356816" },
+        { "outcome": 1, "shares": "3000000000", "buyCost": "2930685282", "sellPayoutAfterBuy": "2930685281" }
+      ]
+    },
+    {
+      "b": "50000000",
+      "probsBps": [3000, 4000, 2000, 1000],
+      "initialQ": ["54930614", "69314718", "34657359", "0"],
+      "pricesQ48": ["84442492548110", "112589990914000", "56294995488522", "28147497760022"],
+      "trades": [
+        { "outcome": 0, "shares": "1", "buyCost": "1", "sellPayoutAfterBuy": "0" },
+        { "outcome": 1, "shares": "7000000", "buyCost": "2918612", "sellPayoutAfterBuy": "2918611" },
+        { "outcome": 0, "shares": "500000000", "buyCost": "439806656", "sellPayoutAfterBuy": "439806655" },
+        { "outcome": 1, "shares": "3000000000", "buyCost": "2954185464", "sellPayoutAfterBuy": "2954185463" }
+      ]
+    },
+    {
+      "b": "100000000",
+      "probsBps": [500, 1000, 2000, 2500, 2000, 1000, 600, 400],
+      "initialQ": ["22314355", "91629073", "160943791", "183258146", "160943791", "91629073", "40546510", "0"],
+      "pricesQ48": ["14073748856974", "28147497698188", "56294995364854", "70368744113589", "56294995364854", "28147497698188", "16888498513629", "11258999100376"],
+      "trades": [
+        { "outcome": 0, "shares": "1", "buyCost": "1", "sellPayoutAfterBuy": "0" },
+        { "outcome": 1, "shares": "7000000", "buyCost": "722466", "sellPayoutAfterBuy": "722465" },
+        { "outcome": 0, "shares": "500000000", "buyCost": "212473250", "sellPayoutAfterBuy": "212473249" },
+        { "outcome": 1, "shares": "3000000000", "buyCost": "2769741491", "sellPayoutAfterBuy": "2769741490" }
+      ]
+    },
+    {
+      "b": "1000000",
+      "probsBps": [1250, 1250, 1250, 1250, 1250, 1250, 1250, 1250],
+      "initialQ": ["0", "0", "0", "0", "0", "0", "0", "0"],
+      "pricesQ48": ["35184372088832", "35184372088832", "35184372088832", "35184372088832", "35184372088832", "35184372088832", "35184372088832", "35184372088832"],
+      "trades": [
+        { "outcome": 0, "shares": "1", "buyCost": "1", "sellPayoutAfterBuy": "0" },
+        { "outcome": 1, "shares": "7000000", "buyCost": "4926922", "sellPayoutAfterBuy": "4926921" },
+        { "outcome": 0, "shares": "500000000", "buyCost": "497920559", "sellPayoutAfterBuy": "497920558" },
+        { "outcome": 1, "shares": "3000000000", "buyCost": "2997920559", "sellPayoutAfterBuy": "2997920558" }
+      ]
+    }
+  ]
+}

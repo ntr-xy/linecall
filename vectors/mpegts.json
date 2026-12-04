@@ -1,0 +1,111 @@
+{
+  "fixtures": [
+    {
+      "file": "mpegts/tokyo-4612030-itag232-video.mpegts",
+      "sha256": "58e173065e3c6fab5754e9e783104e3778e70ec6f295ea27be39f6f6ec57aa49",
+      "payloadSha256": "c18f1e9d6dc655fc1da727c5e28eff9c9c84f31665d9c9bffc73718bc7bad520"
+    },
+    {
+      "file": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "sha256": "21f19de552ceaf6084501e6baaaaa7a941643c91b3750e8bf9a74183a5c48d09",
+      "payloadSha256": "c18f1e9d6dc655fc1da727c5e28eff9c9c84f31665d9c9bffc73718bc7bad520"
+    }
+  ],
+  "reject": [
+    {
+      "name": "empty",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "truncate",
+        "length": 0
+      }
+    },
+    {
+      "name": "partial packet",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "truncate",
+        "length": 1980
+      }
+    },
+    {
+      "name": "bad sync byte",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 940,
+        "mask": 1
+      }
+    },
+    {
+      "name": "lost video packet",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "drop_packet",
+        "index": 3
+      }
+    },
+    {
+      "name": "PAT CRC corrupted",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 187,
+        "mask": 255
+      }
+    },
+    {
+      "name": "no PAT",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "drop_packet",
+        "index": 0
+      }
+    },
+    {
+      "name": "no PMT",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "drop_packet",
+        "index": 1
+      }
+    },
+    {
+      "name": "payload before first PES start",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "drop_packet",
+        "index": 2
+      }
+    },
+    {
+      "name": "transport error",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 565,
+        "mask": 128
+      }
+    },
+    {
+      "name": "scrambled",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 567,
+        "mask": 128
+      }
+    }
+  ],
+  "samePayload": [
+    {
+      "name": "adaptation-field stuffing changed",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 6,
+        "mask": 15
+      }
+    }
+  ]
+}

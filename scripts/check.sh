@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The repo's full gate: vectors, Rust (fmt, clippy, tests), TypeScript (types, tests), dependency pins.
+# Every workstream runs this before asking for review.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() { echo; echo "== $*"; }
+step "golden vectors match the reference implementation"; python3 -I vectors/reference.py --check
+step "rust fmt";    cargo fmt --all --check
+step "rust clippy"; cargo clippy --workspace --all-targets -- -D warnings
+step "rust tests";  cargo test --workspace
+step "ts format";   bunx prettier --check .
+step "ts types";    bun run --filter '*' typecheck
+step "ts tests";    bun run --filter '*' test
+step "js deps";     bun scripts/check-deps.ts
+echo; echo "check: all green"
