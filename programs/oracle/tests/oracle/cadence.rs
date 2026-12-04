@@ -236,3 +236,28 @@ fn retiring_a_feed_returns_the_bond_and_stops_new_rounds() {
     assert_ok(env.try_finalize(open, &[&vs[0], &vs[1]]));
     assert!(matches!(env.get::<Round>(&open).outcome(), Outcome::Final { .. }));
 }
+
+#[test]
+fn a_round_settled_before_its_window_is_kept_from_the_window_start() {
+    // A retired feed's future window settles at once (NotOpened), before the window starts.
+    let mut env = Env::new(PARAMS);
+    let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let destination = env.token_account(&creator.pubkey(), 0);
+    assert_ok(env.retire_feed(&creator, feed, destination));
+    let w = env.now() + PARAMS.max_open_lead_secs as i64;
+    let w = w - w.rem_euclid(CADENCE as i64);
+    let round = env.open_round(feed, w);
+    let r = env.get::<Round>(&round);
+    assert!(r.settled_at < w);
+    assert_eq!(r.retained_until(), Some(w + PARAMS.round_retention_secs as i64));
+
+    // Retention counted from settlement would end here; it counts from the window start instead.
+    env.warp_to(r.settled_at + PARAMS.round_retention_secs as i64);
+    assert!(env.now() - w < MIN_ROUND_RETENTION_SECS as i64);
+    assert_err(env.try_close_round(round), OracleError::RetentionNotOver);
+    env.warp_to(w + PARAMS.round_retention_secs as i64);
+    assert_ok(env.try_close_round(round));
+    // By then the window is past the creation horizon: it cannot be created again.
+    assert_err(env.try_open_round(feed, w), OracleError::WindowExpired);
+    assert_eq!(env.get::<Feed>(&feed).rounds_opened, 1);
+}

@@ -374,13 +374,12 @@ pub struct CloseRound<'info> {
     pub payer: UncheckedAccount<'info>,
 }
 
-/// Closes a settled round once all of its commits are closed and its `round_retention_secs` have passed since it
-/// settled.
+/// Closes a settled round once all of its commits are closed and `Round::retained_until` has passed.
 pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     let round = &ctx.accounts.round;
     require!(round.is_settled(), OracleError::RoundNotSettled);
     require!(round.settled_count == round.commit_count, OracleError::CommitsOpen);
-    let retained_until = checked(round.settled_at.checked_add(round.round_retention_secs as i64))?;
+    let retained_until = checked(round.retained_until())?;
     require!(now()? >= retained_until, OracleError::RetentionNotOver);
     emit!(RoundClosed { round: round.key() });
     Ok(())

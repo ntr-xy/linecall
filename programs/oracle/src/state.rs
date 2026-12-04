@@ -432,6 +432,14 @@ impl Round {
         }
     }
 
+    /// The earliest time the round may be closed: `round_retention_secs` after the later of its settlement and its
+    /// window start. Counting from the window start too means a round settled before its window (a retired feed's
+    /// future window) is still kept until at least `MIN_ROUND_RETENTION_SECS` after the window started, so its
+    /// window cannot be created again. `None` on overflow.
+    pub fn retained_until(&self) -> Option<i64> {
+        self.settled_at.max(self.window_start).checked_add(self.round_retention_secs as i64)
+    }
+
     /// Final or Failed.
     pub fn is_settled(&self) -> bool {
         self.outcome() != Outcome::Pending
