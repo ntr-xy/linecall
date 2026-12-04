@@ -635,11 +635,18 @@ describe("the window: a strict majority of measured frames that all agree", () =
   });
 
   test("each component is the measured frames' value of largest magnitude, the positive one on a tie", () => {
-    expect(of([fit(-1, 1, -8, 3), fit(0, 0, 8, -4), fit(-1, 1, 0, 0)])).toEqual({
+    // Whichever frame holds it, never the first frame's or a median's value.
+    expect(of([fit(0, 1, -8, 3), fit(-1, 0, 8, -4), fit(-1, 1, 0, 0)])).toEqual({
       tx: -1,
       ty: 1,
       scalePermille: 8,
       rollPermille: -4,
+    });
+    expect(of([fit(0, 0, 0, 0), fit(1, -1, 17, -17), fit(0, 0, 0, 0), fit(0, 0, 0, 0)])).toEqual({
+      tx: 1,
+      ty: -1,
+      scalePermille: 17,
+      rollPermille: -17,
     });
   });
 
