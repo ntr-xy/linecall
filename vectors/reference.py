@@ -139,7 +139,8 @@ def jcs_vectors():
 
 SPEC_TAG = b"parallax/spec/v1\n"
 
-# Tokyo Yasukuni-dori, the spike S2 recipe in the v1 schema (YOLOX-m at 640x640, the model every spike count used).
+# Tokyo Yasukuni-dori, the spike S2 recipe in the v1 schema (YOLOX-m at 640x640, the model every spike count used,
+# and the greedy_iou_v1 tracker).
 TOKYO_SPEC = {
     "schema": 1,
     "source": {
@@ -148,7 +149,14 @@ TOKYO_SPEC = {
         "rung": {"width": 1280, "height": 720, "fps": 30, "codec": "avc1.4d401f"},
     },
     "window": {"lengthS": 60, "prerollS": 5, "postrollS": 5},
-    "decode": {"ffmpeg": "9.0", "scaler": "bilinear", "scalerFlags": ["accurate_rnd", "bitexact"], "sampleEvery": 3},
+    "decode": {
+        "ffmpeg": "9.0",
+        "scaler": "bilinear",
+        "scalerFlags": ["accurate_rnd"],
+        "colorMatrix": "bt709",
+        "colorRange": "tv",
+        "sampleEvery": 3,
+    },
     "detector": {
         "kind": "yolox",
         "sha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f",
@@ -166,10 +174,19 @@ TOKYO_SPEC = {
         "kind": "line_crossing",
         "line": [2500, 7600, 8000, 7600],
         "band": 60,
-        "tracker": {"iouMin": 200, "maxAgeSamples": 4},
+        "tracker": {"kind": "greedy_iou_v1", "iouMin": 200, "maxAgeSamples": 4},
     },
     "view": {"kind": "none"},
 }
+
+
+def tokyo_v2():
+    """The Tokyo recipe on YOLOX-m 640x320 with the greedy_iou_v2 tracker (identity inheritance at birth)."""
+    spec = json.loads(json.dumps(TOKYO_SPEC))
+    spec["detector"]["sha256"] = "255ab6b6f02ffd49da9f5d31901060b7de53cd08f2a45c1edd3e4628e84bd074"
+    spec["detector"]["input"] = [640, 320]
+    spec["metric"]["tracker"] = {"kind": "greedy_iou_v2", "iouMin": 200, "maxAgeSamples": 4, "contain": 800}
+    return spec
 
 
 def with_change(path, value):
@@ -189,6 +206,7 @@ def spec_vectors():
     canonical = jcs(TOKYO_SPEC).encode()
     valid = [
         {"name": "tokyo-yasukuni v1", "canonical": canonical.decode(), "hash": sha256(SPEC_TAG, canonical).hex()},
+        {"name": "tokyo-yasukuni v2 (640x320, greedy_iou_v2)", "canonical": jcs(tokyo_v2()), "hash": None},
         {"name": "sobel view", "canonical": jcs(with_change(["view"], {
             "kind": "sobel_orientation_v1", "mask": label_bytes("mask").hex(), "reference": label_bytes("ref").hex(),
             "threshold": 700})), "hash": None},
@@ -201,8 +219,17 @@ def spec_vectors():
         ("unknown nested field", with_change(["decode", "cpuflags"], "0")),
         ("raw filter text instead of a scaler", with_change(["decode", "scaler"], "bilinear,metadata=mode=print")),
         ("unknown scaler flag", with_change(["decode", "scalerFlags"], ["accurate_rnd", "print_info"])),
-        ("scaler flags not sorted", with_change(["decode", "scalerFlags"], ["bitexact", "accurate_rnd"])),
-        ("duplicate scaler flag", with_change(["decode", "scalerFlags"], ["bitexact", "bitexact"])),
+        ("scaler flag with no effect (bitexact)", with_change(["decode", "scalerFlags"], ["accurate_rnd", "bitexact"])),
+        ("scaler flag with no effect (full_chroma_inp)", with_change(["decode", "scalerFlags"], ["accurate_rnd", "full_chroma_inp"])),
+        ("scaler flags not sorted", with_change(["decode", "scalerFlags"], ["full_chroma_int", "accurate_rnd"])),
+        ("duplicate scaler flag", with_change(["decode", "scalerFlags"], ["accurate_rnd", "accurate_rnd"])),
+        ("missing color matrix", with_change(["decode", "colorMatrix"], None)),
+        ("unknown color matrix", with_change(["decode", "colorMatrix"], "bt2020")),
+        ("unknown color range", with_change(["decode", "colorRange"], "full")),
+        ("tracker without kind", with_change(["metric", "tracker"], {"iouMin": 200, "maxAgeSamples": 4})),
+        ("unknown tracker kind", with_change(["metric", "tracker"], {"kind": "greedy_iou_v3", "iouMin": 200, "maxAgeSamples": 4})),
+        ("v1 tracker with contain", with_change(["metric", "tracker"], {"kind": "greedy_iou_v1", "iouMin": 200, "maxAgeSamples": 4, "contain": 800})),
+        ("v2 tracker without contain", with_change(["metric", "tracker"], {"kind": "greedy_iou_v2", "iouMin": 200, "maxAgeSamples": 4})),
         ("missing view", with_change(["view"], None)),
         ("schema 2", with_change(["schema"], 2)),
         ("classes not ascending", with_change(["detector", "classes"], [7, 2, 5])),

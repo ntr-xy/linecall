@@ -54,8 +54,15 @@ export const SCALERS = [
   "sinc",
   "spline",
 ] as const;
-/** libswscale modifier flags that affect output and may be pinned. */
-export const SCALER_FLAGS = ["accurate_rnd", "bitexact", "full_chroma_inp", "full_chroma_int"] as const;
+/**
+ * libswscale modifier flags that change the engine's output and so may be pinned. The engine decodes on the C path
+ * (SIMD off), where `bitexact` and `full_chroma_inp` were measured to change nothing (ffmpeg 9.0, Tokyo window 1):
+ * they are not accepted, so equal recipes have one spelling.
+ */
+export const SCALER_FLAGS = ["accurate_rnd", "full_chroma_int"] as const;
+/** YUV→RGB matrix and range the decoder converts with, regardless of what the stream's metadata says. */
+export const COLOR_MATRICES = ["bt601", "bt709"] as const;
+export const COLOR_RANGES = ["pc", "tv"] as const;
 
 const decode = z.strictObject({
   /** ffmpeg major.minor the engine must run. */
@@ -66,7 +73,13 @@ const decode = z.strictObject({
    */
   scaler: z.enum(SCALERS),
   scalerFlags: z.array(z.enum(SCALER_FLAGS)).refine(sortedUnique, "scalerFlags must be sorted and unique"),
-  /** Run the detector on every Nth frame, counted from the window's first frame. */
+  /** The YUV→BGR conversion (done with the scaler above), stated rather than read from the stream. */
+  colorMatrix: z.enum(COLOR_MATRICES),
+  colorRange: z.enum(COLOR_RANGES),
+  /**
+   * Run the detector on every Nth frame, counted on the stream's absolute frame number (a segment's PDT × fps), so
+   * windows that share footage sample the same frames.
+   */
   sampleEvery: pos,
 });
 
@@ -96,7 +109,16 @@ const lineCrossing = z.strictObject({
   line: segment,
   /** Hysteresis half-width around the line, in 1e-4 of frame height. */
   band: pos,
-  tracker: z.strictObject({ iouMin: milli, maxAgeSamples: pos }),
+  tracker: z.discriminatedUnion("kind", [
+    /** Greedy IoU matching; an unmatched detection starts a track with no history. */
+    z.strictObject({ kind: z.literal("greedy_iou_v1"), iouMin: milli, maxAgeSamples: pos }),
+    /**
+     * As v1, plus identity inheritance at birth: an unmatched detection overlapping a live or recently lost
+     * (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or containment ≥ contain continues that track's side and
+     * counted flag, so a re-boxed or fragmented vehicle cannot count again or in the wrong direction.
+     */
+    z.strictObject({ kind: z.literal("greedy_iou_v2"), iouMin: milli, maxAgeSamples: pos, contain: milli }),
+  ]),
 });
 
 const view = z.discriminatedUnion("kind", [
