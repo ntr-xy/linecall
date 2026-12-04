@@ -25,6 +25,11 @@ pub const MIN_CLEAN_ROUNDS: u64 = 12;
 pub const MIN_HOUR_SAMPLES: u32 = 3;
 /// Eligibility: floor on the hour's mean value.
 pub const MIN_EXPECTED_VALUE: u64 = 10;
+/// Eligibility: ceiling on the share of the hour's rounds that failed (`HourStats::failure_rate_bps`). A market that
+/// rolls over failed windows and resolves NO after enough of them (the pm-AMM adapter) prices only "value > K" when
+/// failures are rare: with at most 10% of rounds failing, several consecutive failures are improbable unless the
+/// feed's history stops describing it (an outage), which is the disclosed NO.
+pub const MAX_FAILURE_RATE_BPS: u16 = 1_000;
 
 /// Opening price of "value > `threshold`" for the window at `window_start`, in basis points: the hour of day's
 /// [`exceed_probability_bps`](crate::state::HourStats::exceed_probability_bps), shrunk toward 50% with
@@ -41,8 +46,9 @@ pub fn opening_price_bps(feed: &Feed, window_start: i64, threshold: u64) -> u16 
 /// Whether a market "value > `threshold`" may open on the window at `window_start`: the threshold is below
 /// `MAX_VALUE` (a final value never exceeds it), the feed is active, has [`MIN_CLEAN_ROUNDS`] clean rounds and
 /// [`MIN_HOUR_SAMPLES`] samples in that hour of day under its current spec, the hour's mean is at least
-/// [`MIN_EXPECTED_VALUE`], and history does not already decide the market (the unshrunk probability is within the
-/// price bounds, so [`opening_price_bps`] is not clamped).
+/// [`MIN_EXPECTED_VALUE`], at most [`MAX_FAILURE_RATE_BPS`] of that hour's rounds failed, and history does not
+/// already decide the market (the unshrunk probability is within the price bounds, so [`opening_price_bps`] is not
+/// clamped).
 pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64) -> Result<()> {
     require!(threshold < MAX_VALUE, OracleError::IneligibleThreshold);
     require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
@@ -51,6 +57,8 @@ pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64) -> Result<
     require!(stats.samples >= MIN_HOUR_SAMPLES, OracleError::IneligibleHourHistory);
     let mean = stats.mean().ok_or(OracleError::IneligibleHourHistory)?;
     require!(mean >= MIN_EXPECTED_VALUE, OracleError::IneligibleExpectedValue);
+    let failure_rate = stats.failure_rate_bps().ok_or(OracleError::IneligibleHourHistory)?;
+    require!(failure_rate <= MAX_FAILURE_RATE_BPS, OracleError::IneligibleFailureRate);
     let p = stats.exceed_probability_bps(threshold).ok_or(OracleError::IneligibleHourHistory)?;
     require!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p), OracleError::IneligibleThreshold);
     Ok(())
@@ -132,6 +140,20 @@ mod tests {
         let mut retired = feed(12, &traffic);
         retired.status = FeedStatus::Retired;
         assert_eq!(err(&retired, 45), n(OracleError::FeedNotActive));
+    }
+
+    #[test]
+    fn an_hour_whose_rounds_fail_too_often_is_ineligible() {
+        // Nine samples: one failure is 10% of ten rounds (eligible), two are 2/11 = 18.2% (not).
+        let nine = [35, 57, 41, 47, 52, 38, 44, 49, 40];
+        let with_failures = |n: u32| {
+            let mut f = feed(12, &nine);
+            f.histogram[9].failures = n;
+            f
+        };
+        assert!(check_eligible(&with_failures(1), NINE_AM, 45).is_ok());
+        let err = code(check_eligible(&with_failures(2), NINE_AM, 45).unwrap_err());
+        assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleFailureRate as u32);
     }
 
     #[test]

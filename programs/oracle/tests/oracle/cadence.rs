@@ -1,7 +1,7 @@
 //! Feeds: rounds open only on the cadence, ahead of their window but not too far, once; the tag; spec versions
 //! with their own history; consensus terms; retirement.
 
-use oracle::constants::MIN_ROUND_RETENTION_SECS;
+use oracle::constants::{MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS};
 use oracle::error::OracleError;
 use oracle::state::*;
 
@@ -39,7 +39,7 @@ fn a_missed_window_gets_a_round_that_has_already_failed() {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
     let vs = env.verifiers(2);
-    let expiry = MIN_ROUND_RETENTION_SECS as i64;
+    let expiry = OPEN_HORIZON_SECS as i64;
 
     // At the very second the window starts it is already missed.
     let w1 = T0 + 600;
@@ -55,7 +55,7 @@ fn a_missed_window_gets_a_round_that_has_already_failed() {
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (1, 0, 0));
 
-    // Up to a second before MIN_ROUND_RETENTION_SECS after the window starts; not at it.
+    // Up to a second before OPEN_HORIZON_SECS after the window starts; not at it.
     let w2 = T0 + 1_200;
     env.warp_to(w2 + expiry);
     assert_err(env.try_open_round(feed, w2), OracleError::WindowExpired);

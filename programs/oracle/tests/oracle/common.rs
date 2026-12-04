@@ -32,7 +32,7 @@ pub const PARAMS: ConfigParams = ConfigParams {
     quorum: 2,
     tolerance: Tolerance { abs: 2, bps: 0 },
     phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
-    round_retention_secs: 21_600,
+    round_retention_secs: 43_200,
     max_open_lead_secs: 7_200,
     allocation_bps: 10_000,
 };
