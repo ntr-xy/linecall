@@ -1,9 +1,17 @@
-// Golden fixtures: captured windows the engine must read to exact, known Readings.
+// Golden fixtures: captured windows, the detections the engine produced on them, and what those must give.
 //
-// Segment files are large and not committed. golden.json pins each window's segments by sha256; `bun
-// packages/engine/scripts/fixtures.ts materialize --from <dir>...` copies matching files from wherever they are
-// (today: the spike S1 capture directories) into test/.segments/<window>/ as a capture directory, verifying every
-// hash. Tests refuse to run on absent or altered segments.
+// - Segments are large and not committed. golden.json pins every segment by sha256. `scripts/fixtures.ts
+//   materialize` fills test/.segments/<window>/ (a capture directory) either from a content-addressed store
+//   (`--store <dir or https base>`, file <base>/<sha256>) or by searching directories for <sq>.ts files
+//   (`--from <dir>`, e.g. the spike captures); every byte is hash-checked. `scripts/fixtures.ts pack --out <dir>`
+//   writes the store from materialized windows, for hosting.
+// - Detection dumps (test/dumps/*.jsonl.gz, committed) are the engine's own detector candidates on each window for
+//   each model (scripts/dump-detections.ts runs the full engine). src/replay.ts replays them in seconds.
+// - golden.json's runs (scripts/golden.ts, replay only) pin what the engine gives on each window for each model and
+//   tracker. They are not hand truth: golden.json lists each window's hand count and the primary configuration's
+//   known errors against it, and the tests check that list, never equality with the hand count.
+// - ORT's floats differ across CPUs, so the dumps pin one platform; the slow golden test refuses another.
+// Tests fail, never skip, when fixtures are absent or altered.
 
 import { join } from "node:path";
 import { z } from "zod";
@@ -11,7 +19,8 @@ import { CaptureIndex } from "../src/directory-source";
 
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 const nat = z.int().min(0);
-const events = z.array(z.strictObject({ tMs: nat, track: nat, dir: z.union([z.literal(1), z.literal(-1)]), cls: nat }));
+const dir = z.union([z.literal(1), z.literal(-1)]);
+const events = z.array(z.strictObject({ tMs: nat, track: nat, dir, cls: nat }));
 
 const GoldenWindow = z.strictObject({
   name: z.string().regex(/^[a-z0-9-]+$/),
@@ -20,45 +29,71 @@ const GoldenWindow = z.strictObject({
   /** Where the segment bytes come from. */
   provenance: z.string(),
   segments: z.array(z.strictObject({ sq: nat, pdtMs: nat, durMs: z.int().min(1), sha256: sha256Hex })),
-  /** What the engine must produce: asserted exactly. */
-  expected: z.strictObject({
-    evidenceRoot: sha256Hex,
+  /** The hand count: every crossing (down = toward the camera = dir +1), with where it comes from. */
+  handTruth: z.strictObject({
+    source: z.string(),
     value: nat,
-    events,
+    down: nat,
+    up: nat,
+    events: z.array(z.strictObject({ tMs: z.int(), dir })),
   }),
-  /**
-   * The spike pipeline's events on the same capture (float math, tMs floored from its interpolated frame). The
-   * expected events must be the same vehicles (track, dir, cls) within Golden.spikeToleranceMs.
-   */
-  spikeEvents: events,
-  /** Hand counts reported for this window that the pipeline has not been shown to reproduce. Not asserted. */
-  unconfirmedClaim: z
-    .strictObject({ value: nat, dirMinus1: nat.optional(), dirPlus1: nat.optional(), source: z.string() })
-    .optional(),
 });
 export type GoldenWindow = z.infer<typeof GoldenWindow>;
 
+const Run = z.strictObject({
+  window: z.string(),
+  /** test/dumps/<file>: the detector candidates this run replays. */
+  dump: z.string().regex(/^[a-z0-9-]+\.jsonl\.gz$/),
+  dumpSha256: sha256Hex,
+  tracker: z.enum(["greedy_iou_v1", "greedy_iou_v2"]),
+  value: nat,
+  down: nat,
+  up: nat,
+  events,
+  /** Its differences from the hand count (src/replay.ts compareToTruth). */
+  errors: z.array(z.strictObject({ kind: z.enum(["miss", "extra", "wrong_direction"]), tMs: z.int(), dir })),
+});
+export type Run = z.infer<typeof Run>;
+
 export const Golden = z.strictObject({
-  /** specs/<spec>.json */
-  spec: sha256Hex,
   provenance: z.string(),
-  /** Largest |expected − spike| event time allowed: the engine quantizes boxes to frame units, the spike did not. */
-  spikeToleranceMs: nat,
+  /** `${process.platform}-${process.arch}` the dumps were produced on. */
+  platform: z.string(),
+  /** specs/<primary>.json: the spec under review; the slow test re-runs it on every window. */
+  primary: sha256Hex,
+  /** The spec each model's dumps were made under (detections do not depend on the tracker). */
+  dumpSpecs: z.record(z.string(), sha256Hex),
   windows: z.array(GoldenWindow),
+  runs: z.array(Run),
+  /** The primary configuration's errors against the hand count, explained. Must equal its run's errors. */
+  knownErrors: z.array(
+    z.strictObject({
+      window: z.string(),
+      kind: z.enum(["miss", "extra", "wrong_direction"]),
+      tMs: z.int(),
+      dir,
+      cause: z.string(),
+    }),
+  ),
 });
 export type Golden = z.infer<typeof Golden>;
 
 export const GOLDEN_FILE = join(import.meta.dir, "golden.json");
 export const SEGMENTS_DIR = join(import.meta.dir, ".segments");
-export const MATERIALIZE = "bun packages/engine/scripts/fixtures.ts materialize --from <capture dir>...";
+export const DUMPS_DIR = join(import.meta.dir, "dumps");
+export const SPECS_DIR = join(import.meta.dir, "../../../specs");
+export const MATERIALIZE =
+  "bun packages/engine/scripts/fixtures.ts materialize --store <dir or https base> (or --from <capture dir>...)";
 
 export const loadGolden = async (): Promise<Golden> => Golden.parse(await Bun.file(GOLDEN_FILE).json());
 
 export const windowDir = (w: GoldenWindow) => join(SEGMENTS_DIR, w.name);
 
-export const specFile = (g: Golden) => join(import.meta.dir, "../../../specs", `${g.spec}.json`);
+export const specFile = (hash: string) => join(SPECS_DIR, `${hash}.json`);
 
-export const sha256 = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+export const dumpFile = (name: string) => join(DUMPS_DIR, name);
+
+export const sha256 = (b: Uint8Array | string) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 
 /** The capture index a materialized window must have. */
 export const captureIndexOf = (w: GoldenWindow): CaptureIndex => ({

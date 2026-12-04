@@ -1,0 +1,80 @@
+// Read one window with the full engine and record every detector candidate before NMS, so NMS, tracker and metric
+// can be replayed and scored in seconds (test/fixtures.ts, scripts/score.ts) instead of re-running inference.
+//
+//   bun packages/engine/scripts/dump-detections.ts --spec specs/<hash>.json --segments <capture dir> \
+//       --start <YYYY-MM-DDTHH:MM:SSZ> --out <file.jsonl.gz>
+//
+// Output, gzip-compressed JSONL: a header line, then one line per sampled frame in order:
+//   {"spec", "model", "startMs", "firstPdtMs", "fps", "firstSampled", "sampleEvery", "frames", "engine", "platform",
+//    "reading": {"value", "evidenceRoot"}}
+//   {"f": frame, "c": [[x1, y1, x2, y2, cls, score], ...]}   candidates in anchor order, boxes in 1e-4 frame units
+
+import { decodeSpec } from "@parallax/core";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { DirectorySource } from "../src/directory-source";
+import { Engine } from "../src/engine";
+import type { Decoder, Detector } from "../src/pipeline";
+import { parseRfc3339Ms } from "../src/time";
+import { OrtYolox, suppress, type Candidate } from "../src/yolox";
+
+const REPO = resolve(import.meta.dir, "../../..");
+const { values } = parseArgs({
+  options: {
+    spec: { type: "string" },
+    segments: { type: "string" },
+    start: { type: "string" },
+    out: { type: "string" },
+  },
+});
+if (!values.spec || !values.segments || !values.start || !values.out) {
+  console.error("usage: dump-detections.ts --spec <file> --segments <dir> --start <ISO> --out <file.jsonl.gz>");
+  process.exit(64);
+}
+const spec = decodeSpec(await Bun.file(values.spec).bytes());
+const startMs = parseRfc3339Ms(values.start);
+const log = (l: string) => process.stderr.write(`dump: ${l}\n`);
+const parts = await Engine.parts(spec, { modelsDir: join(REPO, "models"), log });
+const yolox = parts.detector;
+if (!(yolox instanceof OrtYolox)) throw new Error("dumps record YOLOX candidates");
+const det = spec.spec.detector;
+const decoder = parts.decoder;
+
+const rows: { f: number; c: Candidate[] }[] = [];
+let frame = -1;
+const recording: Detector = {
+  geometry: yolox.geometry,
+  detect: async (pixels) => {
+    const c = await yolox.candidates(pixels);
+    rows.push({ f: frame, c });
+    return suppress(c, det.nms, det.contain);
+  },
+};
+const decoding: Decoder = {
+  async *frames(segments, plan) {
+    for await (const f of decoder.frames(segments, plan)) {
+      frame = f.index;
+      yield f;
+    }
+  },
+};
+const source = await DirectorySource.open(values.segments, spec.spec.source);
+const reading = await Engine.assemble(spec, { ...parts, detector: recording, decoder: decoding }).read(startMs, source);
+if (reading.status !== "ok") throw new Error(`reading is ${reading.status}`);
+const header = {
+  spec: spec.hash,
+  model: det.sha256,
+  startMs,
+  firstPdtMs: reading.segments[0]!.pdtMs,
+  fps: spec.spec.source.rung.fps,
+  firstSampled: rows[0]!.f,
+  sampleEvery: spec.spec.decode.sampleEvery,
+  frames: rows.length,
+  engine: reading.engine,
+  platform: `${process.platform}-${process.arch}`,
+  reading: { value: reading.value, evidenceRoot: reading.evidenceRoot },
+};
+const lines = [JSON.stringify(header)];
+for (const r of rows) lines.push(JSON.stringify({ f: r.f, c: r.c.map((x) => [...x.det.box, x.det.cls, x.score]) }));
+await Bun.write(values.out, Bun.gzipSync(new TextEncoder().encode(lines.join("\n") + "\n"), { level: 9 }));
+log(`wrote ${rows.length} frames to ${values.out}; value ${reading.value}`);

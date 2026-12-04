@@ -68,6 +68,14 @@ export class OrtYolox implements Detector {
   }
 
   async detect(bgr: Uint8Array): Promise<Detection[]> {
+    return suppress(await this.candidates(bgr), this.spec.nms, this.spec.contain);
+  }
+
+  /**
+   * The candidates before NMS: every anchor above the confidence threshold, in anchor order, with its float score
+   * (used only for NMS order) and its box in frame units. Exposed so detection dumps can replay NMS variants.
+   */
+  async candidates(bgr: Uint8Array): Promise<Candidate[]> {
     const { w, h } = this.vp.input;
     const plane = w * h;
     if (bgr.length !== 3 * plane) throw new Error(`frame is ${bgr.length} bytes, expected ${3 * plane}`);
@@ -83,11 +91,11 @@ export class OrtYolox implements Detector {
     const [, n, width] = t.dims;
     if (n !== anchors || width === undefined || width < 6)
       throw new Error(`YOLOX output dims [${t.dims}] do not fit a ${w}x${h} input (${anchors} anchors)`);
-    return this.postprocess(t.data as Float32Array, width);
+    return this.decode(t.data as Float32Array, width);
   }
 
-  private postprocess(o: Float32Array, width: number): Detection[] {
-    const { classes, nms, contain } = this.spec;
+  private decode(o: Float32Array, width: number): Candidate[] {
+    const { classes } = this.spec;
     const numClasses = width - 5;
     if (classes.at(-1)! >= numClasses)
       throw new Error(`spec class ${classes.at(-1)} not in a ${numClasses}-class model`);
@@ -96,7 +104,7 @@ export class OrtYolox implements Detector {
     const toUnitsX = (x: number) => Math.round((((x * crop.w) / scaled.w + crop.x) / frame.w) * FRAME_UNITS);
     const toUnitsY = (y: number) => Math.round((((y * crop.h) / scaled.h + crop.y) / frame.h) * FRAME_UNITS);
 
-    const cands: { score: number; det: Detection }[] = [];
+    const cands: Candidate[] = [];
     for (let i = 0; i < this.grid.length / 3; i++) {
       const b = i * width;
       const obj = o[b + 4]!;
@@ -120,20 +128,19 @@ export class OrtYolox implements Detector {
       const box: Box = [toUnitsX(cx - bw / 2), toUnitsY(cy - bh / 2), toUnitsX(cx + bw / 2), toUnitsY(cy + bh / 2)];
       cands.push({ score, det: { box, cls } });
     }
-    return suppress(cands, nms, contain);
+    return cands;
   }
 }
+
+/** A detection before NMS, with the network's score. */
+export type Candidate = { score: number; det: Detection };
 
 /**
  * Class-agnostic NMS with containment suppression, on integer boxes: candidates in descending score (equal scores
  * keep their order: anchor order), each kept unless its IoU with a kept box is above `nms` or more than `contain` of
  * the smaller box lies inside a kept one (all in 1e-3).
  */
-export function suppress(
-  cands: readonly { score: number; det: Detection }[],
-  nms: number,
-  contain: number,
-): Detection[] {
+export function suppress(cands: readonly Candidate[], nms: number, contain: number): Detection[] {
   const keep: Detection[] = [];
   for (const { det } of [...cands].sort((a, b) => b.score - a.score))
     if (keep.every((k) => !iouAbove(k.box, det.box, nms) && !containedAbove(k.box, det.box, contain))) keep.push(det);

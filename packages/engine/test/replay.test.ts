@@ -1,0 +1,83 @@
+// Fast goldens: both trackers over the committed detection dumps of the three Tokyo windows and both models
+// (seconds, no inference). Every run must equal what golden.json pins, the primary configuration's errors against
+// the hand count must be exactly the explained known errors, and the w1 long-vehicle cases must behave as described.
+
+import { describe, expect, test } from "bun:test";
+import { decodeSpec, type Spec } from "@parallax/core";
+import { compareToTruth, loadDump, replay, type ReplayConfig } from "../src/replay";
+import { dumpFile, loadGolden, specFile, type Run } from "./fixtures";
+
+const golden = await loadGolden();
+const specs = new Map<string, Spec>();
+for (const h of new Set([golden.primary, ...Object.values(golden.dumpSpecs)]))
+  specs.set(h, decodeSpec(await Bun.file(specFile(h)).bytes()).spec);
+const primary = specs.get(golden.primary)!;
+if (primary.metric.kind !== "line_crossing" || primary.metric.tracker.kind !== "greedy_iou_v2")
+  throw new Error("the primary spec is line_crossing with greedy_iou_v2");
+const v2 = primary.metric.tracker;
+const trackers: Record<Run["tracker"], ReplayConfig["tracker"]> = {
+  greedy_iou_v1: { kind: "greedy_iou_v1", iouMin: v2.iouMin, maxAgeSamples: v2.maxAgeSamples },
+  greedy_iou_v2: v2,
+};
+const specOfDump = (dump: string) => specs.get(golden.dumpSpecs[dump.replace(/^.*-(\d+x\d+)\.jsonl\.gz$/, "$1")]!)!;
+
+async function rerun(run: Run) {
+  const dump = await loadDump(dumpFile(run.dump));
+  const spec = specOfDump(run.dump);
+  return {
+    dump,
+    ...replay(dump, spec, { nms: spec.detector.nms, contain: spec.detector.contain, tracker: trackers[run.tracker] }),
+  };
+}
+
+for (const run of golden.runs)
+  test(`replay ${run.dump} with ${run.tracker}: ${run.value} (${run.down}/${run.up})`, async () => {
+    const { dump, value, metric } = await rerun(run);
+    expect(dump.sha256).toBe(run.dumpSha256);
+    expect(metric.events).toEqual(run.events);
+    expect(value).toBe(run.value);
+    const w = golden.windows.find((x) => x.name === run.window)!;
+    expect(compareToTruth(metric.events, w.handTruth.events)).toEqual(run.errors);
+  });
+
+test("the primary configuration's errors against the hand count are exactly the known, explained ones", () => {
+  const model = Object.entries(golden.dumpSpecs).find(([, h]) => h === golden.primary)![0];
+  const errors = golden.runs
+    .filter((r) => r.tracker === v2.kind && r.dump.endsWith(`-${model}.jsonl.gz`))
+    .flatMap((r) => r.errors.map((e) => ({ window: r.window, ...e })));
+  expect(golden.knownErrors.map(({ cause: _, ...e }) => e)).toEqual(errors);
+  for (const k of golden.knownErrors) expect(k.cause, `${k.window} ${k.kind} ${k.tMs}`).not.toBe("UNEXPLAINED");
+});
+
+describe("w1 long vehicles (640x320 dump): boxes of one vehicle feeding several tracks", () => {
+  const w1 = (tracker: Run["tracker"]) =>
+    golden.runs.find(
+      (r) => r.window === "tokyo-w1" && r.dump === "tokyo-w1-640x320.jsonl.gz" && r.tracker === tracker,
+    )!;
+  const at = (run: Run, kind: string, from: number, to: number) =>
+    run.errors.filter((e) => e.kind === kind && e.tMs >= from && e.tMs < to).length;
+  test("the flatbed truck (≈1.5 s): v1 loses it to a re-boxed track; v2 counts it once, down", () => {
+    expect(at(w1("greedy_iou_v1"), "miss", 1000, 2000) + at(w1("greedy_iou_v1"), "wrong_direction", 1000, 2000)).toBe(
+      1,
+    );
+    expect(w1("greedy_iou_v2").errors.filter((e) => e.tMs >= 1000 && e.tMs < 2000)).toEqual([]);
+  });
+  test("the bus (≈37.8 s): v1 counts its whole and front boxes twice; v2 once", () => {
+    expect(at(w1("greedy_iou_v1"), "extra", 37000, 38500)).toBe(1);
+    expect(at(w1("greedy_iou_v2"), "extra", 37000, 38500)).toBe(0);
+  });
+  test("the box truck (≈40.6 s): v1 counts its duplicate box again; v2 once", () => {
+    expect(at(w1("greedy_iou_v1"), "extra", 40000, 41000)).toBe(1);
+    expect(at(w1("greedy_iou_v2"), "extra", 40000, 41000)).toBe(0);
+  });
+});
+
+test("w2 and night: v2 gives exactly v1's events on the primary model's dumps", () => {
+  for (const name of ["tokyo-w2", "tokyo-night"]) {
+    const of = (t: Run["tracker"]) =>
+      golden.runs.find((r) => r.window === name && r.tracker === t && r.dump.endsWith("-640x320.jsonl.gz"))!;
+    expect(of("greedy_iou_v2").events.map(({ tMs, dir, cls }) => ({ tMs, dir, cls }))).toEqual(
+      of("greedy_iou_v1").events.map(({ tMs, dir, cls }) => ({ tMs, dir, cls })),
+    );
+  }
+});
