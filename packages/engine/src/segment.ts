@@ -2,12 +2,15 @@
 //
 // A body is a valid segment of a spec's rung iff @parallax/core's strict demuxer accepts it (which rules out empty
 // 200 bodies, partial packets, bad sync bytes, broken PES and PSI), it holds exactly fps × duration access units (S1:
-// every segment does; one that ends early on a PES boundary would otherwise pass), and its SPS is the rung's encode
-// (codec, width, height): the detector's crop means nothing on any other picture. The payload hash is the evidence.
+// every segment does; one that ends early on a PES boundary would otherwise pass), its SPS is the rung's encode
+// (codec, width, height): the detector's crop means nothing on any other picture, and its first coded slice is an
+// IDR slice, so it decodes to the same frames whether or not the segment before it is part of the read (adjacent
+// windows must agree on shared footage; a decoder dropping frames before the first IDR would shift every frame
+// number). The payload hash is the evidence.
 
 import { MpegTsError, segmentEvidence, videoPayload, type Spec } from "@parallax/core";
 import { SegmentDefect, WrongRung } from "./errors";
-import { SpsError, streamFormat } from "./sps";
+import { firstSliceType, SpsError, streamFormat } from "./sps";
 import type { SegmentInfo } from "./window";
 
 export type FetchedSegment = SegmentInfo & { bytes: Uint8Array; payloadHash: Uint8Array };
@@ -24,9 +27,12 @@ export function framesIn(durMs: number, fps: number): number {
 export function validateSegment(bytes: Uint8Array, info: SegmentInfo, rung: Rung): Uint8Array {
   let evidence;
   let format;
+  let slice;
   try {
     evidence = segmentEvidence(bytes);
-    format = streamFormat(videoPayload(bytes).payload);
+    const es = videoPayload(bytes).payload;
+    format = streamFormat(es);
+    slice = firstSliceType(es);
   } catch (e) {
     if (e instanceof MpegTsError || e instanceof SpsError)
       throw new SegmentDefect(`not a valid segment (${bytes.length} bytes): ${e.message}`);
@@ -36,6 +42,10 @@ export function validateSegment(bytes: Uint8Array, info: SegmentInfo, rung: Rung
   if (format.codec !== rung.codec || format.width !== rung.width || format.height !== rung.height)
     throw new WrongRung(
       `carries ${format.width}x${format.height} ${format.codec}, the rung is ${rung.width}x${rung.height} ${rung.codec}`,
+    );
+  if (slice !== 5)
+    throw new SegmentDefect(
+      slice === null ? "no coded slice in the segment" : `the first coded slice is NAL type ${slice}, not an IDR (5)`,
     );
   const frames = framesIn(info.durMs, rung.fps);
   if (evidence.accessUnits !== frames)

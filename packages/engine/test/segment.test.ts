@@ -3,7 +3,8 @@ import { fromHex } from "@parallax/core";
 import { join } from "node:path";
 import { SegmentDefect } from "../src/errors";
 import { validateSegment } from "../src/segment";
-import { SpsError, streamFormat } from "../src/sps";
+import { firstSliceType, SpsError, streamFormat } from "../src/sps";
+import { withoutIdr } from "./support/nal-edit";
 
 // SPS NAL units from live YouTube segments of the Tokyo feed (itag 270 and 230), with their Annex-B start codes.
 const SPS_1080 = "0000000167640028acb403c0113f2e02d40404050000030001000003003c0f1832a0";
@@ -36,4 +37,15 @@ test("a segment is valid only as a whole segment of the rung", () => {
   expect(defect(SEGMENT, { ...INFO, durMs: 2001 })).toThrow(/not a whole number of frames/);
   expect(defect(SEGMENT, INFO, { ...RUNG, width: 1920, height: 1080 })).toThrow(/carries 1280x720 avc1\.4d401f/);
   expect(defect(SEGMENT, INFO, { ...RUNG, codec: "avc1.64001f" })).toThrow(SegmentDefect);
+});
+
+test("a segment must start with an IDR slice", () => {
+  expect(() => validateSegment(withoutIdr(SEGMENT), INFO, RUNG)).toThrow(
+    new SegmentDefect("the first coded slice is NAL type 1, not an IDR (5)"),
+  );
+  // AUD, SPS, PPS, then the slice: the first VCL NAL decides.
+  const es = (...types: number[]) => fromHex(types.map((t) => `00000001${(0x20 | t).toString(16)}00`).join(""));
+  expect(firstSliceType(es(9, 7, 8, 5, 1))).toBe(5);
+  expect(firstSliceType(es(9, 7, 8, 1, 5))).toBe(1);
+  expect(firstSliceType(es(9, 7, 8, 6))).toBe(null);
 });

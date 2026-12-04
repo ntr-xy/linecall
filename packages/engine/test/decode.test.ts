@@ -8,6 +8,7 @@ import { FfmpegDecoder, toolVersion } from "../src/decode";
 import { ReadTimedOut } from "../src/errors";
 import { runTool, ToolFailure } from "../src/proc";
 import { validateSegment } from "../src/segment";
+import { withoutPicture } from "./support/nal-edit";
 
 const ROOT = join(import.meta.dir, "../../..");
 const { spec } = decodeSpec(
@@ -38,6 +39,17 @@ test("a decode runs to completion: every 3rd of 60 frames, each the padded plan 
   expect(frames.every((f) => f.pixels.length === 32 * 32 * 3)).toBe(true);
   // The padding is the plan's gray.
   expect(frames[0]!.pixels.at(-1)).toBe(114);
+});
+
+test("every decoded frame is counted: fewer frames than access units is an error, not a shifted sample", async () => {
+  // One access unit mid-segment holds no picture: ffmpeg drops it silently and exits 0. Sampled-frame counts cannot
+  // see it (ceil(59 / 3) = ceil(60 / 3)), but every later frame number would be off by one.
+  const decoder = await FfmpegDecoder.create(spec.decode);
+  const broken = { ...segment, bytes: withoutPicture(bytes, 30) };
+  const consume = async () => {
+    for await (const _ of decoder.frames([broken], plan));
+  };
+  await expect(consume()).rejects.toThrow("ffmpeg decoded 59 frames from 60 access units");
 });
 
 test("a consumer that stops early leaves no ffmpeg running", async () => {

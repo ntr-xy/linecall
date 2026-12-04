@@ -1,6 +1,7 @@
 // What H.264 encode a segment carries, read from its sequence parameter set: the RFC 6381 codec string and the
 // decoded picture size. A spec's rung pins both, and the detector's crop is only meaningful on that exact picture,
-// so every segment is checked against it (segment.ts), whatever source it came from.
+// so every segment is checked against it (segment.ts), whatever source it came from. Also the type of a segment's
+// first coded slice: a segment must start with an IDR picture to decode the same whichever window it opens.
 
 export class SpsError extends Error {
   override name = "SpsError";
@@ -59,14 +60,29 @@ export function streamFormat(es: Uint8Array): StreamFormat {
   };
 }
 
-/** The first NAL unit of `type` (header byte included), up to the next start code. */
-function firstNal(es: Uint8Array, type: number): Uint8Array | null {
+/** The nal_unit_type of the first VCL NAL unit (a coded slice: types 1–5; 5 is an IDR slice), or null if none. */
+export function firstSliceType(es: Uint8Array): number | null {
+  for (const s of nalStarts(es)) {
+    const type = s < es.length ? es[s]! & 0x1f : 0;
+    if (type >= 1 && type <= 5) return type;
+  }
+  return null;
+}
+
+/** Where each NAL unit's header byte is: just after each 00 00 01 start code. */
+function nalStarts(es: Uint8Array): number[] {
   const starts: number[] = [];
   for (let i = 0; i + 2 < es.length; i++)
     if (es[i] === 0 && es[i + 1] === 0 && es[i + 2] === 1) {
       starts.push(i + 3);
       i += 2;
     }
+  return starts;
+}
+
+/** The first NAL unit of `type` (header byte included), up to the next start code. */
+function firstNal(es: Uint8Array, type: number): Uint8Array | null {
+  const starts = nalStarts(es);
   for (const [k, s] of starts.entries()) {
     if (s < es.length && (es[s]! & 0x1f) === type) {
       let end = starts[k + 1] === undefined ? es.length : starts[k + 1]! - 3;

@@ -10,13 +10,15 @@
 //   resolution before cropping (so an odd crop offset never lands inside a chroma-subsampled block). Nothing is left
 //   to ffmpeg's defaults or the stream's metadata.
 // - Frames are sampled on the stream's absolute frame number (first segment's PDT × fps, plus the frame's position):
-//   two windows that share a segment sample the same frames of it.
+//   two windows that share a segment sample the same frames of it. A sampled frame's number is its position in the
+//   decode, so every decoded frame is counted (a second ffmpeg output, one framecrc line per decoded frame, on stderr)
+//   and must equal the access units fed in: a dropped or invented frame would shift every number after it.
 // - Engine.create runs a decode self-test against a pinned hash, so a build of ffmpeg that decodes or converts
 //   differently is refused before any read.
 // The engine refuses to run unless ffmpeg's major.minor equals the spec's. The decoder is paced by its consumer (the
 // detector), so its deadline is generous; it is killed as soon as the consumer stops early or throws.
 
-import { videoPayload, type Spec } from "@parallax/core";
+import { segmentEvidence, videoPayload, type Spec } from "@parallax/core";
 import { EngineRefusal, ReadTimedOut } from "./errors";
 import type { Decoder, Frame, FramePlan } from "./pipeline";
 import { runTool, ToolFailure, trackChild } from "./proc";
@@ -147,6 +149,8 @@ export class FfmpegDecoder implements Decoder {
         ...["-nostdin", "-v", "error", "-cpuflags", "0", "-threads", "1", "-fflags", "+bitexact"],
         ...["-f", "h264", "-i", "pipe:0", "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough"],
         ...["-flags", "+bitexact", "-f", "rawvideo", "-pix_fmt", plan.pixelFormat, "pipe:1"],
+        // Every decoded frame, unsampled: a framecrc line each (of the wrapped frame, so nothing is computed per pixel).
+        ...["-map", "0:v:0", "-fps_mode", "passthrough", "-c:v", "wrapped_avframe", "-f", "framecrc", "pipe:2"],
       ],
       {
         stdin: new Blob(segments.map((s) => videoPayload(s.bytes).payload)),
@@ -183,8 +187,16 @@ export class FfmpegDecoder implements Decoder {
       // Bun sets `killed` on any exit; only the signal says the deadline (or someone) killed ffmpeg.
       if (proc.signalCode === "SIGKILL")
         throw new ReadTimedOut(`ffmpeg decode was killed (deadline ${this.deadlineMs} ms)`);
-      if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${(await stderr).trim()}`);
+      // stderr: framecrc's header (#…) and one line per decoded frame ("0, dts, pts, duration, size, crc"), and
+      // ffmpeg's own messages.
+      const lines = (await stderr).split("\n").filter((l) => l !== "" && !l.startsWith("#"));
+      const decoded = lines.filter((l) => /^0,\s*-?\d+,\s*-?\d+,/.test(l)).length;
+      const messages = lines.filter((l) => !/^0,\s*-?\d+,\s*-?\d+,/.test(l)).join("\n");
+      if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${messages}`);
       if (filled !== 0) throw new Error(`ffmpeg output ends with a partial frame (${filled} of ${frameBytes} bytes)`);
+      const fed = segments.reduce((n, s) => n + segmentEvidence(s.bytes).accessUnits, 0);
+      if (decoded !== fed)
+        throw new Error(`ffmpeg decoded ${decoded} frames from ${fed} access units${messages ? `: ${messages}` : ""}`);
     } finally {
       // The consumer stopped early or threw: don't leave ffmpeg running.
       if (!finished) proc.kill("SIGKILL");
