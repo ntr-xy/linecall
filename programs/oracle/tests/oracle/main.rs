@@ -4,6 +4,7 @@
 mod admin;
 mod cadence;
 mod common;
+mod events;
 mod failures;
 mod hours;
 mod lifecycle;
