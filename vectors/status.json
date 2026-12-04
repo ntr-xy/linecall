@@ -2,19 +2,23 @@
   "statuses": [
     {
       "name": "ok",
-      "code": 0
+      "code": 0,
+      "footageDerived": true
     },
     {
       "name": "view_mismatch",
-      "code": 1
+      "code": 1,
+      "footageDerived": true
     },
     {
       "name": "missing_segments",
-      "code": 2
+      "code": 2,
+      "footageDerived": false
     },
     {
       "name": "feed_down",
-      "code": 3
+      "code": 3,
+      "footageDerived": false
     }
   ]
 }

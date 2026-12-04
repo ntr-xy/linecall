@@ -16,6 +16,7 @@ import { evidenceRoot } from "./evidence";
 import { canonicalBytes } from "./jcs";
 import { ascending, milli, nat, pos, pubkey, semver, sha256Hex, signature } from "./schema";
 import type { EncodedSpec } from "./spec";
+import { isFootageDerived } from "./status";
 import { contiguous, covers, overlaps, trackingRange } from "./window";
 
 export const READING_TAG = ascii("parallax/reading/v1\n");
@@ -98,6 +99,9 @@ export const ReadingV1 = z
         }
         return;
       case "view_mismatch":
+        // Footage-derived like ok, so it rests on the same kind of evidence: a contiguous run of segments.
+        if (r.segments.length === 0) issue(ctx, ["segments"], "a view_mismatch reading needs segments");
+        if (!contiguous(r.segments)) issue(ctx, ["segments"], "a view_mismatch reading's segments must be contiguous");
         if (viewMatches(r.view)) issue(ctx, ["view"], "a view_mismatch reading's view must not match");
         return;
     }
@@ -149,8 +153,8 @@ export function checkReading(reading: Reading, { spec, hash }: EncodedSpec): voi
     else if (r.view.kind === "sobel_orientation_v1" && spec.view.kind === "sobel_orientation_v1")
       if (r.view.threshold !== spec.view.threshold) issues.push("view threshold differs from the spec");
   }
+  if (isFootageDerived(r.status) && !covers(r.segments, range)) issues.push("segments do not cover the tracking range");
   if (r.status === "ok") {
-    if (!covers(r.segments, range)) issues.push("segments do not cover the tracking range");
     if (r.metric.kind !== spec.metric.kind) issues.push(`metric ${r.metric.kind}, spec has ${spec.metric.kind}`);
     const classes = new Set(spec.detector.classes);
     if (r.metric.events.some((e) => !classes.has(e.cls))) issues.push("an event's class is not in the spec");
