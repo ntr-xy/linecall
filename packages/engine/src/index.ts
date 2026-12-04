@@ -10,7 +10,8 @@ export * from "./ort";
 export * from "./pipeline";
 export * from "./proc";
 export * from "./segment";
-export * from "./sobel-orientation";
+/** sobel_orientation_v1's definition, scoring, reference rule and blob formats (for the calibration tool). */
+export * as sobelOrientationV1 from "./sobel-orientation";
 export * from "./sps";
 export * from "./time";
 export * from "./toolchain";
