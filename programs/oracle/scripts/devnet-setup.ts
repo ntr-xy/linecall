@@ -1,6 +1,7 @@
 // Devnet setup for the oracle: create the config (the program's upgrade authority only) and register the Tokyo
 // Yasukuni-dori feed with the spec hash of "tokyo-yasukuni v1" in vectors/spec_hash.json. Re-running converges:
-// it updates the config if PARAMS changed and moves the feed to the vector's spec with update_feed_spec.
+// it updates the config if PARAMS changed, moves the feed to the vector's spec with update_feed_spec, and marks it
+// rewarded (config authority).
 // `approve <verifier>...` admits registered verifiers (Verifier account addresses) as the config authority.
 //
 //   scripts/build-sbf.sh oracle   # the IDL in target/idl/oracle.json
@@ -8,12 +9,12 @@
 //   bun programs/oracle/scripts/devnet-setup.ts approve <verifier> [<verifier>...]
 //
 // Moving to a new program (account layouts changed, so accounts are not migrated):
-//   1. `solana program close <old id> --bypass-warning -u devnet` (the wallet is the upgrade authority) returns the
-//      old program's own rent. The old program's accounts (config, pool, vaults, feed) stay behind with their rent,
-//      and the 10 mock-USDC feed bond in its stake vault is written off: devnet tokens, accepted.
-//   2. `solana program deploy target/deploy/oracle.so --program-id <repo>/.keys/oracle-keypair.json -u devnet`, with
+//   1. `solana program deploy target/deploy/oracle.so --program-id <repo>/.keys/oracle-keypair.json -u devnet`, with
 //      the keypair whose address is declare_id! and Anchor.toml.
-//   3. This script; it refuses to run unless that program is deployed and executable at the IDL's address.
+//   2. This script; it refuses to run unless that program is deployed and executable at the IDL's address.
+//   3. `solana program close <old id> --bypass-warning -u devnet` (the wallet is the upgrade authority) returns the
+//      old program's own rent. The old program's accounts (config, pool, vaults, feed) stay behind with their rent,
+//      and its 10 mock-USDC feed bond is written off (v1 has no way to return it): devnet tokens, accepted.
 //   4. `approve` once the verifiers have registered.
 //
 // SOLANA_RPC (default: public devnet) and SOLANA_WALLET (default: ~/.config/solana/id.json) override the defaults.
@@ -47,6 +48,8 @@ const PARAMS = {
   roundRetentionSecs: 24 * 3600,
   // Rounds open up to 2 hours ahead of their window.
   maxOpenLeadSecs: 2 * 3600,
+  // A Final round of a rewarded feed takes 10% of the unallocated reward pool.
+  allocationBps: 1000,
 };
 
 const FEED = { name: "tokyo-yasukuni", tag: "yasukuni", vector: "tokyo-yasukuni v1", cadenceSecs: 600, offsetSecs: 0 };
@@ -157,11 +160,20 @@ if (!existingFeed) {
     .accountsPartial({ creator: wallet.publicKey, feed })
     .rpc();
   console.log(`update_feed_spec ${FEED.name}: ${explorer(sig)}`);
-} else console.log(`feed ${FEED.name}: up to date`);
+} else console.log(`feed ${FEED.name}: spec up to date`);
+
+if (!(await program.account.feed.fetch(feed)).rewarded) {
+  const sig = await program.methods
+    .setFeedRewarded(true)
+    .accountsPartial({ authority: wallet.publicKey, config, feed })
+    .rpc();
+  console.log(`set_feed_rewarded ${FEED.name}: ${explorer(sig)}`);
+}
 
 const f = await program.account.feed.fetch(feed);
 console.log(
   `feed ${feed.toBase58()} [${Buffer.from(f.tag.slice(0, f.tagLen)).toString()}]: ` +
     `spec ${hex(f.specHash)} v${f.specVersion} (${f.specUri}), ` +
-    `cadence ${f.cadenceSecs}s + ${f.offsetSecs}s, quorum ${f.quorum}, bond ${f.bond.toString()}`,
+    `cadence ${f.cadenceSecs}s + ${f.offsetSecs}s, quorum ${f.quorum}, bond ${f.bond.toString()}, ` +
+    `rewarded ${f.rewarded}, registered ${new Date(f.registeredAt.toNumber() * 1000).toISOString()}`,
 );
