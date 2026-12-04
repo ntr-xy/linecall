@@ -5,6 +5,7 @@
 //   bun scripts/check-deps.ts
 
 import { Glob } from "bun";
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -15,21 +16,22 @@ const PINNED: Record<string, RegExp> = {
 
 let bad = false;
 for (const [name, line] of Object.entries(PINNED)) {
-  const copies: string[] = [];
+  // bun's isolated linker reaches one installed copy through several symlinked paths: count real directories.
+  const copies = new Map<string, string>();
   for await (const path of new Glob(`**/node_modules/${name}/package.json`).scan({
     cwd: ROOT,
     dot: true,
     followSymlinks: false,
   }))
-    if (!path.startsWith("spikes/")) copies.push(path);
+    if (!path.startsWith("spikes/")) copies.set(await realpath(join(ROOT, path)), path);
   const versions = await Promise.all(
-    copies.map(async (p) => `${(await Bun.file(join(ROOT, p)).json()).version} (${p})`),
+    [...copies].map(async ([real, p]) => `${(await Bun.file(real).json()).version} (${p})`),
   );
   const off = versions.filter((v) => !line.test(v));
-  if (copies.length > 1 || off.length) {
+  if (copies.size > 1 || off.length) {
     bad = true;
     console.error(
-      `${name}: ${copies.length} copies${off.length ? `, outside ${line}` : ""}:\n  ${versions.join("\n  ")}`,
+      `${name}: ${copies.size} copies${off.length ? `, outside ${line}` : ""}:\n  ${versions.join("\n  ")}`,
     );
   } else console.log(`ok ${name}: ${versions[0] ?? "not installed"}`);
 }
