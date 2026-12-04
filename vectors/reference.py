@@ -693,6 +693,7 @@ def reading_vectors(specs):
 #   binary  length (not 34 bytes), platform (unknown code), idLength (id_len above 32), padding (a non-zero byte after
 #           id_len), then the id
 #   text    separator (no ":"), platform (unknown name; split at the first ":"), then the id
+#   JSON    shape (not an object of exactly the string fields platform and id), platform (unknown name), then the id
 #   the id  idChar (a character outside the platform's alphabet), then idLength (not the platform's length)
 
 SOURCE_LEN = 34
@@ -805,6 +806,14 @@ def source_vectors():
         ("space", at(12, ord(" ")), "idChar"),
         ("byte 0xc3", at(2, 0xC3), "idChar"),
         ("byte 0xff", at(2, 0xFF), "idChar"),
+        # Inputs with two defects: the first check in the order above names the refusal.
+        ("33 bytes with platform 0", at(0, 0)[:-1], "length"),
+        ("platform 0 with id_len 33", raw(0, tokyo.encode(), 33), "platform"),
+        ("platform 255 with id_len 255", raw(255, tokyo.encode(), 255), "platform"),
+        ("platform 0 with non-zero padding", at(0, 0, at(SOURCE_LEN - 1, 1)), "platform"),
+        ("id_len 33 with a bad id byte", raw(1, b"." + tokyo.encode()[1:], 33), "idLength"),
+        ("bad id byte and non-zero padding", at(2, ord("."), at(SOURCE_LEN - 1, 1)), "padding"),
+        ("id_len 12 with a bad id byte", raw(1, (tokyo + ".").encode()), "idChar"),
     ]
     invalid_text = [
         ("empty", "", "separator"),
@@ -823,19 +832,29 @@ def source_vectors():
         ("a url", f"youtube:https://youtu.be/{tokyo}", "idChar"),
         ("non-ASCII letter", "youtube:ÉrHJBXTmm2Q", "idChar"),
         ("astral character", "youtube:\U0001F600HJBXTmm2Q", "idChar"),
+        ("unknown platform with a bad id", "twitch:bad!", "platform"),
+        ("unknown platform with an empty id", "twitch:", "platform"),
+        ("platform named like an inherited property", f"constructor:{tokyo}", "platform"),
+        ("platform named like the prototype", f"__proto__:{tokyo}", "platform"),
     ]
     tokyo_json = {"platform": "youtube", "id": tokyo}
     invalid_json = [
-        ("unknown field", dict(tokyo_json, video=tokyo)),
-        ("no id", {"platform": "youtube"}),
-        ("no platform", {"id": tokyo}),
-        ("platform code", {"platform": 1, "id": tokyo}),
-        ("platform not lowercase", {"platform": "YouTube", "id": tokyo}),
-        ("unknown platform", {"platform": "twitch", "id": tokyo}),
-        ("id not a string", {"platform": "youtube", "id": 12345678901}),
-        ("text form", f"youtube:{tokyo}"),
-        ("10 characters", {"platform": "youtube", "id": tokyo[:10]}),
-        ("bad character", {"platform": "youtube", "id": tokyo[:10] + "."}),
+        ("unknown field", dict(tokyo_json, video=tokyo), "shape"),
+        ("no id", {"platform": "youtube"}, "shape"),
+        ("no platform", {"id": tokyo}, "shape"),
+        ("platform code", {"platform": 1, "id": tokyo}, "shape"),
+        ("id not a string", {"platform": "youtube", "id": 12345678901}, "shape"),
+        ("text form", f"youtube:{tokyo}", "shape"),
+        ("null", None, "shape"),
+        ("unknown platform and a bad id type", {"platform": "twitch", "id": 1}, "shape"),
+        ("platform not lowercase", {"platform": "YouTube", "id": tokyo}, "platform"),
+        ("unknown platform", {"platform": "twitch", "id": tokyo}, "platform"),
+        ("unknown platform with a bad id", {"platform": "twitch", "id": "bad!"}, "platform"),
+        ("platform named like an inherited property", {"platform": "constructor", "id": tokyo}, "platform"),
+        ("platform named like the prototype", {"platform": "__proto__", "id": tokyo}, "platform"),
+        ("10 characters", {"platform": "youtube", "id": tokyo[:10]}, "idLength"),
+        ("bad character", {"platform": "youtube", "id": tokyo[:10] + "."}, "idChar"),
+        ("12 characters with a bad one", {"platform": "youtube", "id": tokyo + "."}, "idChar"),
     ]
 
     def refusal(f, x):
@@ -849,8 +868,8 @@ def source_vectors():
         assert refusal(source_from_bytes, b) == reason, name
     for name, t, reason in invalid_text:
         assert refusal(source_from_text, t) == reason, name
-    for _, j in invalid_json:
-        refusal(source_from_json, j)
+    for name, j, reason in invalid_json:
+        assert refusal(source_from_json, j) == reason, name
     return {
         "length": SOURCE_LEN,
         "idCapacity": SOURCE_ID_CAPACITY,
@@ -858,7 +877,7 @@ def source_vectors():
         "valid": valid,
         "invalidBytes": [{"name": n, "bytes": b.hex(), "reason": r} for n, b, r in invalid_bytes],
         "invalidText": [{"name": n, "text": t, "reason": r} for n, t, r in invalid_text],
-        "invalidJson": [{"name": n, "json": j} for n, j in invalid_json],
+        "invalidJson": [{"name": n, "json": j, "reason": r} for n, j, r in invalid_json],
     }
 
 

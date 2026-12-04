@@ -171,6 +171,41 @@
       "name": "byte 0xff",
       "bytes": "010bff72484a4258546d6d3251000000000000000000000000000000000000000000",
       "reason": "idChar"
+    },
+    {
+      "name": "33 bytes with platform 0",
+      "bytes": "000b4572484a4258546d6d32510000000000000000000000000000000000000000",
+      "reason": "length"
+    },
+    {
+      "name": "platform 0 with id_len 33",
+      "bytes": "00214572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "platform"
+    },
+    {
+      "name": "platform 255 with id_len 255",
+      "bytes": "ffff4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "platform"
+    },
+    {
+      "name": "platform 0 with non-zero padding",
+      "bytes": "000b4572484a4258546d6d3251000000000000000000000000000000000000000001",
+      "reason": "platform"
+    },
+    {
+      "name": "id_len 33 with a bad id byte",
+      "bytes": "01212e72484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idLength"
+    },
+    {
+      "name": "bad id byte and non-zero padding",
+      "bytes": "010b2e72484a4258546d6d3251000000000000000000000000000000000000000001",
+      "reason": "padding"
+    },
+    {
+      "name": "id_len 12 with a bad id byte",
+      "bytes": "010c4572484a4258546d6d32512e0000000000000000000000000000000000000000",
+      "reason": "idChar"
     }
   ],
   "invalidText": [
@@ -253,6 +288,26 @@
       "name": "astral character",
       "text": "youtube:😀HJBXTmm2Q",
       "reason": "idChar"
+    },
+    {
+      "name": "unknown platform with a bad id",
+      "text": "twitch:bad!",
+      "reason": "platform"
+    },
+    {
+      "name": "unknown platform with an empty id",
+      "text": "twitch:",
+      "reason": "platform"
+    },
+    {
+      "name": "platform named like an inherited property",
+      "text": "constructor:ErHJBXTmm2Q",
+      "reason": "platform"
+    },
+    {
+      "name": "platform named like the prototype",
+      "text": "__proto__:ErHJBXTmm2Q",
+      "reason": "platform"
     }
   ],
   "invalidJson": [
@@ -262,65 +317,120 @@
         "platform": "youtube",
         "id": "ErHJBXTmm2Q",
         "video": "ErHJBXTmm2Q"
-      }
+      },
+      "reason": "shape"
     },
     {
       "name": "no id",
       "json": {
         "platform": "youtube"
-      }
+      },
+      "reason": "shape"
     },
     {
       "name": "no platform",
       "json": {
         "id": "ErHJBXTmm2Q"
-      }
+      },
+      "reason": "shape"
     },
     {
       "name": "platform code",
       "json": {
         "platform": 1,
         "id": "ErHJBXTmm2Q"
-      }
-    },
-    {
-      "name": "platform not lowercase",
-      "json": {
-        "platform": "YouTube",
-        "id": "ErHJBXTmm2Q"
-      }
-    },
-    {
-      "name": "unknown platform",
-      "json": {
-        "platform": "twitch",
-        "id": "ErHJBXTmm2Q"
-      }
+      },
+      "reason": "shape"
     },
     {
       "name": "id not a string",
       "json": {
         "platform": "youtube",
         "id": 12345678901
-      }
+      },
+      "reason": "shape"
     },
     {
       "name": "text form",
-      "json": "youtube:ErHJBXTmm2Q"
+      "json": "youtube:ErHJBXTmm2Q",
+      "reason": "shape"
+    },
+    {
+      "name": "null",
+      "json": null,
+      "reason": "shape"
+    },
+    {
+      "name": "unknown platform and a bad id type",
+      "json": {
+        "platform": "twitch",
+        "id": 1
+      },
+      "reason": "shape"
+    },
+    {
+      "name": "platform not lowercase",
+      "json": {
+        "platform": "YouTube",
+        "id": "ErHJBXTmm2Q"
+      },
+      "reason": "platform"
+    },
+    {
+      "name": "unknown platform",
+      "json": {
+        "platform": "twitch",
+        "id": "ErHJBXTmm2Q"
+      },
+      "reason": "platform"
+    },
+    {
+      "name": "unknown platform with a bad id",
+      "json": {
+        "platform": "twitch",
+        "id": "bad!"
+      },
+      "reason": "platform"
+    },
+    {
+      "name": "platform named like an inherited property",
+      "json": {
+        "platform": "constructor",
+        "id": "ErHJBXTmm2Q"
+      },
+      "reason": "platform"
+    },
+    {
+      "name": "platform named like the prototype",
+      "json": {
+        "platform": "__proto__",
+        "id": "ErHJBXTmm2Q"
+      },
+      "reason": "platform"
     },
     {
       "name": "10 characters",
       "json": {
         "platform": "youtube",
         "id": "ErHJBXTmm2"
-      }
+      },
+      "reason": "idLength"
     },
     {
       "name": "bad character",
       "json": {
         "platform": "youtube",
         "id": "ErHJBXTmm2."
-      }
+      },
+      "reason": "idChar"
+    },
+    {
+      "name": "12 characters with a bad one",
+      "json": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q."
+      },
+      "reason": "idChar"
     }
   ]
 }
