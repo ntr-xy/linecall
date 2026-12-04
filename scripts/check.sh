@@ -12,6 +12,12 @@ step "rust clippy"; cargo clippy --workspace --all-targets -- -D warnings
 step "program fixtures"; bun scripts/fetch-programs.ts
 # LiteSVM tests load each program's SBF build, so build them all first (never test a stale .so).
 step "sbf builds";  for p in programs/*/; do scripts/build-sbf.sh "$(basename "$p")"; done
+# @parallax/chain's client is generated from these builds: its IDL copies must be exactly what they emit.
+step "chain IDLs match the builds"
+for p in oracle pmamm; do
+  cmp target/idl/$p.json packages/chain/idl/$p.json
+  cmp target/types/$p.ts packages/chain/idl/$p.ts
+done
 step "rust tests";  cargo test --workspace
 step "ts format";   bunx prettier --check .
 step "ts types";    bun run --filter '*' typecheck

@@ -1,0 +1,390 @@
+// Instruction builders for every oracle and adapter instruction. Encoding and account order come from the IDLs
+// (Anchor's `methods` builder with `accountsStrict`, so a missing or misnamed account is a type error); PDAs come
+// from pda.ts. Builders only build: the caller signs and sends them through a Chain.
+//
+// Accounts that hold vault PDAs need the config's mint: pass `Config.mint` (fetch the config once).
+
+import { BN } from "@anchor-lang/core";
+import { statusCode, type Reveal } from "@parallax/core";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
+import type { ConfigParams, Tolerance } from "./accounts";
+import { oraclePda, pmAmmPda, pmammPda } from "./pda";
+import {
+  COLLATERAL_MINT,
+  ORACLE_PROGRAM_ID,
+  oracleProgram,
+  PM_AMM_PROGRAM_ID,
+  pmammProgram,
+  TOKEN_METADATA_PROGRAM_ID,
+} from "./programs";
+
+const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+
+/** The value Anchor's encoder expects: bigint → BN, bytes → number[], recursively. */
+function arg(v: unknown): any {
+  if (typeof v === "bigint") return new BN(v.toString());
+  if (v instanceof Uint8Array) return Array.from(v);
+  if (v === null || typeof v !== "object" || v instanceof PublicKey) return v;
+  if (Array.isArray(v)) return v.map(arg);
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, arg(x)]));
+}
+
+function bytes32(b: Uint8Array, what: string): number[] {
+  if (b.length !== 32) throw new Error(`${what} must be 32 bytes, got ${b.length}`);
+  return Array.from(b);
+}
+
+const m = oracleProgram.methods;
+const config = () => oraclePda.config();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Oracle: config authority
+
+export const oracleIx = {
+  /** Creates the config, the reward pool and the three vaults. Only the program's upgrade authority. */
+  initConfig: (a: { authority: PublicKey; mint: PublicKey; params: ConfigParams }): Promise<TransactionInstruction> =>
+    m
+      .initConfig(arg(a.params))
+      .accountsStrict({
+        authority: a.authority,
+        program: ORACLE_PROGRAM_ID,
+        programData: PublicKey.findProgramAddressSync([ORACLE_PROGRAM_ID.toBytes()], BPF_LOADER_UPGRADEABLE)[0],
+        config: config(),
+        pool: oraclePda.pool(),
+        mint: a.mint,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        rewardVault: oraclePda.rewardVault(a.mint),
+        treasury: oraclePda.treasury(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+
+  updateConfig: (a: { authority: PublicKey; params: ConfigParams }) =>
+    m.updateConfig(arg(a.params)).accountsStrict({ authority: a.authority, config: config() }).instruction(),
+
+  proposeAuthority: (a: { authority: PublicKey; newAuthority: PublicKey | null }) =>
+    m.proposeAuthority(a.newAuthority).accountsStrict({ authority: a.authority, config: config() }).instruction(),
+
+  acceptAuthority: (a: { newAuthority: PublicKey }) =>
+    m.acceptAuthority().accountsStrict({ newAuthority: a.newAuthority, config: config() }).instruction(),
+
+  withdrawTreasury: (a: { authority: PublicKey; mint: PublicKey; destination: PublicKey; amount: bigint }) =>
+    m
+      .withdrawTreasury(arg(a.amount))
+      .accountsStrict({
+        authority: a.authority,
+        config: config(),
+        treasury: oraclePda.treasury(a.mint),
+        destination: a.destination,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+
+  approveVerifier: (a: { authority: PublicKey; verifier: PublicKey }) =>
+    m
+      .approveVerifier()
+      .accountsStrict({ authority: a.authority, config: config(), verifier: a.verifier })
+      .instruction(),
+
+  revokeVerifier: (a: { authority: PublicKey; verifier: PublicKey }) =>
+    m.revokeVerifier().accountsStrict({ authority: a.authority, config: config(), verifier: a.verifier }).instruction(),
+
+  updateFeedTerms: (a: { authority: PublicKey; feed: PublicKey; quorum: number; tolerance: Tolerance }) =>
+    m
+      .updateFeedTerms(a.quorum, arg(a.tolerance))
+      .accountsStrict({ authority: a.authority, config: config(), feed: a.feed })
+      .instruction(),
+
+  setFeedRewarded: (a: { authority: PublicKey; feed: PublicKey; rewarded: boolean }) =>
+    m
+      .setFeedRewarded(a.rewarded)
+      .accountsStrict({ authority: a.authority, config: config(), feed: a.feed })
+      .instruction(),
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Feeds
+
+  /** `feed` is derived from `name`. `creatorToken` holds the config mint and pays the bond. */
+  registerFeed: (a: {
+    creator: PublicKey;
+    mint: PublicKey;
+    creatorToken: PublicKey;
+    name: string;
+    tag: string;
+    specHash: Uint8Array;
+    specUri: string;
+    cadenceSecs: number;
+    offsetSecs: number;
+  }) =>
+    m
+      .registerFeed(a.name, a.tag, bytes32(a.specHash, "spec hash"), a.specUri, a.cadenceSecs, a.offsetSecs)
+      .accountsStrict({
+        creator: a.creator,
+        config: config(),
+        feed: oraclePda.feed(a.name),
+        creatorToken: a.creatorToken,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+
+  retireFeed: (a: { creator: PublicKey; mint: PublicKey; feed: PublicKey; destination: PublicKey }) =>
+    m
+      .retireFeed()
+      .accountsStrict({
+        creator: a.creator,
+        config: config(),
+        feed: a.feed,
+        destination: a.destination,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+
+  updateFeedSpec: (a: { creator: PublicKey; feed: PublicKey; specHash: Uint8Array; specUri: string }) =>
+    m
+      .updateFeedSpec(bytes32(a.specHash, "spec hash"), a.specUri)
+      .accountsStrict({ creator: a.creator, feed: a.feed })
+      .instruction(),
+
+  setFeedSpecUri: (a: { creator: PublicKey; feed: PublicKey; specUri: string }) =>
+    m.setFeedSpecUri(a.specUri).accountsStrict({ creator: a.creator, feed: a.feed }).instruction(),
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Verifiers
+
+  /** The Verifier account is derived from `authority`. `authorityToken` holds the config mint and pays the stake. */
+  registerVerifier: (a: {
+    authority: PublicKey;
+    mint: PublicKey;
+    authorityToken: PublicKey;
+    operator: PublicKey;
+    stake: bigint;
+  }) =>
+    m
+      .registerVerifier(a.operator, arg(a.stake))
+      .accountsStrict({
+        authority: a.authority,
+        config: config(),
+        verifier: oraclePda.verifier(a.authority),
+        authorityToken: a.authorityToken,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+
+  addStake: (a: { authority: PublicKey; mint: PublicKey; authorityToken: PublicKey; amount: bigint }) =>
+    m
+      .addStake(arg(a.amount))
+      .accountsStrict({
+        authority: a.authority,
+        config: config(),
+        verifier: oraclePda.verifier(a.authority),
+        authorityToken: a.authorityToken,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+
+  withdrawStake: (a: { authority: PublicKey; mint: PublicKey; authorityToken: PublicKey; amount: bigint }) =>
+    m
+      .withdrawStake(arg(a.amount))
+      .accountsStrict({
+        authority: a.authority,
+        config: config(),
+        verifier: oraclePda.verifier(a.authority),
+        authorityToken: a.authorityToken,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+
+  setOperator: (a: { authority: PublicKey; operator: PublicKey }) =>
+    m
+      .setOperator(a.operator)
+      .accountsStrict({ authority: a.authority, verifier: oraclePda.verifier(a.authority) })
+      .instruction(),
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Rounds
+
+  /** The Round account is derived from `feed` and `windowStart`. */
+  openRound: (a: { payer: PublicKey; feed: PublicKey; windowStart: bigint }) =>
+    m
+      .openRound(arg(a.windowStart))
+      .accountsStrict({
+        payer: a.payer,
+        config: config(),
+        feed: a.feed,
+        round: oraclePda.round(a.feed, a.windowStart),
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+
+  /** `commitment` from @parallax/core's `commitment({ round, verifier, reveal, salt })`. Signed by the operator. */
+  commit: (a: { operator: PublicKey; verifier: PublicKey; round: PublicKey; commitment: Uint8Array }) =>
+    m
+      .commit(bytes32(a.commitment, "commitment"))
+      .accountsStrict({
+        operator: a.operator,
+        config: config(),
+        verifier: a.verifier,
+        round: a.round,
+        commit: oraclePda.commit(a.round, a.verifier),
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+
+  /** Opens the commitment made with this `reveal` and `salt`. Signed by the operator. */
+  reveal: (a: { operator: PublicKey; verifier: PublicKey; round: PublicKey; reveal: Reveal; salt: Uint8Array }) =>
+    m
+      .reveal(
+        arg(a.reveal.value),
+        Array.from(a.reveal.evidenceRoot),
+        statusCode(a.reveal.status),
+        bytes32(a.salt, "salt"),
+      )
+      .accountsStrict({
+        operator: a.operator,
+        verifier: a.verifier,
+        round: a.round,
+        commit: oraclePda.commit(a.round, a.verifier),
+      })
+      .instruction(),
+
+  /**
+   * Settles the round. `revealedCommits`: every revealed Commit account of the round, in any order (they are passed
+   * in the strictly ascending address order the program requires).
+   */
+  finalize: (a: { mint: PublicKey; feed: PublicKey; round: PublicKey; revealedCommits: readonly PublicKey[] }) =>
+    m
+      .finalize()
+      .accountsStrict({
+        config: config(),
+        pool: oraclePda.pool(),
+        rewardVault: oraclePda.rewardVault(a.mint),
+        feed: a.feed,
+        round: a.round,
+      })
+      .remainingAccounts(ascending(a.revealedCommits).map((pubkey) => ({ pubkey, isSigner: false, isWritable: false })))
+      .instruction(),
+
+  /** Settles one commit of a settled round and returns its rent to `payer` (the Commit's payer). */
+  closeCommit: (a: { mint: PublicKey; round: PublicKey; verifier: PublicKey; payer: PublicKey }) =>
+    m
+      .closeCommit()
+      .accountsStrict({
+        config: config(),
+        round: a.round,
+        verifier: a.verifier,
+        commit: oraclePda.commit(a.round, a.verifier),
+        payer: a.payer,
+        stakeVault: oraclePda.stakeVault(a.mint),
+        treasury: oraclePda.treasury(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+
+  /** Closes a settled round whose commits are all closed, after retention; rent to `payer` (the Round's payer). */
+  closeRound: (a: { round: PublicKey; payer: PublicKey }) =>
+    m.closeRound().accountsStrict({ round: a.round, payer: a.payer }).instruction(),
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Rewards
+
+  depositRewards: (a: { depositor: PublicKey; mint: PublicKey; depositorToken: PublicKey; amount: bigint }) =>
+    m
+      .depositRewards(arg(a.amount))
+      .accountsStrict({
+        depositor: a.depositor,
+        config: config(),
+        depositorToken: a.depositorToken,
+        rewardVault: oraclePda.rewardVault(a.mint),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+
+  claimRewards: (a: { authority: PublicKey; mint: PublicKey; destination: PublicKey }) =>
+    m
+      .claimRewards()
+      .accountsStrict({
+        authority: a.authority,
+        config: config(),
+        pool: oraclePda.pool(),
+        verifier: oraclePda.verifier(a.authority),
+        rewardVault: oraclePda.rewardVault(a.mint),
+        destination: a.destination,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+};
+
+/** Strictly ascending by address bytes (Rust's `Pubkey` order), refusing duplicates. */
+export function ascending(addresses: readonly PublicKey[]): PublicKey[] {
+  const sorted = [...addresses].sort((x, y) => Buffer.compare(x.toBuffer(), y.toBuffer()));
+  sorted.forEach((p, i) => {
+    if (i > 0 && p.equals(sorted[i - 1]!)) throw new Error(`duplicate account ${p.toBase58()}`);
+  });
+  return sorted;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// pm-AMM adapter
+
+const pm = pmammProgram.methods;
+
+export const pmammIx = {
+  /**
+   * Opens a pm-AMM market on an oracle round, with the adapter PDA as its authority. `marketId` is pm-AMM's market
+   * seed (caller-chosen); the pm-AMM market, its mints, vault and metadata are derived from it.
+   */
+  openMarket: (a: {
+    payer: PublicKey;
+    marketId: bigint;
+    round: PublicKey;
+    feed: PublicKey;
+    windowStart: bigint;
+    threshold: bigint;
+    initialPriceBps: number;
+  }) => {
+    const market = pmAmmPda.market(a.marketId);
+    const yesMint = pmAmmPda.yesMint(market);
+    const noMint = pmAmmPda.noMint(market);
+    return pm
+      .openMarket(arg(a.marketId), a.round, a.feed, arg(a.windowStart), arg(a.threshold), a.initialPriceBps)
+      .accountsStrict({
+        payer: a.payer,
+        authority: pmammPda.authority(),
+        market: pmammPda.market(market),
+        pmAmmMarket: market,
+        collateralMint: COLLATERAL_MINT,
+        yesMint,
+        noMint,
+        vault: pmAmmPda.vault(market),
+        yesMetadata: pmAmmPda.metadata(yesMint),
+        noMetadata: pmAmmPda.metadata(noMint),
+        tokenMetadataProgram: TOKEN_METADATA_PROGRAM_ID,
+        pmAmmProgram: PM_AMM_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        rent: SYSVAR_RENT_PUBKEY,
+      })
+      .instruction();
+  },
+
+  /** Moves every creator fee in `feeAccount` (a collateral account the adapter PDA owns) to `destination`. */
+  sweepFees: (a: { feeAccount: PublicKey; destination: PublicKey }) =>
+    pm
+      .sweepFees()
+      .accountsStrict({
+        authority: pmammPda.authority(),
+        feeAccount: a.feeAccount,
+        destination: a.destination,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction(),
+};

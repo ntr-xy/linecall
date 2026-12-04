@@ -1,0 +1,27 @@
+{
+  "name": "@parallax/chain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax on-chain access: typed oracle and pm-AMM adapter clients from the programs' IDLs, PDAs, account decoding, instruction builders, and an RPC layer with retries and failover",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@parallax/core": "workspace:*",
+    "@scure/base": "^2.4.0",
+    "@solana/spl-token": "^0.4.13",
+    "@solana/web3.js": "^1.98.4"
+  },
+  "devDependencies": {
+    "@solana/kit": "^8.0.0",
+    "@types/bn.js": "^5.2.0",
+    "litesvm": "1.6.3"
+  }
+}
