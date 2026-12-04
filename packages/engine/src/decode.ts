@@ -1,8 +1,9 @@
 // The decoder stage: the pinned ffmpeg turns a window's segments into raw frames for one FramePlan.
 //
-// Decoding is bit-exact (S2: bitexact flags give identical frames with or without SIMD), single-threaded, and reads
-// the segments' bytes on stdin, so no file layout is involved. The engine refuses to run unless ffmpeg's
-// major.minor equals the spec's.
+// Decoding is single-threaded, bit-exact and SIMD-free (`-cpuflags 0`), and reads the segments' bytes on stdin, so no
+// file layout is involved. SIMD must be off: with only the bitexact flags, ffmpeg 9.0.2 on arm64 produces different
+// pixels with SIMD on than off (measured on the Tokyo window 1 capture), and SIMD code differs between CPU families,
+// while the C path is the same everywhere. The engine refuses to run unless ffmpeg's major.minor equals the spec's.
 
 import type { Spec } from "@parallax/core";
 import { EngineRefusal } from "./errors";
@@ -50,7 +51,7 @@ export class FfmpegDecoder implements Decoder {
     const proc = Bun.spawn(
       [
         this.bin,
-        ...["-nostdin", "-v", "error", "-threads", "1", "-fflags", "+bitexact"],
+        ...["-nostdin", "-v", "error", "-cpuflags", "0", "-threads", "1", "-fflags", "+bitexact"],
         ...["-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough"],
         ...["-flags", "+bitexact", "-f", "rawvideo", "-pix_fmt", plan.pixelFormat, "pipe:1"],
       ],
