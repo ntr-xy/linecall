@@ -41,6 +41,7 @@ import { EngineRefusal } from "../src/errors";
 import { CELLS, CELLS_X, encodeReference, GRID_H, GRID_W, normalize, ViewBlobError } from "../src/sobel-orientation";
 import { blockTexture, pixelNoise, translate, uniform, xorshift32, zoom } from "../src/view-calibration";
 import { loadBlob, storeBlob } from "../src/view";
+import { scene } from "./support/scene";
 
 const W = 1280;
 const H = 720;
@@ -48,17 +49,6 @@ const sha = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("
 const ALL: boolean[] = new Array(CELLS).fill(true);
 const edgesOf = (m: EdgeMap) => [...m.keys()].filter((p) => m[p] !== 0);
 
-/** A street-like synthetic scene: 400 random rectangles of random levels on grey, from a fixed seed. */
-function scene(seed: number): Uint8Array {
-  const next = xorshift32(seed);
-  const p = new Uint8Array(W * H).fill(96);
-  for (let k = 0; k < 400; k++) {
-    const [w, h] = [16 + (next() % 144), 16 + (next() % 144)];
-    const [x0, y0, v] = [next() % W, next() % H, next() >>> 24];
-    for (let y = y0; y < Math.min(H, y0 + h); y++) p.fill(v, y * W + x0, y * W + Math.min(W, x0 + w));
-  }
-  return p;
-}
 /** A picture whose pixel (x, y) is f(x, y). */
 const picture = (f: (x: number, y: number) => number) =>
   Uint8Array.from({ length: W * H }, (_, i) => f(i % W, Math.floor(i / W)));
