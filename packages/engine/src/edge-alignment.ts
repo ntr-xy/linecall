@@ -87,12 +87,15 @@
 // looks only at how much was measured, never at the values, and every map is the same static scene from the reference
 // pose (appearance changes which edges are present, not where), so a moved view measures as moved against any map.
 //
-// Window (windowAim(), over the chosen map's frames): measured iff a strict majority of its frames (3 of 5) is measured and every two measured frames
+// Window (windowAim(), over the chosen map's frames): measured iff all its frames but one at most are measured (4 of 5;
+// they are then a strict majority, which a window of one or two frames must also be) and every two measured frames
 // agree: tx and ty within AGREE_SHIFT = 1 grid pixel, scalePermille and rollPermille within AGREE_PERMILLE = 17 (the
 // change that moves the outermost region centres, 60 grid pixels from the centre, by one grid pixel). Each component is
 // then the measured frames' value of largest magnitude, the positive one on a tie, so the window matches only if every
-// measured frame would. Otherwise the window's aim is unmeasured: not enough evidence, which does NOT match. A frame
-// that is unmeasured is not seen: three aligned frames and two unmeasured ones measure as aligned (the accepted limit).
+// measured frame would. Otherwise the window's aim is unmeasured: not enough evidence, which does NOT match. Not two
+// unmeasured frames: a camera that jumps mid-window beyond the search leaves its later frames unmeasured rather than
+// disagreeing, so three aligned frames and two unmeasured ones would pass it. A single unmeasured frame is not seen
+// (the accepted limit: a move must then hide in one sampled segment of five).
 //
 // Match (aimMatches()): measured, |tx| ≤ maxShift, |ty| ≤ maxShift, |scalePermille| ≤ maxScale and |rollPermille| ≤
 // maxRoll.
@@ -522,7 +525,10 @@ export function windowAim(frames: readonly FrameAim[]): WindowAim {
       spread(of("ty")) <= AGREE_SHIFT &&
       spread(of("scalePermille")) <= AGREE_PERMILLE &&
       spread(of("rollPermille")) <= AGREE_PERMILLE);
-  const measured = 2 * fits.length > frames.length && agree;
+  // All frames but one, and a strict majority (implied from three frames up; it keeps a window of one or two frames
+  // from being measured from nothing or from half of it).
+  const unmeasured = frames.length - fits.length;
+  const measured = unmeasured <= 1 && 2 * fits.length > frames.length && agree;
   return {
     fit: measured
       ? {

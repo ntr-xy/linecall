@@ -384,19 +384,21 @@ describe("measured on synthetic scenes", () => {
     expect(masked.fit).toEqual({ tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 });
   });
 
-  test("a window of pictures: measured from a strict majority of agreeing frames", () => {
+  test("a window of pictures: measured from all but one of its frames, all agreeing", () => {
     const black = uniform(W, H, 0);
     const moved = shifted(64, 0);
-    const three = aim([black, moved, moved, black, moved], W, H, [REF]);
-    expect(three).toEqual({
+    const four = aim([black, moved, moved, moved, moved], W, H, [REF]);
+    expect(four).toEqual({
       fit: { tx: 8, ty: 0, scalePermille: 0, rollPermille: 0 },
-      measuredFrames: 3,
+      measuredFrames: 4,
       agree: true,
-      validRegions: [0, 12, 12, 0, 12],
+      validRegions: [0, 12, 12, 12, 12],
       reference: 0,
-      measuredByMap: [3],
+      measuredByMap: [4],
     });
-    expect(aimMatches(three, LOOSE)).toBe(false);
+    expect(aimMatches(four, LOOSE)).toBe(false);
+    const three = aim([black, moved, moved, black, moved], W, H, [REF]);
+    expect([three.fit, three.measuredFrames, three.agree]).toEqual([null, 3, true]);
     expect(aimMatches(aim([P, P, P, P, P], W, H, [REF]), { maxShift: 0, maxScale: 0, maxRoll: 0 })).toBe(true);
     const two = aim([black, moved, black, black, P], W, H, [REF]);
     expect([two.fit, two.measuredFrames]).toEqual([null, 2]);
@@ -410,6 +412,22 @@ describe("measured on synthetic scenes", () => {
     expect([reference, measuredByMap]).toEqual([0, [4]]);
     expect(window).toEqual(windowAim(pictures.map((p) => measure(p))));
     expect(() => aim(pictures, W, H, [])).toThrow(/1\.\.3 appearance maps, not 0/);
+  });
+
+  test("a camera that jumps mid-window cannot hide in two unmeasured frames: all frames but one must measure", () => {
+    // Three aligned frames, then a jump beyond the search (160 px, 20 grid pixels): the last two frames are
+    // unmeasured, not disagreeing. Under a strict majority the window measured as aligned and passed.
+    const jumped = shifted(160, 0);
+    const beyond = aim([P, P, P, jumped, jumped], W, H, [REF]);
+    expect([beyond.measuredFrames, beyond.agree, beyond.fit]).toEqual([3, true, null]);
+    expect(aimMatches(beyond, LOOSE)).toBe(false);
+    // Four aligned frames and one unmeasured one still measure as aligned.
+    const four = aim([P, P, uniform(W, H, 0), P, P], W, H, [REF]);
+    expect([four.measuredFrames, four.fit]).toEqual([4, { tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 }]);
+    expect(aimMatches(four, { maxShift: 0, maxScale: 0, maxRoll: 0 })).toBe(true);
+    // A jump within the search (64 px) leaves its frames measured and disagreeing: still unmeasured.
+    const within = aim([P, P, P, shifted(64, 0), shifted(64, 0)], W, H, [REF]);
+    expect([within.measuredFrames, within.agree, within.fit]).toEqual([5, false, null]);
   });
 
   test("several maps: a moved scene fails against every order of them; frames never mix maps", () => {
@@ -439,15 +457,15 @@ describe("measured on synthetic scenes", () => {
     // sees all five, and they disagree.
     const mixed = aim([P, P, P, dark(moved), dark(moved)], W, H, [REF, DARK]);
     expect([mixed.measuredByMap, mixed.measuredFrames, mixed.agree, mixed.fit]).toEqual([[5, 5], 5, false, null]);
-    // Two frames measured only against one map and two only against the other are two frames each, not four: no
-    // strict majority against either map, so the window is unmeasured.
+    // Two frames measured only against one map and two only against the other are two frames each, not four: too
+    // few against either map, so the window is unmeasured.
     const black = uniform(W, H, 0);
     const halves = aim([P, P, scene(99), scene(99), black], W, H, [REF, OTHER]);
     expect([halves.measuredByMap, halves.reference, halves.fit]).toEqual([[2, 2], 0, null]);
     // Three frames against the chosen map and two moved ones measured only against the other: the window reads the
-    // chosen map's three (the declared limit for frames it cannot measure), not a mixture.
+    // chosen map's three, not a mixture, and three of five are too few: unmeasured.
     const three = aim([P, P, P, shifted(64, 0, scene(99)), shifted(64, 0, scene(99))], W, H, [REF, OTHER]);
-    expect([three.measuredByMap, three.reference, three.measuredFrames]).toEqual([[3, 2], 0, 3]);
+    expect([three.measuredByMap, three.reference, three.measuredFrames, three.fit]).toEqual([[3, 2], 0, 3, null]);
   }, 30_000); // six windows of five frames against two or three maps each: seconds of CPU
 
   test("deterministic, and pinned", () => {
@@ -661,7 +679,7 @@ describe("the frame's similarity fit and consensus", () => {
   });
 });
 
-describe("the window: a strict majority of measured frames that all agree", () => {
+describe("the window: all measured frames but one at most, all agreeing", () => {
   const fit = (tx: number, ty = 0, scalePermille = 0, rollPermille = 0): FrameAim => ({
     scale: 0,
     regions: [],
@@ -682,12 +700,20 @@ describe("the window: a strict majority of measured frames that all agree", () =
     }
   });
 
-  test("three aligned and two unmeasured frames measure as aligned (the declared limit); two of five do not", () => {
-    const w = windowAim([unmeasured, fit(0), unmeasured, fit(0), fit(0)]);
-    expect([w.fit, w.measuredFrames, w.agree]).toEqual([{ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 }, 3, true]);
+  test("four aligned and one unmeasured frame measure as aligned (the declared limit); three of five do not", () => {
+    const w = windowAim([fit(0), fit(0), unmeasured, fit(0), fit(0)]);
+    expect([w.fit, w.measuredFrames, w.agree]).toEqual([{ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 }, 4, true]);
+    const three = windowAim([unmeasured, fit(0), unmeasured, fit(0), fit(0)]);
+    expect([three.fit, three.measuredFrames, three.agree]).toEqual([null, 3, true]);
     expect(of([unmeasured, fit(0), unmeasured, fit(0), unmeasured])).toBeNull();
-    // A strict majority: half of an even count is not enough.
+    // All but one, of any count: 3 of 4 and 2 of 3 measure, 2 of 4 does not.
+    expect(of([fit(0), unmeasured, fit(0), fit(0)])).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
+    expect(of([fit(0), unmeasured, fit(0)])).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
     expect(of([fit(0), unmeasured, fit(0), unmeasured])).toBeNull();
+    // And still a strict majority: one frame of two is half of it, and a lone unmeasured frame is nothing.
+    expect(of([fit(0), unmeasured])).toBeNull();
+    expect(of([unmeasured])).toBeNull();
+    expect(of([fit(0)])).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
   });
 
   test("agreement: tx, ty within 1 grid pixel; scale and roll within 17 permille", () => {
