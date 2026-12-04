@@ -5,7 +5,7 @@
       "name": "ok",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -13,21 +13,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -57,11 +132,12 @@
           ]
         }
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":1,\"segments\":[{\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341015000,\"sq\":4612664},{\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341020000,\"sq\":4612665},{\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341025000,\"sq\":4612666}],\"specHash\":\"48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9\",\"status\":\"ok\",\"value\":2,\"view\":{\"kind\":\"none\"},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
-      "digest": "8a687c69382566179f5299613b91340691523bc37886f534ed922f9063b53023",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76\",\"status\":\"ok\",\"value\":2,\"view\":{\"kind\":\"none\"},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
+      "digest": "8b7cf4eaf17a1049f5fa93f375d066b60194c2796127c0a1f231217e445dd5a0",
       "reveal": {
         "value": "2",
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "status": "ok"
       }
     },
@@ -69,7 +145,7 @@
       "name": "view mismatch",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -77,21 +153,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -105,19 +256,127 @@
           "threshold": 700
         }
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42\",\"schema\":1,\"segments\":[{\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341015000,\"sq\":4612664},{\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341020000,\"sq\":4612665},{\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341025000,\"sq\":4612666}],\"specHash\":\"48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9\",\"status\":\"view_mismatch\",\"view\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
-      "digest": "9cdaeae666d188b65173d8ccf5fcd0258e53466bfd9d5b1cd6e9e79c6887cf18",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9\",\"status\":\"view_mismatch\",\"view\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
+      "digest": "76208669b87d8941301448592226d1f7d9cb3562c6e3522b7b2352c84295f4e8",
       "reveal": {
         "value": "0",
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "status": "view_mismatch"
+      }
+    },
+    {
+      "name": "missing segments",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "b0d94e000ef5be769e5aef73c07e6dbbec0597b0bd9067e82f88e6a9fbea581e",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "missing_segments"
+      },
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"b0d94e000ef5be769e5aef73c07e6dbbec0597b0bd9067e82f88e6a9fbea581e\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76\",\"status\":\"missing_segments\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
+      "digest": "ded42c01fe4271ed2001271621b6bcf1d68d7adc0685ae3cbe82d9ce900e962c",
+      "reveal": {
+        "value": "0",
+        "evidenceRoot": "b0d94e000ef5be769e5aef73c07e6dbbec0597b0bd9067e82f88e6a9fbea581e",
+        "status": "missing_segments"
       }
     },
     {
       "name": "feed down",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -132,8 +391,9 @@
         },
         "status": "feed_down"
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2\",\"schema\":1,\"segments\":[],\"specHash\":\"48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
-      "digest": "0ea552be2c4b69e50247317e7e904af73ed52cddcdf6310a0e937741e0d9895c",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2\",\"schema\":1,\"segments\":[],\"specHash\":\"b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
+      "digest": "db0b4314825c1e32b4e3657c86bfe8fd45f8ea460510fc9e603230cc3c1968f7",
       "reveal": {
         "value": "0",
         "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
@@ -146,7 +406,7 @@
       "name": "value disagrees with events",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -154,21 +414,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -203,7 +538,7 @@
       "name": "failed reading with a value",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -224,7 +559,7 @@
       "name": "failed reading with a metric",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -258,10 +593,10 @@
       }
     },
     {
-      "name": "view mismatch without a sobel view",
+      "name": "feed down with segments",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -269,21 +604,521 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          }
+        ],
+        "evidenceRoot": "0d4cc24504e72ccac63ba03dd473ff6ddc93501b1be7d430c871ed102dd25799",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down"
+      }
+    },
+    {
+      "name": "ok with no segments",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 0,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": []
+        }
+      }
+    },
+    {
+      "name": "ok with a gap in its segments",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "b0d94e000ef5be769e5aef73c07e6dbbec0597b0bd9067e82f88e6a9fbea581e",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ok with a view below its threshold",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 699,
+          "threshold": 700
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "view mismatch whose view matches",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 700,
+          "threshold": 700
+        }
+      }
+    },
+    {
+      "name": "view mismatch without a sobel view",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -300,7 +1135,7 @@
       "name": "evidence root does not match segments",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -308,18 +1143,93 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
         "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
@@ -357,29 +1267,467 @@
       "name": "segments not ascending",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
         },
         "segments": [
           {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pdt not ascending",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796336407336,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796336407335,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796336407334,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796336407333,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796336407332,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796336407331,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796336407330,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796336407327,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796336407326,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796336407325,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796336407324,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796336407323,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796336407322,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "b0d94e000ef5be769e5aef73c07e6dbbec0597b0bd9067e82f88e6a9fbea581e",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "missing_segments"
+      }
+    },
+    {
+      "name": "zero duration",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 0,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "start not a whole second",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020001,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -414,7 +1762,7 @@
       "name": "event outside the window",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -422,21 +1770,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -471,7 +1894,7 @@
       "name": "events out of order",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -479,21 +1902,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -525,10 +2023,10 @@
       }
     },
     {
-      "name": "unknown field",
+      "name": "bad direction",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -536,21 +2034,360 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": 0,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "engine ort not a version",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "x",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown field",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -586,7 +2423,7 @@
       "name": "schema 2",
       "reading": {
         "schema": 2,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -594,21 +2431,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -638,12 +2550,14 @@
           ]
         }
       }
-    },
+    }
+  ],
+  "againstSpec": [
     {
-      "name": "bad direction",
+      "name": "ok follows tokyo",
       "reading": {
         "schema": 1,
-        "specHash": "48ddb7ec8b8e541ddfe971ff5ae23484d3c757ace3b5685b1ea6b23c8bca41b9",
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -651,21 +2565,96 @@
         "segments": [
           {
             "sq": 4612664,
-            "pdtMs": 1796341015000,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
             "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
           },
           {
             "sq": 4612665,
-            "pdtMs": 1796341020000,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
             "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
           },
           {
             "sq": 4612666,
-            "pdtMs": 1796341025000,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
             "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
           }
         ],
-        "evidenceRoot": "0ecebabca6f700ca1bfed5eb25ca4662c767a53ad51a1594584dc2ff69321a42",
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
         "engine": {
           "version": "0.1.0",
           "ort": "1.31.1",
@@ -689,12 +2678,1554 @@
             {
               "tMs": 59300,
               "track": 31,
-              "dir": 0,
+              "dir": -1,
               "cls": 7
             }
           ]
         }
-      }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": true
+    },
+    {
+      "name": "view mismatch follows the sobel spec",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 412,
+          "threshold": 700
+        }
+      },
+      "spec": "sobel view",
+      "follows": true
+    },
+    {
+      "name": "missing segments follows tokyo",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "b0d94e000ef5be769e5aef73c07e6dbbec0597b0bd9067e82f88e6a9fbea581e",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "missing_segments"
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": true
+    },
+    {
+      "name": "feed down follows tokyo",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down"
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": true
+    },
+    {
+      "name": "spec hash of another spec",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "sobel view",
+      "follows": false
+    },
+    {
+      "name": "model differs",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "ba39ccf894d351c2055c8e5b57ac814069bdf58d2de1299bb379c753df5af49f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "ORT differs",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.2",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "ffmpeg series differs",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.1.0",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "window length differs",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 30000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 1,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "class not in the spec",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 3
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "segments start after the preroll",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "d4d60849aaf19cf4a0a47bcff3f1399a2f64e8ff33a22ddd5af12ea7c36f20be",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "none"
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "segment outside the tracking range",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          },
+          {
+            "sq": 4612679,
+            "pdtMs": 1796341095458,
+            "durMs": 5000,
+            "payloadHash": "4a51ec0f0eef880ee0170c16c34ebfd173da97205e8c9b8891c57a0eff390041"
+          }
+        ],
+        "evidenceRoot": "ec44cce05c76e7b0e914eab03e8fa52690e41bbf01d8df7e41483b3b5254e422",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "missing_segments"
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "view kind differs from the spec",
+      "reading": {
+        "schema": 1,
+        "specHash": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 900,
+          "threshold": 700
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "view threshold differs from the spec",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "68f813bf2765af4d46472e7bd6f2fb435441272910c0d1acf3fb05737b9e26e6",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 412,
+          "threshold": 600
+        }
+      },
+      "spec": "sobel view",
+      "follows": false
     }
   ]
 }

@@ -4,7 +4,11 @@
 // single H.264 elementary stream (PMT stream_type 0x1b). Container framing, PSI tables, audio, adaptation fields and
 // PES timestamps are excluded, so a muxed rendition and a video-only rendition of the same encode give the same bytes.
 //
-// The demuxer is deliberately strict: anything it cannot account for byte-for-byte is an error, never skipped.
+// The demuxer is deliberately strict: anything it cannot account for byte-for-byte is an error, never skipped. There
+// is no leniency a sender could use to change the payload: no discontinuity indicators, no repeated packets, no gaps
+// in the video continuity counter, adaptation fields within their packet, PES lengths honoured.
+// It also reports the number of access units (video PES), so the caller can reject a segment that ends early on a PES
+// boundary (S1: a 5 s segment at 30 fps holds exactly 150).
 // Locked by vectors/mpegts.json; a Rust mirror must reproduce it before the Rust engine port ships.
 
 export class MpegTsError extends Error {
@@ -23,14 +27,21 @@ type Packet = {
   cc: number;
   discontinuity: boolean;
   payload: Uint8Array | null; // null when the packet has an adaptation field only
-  raw: Uint8Array;
 };
 
-/** The video elementary-stream bytes of one MPEG-TS segment. */
-export function videoPayload(ts: Uint8Array): Uint8Array {
+export type VideoPayload = {
+  /** The video elementary-stream bytes: what the segment's payload hash is taken over. */
+  payload: Uint8Array;
+  /** Number of video PES packets, one per access unit (frame). */
+  accessUnits: number;
+};
+
+/** The video elementary stream of one MPEG-TS segment. */
+export function videoPayload(ts: Uint8Array): VideoPayload {
   const pkts = [...packets(ts)];
   const videoPid = findVideoPid(pkts);
-  return concat(videoPes(pkts.filter((p) => p.pid === videoPid)));
+  const pes = videoPes(pkts.filter((p) => p.pid === videoPid));
+  return { payload: concat(pes.flat()), accessUnits: pes.length };
 }
 
 function* packets(ts: Uint8Array): Generator<Packet> {
@@ -49,19 +60,14 @@ function* packets(ts: Uint8Array): Generator<Packet> {
     let discontinuity = false;
     if (afc & 0x2) {
       const len = raw[4]!;
-      if (5 + len > PACKET_LEN) throw fail("adaptation field overruns packet");
+      // Adaptation field only: it fills the packet. With a payload the standard says <= 182, but YouTube's packager
+      // emits 183 (an empty payload that still advances the continuity counter; 5,309 of them in the S1 captures).
+      if (afc === 0x2 ? len !== 183 : len > 183) throw fail(`adaptation field length ${len} invalid for its packet`);
       if (len > 0) discontinuity = (raw[5]! & 0x80) !== 0;
       at = 5 + len;
     }
-    yield {
-      index,
-      pid,
-      pusi: (raw[1]! & 0x40) !== 0,
-      cc: raw[3]! & 0x0f,
-      discontinuity,
-      payload: afc & 0x1 ? raw.subarray(at) : null,
-      raw,
-    };
+    const payload = afc & 0x1 ? raw.subarray(at) : null;
+    yield { index, pid, pusi: (raw[1]! & 0x40) !== 0, cc: raw[3]! & 0x0f, discontinuity, payload };
   }
 }
 
@@ -103,6 +109,7 @@ function section(p: Packet, tableId: number): Uint8Array {
 }
 
 function programMapPid(pat: Uint8Array): number {
+  if ((pat.length - 12) % 4 !== 0) throw new MpegTsError("PAT program loop is not whole 4-byte entries");
   const pids: number[] = [];
   for (let at = 8; at < pat.length - 4; at += 4) {
     const program = (pat[at]! << 8) | pat[at + 1]!;
@@ -126,14 +133,15 @@ function h264Pid(pmt: Uint8Array): number {
   return pids[0]!;
 }
 
-/** PES payload chunks of one PID, in order, with continuity and declared lengths checked. */
-function videoPes(pkts: Packet[]): Uint8Array[] {
-  const chunks: Uint8Array[] = [];
+type OpenPes = { chunks: Uint8Array[]; declared: number | null; got: number; index: number };
+
+/** The video PES of one PID, in order, each as its payload chunks; continuity and declared lengths checked. */
+function videoPes(pkts: Packet[]): Uint8Array[][] {
+  const pes: OpenPes[] = [];
   let lastCc: number | undefined;
-  let last: Packet | undefined;
-  let open: { declared: number | null; got: number; index: number } | undefined;
 
   const close = () => {
+    const open = pes.at(-1);
     if (open && open.declared !== null && open.got !== open.declared)
       throw new MpegTsError(
         `PES starting at packet ${open.index}: ${open.got} payload bytes, header declares ${open.declared}`,
@@ -142,19 +150,13 @@ function videoPes(pkts: Packet[]): Uint8Array[] {
 
   for (const p of pkts) {
     const fail = (why: string) => new MpegTsError(`packet ${p.index}: ${why}`);
-    if (lastCc !== undefined && !p.discontinuity) {
-      if (p.payload === null) {
-        if (p.cc !== lastCc) throw fail(`continuity counter ${p.cc} on a payload-less packet, expected ${lastCc}`);
-      } else if (p.cc === lastCc) {
-        // A repeated packet is legal exactly once and must be identical; it carries no new bytes.
-        if (!last || !equal(last.raw, p.raw)) throw fail("repeated continuity counter on a different packet");
-        continue;
-      } else if (p.cc !== ((lastCc + 1) & 0x0f)) {
-        throw fail(`continuity counter ${p.cc}, expected ${(lastCc + 1) & 0x0f}: packets lost`);
-      }
+    if (p.discontinuity) throw fail("discontinuity indicator set");
+    if (lastCc !== undefined) {
+      // The counter advances on every packet with a payload and holds on adaptation-only packets.
+      const want = p.payload === null ? lastCc : (lastCc + 1) & 0x0f;
+      if (p.cc !== want) throw fail(`continuity counter ${p.cc}, expected ${want}: packets lost or repeated`);
     }
     lastCc = p.cc;
-    last = p;
     if (p.payload === null) continue;
 
     if (p.pusi) {
@@ -168,27 +170,24 @@ function videoPes(pkts: Packet[]): Uint8Array[] {
       const pesLen = (h[4]! << 8) | h[5]!;
       if (pesLen !== 0 && pesLen < 3 + headerLen) throw fail("PES length shorter than its header");
       const body = h.subarray(9 + headerLen);
-      open = { declared: pesLen === 0 ? null : pesLen - 3 - headerLen, got: body.length, index: p.index };
-      chunks.push(body);
+      const declared = pesLen === 0 ? null : pesLen - 3 - headerLen;
+      pes.push({ chunks: [body], declared, got: body.length, index: p.index });
     } else {
+      const open = pes.at(-1);
       if (!open) throw fail("video payload before the first PES start");
       open.got += p.payload.length;
-      chunks.push(p.payload);
+      open.chunks.push(p.payload);
     }
   }
   close();
-  if (!open) throw new MpegTsError("no video PES");
-  return chunks;
+  if (pes.length === 0) throw new MpegTsError("no video PES");
+  return pes.map((x) => x.chunks);
 }
 
 function concat(chunks: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   chunks.reduce((at, c) => (out.set(c, at), at + c.length), 0);
   return out;
-}
-
-function equal(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 const CRC_TABLE = (() => {
