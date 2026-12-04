@@ -22,7 +22,7 @@ import { selectWindow, type SegmentInfo } from "../src/window";
 
 const ROOT = join(import.meta.dir, "../../..");
 const MODELS = join(ROOT, "models");
-const SPEC_FILE = join(ROOT, "specs/6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43.json");
+const SPEC_FILE = join(ROOT, "specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json");
 const tokyo = decodeSpec(await Bun.file(SPEC_FILE).bytes());
 const variant = (edit: (s: Spec) => unknown) => encodeSpec(edit(structuredClone(tokyo.spec)));
 const tmp = () => mkdtemp(join(tmpdir(), "parallax-engine-"));

@@ -1,5 +1,12 @@
 # YOLOX-m at a rectangular input: export, validation, speed
 
+> **Superseded counts (4 Dec).** The per-window counts and per-event model times in §3 (and §3.3's band-edge
+> analysis) were produced with ffmpeg's implicit YUV→BGR conversion, which the engine no longer uses: pixels now come
+> from the explicit conversion the spec states (`decode.convert`), so the engine's counts on these captures differ.
+> The engine's current outputs and their errors against the hand counts are pinned in
+> `packages/engine/test/golden.json`. The **hand counts** (§3.1–3.2: 38 = 27/11, 52 = 33/19, 5 = 4/1, and the
+> per-vehicle verdicts) are unaffected and remain the reference; so are the export (§1), input size (§2) and speed (§4).
+
 > References to "the plan" and "FINDINGS" point to the project's private working notes (docs/, spikes/), which are not in this repository; every number this document relies on is quoted inline. Validation scratch code (rectangular counter, slit-scan tool, benchmark, tracker replay) also lived outside the repo; the auditable record is the tables and the images in `slitscan/`. Reproduction of the export is verified on macOS arm64 only (Linux x86_64 pulls CUDA wheels from PyPI and is untested).
 
 Workstream C, 3–4 Dec 2026. The question (plan §3.4, fix 1): can YOLOX-m run on a rectangular input instead of

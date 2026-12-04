@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { ascii, sha256, toHex } from "./bytes";
 import { canonicalBytes, parseCanonical } from "./jcs";
-import { ascending, frameUnit, milli, nat, pos, semver, sha256Hex, sortedUnique } from "./schema";
+import { ascending, frameUnit, milli, nat, pos, semver, sha256Hex } from "./schema";
 
 export const SPEC_TAG = ascii("parallax/spec/v1\n");
 
@@ -41,7 +41,7 @@ const window = z.strictObject({
   postrollS: nat,
 });
 
-/** libswscale scaling algorithms. */
+/** libswscale scaling algorithms (the resize of the ROI to the detector's input). */
 export const SCALERS = [
   "area",
   "bicubic",
@@ -54,28 +54,38 @@ export const SCALERS = [
   "sinc",
   "spline",
 ] as const;
-/**
- * libswscale modifier flags that change the engine's output and so may be pinned. The engine decodes on the C path
- * (SIMD off), where `bitexact` and `full_chroma_inp` were measured to change nothing (ffmpeg 9.0, Tokyo window 1):
- * they are not accepted, so equal recipes have one spelling.
- */
-export const SCALER_FLAGS = ["accurate_rnd", "full_chroma_int"] as const;
 /** YUV→RGB matrix and range the decoder converts with, regardless of what the stream's metadata says. */
 export const COLOR_MATRICES = ["bt601", "bt709"] as const;
 export const COLOR_RANGES = ["pc", "tv"] as const;
+/** Chroma upsampling filters that change the converted pixels (with accurate rounding). */
+export const CHROMA_SCALERS = ["bicubic", "bilinear"] as const;
+
+/**
+ * The YUV→BGR conversion, at the stream's resolution. Every field changes the output: on the engine's decode path
+ * (ffmpeg 9.0, SIMD off) the chroma filter and full chroma interpolation were measured to have an effect only with
+ * accurate rounding, so `fast` rounding has neither; `area` gives the same pixels as `bilinear` and `neighbor` the
+ * same as fast rounding, so they are not offered.
+ */
+const convert = z.discriminatedUnion("rounding", [
+  z.strictObject({ rounding: z.literal("fast"), matrix: z.enum(COLOR_MATRICES), range: z.enum(COLOR_RANGES) }),
+  z.strictObject({
+    rounding: z.literal("accurate"),
+    chroma: z.enum(CHROMA_SCALERS),
+    fullChromaInterpolation: z.boolean(),
+    matrix: z.enum(COLOR_MATRICES),
+    range: z.enum(COLOR_RANGES),
+  }),
+]);
 
 const decode = z.strictObject({
   /** ffmpeg major.minor the engine must run. */
   ffmpeg: z.string().regex(/^\d+\.\d+$/, "major.minor"),
+  convert,
   /**
-   * The frame scaler, as typed values the engine maps to libswscale itself: a spec never supplies raw filter text,
-   * and equal recipes have one spelling (flags sorted, unique).
+   * The ROI's resize to the detector input (BGR to BGR). Only the algorithm: no libswscale flag was measured to
+   * change a BGR resize on the engine's decode path.
    */
-  scaler: z.enum(SCALERS),
-  scalerFlags: z.array(z.enum(SCALER_FLAGS)).refine(sortedUnique, "scalerFlags must be sorted and unique"),
-  /** The YUV→BGR conversion (done with the scaler above), stated rather than read from the stream. */
-  colorMatrix: z.enum(COLOR_MATRICES),
-  colorRange: z.enum(COLOR_RANGES),
+  resize: z.strictObject({ scaler: z.enum(SCALERS) }),
   /**
    * Run the detector on every Nth frame, counted on the stream's absolute frame number (a segment's PDT × fps), so
    * windows that share footage sample the same frames.

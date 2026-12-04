@@ -5,7 +5,7 @@
       "name": "ok",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -132,9 +132,9 @@
           ]
         }
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43\",\"status\":\"ok\",\"value\":2,\"view\":{\"kind\":\"none\"},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9\",\"status\":\"ok\",\"value\":2,\"view\":{\"kind\":\"none\"},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "32afdf6480d0e091300a52a3eadaba7f1b1c3e92122b62106dab3ce1907fb1fb",
+      "digest": "550951f8beca050a4773722aa792a23466c06335df6d46557d2830f5dc34255a",
       "reveal": {
         "value": "2",
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
@@ -145,7 +145,7 @@
       "name": "view mismatch",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -256,9 +256,9 @@
           "threshold": 700
         }
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7\",\"status\":\"view_mismatch\",\"view\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25\",\"status\":\"view_mismatch\",\"view\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "5a7520fc0641421f94b39a697f11a859a8a113c68425de5f7090a78f65906b33",
+      "digest": "09dfa1519fe629603fc9d6486f8af6655f7bf4186ffd6fbc2ea25ca6e8f9140c",
       "reveal": {
         "value": "0",
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
@@ -269,7 +269,7 @@
       "name": "missing segments",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -363,16 +363,16 @@
         },
         "status": "missing_segments"
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43\",\"status\":\"missing_segments\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9\",\"status\":\"missing_segments\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "6a04a7b8e634078c2b3c7867ad01d056bb5e0182879077da819b2c69bf4076af",
+      "digest": "eb488fe4acfc3708919dd8b020b1d0216a3532bf29938e6422dd05350a570d9d",
       "reveal": null
     },
     {
       "name": "feed down",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -387,9 +387,9 @@
         },
         "status": "feed_down"
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f\",\"schema\":1,\"segments\":[],\"specHash\":\"6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f\",\"schema\":1,\"segments\":[],\"specHash\":\"59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "25c3668742864e20ecc13b5c6cd0b21b4cf2cc9dde640601bd2f6be37e2009d6",
+      "digest": "4aaad043223785045fac40494819cc8203b839c50bd2ad1bb938ff250c0e0f21",
       "reveal": null
     }
   ],
@@ -398,7 +398,7 @@
       "name": "value disagrees with events",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -530,7 +530,7 @@
       "name": "failed reading with a value",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -551,7 +551,7 @@
       "name": "failed reading with a metric",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -588,7 +588,7 @@
       "name": "feed down with segments",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -615,7 +615,7 @@
       "name": "ok with no segments",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -643,7 +643,7 @@
       "name": "ok with a gap in its segments",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -763,7 +763,7 @@
       "name": "ok with a view below its threshold",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -897,7 +897,7 @@
       "name": "view mismatch whose view matches",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1013,7 +1013,7 @@
       "name": "view mismatch without a sobel view",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1127,7 +1127,7 @@
       "name": "view mismatch with a gap in its segments",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1231,7 +1231,7 @@
       "name": "view mismatch with no segments",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1256,7 +1256,7 @@
       "name": "evidence root does not match segments",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1388,7 +1388,7 @@
       "name": "evidence root over shifted times",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1520,7 +1520,7 @@
       "name": "segments not ascending",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1652,7 +1652,7 @@
       "name": "pdt not ascending",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1751,7 +1751,7 @@
       "name": "zero duration",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1883,7 +1883,7 @@
       "name": "start not a whole second",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020001,
           "lengthMs": 60000
@@ -2015,7 +2015,7 @@
       "name": "event outside the window",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2147,7 +2147,7 @@
       "name": "events out of order",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2279,7 +2279,7 @@
       "name": "bad direction",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2411,7 +2411,7 @@
       "name": "engine ort not a version",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2543,7 +2543,7 @@
       "name": "unknown field",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2676,7 +2676,7 @@
       "name": "schema 2",
       "reading": {
         "schema": 2,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2810,7 +2810,7 @@
       "name": "ok follows tokyo",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2944,7 +2944,7 @@
       "name": "view mismatch follows the sobel spec",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3062,7 +3062,7 @@
       "name": "missing segments follows tokyo",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3163,7 +3163,7 @@
       "name": "feed down follows tokyo",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3185,7 +3185,7 @@
       "name": "spec hash of another spec",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3319,7 +3319,7 @@
       "name": "model differs",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3453,7 +3453,7 @@
       "name": "ORT differs",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3587,7 +3587,7 @@
       "name": "ffmpeg series differs",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3721,7 +3721,7 @@
       "name": "window length differs",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 30000
@@ -3849,7 +3849,7 @@
       "name": "class not in the spec",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3983,7 +3983,7 @@
       "name": "segments start after the preroll",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4111,7 +4111,7 @@
       "name": "view mismatch that does not cover the range",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4223,7 +4223,7 @@
       "name": "segment outside the tracking range",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4342,7 +4342,7 @@
       "name": "view kind differs from the spec",
       "reading": {
         "schema": 1,
-        "specHash": "6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43",
+        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4478,7 +4478,7 @@
       "name": "view threshold differs from the spec",
       "reading": {
         "schema": 1,
-        "specHash": "04d0e50da00fd482de721f5cab52fcbb3fed52994245bbe43d3b26aa4cb867d7",
+        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000

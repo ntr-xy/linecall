@@ -6,7 +6,7 @@
 // - Single-threaded, bit-exact and SIMD-free (`-cpuflags 0`). SIMD must be off: ffmpeg 9.0.2 on arm64 produces
 //   different pixels with SIMD on than off, SIMD code differs between CPU families, and the C path is the same
 //   everywhere. On the C path `bitexact` and `full_chroma_inp` change nothing, so specs cannot carry them.
-// - The YUV→BGR conversion is explicit: the spec's matrix and range, with the spec's scaler and flags, at full
+// - The YUV→BGR conversion is explicit: the spec's matrix, range, rounding and chroma filter (decode.convert), at full
 //   resolution before cropping (so an odd crop offset never lands inside a chroma-subsampled block). Nothing is left
 //   to ffmpeg's defaults or the stream's metadata.
 // - Frames are sampled on the stream's absolute frame number (first segment's PDT × fps, plus the frame's position):
@@ -55,7 +55,13 @@ export function firstSampled(firstPdtMs: number, fps: number, every: number): nu
 export const sampledCount = (frames: number, first: number, every: number) =>
   frames > first ? Math.ceil((frames - first) / every) : 0;
 
-type Recipe = Pick<Spec["decode"], "scaler" | "scalerFlags" | "colorMatrix" | "colorRange">;
+type Recipe = Pick<Spec["decode"], "convert" | "resize">;
+
+/** The libswscale flags of a conversion: only the ones that change its output (core's spec.ts). */
+export function convertFlags(c: Spec["decode"]["convert"]): string {
+  if (c.rounding === "fast") return "bilinear";
+  return [c.chroma, "accurate_rnd", ...(c.fullChromaInterpolation ? ["full_chroma_int"] : [])].join("+");
+}
 
 /** The decode self-test: a fixed recipe over a pinned segment, with the hash every correct build must give. */
 export const DECODE_SELF_TEST = {
@@ -70,10 +76,8 @@ export const DECODE_SELF_TEST = {
     pixelFormat: "bgr24",
   } satisfies FramePlan,
   recipe: {
-    scaler: "bilinear",
-    scalerFlags: ["accurate_rnd"],
-    colorMatrix: "bt709",
-    colorRange: "tv",
+    convert: { rounding: "accurate", chroma: "bilinear", fullChromaInterpolation: false, matrix: "bt709", range: "tv" },
+    resize: { scaler: "bilinear" },
   } satisfies Recipe,
   frames: 60,
   /** sha256 of all 60 output frames, ffmpeg 9.0.2 (darwin arm64, C path). */
@@ -88,7 +92,9 @@ export class FfmpegDecoder implements Decoder {
     private readonly deadlineMs: number,
   ) {}
 
-  /** Refuses (EngineRefusal) unless ffmpeg's major.minor is the spec's. */
+  /**
+   * Refuses (EngineRefusal) unless ffmpeg's major.minor is the spec's.
+   */
   static async create(
     decode: Spec["decode"],
     opts: { bin?: string; deadlineMs?: number } = {},
@@ -124,16 +130,15 @@ export class FfmpegDecoder implements Decoder {
 
   async *frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncGenerator<Frame> {
     const { crop, scale, pad } = plan;
-    const { scaler, scalerFlags, colorMatrix, colorRange } = this.recipe;
-    const sws = [scaler, ...scalerFlags].join("+");
+    const { convert, resize } = this.recipe;
     const gray = pad.gray.toString(16).padStart(2, "0");
     const every = plan.sampleEvery;
     const vf = [
       `select='not(mod(n+${(every - plan.firstSampled) % every}\\,${every}))'`,
-      `scale=flags=${sws}:in_color_matrix=${colorMatrix}:in_range=${colorRange}`,
+      `scale=flags=${convertFlags(convert)}:in_color_matrix=${convert.matrix}:in_range=${convert.range}`,
       `format=${plan.pixelFormat}`,
       `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`,
-      `scale=${scale.w}:${scale.h}:flags=${sws}`,
+      `scale=${scale.w}:${scale.h}:flags=${resize.scaler}`,
       `pad=${pad.w}:${pad.h}:0:0:color=0x${gray.repeat(3)}`,
     ].join(",");
     const proc = Bun.spawn(

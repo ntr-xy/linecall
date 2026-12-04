@@ -11,7 +11,7 @@ import { validateSegment } from "../src/segment";
 
 const ROOT = join(import.meta.dir, "../../..");
 const { spec } = decodeSpec(
-  await Bun.file(join(ROOT, "specs/6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43.json")).bytes(),
+  await Bun.file(join(ROOT, "specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json")).bytes(),
 );
 // A real whole segment: 2 s at 30 fps, 720p (vectors/mpegts).
 const bytes = await Bun.file(join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts")).bytes();
