@@ -32,6 +32,7 @@ import {
   SOURCE_LEN,
   SourceError,
   SourceLocatorJson,
+  sourceFromJson,
   sha256,
   signReading,
   verifySignedReading,
@@ -298,6 +299,11 @@ describe("source", () => {
     }
     throw new Error("accepted");
   };
+  const LISTS = ["valid", "invalidBytes", "invalidText", "invalidJson"] as const;
+  const checked = Object.fromEntries(LISTS.map((k) => [k, 0])) as Record<(typeof LISTS)[number], number>;
+  test("every list has cases", () => {
+    for (const k of LISTS) expect([k, v[k].length > 0]).toEqual([k, true]);
+  });
   test("layout and platform table", () => {
     expect([SOURCE_LEN, SOURCE_ID_CAPACITY]).toEqual([v.length, v.idCapacity]);
     expect(
@@ -316,14 +322,29 @@ describe("source", () => {
       expect(fromBytes).toEqual(c.json);
       expect(parseSource(c.text)).toEqual(c.json);
       expect(SourceLocatorJson.parse(c.json)).toEqual(c.json);
+      expect(sourceFromJson(c.json)).toEqual(c.json);
       expect(canonicalize(fromBytes)).toBe(c.canonical);
       expect(toHex(encodeSource(c.json))).toBe(c.bytes);
       expect(formatSource(c.json)).toBe(c.text);
+      checked.valid++;
     });
   for (const c of v.invalidBytes)
-    test(`invalid bytes: ${c.name}`, () => expect(refusal(() => decodeSource(fromHex(c.bytes)))).toBe(c.reason));
+    test(`invalid bytes: ${c.name}`, () => {
+      expect(refusal(() => decodeSource(fromHex(c.bytes)))).toBe(c.reason);
+      checked.invalidBytes++;
+    });
   for (const c of v.invalidText)
-    test(`invalid text: ${c.name}`, () => expect(refusal(() => parseSource(c.text))).toBe(c.reason));
+    test(`invalid text: ${c.name}`, () => {
+      expect(refusal(() => parseSource(c.text))).toBe(c.reason);
+      checked.invalidText++;
+    });
   for (const c of v.invalidJson)
-    test(`invalid JSON: ${c.name}`, () => expect(SourceLocatorJson.safeParse(c.json).success).toBe(false));
+    test(`invalid JSON: ${c.name}`, () => {
+      expect(SourceLocatorJson.safeParse(c.json).success).toBe(false);
+      expect(refusal(() => sourceFromJson(c.json))).toBe(c.reason);
+      checked.invalidJson++;
+    });
+  // Declared last, so it runs after every case above (bun runs a file's tests in order).
+  test("every case was checked", () =>
+    expect(checked).toEqual(Object.fromEntries(LISTS.map((k) => [k, v[k].length])) as typeof checked));
 });

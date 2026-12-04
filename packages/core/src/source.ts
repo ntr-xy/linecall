@@ -9,7 +9,9 @@
 // A refusal (SourceError.reason) names the first check that fails, in this order:
 //   binary  length, platform code, id_len <= 32, zero padding, then the id;
 //   text    a ":" separator, platform name (split at the first ":"), then the id;
-//   the id  every character in the platform's alphabet, then the platform's length (idProblem, the one id rule).
+//   JSON    shape (an object of exactly the string fields platform and id), platform name, then the id;
+//   the id  every character in the platform's alphabet, then the platform's length.
+// locatorProblem is the one rule for a platform name and id; every form ends in it.
 
 import { z } from "zod";
 
@@ -29,7 +31,7 @@ export const PLATFORMS = {
 export type Platform = keyof typeof PLATFORMS;
 export const PLATFORM_NAMES = Object.keys(PLATFORMS) as [Platform, ...Platform[]];
 
-export type SourceRefusal = "length" | "separator" | "platform" | "idLength" | "padding" | "idChar";
+export type SourceRefusal = "length" | "separator" | "shape" | "platform" | "idLength" | "padding" | "idChar";
 
 export class SourceError extends Error {
   override name = "SourceError";
@@ -41,8 +43,12 @@ export class SourceError extends Error {
   }
 }
 
-/** The one id rule: every character in the platform's alphabet, then exactly the platform's length. */
-function idProblem(platform: Platform, id: string): SourceError | undefined {
+export type SourceLocator = { platform: Platform; id: string };
+
+/** The one rule: a known platform name, then every id character in its alphabet, then exactly its id length. */
+function locatorProblem(name: string, id: string): SourceError | undefined {
+  if (!Object.hasOwn(PLATFORMS, name)) return new SourceError("platform", `unknown platform ${JSON.stringify(name)}`);
+  const platform = name as Platform;
   const { allows, idLength } = PLATFORMS[platform];
   for (let i = 0; i < id.length; i++)
     if (!allows(id.charCodeAt(i)))
@@ -52,21 +58,37 @@ function idProblem(platform: Platform, id: string): SourceError | undefined {
   return undefined;
 }
 
-/** The JSON form, as a Reading carries it. */
+/**
+ * The JSON form, as a Reading carries it. A shape failure is zod's own issue; a refused platform or id is one custom
+ * issue whose `params.reason` is the SourceRefusal (sourceRefusal reads it back).
+ */
 export const SourceLocatorJson = z
-  .strictObject({ platform: z.enum(PLATFORM_NAMES), id: z.string() })
-  .superRefine((s, ctx) => {
-    const problem = idProblem(s.platform, s.id);
-    if (problem !== undefined) ctx.addIssue({ code: "custom", path: ["id"], message: problem.message });
+  .strictObject({ platform: z.string(), id: z.string() })
+  .transform((s, ctx): SourceLocator => {
+    const problem = locatorProblem(s.platform, s.id);
+    if (problem === undefined) return s as SourceLocator;
+    const path = problem.reason === "platform" ? ["platform"] : ["id"];
+    ctx.addIssue({ code: "custom", path, message: problem.message, params: { reason: problem.reason } });
+    return z.NEVER;
   });
-export type SourceLocator = z.infer<typeof SourceLocatorJson>;
+
+/** The refusal behind a SourceLocatorJson failure: the custom issue's reason, or "shape" when zod's own check failed. */
+export function sourceRefusal(error: z.ZodError): SourceRefusal {
+  for (const issue of error.issues) if (issue.code === "custom" && issue.params?.reason) return issue.params.reason;
+  return "shape";
+}
+
+/** From the JSON form; throws SourceError. */
+export function sourceFromJson(value: unknown): SourceLocator {
+  const parsed = SourceLocatorJson.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new SourceError(sourceRefusal(parsed.error), `not a source locator: ${parsed.error.message}`);
+}
 
 function checked(name: string, id: string): SourceLocator {
-  if (!Object.hasOwn(PLATFORMS, name)) throw new SourceError("platform", `unknown platform ${JSON.stringify(name)}`);
-  const platform = name as Platform;
-  const problem = idProblem(platform, id);
+  const problem = locatorProblem(name, id);
   if (problem !== undefined) throw problem;
-  return { platform, id };
+  return { platform: name as Platform, id };
 }
 
 /** From the text form `<platform name>:<id>`. */
