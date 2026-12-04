@@ -7,7 +7,7 @@ import {
   buildReference,
   CELLS,
   CELLS_X,
-  checkPair,
+  checkView,
   decodeMask,
   decodeReference,
   downscale,
@@ -17,6 +17,7 @@ import {
   frameScore,
   MASK_TAG,
   median,
+  MIN_MASK_CELLS,
   normalize,
   orientationBin,
   Q,
@@ -223,11 +224,20 @@ describe("blobs", () => {
       expect(f).toThrow(why);
     }
   });
-  test("a pair that cannot score is refused", () => {
-    expect(() => checkPair(new Array(CELLS).fill(false), reference)).toThrow(/no cells/);
+  test("what a spec may pin: at least 36 mask cells, each with edges in the reference, and a threshold of 1..1000", () => {
+    const first = (n: number) => Array.from({ length: CELLS }, (_, c) => c < n);
+    expect(() => checkView(new Array(CELLS).fill(false), reference, 700)).toThrow(/the mask has 0 cells/);
+    expect(() => checkView(first(MIN_MASK_CELLS - 1), reference, 700)).toThrow(ViewBlobError);
+    expect(() => checkView(first(MIN_MASK_CELLS - 1), reference, 700)).toThrow(/35 cells, .* at least 36/);
+    checkView(first(MIN_MASK_CELLS), reference, 700);
     const holed = Uint16Array.from(reference);
     holed.fill(0, 3 * BINS, 4 * BINS);
-    expect(() => checkPair(mask, holed)).toThrow(/mask cells 3 have no edges/);
-    checkPair(mask, reference);
+    expect(() => checkView(mask, holed, 700)).toThrow(/mask cells 3 have no edges/);
+    for (const t of [0, 1001, 0.5]) {
+      expect(() => checkView(mask, reference, t)).toThrow(EngineRefusal);
+      expect(() => checkView(mask, reference, t)).toThrow(/threshold must be 1\.\.1000/);
+    }
+    checkView(mask, reference, 1);
+    checkView(mask, reference, 1000);
   });
 });

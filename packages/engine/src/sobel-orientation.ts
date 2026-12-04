@@ -28,8 +28,14 @@
 //
 // Score of a frame against a reference (frameScore()): over the mask's cells M,
 //   (1000 × Σ_{c∈M} Σ_b min(frame[c][b], reference[c][b])) div (Q × |M|)
-// (histogram intersection, milli). A cell with no edges in the frame scores 0, so a black frame scores 0. Every mask
-// cell must have edges in the reference, and the mask must not be empty (blob loading refuses otherwise).
+// (histogram intersection, milli). A cell with no edges in the frame scores 0, so a black frame scores 0.
+//
+// What a spec may pin (checkView(); the engine refuses anything else, exit 78): a mask of at least 36 cells
+// (MIN_MASK_CELLS, a quarter of the picture), every one with edges in the reference, and a threshold of 1..1000 (0
+// would match every window, a black one included). 36 because one cell then moves a frame score by at most
+// 1000 / 36 < 28 milli: the dev probe's gap between the same camera at night and the nearest other camera, about 180
+// milli, takes at least 7 cells changing completely, in at least 3 of the 5 frames, so a handful of cells (a sign, a
+// lit window, a passing bus) cannot decide a match.
 //
 // Window score: the median of the five frame scores (the 3rd smallest), so two occluded frames cannot move it. The
 // view matches iff the score is at least the spec's threshold (core's viewMatches).
@@ -156,6 +162,9 @@ export function features(luma: Uint8Array, width: number, height: number): CellH
   return normalize(weights);
 }
 
+/** The fewest cells a mask may have (see the file header). */
+export const MIN_MASK_CELLS = 36;
+
 const cellTotal = (h: CellHistograms, c: number) => {
   let t = 0;
   for (let b = 0; b < BINS; b++) t += h[c * BINS + b]!;
@@ -275,9 +284,17 @@ function checkHistograms(h: CellHistograms, error: (message: string) => Error): 
   }
 }
 
-/** Refuses (ViewBlobError) a mask and reference that cannot score: an empty mask, or a mask cell with no edges. */
-export function checkPair(mask: Mask, reference: CellHistograms): void {
-  if (!mask.some((on) => on)) throw new ViewBlobError("the mask has no cells");
+/**
+ * Refuses what a spec may not pin (see the file header): a threshold outside 1..1000 (EngineRefusal), or a mask and
+ * reference that cannot score: a mask of fewer than MIN_MASK_CELLS cells, or a mask cell with no edges in the
+ * reference (ViewBlobError).
+ */
+export function checkView(mask: Mask, reference: CellHistograms, threshold: number): void {
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > 1000)
+    throw new EngineRefusal(`a sobel_orientation_v1 threshold must be 1..1000, not ${threshold}`);
+  const cells = mask.filter((on) => on).length;
+  if (cells < MIN_MASK_CELLS)
+    throw new ViewBlobError(`the mask has ${cells} cells, sobel_orientation_v1 needs at least ${MIN_MASK_CELLS}`);
   const bare = mask.flatMap((on, c) => (on && cellTotal(reference, c) === 0 ? [c] : []));
   if (bare.length) throw new ViewBlobError(`mask cells ${bare.join(", ")} have no edges in the reference`);
 }

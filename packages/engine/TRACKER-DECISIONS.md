@@ -242,3 +242,16 @@ from w1's six; no mask (all 144 cells). Frame scores: w1 913–928, w2 818–829
 - Cost: on Tokyo w1 (5 s segments) the check took 1.8 s CPU per window (five single-segment decodes; features about
   5 ms a frame), against 8.4 s for the detection decode of the same 12 segments (model load included), before
   inference. Measured with the machine under load (load average about 17).
+
+## 2026-12-04 — amendment to sobel_orientation_v1 (review of slice 2), still before calibration
+
+- **What a spec may pin:** a mask of at least **36 cells** (a quarter of the picture) and a threshold of **1..1000**;
+  the engine refuses anything else (exit 78). 0 would match every window, a black one included. 36 because one cell
+  then moves a frame score by at most 1000 / 36 < 28 milli, so the probe's gap of about 180 milli between the same
+  camera at night and the nearest other camera takes at least 7 cells changing completely, in at least 3 of the 5
+  frames: a handful of cells (a sign, a lit window, a passing bus) cannot decide a match.
+- **Known limitation, for calibration to measure with declared negatives:** the reviewer measured, against a
+  single-frame reference, 627–646 for the same picture under 8–16 px block noise and 819 for a 32 px shift. The view
+  check separates cameras; whether it separates a degraded or slightly moved view of the same camera from the
+  reference view depends on slice 3's reference (many frames), mask and threshold, and must be shown on declared
+  negatives before the threshold is frozen.

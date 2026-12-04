@@ -72,7 +72,7 @@ const recording = (inner: Decoder, detectionFrames = 0) => {
   return { decoder: d, calls };
 };
 
-// The Boston segment's first frame, and a reference of another view (one vertical edge).
+// The Boston segment's first frame, and a reference of another view (stripes).
 let boston!: CellHistograms;
 let bostonLuma!: Uint8Array;
 for await (const f of decoder.frames(
@@ -92,8 +92,9 @@ for await (const f of decoder.frames(
   bostonLuma = f.pixels;
   boston = features(f.pixels, 1280, 720);
 }
-const step = new Uint8Array(1280 * 720).map((_, i) => (i % 1280 < 640 ? 16 : 235));
-const elsewhere = features(step, 1280, 720);
+// Vertical stripes 160 px wide: edges in 126 cells.
+const stripes = new Uint8Array(1280 * 720).map((_, i) => ((i % 1280) % 320 < 160 ? 16 : 235));
+const elsewhere = features(stripes, 1280, 720);
 
 const blobs = await mkdtemp(join(tmpdir(), "parallax-view-"));
 const sobel = async (reference: CellHistograms, threshold = 700) => ({
@@ -162,6 +163,12 @@ describe("the check", () => {
     const score = frameScore(boston, elsewhere, edgedCells(elsewhere));
     expect(score).toBeLessThan(700);
     expect(outcome).toEqual({ matches: false, view: { kind: "sobel_orientation_v1", score, threshold: 700 } });
+  });
+
+  test("a threshold of 0 (every window would match) is refused", async () => {
+    await expect(SobelOrientationV1.load(await sobel(boston, 0), rung, blobs)).rejects.toThrow(
+      /threshold must be 1\.\.1000, not 0/,
+    );
   });
 
   test("a rung without a 160b x 90b grid is refused", async () => {

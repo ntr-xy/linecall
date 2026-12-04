@@ -12,7 +12,7 @@ import type { Decoder, FramePlan, ViewCheck, ViewOutcome } from "./pipeline";
 import { framesIn, type FetchedSegment } from "./segment";
 import {
   boxSide,
-  checkPair,
+  checkView,
   decodeMask,
   decodeReference,
   features,
@@ -63,15 +63,16 @@ export class SobelOrientationV1 implements ViewCheck {
   ) {}
 
   /**
-   * The spec's view check, its blobs read from `blobsDir`. Refuses (EngineRefusal) a rung the kind has no grid for,
-   * and (ViewBlobError) a blob that is missing, is not the pinned bytes, is malformed, or a pair that cannot score.
+   * The spec's view check, its blobs read from `blobsDir`. Refuses (EngineRefusal) a rung the kind has no grid for or
+   * a threshold it may not have, and (ViewBlobError) a blob that is missing, is not the pinned bytes, is malformed, or
+   * a mask and reference that cannot score (checkView).
    */
   static async load(view: SobelView, rung: Rung, blobsDir: string): Promise<SobelOrientationV1> {
     if (boxSide(rung.width, rung.height) === null)
       throw new EngineRefusal(`view kind ${view.kind} has no grid for a ${rung.width}x${rung.height} rung`);
     const mask = decodeMask(await loadBlob(blobsDir, view.mask));
     const reference = decodeReference(await loadBlob(blobsDir, view.reference));
-    checkPair(mask, reference);
+    checkView(mask, reference, view.threshold);
     return new SobelOrientationV1(mask, reference, view.threshold, rung);
   }
 
