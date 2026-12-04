@@ -17,9 +17,9 @@
       "name": "@parallax/core",
       "version": "0.1.0",
       "dependencies": {
-        "@noble/curves": "^2",
+        "@noble/curves": "^2.4.0",
         "@noble/hashes": "^2.4.0",
-        "@scure/base": "^2",
+        "@scure/base": "^2.4.0",
         "zod": "^4.6.7",
       },
     },

@@ -2137,6 +2137,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "pmamm"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+ "base64 0.22.1",
+ "litesvm",
+ "solana-account",
+ "solana-compute-budget-interface",
+ "solana-keypair",
+ "solana-program-option",
+ "solana-program-pack",
+ "solana-signer",
+ "solana-transaction",
+ "spl-associated-token-account-interface",
+ "spl-token-interface",
+]
+
+[[package]]
 name = "polyval"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
