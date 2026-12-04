@@ -18,9 +18,11 @@
     "@parallax/core": "workspace:*"
   },
   "devDependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@solana/web3.js": "^1.98.4",
     "@types/bun": "^1.4.5",
-    "typescript": "^7.0.2",
-    "prettier": "^3"
+    "prettier": "^3",
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "@solana/web3.js": "^1.98.4",
