@@ -193,6 +193,9 @@ pub fn handle_reveal(
 
     let status = ReadingStatus::try_from(status).map_err(|_| error!(OracleError::UnknownStatus))?;
     let opened = Reveal::new(value, evidence_root, status).map_err(|_| error!(OracleError::ValueWithoutOk))?;
+    // Only statuses computed from the window's own footage count; a verifier that could not fetch it abstains (and
+    // one that committed such a status anyway is left unrevealed, like silence).
+    require!(status.is_footage_derived(), OracleError::StatusNotCommittable);
     let expected = commitment(&round.key().to_bytes(), &ctx.accounts.verifier.key().to_bytes(), &opened, &salt);
     require!(expected == commit.commitment, OracleError::CommitmentMismatch);
 

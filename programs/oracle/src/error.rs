@@ -119,6 +119,8 @@ pub enum OracleError {
     IneligibleFailureRate,
     #[msg("only the feed's spec authority may change its spec: the creator, or the config authority once rewarded")]
     NotSpecAuthority,
+    #[msg("only footage-derived statuses (ok, view_mismatch) may be revealed")]
+    StatusNotCommittable,
 }
 
 impl From<crate::pool::Overflow> for Error {

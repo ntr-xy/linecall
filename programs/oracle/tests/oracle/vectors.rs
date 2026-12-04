@@ -1,6 +1,7 @@
 //! The on-chain reveal against `vectors/commitment.json`: the program, hashing with the SBF sha256 syscall, accepts
-//! exactly each vector's (value, evidence root, status, salt) for that vector's commitment, and refuses any tampered
-//! field. The vectors bind arbitrary round and verifier addresses, so the Round and Verifier accounts are placed at
+//! exactly each footage-derived vector's (value, evidence root, status, salt) for that vector's commitment, refuses
+//! any tampered field, and refuses the vectors of statuses that are not footage-derived (they stay valid
+//! commitments, but are not revealable). The vectors bind arbitrary round and verifier addresses, so the Round and Verifier accounts are placed at
 //! those addresses as fixtures; the Commit is at its real PDA.
 
 use anchor_lang::prelude::Pubkey;
@@ -89,6 +90,7 @@ fn reveal_accepts_exactly_the_golden_vectors() {
     let valid = doc["valid"].as_array().unwrap();
     assert_eq!(valid.len(), 6);
     let mut env = Env::new(PARAMS);
+    let mut refused = 0;
     for case in valid {
         let name = case["name"].as_str().unwrap();
         let round = Pubkey::new_from_array(hex32(case["round"].as_str().unwrap()));
@@ -103,14 +105,16 @@ fn reveal_accepts_exactly_the_golden_vectors() {
             env.try_reveal_raw(&f.operator, f.verifier, f.round, RawReveal { value, root, status, salt })
         };
 
-        // Each field tampered on its own is refused.
-        let other_value = if status == ReadingStatus::Ok.code() { value ^ 1 } else { value };
-        let other_status = if status == ReadingStatus::Ok.code() {
-            status
-        } else {
-            status % 3 + 1 // another non-ok status, still value 0
-        };
-        assert!(other_value != value || other_status != status, "{name}");
+        if !ReadingStatus::try_from(status).unwrap().is_footage_derived() {
+            assert_err(reveal(&mut env, value, root, status, salt), OracleError::StatusNotCommittable);
+            assert_eq!(env.get::<Commit>(&commit_address(&round, &verifier)).reveal, None, "{name}");
+            refused += 1;
+            continue;
+        }
+
+        // Each field tampered on its own is refused. (A non-ok vector's value is 0: tamper its status to ok.)
+        let (other_value, other_status) =
+            if status == ReadingStatus::Ok.code() { (value ^ 1, status) } else { (value, ReadingStatus::Ok.code()) };
         let mut other_root = root;
         other_root[31] ^= 1;
         let mut other_salt = salt;
@@ -125,6 +129,8 @@ fn reveal_accepts_exactly_the_golden_vectors() {
         assert_eq!(commit.reveal, Some(Revealed { value, evidence_root: root, status }), "{name}");
         assert_eq!(env.get::<Round>(&round).reveal_count, 1, "{name}");
     }
+    // missing_segments and feed_down.
+    assert_eq!(refused, 2);
 }
 
 #[test]
