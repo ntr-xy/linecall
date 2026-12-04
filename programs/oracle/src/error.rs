@@ -1,5 +1,7 @@
 use anchor_lang::prelude::*;
 
+use crate::histogram::RecordError;
+
 /// Append-only: clients match on these codes.
 #[error_code]
 pub enum OracleError {
@@ -65,4 +67,29 @@ pub enum OracleError {
     NoShares,
     #[msg("arithmetic overflow")]
     Overflow,
+    #[msg("the reward vault holds nothing for these shares")]
+    NothingToClaim,
+    #[msg("the round's retention period has not passed")]
+    RetentionNotOver,
+    #[msg("the feed is not active")]
+    FeedNotActive,
+    #[msg("only the program's upgrade authority may create the config")]
+    NotUpgradeAuthority,
+    #[msg("only the config authority may do this")]
+    NotConfigAuthority,
+    #[msg("minimum stake must be positive")]
+    InvalidMinStake,
+    #[msg("stake below the minimum")]
+    StakeBelowMinimum,
+    #[msg("value exceeds MAX_VALUE")]
+    ValueOutOfRange,
+}
+
+impl From<RecordError> for Error {
+    fn from(e: RecordError) -> Self {
+        match e {
+            RecordError::ValueOutOfRange => error!(OracleError::ValueOutOfRange),
+            RecordError::Overflow => error!(OracleError::Overflow),
+        }
+    }
 }

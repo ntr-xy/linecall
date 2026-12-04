@@ -1,0 +1,120 @@
+//! Verifiers: a staked identity owned by an authority key; a separate operator key signs commits and reveals.
+
+use anchor_lang::prelude::*;
+use anchor_spl::token::{Token, TokenAccount};
+
+use super::vault;
+use crate::constants::*;
+use crate::error::OracleError;
+use crate::events::VerifierStakeChanged;
+use crate::state::{Config, Verifier};
+
+fn emit_stake(verifier: &Account<Verifier>) {
+    emit!(VerifierStakeChanged {
+        verifier: verifier.key(),
+        authority: verifier.authority,
+        operator: verifier.operator,
+        stake: verifier.stake,
+    });
+}
+
+#[derive(Accounts)]
+pub struct RegisterVerifier<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(init, payer = authority, space = 8 + Verifier::INIT_SPACE, seeds = [VERIFIER_SEED, authority.key().as_ref()], bump)]
+    pub verifier: Account<'info, Verifier>,
+    #[account(mut, token::mint = config.mint, token::authority = authority)]
+    pub authority_token: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [STAKE_VAULT_SEED], bump = config.stake_vault_bump)]
+    pub stake_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+pub fn handle_register_verifier(ctx: Context<RegisterVerifier>, operator: Pubkey, stake: u64) -> Result<()> {
+    require!(stake >= ctx.accounts.config.params.min_stake, OracleError::StakeBelowMinimum);
+    vault::deposit(
+        &ctx.accounts.token_program,
+        &ctx.accounts.authority_token,
+        &ctx.accounts.stake_vault,
+        &ctx.accounts.authority,
+        stake,
+    )?;
+    ctx.accounts.verifier.set_inner(Verifier {
+        authority: ctx.accounts.authority.key(),
+        operator,
+        stake,
+        open_commits: 0,
+        rounds_served: 0,
+        agreements: 0,
+        slashes: 0,
+        slashed: 0,
+        shares: 0,
+        claimed: 0,
+        bump: ctx.bumps.verifier,
+    });
+    emit_stake(&ctx.accounts.verifier);
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct ChangeStake<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, has_one = authority @ OracleError::NotVerifierAuthority)]
+    pub verifier: Account<'info, Verifier>,
+    #[account(mut, token::mint = config.mint)]
+    pub authority_token: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [STAKE_VAULT_SEED], bump = config.stake_vault_bump)]
+    pub stake_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+pub fn handle_add_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
+    require!(amount > 0, OracleError::ZeroAmount);
+    vault::deposit(
+        &ctx.accounts.token_program,
+        &ctx.accounts.authority_token,
+        &ctx.accounts.stake_vault,
+        &ctx.accounts.authority,
+        amount,
+    )?;
+    let verifier = &mut ctx.accounts.verifier;
+    verifier.stake = verifier.stake.checked_add(amount).ok_or(OracleError::Overflow)?;
+    emit_stake(verifier);
+    Ok(())
+}
+
+/// Only with no unsettled commits, so a pending penalty can't be dodged.
+pub fn handle_withdraw_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
+    require!(amount > 0, OracleError::ZeroAmount);
+    let verifier = &mut ctx.accounts.verifier;
+    require!(verifier.open_commits == 0, OracleError::VerifierHasOpenCommits);
+    verifier.stake = verifier.stake.checked_sub(amount).ok_or(OracleError::InsufficientStake)?;
+    vault::pay_out(
+        &ctx.accounts.token_program,
+        &ctx.accounts.stake_vault,
+        &ctx.accounts.authority_token,
+        &ctx.accounts.config,
+        amount,
+    )?;
+    emit_stake(&ctx.accounts.verifier);
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct SetOperator<'info> {
+    pub authority: Signer<'info>,
+    #[account(mut, has_one = authority @ OracleError::NotVerifierAuthority)]
+    pub verifier: Account<'info, Verifier>,
+}
+
+pub fn handle_set_operator(ctx: Context<SetOperator>, operator: Pubkey) -> Result<()> {
+    ctx.accounts.verifier.operator = operator;
+    emit_stake(&ctx.accounts.verifier);
+    Ok(())
+}

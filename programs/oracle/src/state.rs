@@ -59,6 +59,9 @@ pub struct ConfigParams {
     pub tolerance: Tolerance,
     /// Phase timing for new rounds.
     pub phases: PhaseDurations,
+    /// A settled round can be closed only this long after its reveal phase ends, so consumers (market programs)
+    /// have time to read it.
+    pub retention_secs: u32,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
