@@ -12,6 +12,7 @@ agreed count. Anyone can rerun a reading with one command.
 | `packages/core` | TypeScript mirror (`@parallax/core`): spec and reading schemas, JCS, hashes, MPEG-TS video payload |
 | `vectors/` | golden vectors both implementations must pass, written by an independent reference |
 | `programs/` | Anchor programs (SBPFv3); `pmamm` is the pm-AMM adapter |
+| `tests/` | workspace test crates; `tests/pmamm` runs the adapter in LiteSVM |
 | `idls/` | vendored IDLs of programs we CPI (`pm_amm.json`, upstream bytes) |
 | `fixtures/` | `programs.json`: sha256 of the devnet program binaries LiteSVM tests load; the binaries are fetched |
 | `specs/` | content-addressed specs: `specs/<hash>.json`, blobs in `specs/blobs/<sha256>` |

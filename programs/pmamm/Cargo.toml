@@ -24,19 +24,5 @@ custom-panic = []
 anchor-lang.workspace = true
 anchor-spl.workspace = true
 
-[dev-dependencies]
-# 0.16 is the newest LiteSVM whose Agave crates (4.2) build on the pinned host Rust 1.95.
-litesvm = "=0.16.0"
-base64 = "0.22"
-solana-account = "4"
-solana-compute-budget-interface = "3"
-solana-keypair = "3"
-solana-program-option = "3"
-solana-program-pack = "3"
-solana-signer = "3"
-solana-transaction = "4"
-spl-associated-token-account-interface = "2"
-spl-token-interface = "2"
-
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
