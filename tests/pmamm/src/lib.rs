@@ -41,7 +41,7 @@ mod bindings {
 }
 
 pub const TOKEN_PROGRAM: Pubkey = anchor_spl::token::ID;
-pub const METADATA_PROGRAM: Pubkey = anchor_lang::pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+pub const METADATA_PROGRAM: Pubkey = pmamm::TOKEN_METADATA_PROGRAM;
 /// pm-AMM's fee recipient (`swap::PROTOCOL_DAO`); `swap` requires the DAO's collateral account.
 pub const PROTOCOL_DAO: Pubkey = anchor_lang::pubkey!("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
 
@@ -385,7 +385,8 @@ impl Env {
     }
 }
 
-/// Fails at the adapter instruction (index 1, after the compute budget) with `code`, raised by `program`.
+/// Fails at the instruction after the compute budget (index 1) with `code`, raised by `program` itself rather than
+/// passed up from a program it called.
 pub fn assert_fails(result: TransactionResult, program: &Pubkey, code: u32) {
     let failed = result.expect_err("transaction should fail");
     assert_eq!(
@@ -394,8 +395,10 @@ pub fn assert_fails(result: TransactionResult, program: &Pubkey, code: u32) {
         "logs: {:#?}",
         failed.meta.logs
     );
+    // The innermost failing program logs first; every caller up the CPI chain then repeats the error.
+    let first_failure = failed.meta.logs.iter().find(|l| l.starts_with("Program ") && l.contains(" failed: "));
     let raised = format!("Program {program} failed: custom program error: {code:#x}");
-    assert!(failed.meta.logs.iter().any(|l| l == &raised), "no `{raised}` in {:#?}", failed.meta.logs);
+    assert_eq!(first_failure, Some(&raised), "logs: {:#?}", failed.meta.logs);
 }
 
 pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> Vec<E> {

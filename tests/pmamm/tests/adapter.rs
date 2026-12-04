@@ -154,6 +154,16 @@ fn open_market_rejects_another_collateral_mint() {
 }
 
 #[test]
+fn open_market_rejects_a_metadata_program_other_than_metaplex() {
+    let mut env = Env::default();
+    let mut ix = env.open_market_ix(&OpenArgs::default());
+    assert_eq!(ix.accounts[10].pubkey, METADATA_PROGRAM);
+    ix.accounts[10].pubkey = TOKEN_PROGRAM;
+    let keeper = env.keeper.insecure_clone();
+    assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, ErrorCode::ConstraintAddress.into());
+}
+
+#[test]
 fn open_market_rejects_an_authority_that_is_not_the_pda() {
     let mut env = Env::default();
     let mut ix = env.open_market_ix(&OpenArgs::default());

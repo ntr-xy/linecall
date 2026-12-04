@@ -34,6 +34,8 @@ pub const AUTHORITY_SEED: &[u8] = b"authority";
 pub const MARKET_SEED: &[u8] = b"market";
 /// Collateral of every adapter market: pm-AMM's devnet mock USDC (6 decimals).
 pub const COLLATERAL_MINT: Pubkey = pubkey!("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
+/// Metaplex Token Metadata, which pm-AMM's `initialize_market` CPIs with the authority PDA as payer.
+pub const TOKEN_METADATA_PROGRAM: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 /// Failed windows after which a market resolves NO: three hours of windows at the 10-minute cadence.
 pub const MAX_ATTEMPTS: u16 = 18;
 
@@ -188,7 +190,8 @@ pub struct OpenMarket<'info> {
     /// CHECK: created by Metaplex through pm-AMM, which derives and checks it.
     #[account(mut)]
     pub no_metadata: UncheckedAccount<'info>,
-    /// CHECK: pm-AMM checks the address.
+    /// CHECK: pinned here, so the PDA's signature (and the SOL fronted to it) only ever reaches Metaplex.
+    #[account(address = TOKEN_METADATA_PROGRAM)]
     pub token_metadata_program: UncheckedAccount<'info>,
     pub pm_amm_program: Program<'info, pm_amm::program::PmAmm>,
     pub system_program: Program<'info, System>,
