@@ -10,6 +10,7 @@ agreed count. Anyone can rerun a reading with one command.
 |---|---|
 | `crates/parallax-core` | Rust, `no_std`: Q48 LMSR, commitment and evidence layouts, spec hash, reading status |
 | `packages/core` | TypeScript mirror (`@parallax/core`): spec and reading schemas, JCS, hashes, MPEG-TS video payload |
+| `packages/engine` | the reading engine and `parallax` CLI: segment sources, ffmpeg decode, YOLOX on ONNX Runtime, line crossing |
 | `vectors/` | golden vectors both implementations must pass, written by an independent reference |
 | `programs/` | Anchor programs (SBPFv3); `pmamm` is the pm-AMM adapter |
 | `idls/` | vendored IDLs of programs we CPI (`pm_amm.json`, upstream bytes) |
@@ -29,6 +30,17 @@ scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, depend
 ```
 
 Programs build with `scripts/build-sbf.sh <name>` (pinned `cargo-build-sbf --arch v3`, then `anchor idl build`).
+
+Read a window (one Reading as JSON on stdout, diagnostics on stderr):
+
+```sh
+bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z                  # from YouTube
+bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --segments <dir> # from a capture
+bunx parallax spec add my-spec.json                                                       # -> specs/<hash>.json
+```
+
+The engine's golden tests need the captured windows they pin (segments are not committed):
+`bun packages/engine/scripts/fixtures.ts materialize --from <dir with the captures>` copies them in, sha256-verified.
 
 Verify a spec without any tooling:
 

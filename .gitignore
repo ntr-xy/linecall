@@ -31,3 +31,6 @@ out/
 *.log
 .DS_Store
 __pycache__/
+
+# engine golden fixtures, materialized by packages/engine/scripts/fixtures.ts
+packages/engine/test/.segments/

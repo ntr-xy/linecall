@@ -15,7 +15,8 @@
     "check:deps": "bun scripts/check-deps.ts"
   },
   "dependencies": {
-    "@parallax/core": "workspace:*"
+    "@parallax/core": "workspace:*",
+    "@parallax/engine": "workspace:*"
   },
   "devDependencies": {
     "@anchor-lang/core": "1.2.2",
