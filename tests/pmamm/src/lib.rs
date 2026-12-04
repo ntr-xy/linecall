@@ -331,7 +331,7 @@ impl Env {
     /// Settles `round` with `outcome`, as the oracle's finalize would (fixture: see the crate docs).
     pub fn settle_round(&mut self, round: &Pubkey, outcome: Outcome) {
         let mut state: Round = self.account(round);
-        assert_eq!(state.outcome(), Outcome::Pending, "settling a settled round");
+        assert_eq!(state.outcome().unwrap(), Outcome::Pending, "settling a settled round");
         state.result = OutcomeRecord::from(outcome);
         state.settled_at = self.now();
         self.put_oracle_account(round, &state);
@@ -520,6 +520,48 @@ impl Env {
                 .data(),
         };
         self.send(&[ix], &[trader])
+    }
+
+    /// The adapter Market of `market_id`.
+    pub fn market(&self, market_id: u64) -> pmamm::Market {
+        self.account(&adapter_market(&PmAccounts::new(market_id).market))
+    }
+
+    /// `resolve` for `market_id`, with the round its Market follows now.
+    pub fn resolve_ix(&self, market_id: u64) -> Instruction {
+        let pm_amm_market = PmAccounts::new(market_id).market;
+        let market = self.market(market_id);
+        Instruction {
+            program_id: pmamm::ID,
+            accounts: pmamm::accounts::Resolve {
+                market: adapter_market(&pm_amm_market),
+                feed: market.feed,
+                round: round_address(&market.feed, market.window_start),
+                authority: authority(),
+                pm_amm_market,
+                pm_amm_program: pm_amm::ID,
+            }
+            .to_account_metas(None),
+            data: pmamm::instruction::Resolve {}.data(),
+        }
+    }
+
+    pub fn resolve(&mut self, market_id: u64) -> TransactionResult {
+        let ix = self.resolve_ix(market_id);
+        let keeper = self.keeper.insecure_clone();
+        self.send(&[ix], &[&keeper])
+    }
+
+    /// pm-AMM's record of `market_id`'s resolution, in the adapter's terms.
+    pub fn pm_amm_outcome(&self, market_id: u64) -> pmamm::MarketStatus {
+        let market: pm_amm::accounts::Market = self.account(&PmAccounts::new(market_id).market);
+        // pm-AMM's `set_winning_side`: 1 YES, 2 NO.
+        match (market.resolved, market.winning_side) {
+            (false, _) => pmamm::MarketStatus::Unresolved,
+            (true, 1) => pmamm::MarketStatus::Yes,
+            (true, 2) => pmamm::MarketStatus::No,
+            (true, other) => panic!("winning_side {other}"),
+        }
     }
 
     pub fn sweep_fees_ix(&self, fee_account: Pubkey, destination: Pubkey) -> Instruction {

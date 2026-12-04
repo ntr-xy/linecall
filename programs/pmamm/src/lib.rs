@@ -11,7 +11,8 @@ use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 use anchor_spl::token::{self, Token, TokenAccount};
 use oracle::constants::MIN_ROUND_RETENTION_SECS;
-use oracle::state::{feed_address, reward_vault_address, round_address, Feed, Phase, Round};
+use oracle::state::{feed_address, reward_vault_address, round_address, FailReason, Feed, Outcome, Phase, Round};
+use pm_amm::types::Side;
 
 pub mod cost;
 pub mod name;
@@ -74,7 +75,7 @@ pub mod pmamm {
     /// (caller-chosen, so a squatted id costs only a retry).
     pub fn open_market(ctx: Context<OpenMarket>, market_id: u64, threshold: u64) -> Result<()> {
         let (feed, round) = (&ctx.accounts.feed, &ctx.accounts.round);
-        require!(round.phase(Clock::get()?.unix_timestamp) == Phase::Open, AdapterError::RoundNotAcceptingMarkets);
+        require!(round.phase(Clock::get()?.unix_timestamp)? == Phase::Open, AdapterError::RoundNotAcceptingMarkets);
         let window_start = round.window_start;
         oracle::odds::check_eligible(feed, window_start, threshold)?;
         let initial_price_bps = oracle::odds::opening_price_bps(feed, window_start, threshold);
@@ -155,6 +156,38 @@ pub mod pmamm {
         Ok(())
     }
 
+    /// Settle the market from the round it follows, or move it to the feed's next window. Permissionless.
+    ///
+    /// - Final: YES iff the value is more than K; the pm-AMM market resolves with the PDA signing.
+    /// - Failed, or no round and none can exist any more (see [`followed`]): a failed window. After `max_attempts`
+    ///   failed windows the market resolves NO; before that it follows the feed's next window.
+    /// - Pending, or no round yet while one can still be opened: nothing to do yet (an error).
+    pub fn resolve(ctx: Context<Resolve>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let market = &ctx.accounts.market;
+        let window_start = market.window_start;
+        match followed(ctx.accounts.round.as_ref(), &ctx.accounts.feed, window_start, now)? {
+            Followed::Final { value } => {
+                let outcome = if value > market.threshold { MarketStatus::Yes } else { MarketStatus::No };
+                settle(ctx, outcome, Some(value))
+            }
+            Followed::Failed { .. } if market.attempts >= market.max_attempts => settle(ctx, MarketStatus::No, None),
+            Followed::Failed { reason, next_window_start } => {
+                let market = &mut ctx.accounts.market;
+                market.window_start = next_window_start;
+                market.attempts += 1;
+                emit!(MarketRolled {
+                    market: market.key(),
+                    failed_window_start: window_start,
+                    reason,
+                    window_start: next_window_start,
+                    attempts: market.attempts,
+                });
+                Ok(())
+            }
+        }
+    }
+
     /// Move every creator fee held in one of the authority PDA's collateral token accounts to the oracle's reward
     /// vault, which funds verifier rewards. Permissionless: the destination is fixed.
     pub fn sweep_fees(ctx: Context<SweepFees>) -> Result<()> {
@@ -232,6 +265,95 @@ pub struct OpenMarket<'info> {
     pub rent: Sysvar<'info, Rent>,
 }
 
+/// What the round a market follows says.
+enum Followed {
+    Final {
+        value: u64,
+    },
+    /// The window failed; `reason` is `None` when it never had a round.
+    Failed {
+        reason: Option<FailReason>,
+        next_window_start: i64,
+    },
+}
+
+/// Reads the round for `window_start` (already checked to be at its oracle address). A round account that does not
+/// exist is a window whose round was never opened: the oracle can still create it (as `Failed { NotOpened }` once the
+/// window has started) until `MIN_ROUND_RETENTION_SECS` after the window start, so until then the market waits, and
+/// after that the window has failed for good and the market moves on to the feed's next window.
+///
+/// The oracle closes a settled round only after `Round::retained_until`, at least `MIN_ROUND_RETENTION_SECS` after
+/// the later of its settlement and its window start; a market must be resolved within that time, or its closed round
+/// reads as never opened.
+fn followed(round: &AccountInfo, feed: &Feed, window_start: i64, now: i64) -> Result<Followed> {
+    if round.owner == &system_program::ID && round.data_is_empty() {
+        require!(now - window_start >= MIN_ROUND_RETENTION_SECS as i64, AdapterError::RoundNotOpenedYet);
+        return Ok(Followed::Failed { reason: None, next_window_start: feed.next_window_after(window_start) });
+    }
+    require_keys_eq!(*round.owner, oracle::ID, ErrorCode::AccountOwnedByWrongProgram);
+    let round = Round::try_deserialize(&mut &round.try_borrow_data()?[..])?;
+    match round.outcome()? {
+        Outcome::Pending => err!(AdapterError::RoundPending),
+        Outcome::Final { value, .. } => Ok(Followed::Final { value }),
+        Outcome::Failed { reason } => {
+            Ok(Followed::Failed { reason: Some(reason), next_window_start: round.next_window_start })
+        }
+    }
+}
+
+/// Resolves the pm-AMM market (the PDA signs) and records the outcome.
+fn settle(ctx: Context<Resolve>, outcome: MarketStatus, value: Option<u64>) -> Result<()> {
+    let side = match outcome {
+        MarketStatus::Yes => Side::Yes,
+        MarketStatus::No => Side::No,
+        MarketStatus::Unresolved => unreachable!("settle is called with an outcome"),
+    };
+    pm_amm::cpi::resolve_market(
+        CpiContext::new_with_signer(
+            ctx.accounts.pm_amm_program.key(),
+            pm_amm::cpi::accounts::ResolveMarket {
+                signer: ctx.accounts.authority.to_account_info(),
+                market: ctx.accounts.pm_amm_market.to_account_info(),
+            },
+            &[&[AUTHORITY_SEED, &[ctx.bumps.authority]]],
+        ),
+        side,
+    )?;
+    let market = &mut ctx.accounts.market;
+    market.status = outcome;
+    emit!(MarketResolved {
+        market: market.key(),
+        pm_amm_market: market.pm_amm_market,
+        window_start: market.window_start,
+        attempts: market.attempts,
+        outcome,
+        value,
+    });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct Resolve<'info> {
+    #[account(
+        mut,
+        has_one = pm_amm_market,
+        has_one = feed,
+        constraint = market.status == MarketStatus::Unresolved @ AdapterError::MarketResolved
+    )]
+    pub market: Account<'info, Market>,
+    /// The market's feed (owner checked by `Account`): its cadence places the next window when a round never existed.
+    pub feed: Box<Account<'info, Feed>>,
+    /// CHECK: the round the market follows, at its oracle address. It may not exist; `followed` reads it.
+    #[account(address = round_address(&market.feed, market.window_start) @ AdapterError::WrongRound)]
+    pub round: UncheckedAccount<'info>,
+    #[account(seeds = [AUTHORITY_SEED], bump)]
+    pub authority: SystemAccount<'info>,
+    /// CHECK: the market's pm-AMM market (has_one); pm-AMM checks the PDA is its authority.
+    #[account(mut)]
+    pub pm_amm_market: UncheckedAccount<'info>,
+    pub pm_amm_program: Program<'info, pm_amm::program::PmAmm>,
+}
+
 #[derive(Accounts)]
 pub struct SweepFees<'info> {
     #[account(seeds = [AUTHORITY_SEED], bump)]
@@ -263,6 +385,32 @@ pub struct MarketOpened {
     pub rent_paid: u64,
 }
 
+/// A followed window failed and the market moved on to the next.
+#[event]
+#[derive(Debug, PartialEq, Eq)]
+pub struct MarketRolled {
+    pub market: Pubkey,
+    pub failed_window_start: i64,
+    /// The round's failure; `None` when the window never had a round.
+    pub reason: Option<FailReason>,
+    /// The window followed now, and the windows followed so far counting it.
+    pub window_start: i64,
+    pub attempts: u16,
+}
+
+#[event]
+#[derive(Debug, PartialEq, Eq)]
+pub struct MarketResolved {
+    pub market: Pubkey,
+    pub pm_amm_market: Pubkey,
+    /// The window that decided it, and the windows followed counting it.
+    pub window_start: i64,
+    pub attempts: u16,
+    pub outcome: MarketStatus,
+    /// The final value, when a round finalized; `None` after `max_attempts` failed windows.
+    pub value: Option<u64>,
+}
+
 #[event]
 #[derive(Debug, PartialEq, Eq)]
 pub struct FeesSwept {
@@ -289,6 +437,12 @@ pub enum AdapterError {
     InvalidRoundCadence,
     #[msg("fees go to the oracle's reward vault for the collateral mint")]
     NotRewardVault,
+    #[msg("the market is already resolved")]
+    MarketResolved,
+    #[msg("the followed round has not settled yet")]
+    RoundPending,
+    #[msg("the followed window has no round yet; open it with the oracle's open_round")]
+    RoundNotOpenedYet,
 }
 
 #[cfg(test)]
