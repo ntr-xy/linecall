@@ -1,10 +1,12 @@
 //! The shared golden vectors in `vectors/` (written by vectors/reference.py, an independent implementation).
 //! packages/core runs the same files. Rust has no JCS, reading or MPEG-TS code before the Rust engine port, so it
-//! checks the layouts it implements: status table, commitment, evidence root, spec hash, LMSR snapshot.
+//! checks the layouts it implements: status table, commitment, evidence root, spec hash, source locator (binary and
+//! text forms), LMSR snapshot.
 
 use parallax_core::commitment::{self, Reveal, COMMIT_TAG, PREIMAGE_LEN};
 use parallax_core::evidence::{evidence_root, EvidenceError, Segment, EVIDENCE_TAG};
 use parallax_core::lmsr::{buy_cost, initial_q, prices_q48, sell_payout};
+use parallax_core::source::{Platform, SourceError, SourceLocator, SOURCE_ID_CAPACITY, SOURCE_LEN};
 use parallax_core::spec::{spec_hash, SPEC_TAG};
 use parallax_core::status::ReadingStatus;
 use serde_json::Value;
@@ -111,6 +113,56 @@ fn spec_hashes() {
     assert_eq!(SPEC_TAG, s(&v["tag"]).as_bytes());
     for c in v["valid"].as_array().unwrap() {
         assert_eq!(hex::encode(spec_hash(s(&c["canonical"]).as_bytes())), s(&c["hash"]), "{}", c["name"]);
+    }
+}
+
+/// The vectors' name for a refusal.
+fn reason(e: SourceError) -> &'static str {
+    match e {
+        SourceError::Length { .. } => "length",
+        SourceError::NoSeparator => "separator",
+        SourceError::UnknownPlatform => "platform",
+        SourceError::IdLength { .. } => "idLength",
+        SourceError::Padding { .. } => "padding",
+        SourceError::IdChar { .. } => "idChar",
+    }
+}
+
+#[test]
+fn source_locators() {
+    let v = vectors("source.json");
+    assert_eq!(SOURCE_LEN as u64, v["length"].as_u64().unwrap());
+    assert_eq!(SOURCE_ID_CAPACITY as u64, v["idCapacity"].as_u64().unwrap());
+    let table = v["platforms"].as_array().unwrap();
+    assert_eq!(table.len(), Platform::ALL.len());
+    for entry in table {
+        let p = Platform::from_code(entry["code"].as_u64().unwrap() as u8).unwrap();
+        assert_eq!(Platform::from_name(s(&entry["name"])), Some(p));
+        assert_eq!(p.id_len() as u64, entry["idLength"].as_u64().unwrap());
+        let alphabet = s(&entry["alphabet"]).as_bytes();
+        for b in 0..=u8::MAX {
+            assert_eq!(p.allows(b), alphabet.contains(&b), "{} byte {b:#04x}", p.name());
+        }
+    }
+    for c in v["valid"].as_array().unwrap() {
+        let bytes = hex::decode(s(&c["bytes"])).unwrap();
+        let from_bytes = SourceLocator::decode(&bytes).unwrap();
+        let from_text = SourceLocator::parse(s(&c["text"])).unwrap();
+        assert_eq!(from_bytes, from_text, "{}", c["name"]);
+        assert_eq!(from_bytes.platform().name(), s(&c["json"]["platform"]), "{}", c["name"]);
+        assert_eq!(from_bytes.id(), s(&c["json"]["id"]), "{}", c["name"]);
+        assert_eq!(from_text.encode().as_slice(), bytes.as_slice(), "{}", c["name"]);
+        assert_eq!(from_bytes.to_string(), s(&c["text"]), "{}", c["name"]);
+        let parts = SourceLocator::from_parts(bytes[0], from_bytes.id_len(), *from_bytes.id_field()).unwrap();
+        assert_eq!(parts, from_bytes, "{}", c["name"]);
+    }
+    for c in v["invalidBytes"].as_array().unwrap() {
+        let err = SourceLocator::decode(&hex::decode(s(&c["bytes"])).unwrap()).unwrap_err();
+        assert_eq!(reason(err), s(&c["reason"]), "{}: {err:?}", c["name"]);
+    }
+    for c in v["invalidText"].as_array().unwrap() {
+        let err = s(&c["text"]).parse::<SourceLocator>().unwrap_err();
+        assert_eq!(reason(err), s(&c["reason"]), "{}: {err:?}", c["name"]);
     }
 }
 

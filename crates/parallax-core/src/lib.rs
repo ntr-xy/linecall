@@ -15,6 +15,7 @@ pub mod commitment;
 pub mod evidence;
 pub mod fixed;
 pub mod lmsr;
+pub mod source;
 pub mod spec;
 pub mod status;
 

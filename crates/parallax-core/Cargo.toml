@@ -1,7 +1,7 @@
 [package]
 name = "parallax-core"
 version = "0.1.0"
-description = "Parallax shared contracts: Q48 LMSR, commitment and evidence layouts, spec hash, reading status"
+description = "Parallax shared contracts: Q48 LMSR, commitment and evidence layouts, spec hash, reading status, source locator"
 edition.workspace = true
 license.workspace = true
 
