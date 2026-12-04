@@ -15,7 +15,9 @@
 //   settled     the round settled and our commit was closed (or was already gone)
 //   abstained   no committable Reading before the commit deadline; never committed
 //   missed      prepared, but the commit phase ended without our commit landing; never committed
-//   unrevealed  committed, but the reveal phase ended without our reveal (the commit will be penalized)
+//   unrevealed  committed, but the reveal phase ended without our reveal (the commit is penalized when closed); the
+//               agent closes it once the round settles, to release the exposure it holds
+//   forfeited   unrevealed, and our commit was closed (penalized) or was already gone
 //   conflict    a commit by this verifier is on chain with a commitment we did not store (another process holds this
 //               key); never revealed
 // Terminal states only wait for the round account to close, when the archived segments are deleted.
@@ -24,9 +26,25 @@ import { Database } from "bun:sqlite";
 import type { Reading } from "@parallax/core";
 
 export type RoundState =
-  "pending" | "prepared" | "committed" | "revealed" | "settled" | "abstained" | "missed" | "unrevealed" | "conflict";
+  | "pending"
+  | "prepared"
+  | "committed"
+  | "revealed"
+  | "settled"
+  | "abstained"
+  | "missed"
+  | "unrevealed"
+  | "forfeited"
+  | "conflict";
 
-export const ACTIVE_STATES = ["pending", "prepared", "committed", "revealed"] as const satisfies readonly RoundState[];
+/** States with chain work left. */
+export const ACTIVE_STATES = [
+  "pending",
+  "prepared",
+  "committed",
+  "revealed",
+  "unrevealed",
+] as const satisfies readonly RoundState[];
 
 export type RoundRow = {
   round: string;
@@ -196,9 +214,20 @@ export class Store {
     ).map(fromRaw);
   }
 
-  /** Rounds whose archive may still exist. */
-  archivedRounds(): RoundRow[] {
-    return (this.db.query("SELECT * FROM rounds WHERE archived = 1 ORDER BY window_start").all() as Raw[]).map(fromRaw);
+  /**
+   * Up to `limit` finished rounds whose archive may still exist and whose window started before `windowStartBefore`
+   * (no round can be closed earlier than its retention after its window starts), oldest first.
+   */
+  archivedRounds(windowStartBefore: number, limit: number): RoundRow[] {
+    const active = ACTIVE_STATES.map((s) => `'${s}'`).join(",");
+    return (
+      this.db
+        .query(
+          `SELECT * FROM rounds WHERE archived = 1 AND state NOT IN (${active}) AND window_start < ?
+           ORDER BY window_start LIMIT ?`,
+        )
+        .all(windowStartBefore, limit) as Raw[]
+    ).map(fromRaw);
   }
 
   all(): RoundRow[] {
@@ -250,6 +279,10 @@ export class Store {
 
   unrevealed(round: string, reason: string): void {
     this.#transition(round, ["committed"], "unrevealed", { note: reason });
+  }
+
+  forfeited(round: string, signature: string | null): void {
+    this.#transition(round, ["unrevealed"], "forfeited", { close_sig: signature });
   }
 
   conflict(round: string, reason: string): void {

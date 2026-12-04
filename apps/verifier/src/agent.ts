@@ -1,32 +1,45 @@
-// One verifier key's agent. Each pass (`tick`):
-//   1. discover: the rounds the keeper opened on the feeds this verifier serves (derived from each feed's cadence;
-//      the agent never opens rounds);
-//   2. reconcile: for every round with chain work left, read the Round and our Commit account and take the one step
-//      the chain's state and the round's phase call for (commit, reveal, close our commit), recording the result;
-//   3. read: if no read is running, start one for the oldest pending round whose window has ended, holding the
+// One verifier key's agent. Each pass (`tick`), independently of one another:
+//   1. steps: every round with chain work due gets its own in-flight task (at most `maxInFlight`, reveals first, then
+//      commits, then closes), which reads the Round and our Commit account and takes the one step they call for;
+//      a send never outlives the phase it targets, so a slow send can never hold up another round's reveal;
+//   2. read: if no read is running, one starts for the oldest pending round whose window has ended, holding the
 //      machine-wide engine lock for the engine run only;
-//   4. clean up the archived segments of rounds whose account has been closed.
+//   3. discovery: the rounds the keeper opened on the feeds this verifier serves (derived from each feed's cadence;
+//      the agent never opens rounds);
+//   4. cleanup: the archived segments of rounds whose account has been closed.
+// A failure in one of these (or in one round, or one feed) is logged and retried later; it never stops the others.
 //
 // Commitment policy (architecture §12): only footage-derived Readings (`isFootageDerived`: ok, view_mismatch) are
 // committed. On a failure Reading (feed_down, missing_segments) or any engine exit without a Reading, the agent
 // retries until `commitMarginSecs` before the commit deadline and then abstains: it never commits without a
 // committable Reading in hand, since a commit that cannot be revealed is penalized. Failure Readings are signed and
 // queued in the outbox as uncommitted observations. Consecutive abstentions per feed are logged at error level.
+// Before reading and before committing, the agent checks the Verifier account (approved, operated by this key, stake
+// covering the commit floor) and abstains (or gives up the commit) with that reason instead of retrying a commit the
+// program would refuse.
+//
+// Terminal decisions rest only on a positively read phase: an account that reads as missing is retried (and alarmed)
+// unless the round can no longer exist (past its retention horizon). A program error of the oracle other than a phase
+// boundary ends the round's step (the program will refuse it again); anything else (RPC, expiry, deadline, runtime) is
+// retried with backoff.
 //
 // Crash safety: the Reading, salt and commitment are stored in one write before the commit is built (store.ts), and
 // every step re-reads the chain first, so a restart after a crash at any point resumes from the chain's state and
 // the stored secrets, and a round's salt is generated exactly once.
 
 import {
+  decodeOracle,
+  fetchConfig,
   fetchOracleAccount,
   isAligned,
+  MIN_ROUND_RETENTION_SECS,
   nextWindowAfter,
   oracleIx,
   oraclePda,
+  ORACLE_PROGRAM_ID,
   outcome,
   phase,
-  decodeOracle,
-  fetchConfig,
+  ProgramError,
   type Chain,
   type Commit,
   type Round,
@@ -50,7 +63,7 @@ import { join } from "node:path";
 import type { ReadingEngine } from "./engine";
 import type { MachineLock } from "./lock";
 import type { Logger } from "./log";
-import { ACTIVE_STATES, type RoundRow, type Store } from "./store";
+import type { RoundRow, Store } from "./store";
 
 export type AgentOptions = {
   chain: Chain;
@@ -70,6 +83,8 @@ export type AgentOptions = {
   log: Logger;
   /** Stop reading (and abstain) this long before the commit deadline, leaving time to commit. Default 45 s. */
   commitMarginSecs?: number;
+  /** The longest one engine run may take once it holds the lock, so one slow read cannot take the others' turn. Default 300 s. */
+  readBudgetSecs?: number;
   /** Wait between engine attempts of one round. Default 15 s. */
   retryDelaySecs?: number;
   /** Look for new rounds this often. Default 30 s. */
@@ -78,30 +93,50 @@ export type AgentOptions = {
   cleanupEverySecs?: number;
   /** After the reveal phase, look for the round's settlement this often (someone else finalizes). Default 60 s. */
   settleCheckSecs?: number;
+  /** Most chain steps in flight at once. Default 4. */
+  maxInFlight?: number;
+  /** First backoff of a round's failed step; doubles up to 60 s. Default 2 s. */
+  backoffSecs?: number;
   /** Random salts (tests inject a recording source). */
   randomSalt?: () => Uint8Array;
 };
 
 /** Seconds since the epoch, local clock. Only for pacing local work; phases always use the chain's clock. */
 const localSecs = () => Date.now() / 1000;
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Oracle errors that only mean "not this phase (yet)": the next read of the round decides. */
+const PHASE_ERRORS = new Set(["notCommitPhase", "notRevealPhase", "alreadyRevealed"]);
+
+/** A program error of the oracle that it would return again: the step cannot succeed for this round. */
+const terminal = (e: unknown): e is ProgramError =>
+  e instanceof ProgramError && e.programId.equals(ORACLE_PROGRAM_ID) && !PHASE_ERRORS.has(e.errorName ?? "");
+
+/** Step order when several are due: reveals (a missed reveal is penalized), then commits, then closes. */
+const PRIORITY: Record<string, number> = { committed: 0, prepared: 1, revealed: 2, unrevealed: 2 };
 
 export class Agent {
   readonly #o: Required<AgentOptions>;
   #reading: Promise<void> | null = null;
-  #retryAt = new Map<string, number>();
+  #steps = new Map<string, Promise<void>>();
+  #retryReadAt = new Map<string, number>();
+  #backoff = new Map<string, { failures: number; atSecs: number }>();
+  #settleCheckedAt = new Map<string, number>();
   #lastDiscover = -Infinity;
   #lastCleanup = -Infinity;
   #specs = new Map<string, EncodedSpec>();
   #shutdown = new AbortController();
-  #settleCheckedAt = new Map<string, number>();
 
   constructor(options: AgentOptions) {
     this.#o = {
       commitMarginSecs: 45,
+      readBudgetSecs: 300,
       retryDelaySecs: 15,
       discoverEverySecs: 30,
       cleanupEverySecs: 300,
       settleCheckSecs: 60,
+      maxInFlight: 4,
+      backoffSecs: 2,
       randomSalt: () => crypto.getRandomValues(new Uint8Array(32)),
       ...options,
     };
@@ -111,36 +146,38 @@ export class Agent {
     return this.#o.store;
   }
 
-  /** One pass. Errors of one round are logged and noted, never stop the others. */
+  /** One pass: launches due steps, runs discovery, launches a read, runs cleanup; none blocks or fails the others. */
   async tick(): Promise<void> {
     const now = await this.#o.chain.now();
+    this.#launchSteps(now);
     if (localSecs() - this.#lastDiscover >= this.#o.discoverEverySecs) {
-      await this.discover(now);
       this.#lastDiscover = localSecs();
+      await this.#guard("discovery", () => this.discover(now));
     }
-    await this.reconcile(now);
-    if (!this.#reading) {
-      const next = this.#nextToRead(now);
-      if (next)
-        this.#reading = this.#read(next).finally(() => {
-          this.#reading = null;
-        });
-    }
+    this.#launchRead(now);
     if (localSecs() - this.#lastCleanup >= this.#o.cleanupEverySecs) {
-      await this.cleanup();
       this.#lastCleanup = localSecs();
+      await this.#guard("cleanup", () => this.cleanup(now));
     }
   }
 
-  /** Waits for a running read to finish (tests, shutdown). */
+  /** Waits until no read and no step is in flight (tests, shutdown). */
   async idle(): Promise<void> {
-    await this.#reading;
+    while (this.#reading || this.#steps.size > 0) await Promise.all([this.#reading, ...this.#steps.values()]);
   }
 
-  /** Kills a running engine (its round is retried by the next process, deadline permitting) and waits for it. */
+  /** Kills a running engine (its round is retried by the next process, deadline permitting) and waits for the rest. */
   async stop(): Promise<void> {
     this.#shutdown.abort();
     await this.idle();
+  }
+
+  async #guard(what: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (e) {
+      this.#o.log.warn(`${what} failed: ${message(e)}`);
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -148,102 +185,134 @@ export class Agent {
 
   /** Records rounds opened on our feeds whose commit phase is still ahead (minus the margin). */
   async discover(now: number): Promise<void> {
-    const { chain, store, feeds, log, commitMarginSecs } = this.#o;
-    const config = await fetchConfig(chain);
-    const { observeSecs, commitSecs } = config.params.phases;
-    for (const name of feeds) {
-      const feedAddress = oraclePda.feed(name);
-      const feed = await fetchOracleAccount(chain, "feed", feedAddress);
-      if (!feed) {
-        log.error(`feed ${name} (${feedAddress.toBase58()}) does not exist`);
-        continue;
-      }
-      // Every window whose commit phase may still be open, plus the next one.
-      const windows: bigint[] = [];
-      for (
-        let w = nextWindowAfter(feed, BigInt(now - observeSecs - commitSecs) - 1n);
-        w <= BigInt(now) + BigInt(feed.cadenceSecs);
-        w += BigInt(feed.cadenceSecs)
-      )
-        if (isAligned(feed, w)) windows.push(w);
-      const addresses = windows.map((w) => oraclePda.round(feedAddress, w));
-      const infos = await chain.accounts(addresses);
-      for (const [i, info] of infos.entries()) {
-        if (!info) continue;
-        const round = decodeOracle("round", info);
-        if (outcome(round).kind !== "pending") continue;
-        if (BigInt(now) >= round.commitEnd - BigInt(commitMarginSecs)) continue;
-        const added = store.discover({
-          round: addresses[i]!.toBase58(),
-          feed: feedAddress.toBase58(),
-          feedName: name,
-          windowStart: Number(round.windowStart),
-          specHash: toHex(round.specHash),
-          commitStart: Number(round.commitStart),
-          commitEnd: Number(round.commitEnd),
-          revealEnd: Number(round.revealEnd),
-        });
-        if (added) log.info(`round ${addresses[i]!.toBase58()}: ${name} window ${iso(round.windowStart)} discovered`);
-      }
+    const { chain, feeds } = this.#o;
+    const { phases } = (await fetchConfig(chain)).params;
+    for (const name of feeds)
+      await this.#guard(`discovery on ${name}`, () =>
+        this.#discoverFeed(name, now, phases.observeSecs + phases.commitSecs),
+      );
+  }
+
+  async #discoverFeed(name: string, now: number, horizonSecs: number): Promise<void> {
+    const { chain, store, log, commitMarginSecs } = this.#o;
+    const feedAddress = oraclePda.feed(name);
+    const feed = await fetchOracleAccount(chain, "feed", feedAddress);
+    if (!feed) {
+      log.error(`feed ${name} (${feedAddress.toBase58()}) does not exist`);
+      return;
+    }
+    // Every window whose commit phase may still be open, plus the next one.
+    const windows: bigint[] = [];
+    for (
+      let w = nextWindowAfter(feed, BigInt(now - horizonSecs) - 1n);
+      w <= BigInt(now) + BigInt(feed.cadenceSecs);
+      w += BigInt(feed.cadenceSecs)
+    )
+      if (isAligned(feed, w)) windows.push(w);
+    const addresses = windows.map((w) => oraclePda.round(feedAddress, w));
+    const infos = await chain.accounts(addresses);
+    for (const [i, info] of infos.entries()) {
+      if (!info) continue;
+      const round = decodeOracle("round", info);
+      if (outcome(round).kind !== "pending") continue;
+      if (BigInt(now) >= round.commitEnd - BigInt(commitMarginSecs)) continue;
+      const added = store.discover({
+        round: addresses[i]!.toBase58(),
+        feed: feedAddress.toBase58(),
+        feedName: name,
+        windowStart: Number(round.windowStart),
+        specHash: toHex(round.specHash),
+        commitStart: Number(round.commitStart),
+        commitEnd: Number(round.commitEnd),
+        revealEnd: Number(round.revealEnd),
+      });
+      if (added) log.info(`round ${addresses[i]!.toBase58()}: ${name} window ${iso(round.windowStart)} discovered`);
     }
   }
 
   // -------------------------------------------------------------------------------------------------------------------
   // Chain steps
 
-  async reconcile(now: number): Promise<void> {
-    const { chain, store, verifier, log } = this.#o;
-    const rows = store.active().filter((r) => this.#due(r, now));
-    if (rows.length === 0) return;
-    const rounds = rows.map((r) => new PublicKey(r.round));
-    const infos = await chain.accounts(rounds.flatMap((round) => [round, oraclePda.commit(round, verifier)]));
-    for (const [i, row] of rows.entries()) {
-      const roundInfo = infos[2 * i];
-      const commitInfo = infos[2 * i + 1];
-      try {
-        await this.#step(
-          row,
-          now,
-          roundInfo ? decodeOracle("round", roundInfo) : null,
-          commitInfo ? decodeOracle("commit", commitInfo) : null,
-        );
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        log.warn(`round ${row.round} (${row.state}): ${msg}`);
-        store.note(row.round, msg);
-      }
+  #launchSteps(now: number): void {
+    const due = this.#o.store
+      .active()
+      .filter((r) => !this.#steps.has(r.round) && this.#due(r, now))
+      .sort((a, b) => PRIORITY[a.state]! - PRIORITY[b.state]! || a.commitEnd - b.commitEnd);
+    for (const row of due) {
+      if (this.#steps.size >= this.#o.maxInFlight) break;
+      if (row.state === "revealed" || row.state === "unrevealed") this.#settleCheckedAt.set(row.round, localSecs());
+      const task = this.#runStep(row).finally(() => this.#steps.delete(row.round));
+      this.#steps.set(row.round, task);
     }
   }
 
   /**
    * Whether a round's next step can be due at chain time `now`, so the chain is read only then (public RPC endpoints
    * rate-limit per IP, and every verifier on a machine shares it): a prepared round from its commit phase on, a
-   * committed one from its reveal phase on, a revealed one after its reveal phase every `settleCheckSecs`.
+   * committed one from its reveal phase on, a revealed or unrevealed one after its reveal phase every
+   * `settleCheckSecs`; never while the round is backing off.
    */
   #due(row: RoundRow, now: number): boolean {
+    if ((this.#backoff.get(row.round)?.atSecs ?? 0) > localSecs()) return false;
     switch (row.state) {
       case "prepared":
         return now >= row.commitStart;
       case "committed":
         return now >= row.commitEnd;
-      case "revealed": {
-        if (now < row.revealEnd) return false;
-        const last = this.#settleCheckedAt.get(row.round) ?? -Infinity;
-        if (localSecs() - last < this.#o.settleCheckSecs) return false;
-        this.#settleCheckedAt.set(row.round, localSecs());
-        return true;
-      }
+      case "revealed":
+      case "unrevealed":
+        return (
+          now >= row.revealEnd &&
+          localSecs() - (this.#settleCheckedAt.get(row.round) ?? -Infinity) >= this.#o.settleCheckSecs
+        );
       default:
         return false;
     }
   }
 
+  async #runStep(row: RoundRow): Promise<void> {
+    const { chain, verifier, store, log } = this.#o;
+    try {
+      const roundKey = new PublicKey(row.round);
+      const now = await chain.now();
+      const [roundInfo, commitInfo] = await chain.accounts([roundKey, oraclePda.commit(roundKey, verifier)]);
+      await this.#step(
+        row,
+        now,
+        roundInfo ? decodeOracle("round", roundInfo) : null,
+        commitInfo ? decodeOracle("commit", commitInfo) : null,
+      );
+      this.#backoff.delete(row.round);
+    } catch (e) {
+      const failures = (this.#backoff.get(row.round)?.failures ?? 0) + 1;
+      const wait = Math.min(this.#o.backoffSecs * 2 ** (failures - 1), 60);
+      this.#backoff.set(row.round, { failures, atSecs: localSecs() + wait });
+      log.warn(`round ${row.round} (${row.state}): ${message(e)}; retrying in ${wait} s`);
+      store.note(row.round, message(e));
+    }
+  }
+
+  /** Whether the round's account can have been closed by `now` (no round is closed before this after its window). */
+  #maybeClosed(row: RoundRow, now: number): boolean {
+    return now >= row.windowStart + MIN_ROUND_RETENTION_SECS;
+  }
+
+  /** A missing account where one must exist: alarm, and retry (a lagging or wrong endpoint is not a decision). */
+  #missing(row: RoundRow, what: string): never {
+    this.#o.log.error(`round ${row.round} (${row.state}): ${what} reads as missing; retrying`);
+    throw new Error(`${what} reads as missing`);
+  }
+
   async #step(row: RoundRow, now: number, round: Round | null, commit: Commit | null): Promise<void> {
     const { chain, store, operator, verifier, log } = this.#o;
     const roundKey = new PublicKey(row.round);
-    const ph = round ? phase(round, now) : null;
     switch (row.state) {
       case "prepared": {
+        if (!round) {
+          if (!this.#maybeClosed(row, now)) this.#missing(row, "the round");
+          store.missed(row.round, "the round was closed before our commit landed");
+          return;
+        }
         if (commit) {
           if (toHex(commit.commitment) === row.commitment) {
             store.committed(row.round, null);
@@ -254,10 +323,17 @@ export class Agent {
           }
           return;
         }
+        const ph = phase(round, now);
         if (ph === "open" || ph === "observing") return;
         if (ph !== "commit") {
-          store.missed(row.round, `commit phase over (${ph ?? "round closed"}) before our commit landed`);
+          store.missed(row.round, `the commit phase ended (${ph}) before our commit landed`);
           log.error(`round ${row.round}: missed the commit phase`);
+          return;
+        }
+        const ineligible = await this.#ineligible(round);
+        if (ineligible) {
+          store.missed(row.round, ineligible);
+          log.error(`round ${row.round}: not committing: ${ineligible}`);
           return;
         }
         const ix = await oracleIx.commit({
@@ -266,22 +342,37 @@ export class Agent {
           round: roundKey,
           commitment: fromHex(row.commitment!),
         });
-        const sig = await chain.send([ix], [operator]);
+        let sig: string;
+        try {
+          sig = await chain.send([ix], [operator], { deadline: Number(round.commitEnd) });
+        } catch (e) {
+          if (!terminal(e)) throw e;
+          store.missed(row.round, `the oracle refuses our commit: ${e.errorName ?? e.code}`);
+          log.error(`round ${row.round}: the oracle refuses our commit (${e.errorName ?? e.code}); giving up`);
+          return;
+        }
         store.committed(row.round, sig);
         log.info(`round ${row.round}: committed ${describe(row.reading!)} (${sig})`);
         return;
       }
       case "committed": {
-        if (commit?.reveal) {
-          await this.#revealed(row, null);
+        if (!round) {
+          if (!this.#maybeClosed(row, now)) this.#missing(row, "the round");
+          store.unrevealed(row.round, "the round was closed before our reveal landed");
           return;
         }
-        if (ph === "commit") return;
-        if (ph !== "reveal" || !commit) {
-          store.unrevealed(row.round, `reveal phase over (${ph ?? "round closed"}) before our reveal landed`);
+        if (commit?.reveal) return this.#revealed(row, null);
+        const ph = phase(round, now);
+        if (ph === "open" || ph === "observing" || ph === "commit") {
+          if (!commit) this.#missing(row, "our recorded commit");
+          return;
+        }
+        if (ph !== "reveal") {
+          store.unrevealed(row.round, `the reveal phase ended (${ph}) before our reveal landed`);
           log.error(`round ${row.round}: committed but not revealed; the commit will be penalized`);
           return;
         }
+        if (!commit) this.#missing(row, "our recorded commit");
         const ix = await oracleIx.reveal({
           operator: operator.publicKey,
           verifier,
@@ -289,22 +380,37 @@ export class Agent {
           reveal: revealOf(row.reading!),
           salt: fromHex(row.salt!),
         });
-        await this.#revealed(row, await chain.send([ix], [operator]));
-        return;
-      }
-      case "revealed": {
-        if (round && outcome(round).kind === "pending") return;
-        if (!round || !commit) {
-          store.settled(row.round, null);
+        let sig: string;
+        try {
+          sig = await chain.send([ix], [operator], { deadline: Number(round.revealEnd) });
+        } catch (e) {
+          if (!terminal(e)) throw e;
+          store.unrevealed(row.round, `the oracle refuses our reveal: ${e.errorName ?? e.code}`);
+          log.error(
+            `round ${row.round}: the oracle refuses our reveal (${e.errorName ?? e.code}); it will be penalized`,
+          );
           return;
         }
+        return this.#revealed(row, sig);
+      }
+      case "revealed":
+      case "unrevealed": {
+        const done = (sig: string | null) =>
+          row.state === "revealed" ? store.settled(row.round, sig) : store.forfeited(row.round, sig);
+        if (!round) {
+          if (!this.#maybeClosed(row, now)) this.#missing(row, "the round");
+          return done(null);
+        }
+        const o = outcome(round);
+        if (o.kind === "pending") return;
+        if (!commit) return done(null);
         const { mint } = await fetchConfig(chain);
         const ix = await oracleIx.closeCommit({ mint, round: roundKey, verifier, payer: commit.payer });
         const sig = await chain.send([ix], [operator]);
-        store.settled(row.round, sig);
-        const o = outcome(round);
+        done(sig);
         log.info(
-          `round ${row.round}: settled ${o.kind === "final" ? `final ${o.value}` : `failed (${o.kind === "failed" ? o.reason : ""})`}; commit closed (${sig})`,
+          `round ${row.round}: ${o.kind === "final" ? `final ${o.value}` : `failed (${o.reason})`}; ` +
+            `our ${row.state === "revealed" ? "commit" : "unrevealed commit"} closed (${sig})`,
         );
         return;
       }
@@ -312,7 +418,7 @@ export class Agent {
   }
 
   /** Our reveal is on chain: publish the signed Reading (outbox) and record it. */
-  async #revealed(row: RoundRow, sig: string | null) {
+  #revealed(row: RoundRow, sig: string | null): void {
     const { store, log } = this.#o;
     store.enqueue(row.round, "revealed", this.#sign(row.reading!));
     store.revealed(row.round, sig);
@@ -323,8 +429,37 @@ export class Agent {
     return signReading(reading, this.#o.verifier.toBase58(), this.#o.operator.secretKey.slice(0, 32));
   }
 
+  /**
+   * Why the oracle would refuse a commit by this verifier in `round`, from the Verifier and Config accounts (approved,
+   * operated by this key, stake covering min_stake + exposure + this round's penalty); null if it would accept one.
+   */
+  async #ineligible(round: Round): Promise<string | null> {
+    const { chain, verifier, operator } = this.#o;
+    const [verifierInfo, configInfo] = await chain.accounts([verifier, oraclePda.config()]);
+    if (!configInfo) throw new Error("the oracle config reads as missing");
+    if (!verifierInfo) return `no Verifier account at ${verifier.toBase58()}`;
+    const v = decodeOracle("verifier", verifierInfo);
+    const { params } = decodeOracle("config", configInfo);
+    if (v.status !== "approved") return `the verifier is ${v.status}, not approved`;
+    if (!v.operator.equals(operator.publicKey))
+      return `the verifier's operator is ${v.operator.toBase58()}, not this key ${operator.publicKey.toBase58()}`;
+    const floor = params.minStake + v.exposure + round.slashAmount;
+    if (v.stake < floor)
+      return `stake ${v.stake} is below the commit floor ${floor} (min stake + exposure + this round's penalty)`;
+    return null;
+  }
+
   // -------------------------------------------------------------------------------------------------------------------
   // Reading
+
+  #launchRead(now: number): void {
+    if (this.#reading) return;
+    const next = this.#nextToRead(now);
+    if (!next) return;
+    this.#reading = this.#read(next).finally(() => {
+      this.#reading = null;
+    });
+  }
 
   #nextToRead(now: number): RoundRow | null {
     for (const row of this.#o.store.active()) {
@@ -336,7 +471,7 @@ export class Agent {
       const spec = this.#spec(row);
       if (!spec) continue;
       if (now < row.windowStart + spec.spec.window.lengthS + spec.spec.window.postrollS) continue;
-      if ((this.#retryAt.get(row.round) ?? 0) > Date.now()) continue;
+      if ((this.#retryReadAt.get(row.round) ?? 0) > Date.now()) continue;
       return row;
     }
     return null;
@@ -353,7 +488,7 @@ export class Agent {
       this.#specs.set(row.specHash, spec);
       return spec;
     } catch (e) {
-      this.#abstain(row, `refusing the spec ${path}: ${(e as Error).message}`);
+      this.#abstain(row, `refusing the spec ${path}: ${message(e)}`);
       return null;
     }
   }
@@ -361,7 +496,7 @@ export class Agent {
   #abstain(row: RoundRow, reason: string) {
     const { store, log } = this.#o;
     store.abstained(row.round, reason);
-    this.#retryAt.delete(row.round);
+    this.#retryReadAt.delete(row.round);
     const streak = store.consecutiveAbstentions().get(row.feedName) ?? 1;
     log.error(
       `round ${row.round}: abstained on ${row.feedName} window ${iso(row.windowStart)}: ${reason} ` +
@@ -369,14 +504,39 @@ export class Agent {
     );
   }
 
+  /** One read attempt; whatever goes wrong is recorded and retried (deadline permitting), never left unhandled. */
   async #read(row: RoundRow): Promise<void> {
+    const startedAt = Date.now();
+    try {
+      await this.#readOnce(row, startedAt);
+    } catch (e) {
+      this.#o.store.recordRead({
+        round: row.round,
+        startedAt,
+        lockWaitMs: 0,
+        engineMs: 0,
+        exitCode: null,
+        status: null,
+        detail: `read failed: ${message(e)}`,
+      });
+      this.#o.log.warn(`round ${row.round}: read failed: ${message(e)}; retrying`);
+      this.#retryReadAt.set(row.round, Date.now() + this.#o.retryDelaySecs * 1000);
+    }
+  }
+
+  async #readOnce(row: RoundRow, startedAt: number): Promise<void> {
     const { chain, store, engine, lock, verifier, log, commitMarginSecs, retryDelaySecs, archiveDir } = this.#o;
     const spec = this.#spec(row);
     if (!spec) return;
+    const roundKey = new PublicKey(row.round);
+    const round = await fetchOracleAccount(chain, "round", roundKey);
+    if (!round) this.#missing(row, "the round");
+    const ineligible = await this.#ineligible(round);
+    if (ineligible) return this.#abstain(row, ineligible);
+
     const now = await chain.now();
-    // Chain deadline → local epoch ms (the engine is killed then; the lock wait ends then).
+    // Chain deadline → local epoch ms: the lock wait ends then, and no engine runs past it.
     const deadlineMs = Date.now() + (row.commitEnd - commitMarginSecs - now) * 1000;
-    const startedAt = Date.now();
     const held = await lock.acquire(deadlineMs);
     const lockWaitMs = Date.now() - startedAt;
     if (!held) {
@@ -401,7 +561,8 @@ export class Agent {
         specPath: join(this.#o.specsDir, `${row.specHash}.json`),
         startMs: row.windowStart * 1000,
         saveDir: join(archiveDir, row.round),
-        deadlineMs,
+        // This holder's own budget, within the round's deadline.
+        deadlineMs: Math.min(deadlineMs, engineStart + this.#o.readBudgetSecs * 1000),
         signal: this.#shutdown.signal,
       });
     } finally {
@@ -418,7 +579,7 @@ export class Agent {
         checkReading(result.reading, spec);
         reading = result.reading;
       } catch (e) {
-        detail = `engine printed a Reading that does not check: ${(e as Error).message}`;
+        detail = `engine printed a Reading that does not check: ${message(e)}`;
       }
     } else detail = `exit ${result.exitCode ?? "killed"}: ${result.detail}`;
     store.recordRead({
@@ -434,7 +595,7 @@ export class Agent {
     if (reading && isFootageDerived(reading.status)) {
       const salt = this.#o.randomSalt();
       const c = commitment({
-        round: new PublicKey(row.round).toBytes(),
+        round: roundKey.toBytes(),
         verifier: verifier.toBytes(),
         reveal: revealOf(reading),
         salt,
@@ -447,16 +608,19 @@ export class Agent {
       store.enqueue(row.round, "observation", this.#sign(reading));
       log.warn(`round ${row.round}: ${reading.status} (not committable); retrying until the deadline`);
     } else log.warn(`round ${row.round}: no Reading (${detail}); retrying until the deadline`);
-    this.#retryAt.set(row.round, Date.now() + retryDelaySecs * 1000);
+    this.#retryReadAt.set(row.round, Date.now() + retryDelaySecs * 1000);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
   // Archive
 
-  /** Deletes the segment archive of every round that no longer needs it: its account has been closed. */
-  async cleanup(): Promise<void> {
+  /**
+   * Deletes the segment archive of finished rounds whose account has been closed (a bounded batch per pass: only
+   * rounds past their retention horizon can have been closed).
+   */
+  async cleanup(now: number): Promise<void> {
     const { chain, store, archiveDir, log } = this.#o;
-    const rows = store.archivedRounds().filter((r) => !(ACTIVE_STATES as readonly string[]).includes(r.state));
+    const rows = store.archivedRounds(now - MIN_ROUND_RETENTION_SECS + 1, 100);
     if (rows.length === 0) return;
     const infos = await chain.accounts(rows.map((r) => new PublicKey(r.round)));
     for (const [i, row] of rows.entries()) {

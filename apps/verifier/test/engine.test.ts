@@ -9,11 +9,19 @@ import { CliEngine } from "../src/engine";
 import { fixture } from "./fixtures";
 
 const dir = mkdtempSync(join(tmpdir(), "verifier-engine-"));
-function standIn(body: string): CliEngine {
+function standIn(body: string, killGraceMs?: number): CliEngine {
   const path = join(dir, `${crypto.randomUUID()}.ts`);
   writeFileSync(path, body);
-  return new CliEngine([process.execPath, path]);
+  return new CliEngine([process.execPath, path], killGraceMs);
 }
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const job = (deadlineMs = Date.now() + 10_000) => ({
   specPath: "specs/x.json",
   startMs: 1_796_341_020_000,
@@ -50,4 +58,34 @@ test("the engine is killed at the deadline", async () => {
   const out = await engine.read(job(Date.now() + 300));
   expect(out).toMatchObject({ kind: "no-reading", exitCode: null });
   expect(Date.now() - started).toBeLessThan(5_000);
+});
+
+test("the deadline kills the engine's whole process group, escalating to SIGKILL for what ignores SIGTERM", async () => {
+  const pidFile = join(dir, `${crypto.randomUUID()}.pid`);
+  // Ignores SIGTERM, and forks a child (in its process group) that ignores it too.
+  const engine = standIn(
+    `process.on("SIGTERM", () => {});
+     const child = Bun.spawn([process.execPath, "-e", 'process.on("SIGTERM", () => {}); await Bun.sleep(60_000)'], {
+       stdio: ["ignore", "ignore", "ignore"],
+     });
+     await Bun.write(${JSON.stringify(pidFile)}, String(child.pid));
+     await Bun.sleep(60_000);`,
+    300,
+  );
+  const started = Date.now();
+  const out = await engine.read(job(Date.now() + 1_000));
+  expect(out).toMatchObject({ kind: "no-reading", exitCode: null });
+  expect(out.kind === "no-reading" && out.detail).toContain("deadline");
+  expect(Date.now() - started).toBeLessThan(4_000);
+  const child = Number(await Bun.file(pidFile).text());
+  await Bun.sleep(100);
+  expect(alive(child)).toBe(false);
+});
+
+test("shutdown kills a running engine", async () => {
+  const engine = standIn(`await Bun.sleep(30_000);`);
+  const shutdown = new AbortController();
+  setTimeout(() => shutdown.abort(), 200);
+  const out = await engine.read({ ...job(), signal: shutdown.signal });
+  expect(out.kind === "no-reading" && out.detail).toContain("shutdown");
 });
