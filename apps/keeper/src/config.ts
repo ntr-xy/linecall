@@ -36,6 +36,13 @@ export const KeeperConfigSchema = z.strictObject({
    * gone.
    */
   commitCloseGraceSecs: z.number().int().nonnegative().default(600),
+  /**
+   * Windows that started without a round are opened late (NotOpened) at most this many per tick, oldest first: after a
+   * long outage the backfill spreads over ticks instead of spending the wallet at once.
+   */
+  lateOpensPerTick: z.number().int().nonnegative().default(6),
+  /** Open no late round and no market unless the wallet keeps at least this much SOL after the tick's spending. */
+  reserveSol: sol.prefault(0.4),
   /** Where the status JSON is written after every tick (atomically). */
   statusPath: z.string().min(1),
   /** JSON file `{ "paused": ["<feed name>", …] }`. Missing or unreadable: every feed is paused. */
@@ -61,8 +68,6 @@ export const KeeperConfigSchema = z.strictObject({
       minLeadSecs: z.number().int().min(360).default(1800),
       /** What one market costs the opener, for the reserve check: the ~0.0278 SOL measured on devnet, rounded up. */
       costSol: sol.prefault(0.03),
-      /** Open no market unless the wallet keeps at least this much SOL after the tick's spending. */
-      reserveSol: sol.prefault(0.4),
     })
     .prefault({}),
   alerts: z

@@ -23,7 +23,6 @@ import {
   oraclePda,
   outcomeTokenAccounts,
   phase,
-  PM_AMM_PROGRAM_ID,
   PMAMM_PROGRAM_ID,
   pmammPda,
   pmAmmPda,
@@ -214,7 +213,9 @@ async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, F
   const holdings: Holding[] = [];
   list.forEach((m, i) => {
     const [pm, yes, no] = stakeInfos.slice(3 * i, 3 * i + 3);
-    if (!pm || !pm.owner.equals(PM_AMM_PROGRAM_ID)) return; // a mint that only looks like an outcome mint
+    // A mint at one of a market's outcome-mint addresses can only have been created by pm-AMM for that market (they are
+    // pm-AMM PDAs), so the authority is a pm-AMM Market; decoding checks its owner and fails loudly if not.
+    if (!pm) return;
     const t = outcomeTokenAccounts(m, keeper);
     holdings.push({
       pmAmmMarketAddress: m,

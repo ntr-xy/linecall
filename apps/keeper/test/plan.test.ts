@@ -16,7 +16,11 @@ import { FEED, harness, liveWindows, round, verify, type Harness } from "./helpe
 const USDC = 1_000_000n;
 const HOUR = 3600;
 const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n];
-const MARKETS = { markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50", reserveSol: 1, costSol: 0.03 } };
+const MARKETS = {
+  reserveSol: 1,
+  lateOpensPerTick: 0,
+  markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50", costSol: 0.03 },
+};
 
 async function marketHarness(history: readonly bigint[] | ((hour: number) => readonly bigint[]) = HISTORY) {
   const h = await harness({ markets: true, config: MARKETS });
@@ -60,7 +64,8 @@ describe("planning on an altered snapshot", async () => {
 
   test("markets keep the SOL reserve after the tick's own spending", async () => {
     const s = await snapshotOf(h);
-    const { reserveSol, costSol } = h.config.markets;
+    const { reserveSol } = h.config;
+    const { costSol } = h.config.markets;
     const fee = 5_000n;
     // Exactly enough for both markets and their fees on top of the reserve: both open.
     const exact = { ...s, wallet: { ...s.wallet, lamports: reserveSol + 2n * (costSol + fee) } };
@@ -129,18 +134,22 @@ describe("the order of round opens", async () => {
     await keeper.tick(); // markets on 10:00 and 11:00
     const s = await snapshotOf(h);
     expect(s.markets.ok && s.markets.unresolved.length).toBe(2);
-    // As if the 11:00 round, two upcoming ones and two started ones had never been opened.
+    // As if the 11:00 round, two upcoming ones and two started ones had never been opened (late opens allowed).
+    h.config.lateOpensPerTick = 6;
     const drop = new Set([T0 + 2 * HOUR, T0 + 1200, T0 + 3000, T0, T0 - 600].map(String));
     h.env.chain.setTime(T0 + 300);
     const now = { ...s, now: T0 + 300, rounds: s.rounds.filter((r) => !drop.has(r.round.windowStart.toString())) };
     const opens = plan(now, policyOf(h)).actions.flatMap((a) =>
-      a.kind === "openRound" ? [[a.why, Number(a.windowStart) - T0]] : [],
+      a.kind === "openRound"
+        ? [[a.why, Number(a.windowStart) - T0, a.deadline === null ? null : Number(a.deadline) - T0]]
+        : [],
     );
+    // Every window still in the future, followed by a market or not, has its start as deadline; the late one none.
     expect(opens).toEqual([
-      ["followed", 2 * HOUR],
-      ["cadence", 1200],
-      ["cadence", 3000],
-      ["late", 0],
+      ["followed", 2 * HOUR, 2 * HOUR],
+      ["cadence", 1200, 1200],
+      ["cadence", 3000, 3000],
+      ["late", 0, null],
     ]);
   });
 

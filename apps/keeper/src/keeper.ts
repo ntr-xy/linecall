@@ -145,8 +145,7 @@ export class Keeper {
     switch (action.kind) {
       case "openRound": {
         const ix = await oracleIx.openRound({ payer: me, feed: action.feed, windowStart: action.windowStart });
-        // An upcoming window's round must exist before the window starts: later, it would be created NotOpened.
-        return send([ix], action.why === "cadence" ? { deadline: Number(action.windowStart) } : undefined);
+        return send([ix], action.deadline === null ? undefined : { deadline: Number(action.deadline) });
       }
       case "finalize":
         return send([
