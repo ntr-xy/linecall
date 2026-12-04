@@ -113,6 +113,8 @@ pub enum OracleError {
     WindowBeforeFeed,
     #[msg("the window started MIN_ROUND_RETENTION_SECS ago or more; its round can no longer be created")]
     WindowExpired,
+    #[msg("the round's stored outcome is not one this program writes")]
+    UnknownOutcome,
 }
 
 impl From<crate::pool::Overflow> for Error {

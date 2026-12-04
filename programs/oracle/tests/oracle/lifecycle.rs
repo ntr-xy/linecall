@@ -30,9 +30,9 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     assert_eq!(round.commit_end, window_start + 240);
     assert_eq!(round.reveal_end, window_start + 300);
     assert_eq!(round.payer, env.admin.pubkey());
-    assert_eq!(round.outcome(), Outcome::Pending);
-    assert_eq!(round.phase(env.now()), Phase::Open);
-    assert_eq!(round.phase(window_start), Phase::Observing);
+    assert_eq!(round.outcome().unwrap(), Outcome::Pending);
+    assert_eq!(round.phase(env.now()).unwrap(), Phase::Open);
+    assert_eq!(round.phase(window_start).unwrap(), Phase::Observing);
     assert_eq!(env.get::<Feed>(&feed).rounds_opened, 1);
     let round_rent = env.lamports(&round_address);
 
@@ -70,11 +70,11 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     let all: Vec<&TestVerifier> = vs.iter().collect();
     assert_err(env.try_finalize(round_address, &all), OracleError::NotSettlingPhase);
     env.warp_to(round.reveal_end);
-    assert_eq!(env.get::<Round>(&round_address).phase(env.now()), Phase::Settling);
+    assert_eq!(env.get::<Round>(&round_address).phase(env.now()).unwrap(), Phase::Settling);
     assert_ok(env.try_finalize(round_address, &all));
     let round = env.get::<Round>(&round_address);
-    assert_eq!(round.outcome(), Outcome::Final { value: 35, evidence_root: ROOT_A });
-    assert_eq!(round.phase(env.now()), Phase::Final);
+    assert_eq!(round.outcome().unwrap(), Outcome::Final { value: 35, evidence_root: ROOT_A });
+    assert_eq!(round.phase(env.now()).unwrap(), Phase::Final);
     assert_eq!((round.settled_at, round.reward_per_agreeing), (round.reveal_end, 100));
     assert_eq!(env.get::<RewardPool>(&pool_address()).allocated, 300);
     assert_err(env.try_finalize(round_address, &all), OracleError::NotSettlingPhase);
