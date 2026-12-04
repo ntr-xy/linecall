@@ -4,13 +4,18 @@
 // class-agnostic NMS and containment suppression (nested cab/trailer boxes are one vehicle) then run on those
 // integers, so everything downstream is exact. ORT's version, the thread count and the model's sha256 are pinned by
 // the spec: a different thread count changes the floats (S2), so the engine refuses any mismatch.
+//
+// The input may be rectangular ([w, h], e.g. 640x320 for a wide ROI): the ROI is scaled to fit and padded to w×h,
+// the tensor is [1, 3, h, w] and the decode grid has w/s × h/s cells per stride. The model's input is static, so the
+// spec's `input` must equal the shape the ONNX file declares. Boxes map back to the frame with each axis's own scale
+// (the scaled ROI's width and height are rounded separately, so the two differ slightly).
 
 import { toHex, type Spec } from "@parallax/core";
 import * as ort from "onnxruntime-node";
 import { EngineRefusal } from "./errors";
 import { checkOrt } from "./ort";
 import { FRAME_UNITS, containedAbove, iouAbove, type Box, type Viewport } from "./geometry";
-import type { Detection, Detector, FramePlan } from "./pipeline";
+import type { Detection, Detector, FrameGeometry } from "./pipeline";
 
 type YoloxSpec = Extract<Spec["detector"], { kind: "yolox" }>;
 
@@ -18,7 +23,7 @@ const LETTERBOX_GRAY = 114;
 const STRIDES = [8, 16, 32] as const;
 
 export class OrtYolox implements Detector {
-  readonly framePlan: FramePlan;
+  readonly geometry: FrameGeometry;
   private readonly grid: Int32Array;
   private readonly conf: number;
 
@@ -26,11 +31,9 @@ export class OrtYolox implements Detector {
     private readonly session: ort.InferenceSession,
     private readonly spec: YoloxSpec,
     private readonly vp: Viewport,
-    sampleEvery: number,
   ) {
     const { crop, scaled, input } = vp;
-    this.framePlan = {
-      sampleEvery,
+    this.geometry = {
       crop,
       scale: scaled,
       pad: { w: input.w, h: input.h, gray: LETTERBOX_GRAY },
@@ -54,7 +57,14 @@ export class OrtYolox implements Detector {
       interOpNumThreads: 1,
       graphOptimizationLevel: "all",
     });
-    return new OrtYolox(session, det, vp, spec.decode.sampleEvery);
+    const meta = session.inputMetadata[0];
+    const shape = meta && "shape" in meta ? meta.shape : null;
+    const [w, h] = det.input;
+    if (JSON.stringify(shape) !== JSON.stringify([1, 3, h, w]))
+      throw new EngineRefusal(
+        `model ${det.sha256} takes input ${JSON.stringify(shape)}, the spec says [1, 3, ${h}, ${w}]`,
+      );
+    return new OrtYolox(session, det, vp);
   }
 
   async detect(bgr: Uint8Array): Promise<Detection[]> {
@@ -81,11 +91,10 @@ export class OrtYolox implements Detector {
     const numClasses = width - 5;
     if (classes.at(-1)! >= numClasses)
       throw new Error(`spec class ${classes.at(-1)} not in a ${numClasses}-class model`);
-    const { crop, frame, input } = this.vp;
-    // Input pixels per frame pixel (the scale is uniform: the ROI keeps its aspect).
-    const r = Math.min(input.w / crop.w, input.h / crop.h);
-    const toUnitsX = (x: number) => Math.round(((x / r + crop.x) / frame.w) * FRAME_UNITS);
-    const toUnitsY = (y: number) => Math.round(((y / r + crop.y) / frame.h) * FRAME_UNITS);
+    const { crop, frame, scaled } = this.vp;
+    // Input pixel -> frame pixel, per axis: the ROI's crop.w×crop.h pixels were scaled to exactly scaled.w×scaled.h.
+    const toUnitsX = (x: number) => Math.round((((x * crop.w) / scaled.w + crop.x) / frame.w) * FRAME_UNITS);
+    const toUnitsY = (y: number) => Math.round((((y * crop.h) / scaled.h + crop.y) / frame.h) * FRAME_UNITS);
 
     const cands: { score: number; det: Detection }[] = [];
     for (let i = 0; i < this.grid.length / 3; i++) {
