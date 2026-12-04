@@ -15,8 +15,9 @@
 // (a joining track starts with its parent's); the vehicle shares only its counted flag, so a re-boxed vehicle next to
 // the line counts once, and only when one of its tracks itself leaves its previous side inside the segment. Known
 // costs: same-side whole/part doubles remain; an opposite-side join counts at the birth frame (no interpolation); a
-// distinct oncoming vehicle born across the line overlapping another merges with it; a parent of unknown side takes
-// no birth outside the band. Every join is reported with its reason, and every count with how the counting track's
+// distinct oncoming vehicle born across the line overlapping another merges with it; a same-direction follower in a
+// queue, first detected above the line overlapping a leader already counted below the band, joins the leader and is
+// never counted; a parent of unknown side takes no birth outside the band. Every join is reported with its reason, and every count with how the counting track's
 // previous side was known (diagnostics), so their effect can be audited per run.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in

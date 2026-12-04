@@ -225,6 +225,33 @@ describe("known failure modes", () => {
     expect(m.finish().metric.events).toEqual([{ tMs: 200, track: 2, dir: 1, cls: 7 }]);
   });
 
+  test("a queued follower born above the line, overlapping a leader counted below the band, is never counted", () => {
+    // Review probe C. Leader L crosses down and counts; it is then below the band (side +1), slowing in a queue. The
+    // follower F, a distinct car behind it moving the same way, is first detected above the band (side −1) with its
+    // box mostly inside L's: it joins L's vehicle (opposite side of L's track), which has counted, so F's own
+    // crossing is silent. v1 counts both. The held-out comparison of the primary against v1 arbitrates this cost.
+    const L = (y2: number) => det(5000, y2 - 900, 5600, y2, 2);
+    const F = (y2: number) => det(5100, y2 - 500, 5500, y2, 2);
+    const steps = [
+      [L(7400)],
+      [L(7500)],
+      [L(7700)],
+      [L(7750)],
+      [L(7760), F(7480)],
+      [L(7770), F(7500)],
+      [L(7800), F(7560)],
+      [L(7900), F(7650)],
+      [L(8000), F(7700)],
+      [F(7800)],
+    ];
+    expect(run(v1, steps)).toEqual([
+      { track: 1, dir: 1 },
+      { track: 2, dir: 1 },
+    ]);
+    expect(run(v2, steps)).toEqual([{ track: 1, dir: 1 }]);
+    expect(joins(steps)).toEqual([expect.stringMatching(/^join opposite_side t=400ms track 2 -> 1 distance -120$/)]);
+  });
+
   test("a distinct oncoming vehicle born across the line overlapping another merges with it", () => {
     // Car A (track 1) above the line. A truck moving up, born below the band with A's box inside its own
     // (containment 1.0), joins A's vehicle: the vehicle counts at once, down, and the truck's own upward crossing

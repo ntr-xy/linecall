@@ -126,3 +126,21 @@ the counting side must never happen.
 **The dev replay is identical, event for event, to a0c24e4 on all six dumps** (640x320 and 640x640, w1, w2 and night,
 under greedy_iou_v2; greedy_iou_v1 is untouched by construction), and the join census lines are unchanged. If the
 replay differs at all, the fix is not adjusted: the difference is reported and the decision deferred.
+
+### Outcome (recorded after the run)
+
+As predicted: the six dumps replay under both trackers to exactly a0c24e4's events, and the join census lines are
+identical (compared as JSON, every event and every join line). Count census (counts made anywhere in the
+70 s of footage, so including the rolls), greedy_iou_v2 on 640x320: w1 51 crossed / 1 inherited, w2 56 / 1, night
+8 / 1; on 640x640: w1 52 / 1, w2 56 / 1, night 8 / 1; `unchanged` 0 everywhere. The fix is commit f4a1269.
+
+## 2026-12-04 — known failure mode added (review of 1c47a20, M1): the queued follower
+
+Not new behaviour; a cost of the side-ambiguity rule that the list above missed. In a queue, a leader crosses and
+counts and is then just below the band, slowing. The follower behind it, moving the same way, is first detected
+(after being occluded) above the band with its box largely inside the leader's: it is on the opposite side of the
+leader's track, so it joins the leader's vehicle (`opposite_side`), which has already counted, and its own crossing is
+never counted. greedy_iou_v1 counts it. Pinned in test/tracker-v2.test.ts (review probe C). On the 640x320 dev dumps
+there are two opposite_side joins, the w1 box truck at 40.43 s (a true duplicate) and one in w2's post-roll at
+61.73 s; none swallowed a hand-counted vehicle (w2 is 52 under both trackers, event for event), so the frequency of
+this undercount is unknown from dev: **the held-out comparison of the primary against greedy_iou_v1 arbitrates it.**
