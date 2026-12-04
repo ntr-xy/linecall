@@ -3,8 +3,8 @@
 // it updates the config if PARAMS changed, moves the feed to the vector's spec with update_feed_spec, and marks it
 // rewarded (config authority).
 // `approve <verifier>...` admits registered verifiers (Verifier account addresses) as the config authority.
+// Everything goes through @parallax/chain (its IDL copies are checked against the build by scripts/check.sh).
 //
-//   scripts/build-sbf.sh oracle   # the IDL in target/idl/oracle.json
 //   bun programs/oracle/scripts/devnet-setup.ts
 //   bun programs/oracle/scripts/devnet-setup.ts approve <verifier> [<verifier>...]
 //
@@ -17,29 +17,38 @@
 //      and its 10 mock-USDC feed bond is written off (v1 has no way to return it): devnet tokens, accepted.
 //   4. `approve` once the verifiers have registered.
 //
-// SOLANA_RPC (default: public devnet) and SOLANA_WALLET (default: ~/.config/solana/id.json) override the defaults.
+// SOLANA_RPC (comma-separated endpoints; default public devnet) and SOLANA_WALLET (default:
+// ~/.config/solana/id.json) override the defaults.
 
-import { AnchorProvider, BN, Program, Wallet } from "@anchor-lang/core";
-import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import {
+  COLLATERAL_MINT,
+  endpointsFromEnv,
+  explorerTx,
+  fetchOracleAccount,
+  feedTag,
+  oracleIx,
+  oraclePda,
+  ORACLE_PROGRAM_ID,
+  RpcChain,
+  type ConfigParams,
+} from "@parallax/chain";
+import { fromHex, toHex } from "@parallax/core";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { Keypair, PublicKey } from "@solana/web3.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
-// Generated with the IDL by scripts/build-sbf.sh oracle.
-import type { Oracle } from "../../../target/types/oracle";
 
 const ROOT = join(import.meta.dir, "../../..");
-const RPC = process.env.SOLANA_RPC ?? "https://api.devnet.solana.com";
 const WALLET = process.env.SOLANA_WALLET ?? join(homedir(), ".config/solana/id.json");
-
-const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const UPGRADEABLE_LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 /** pm-AMM's devnet collateral (mock USDC, 6 decimals): stakes, bonds and rewards, so market fees fund the pool. */
-const MINT = new PublicKey("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
-const USDC = 1_000_000;
+const MINT = COLLATERAL_MINT;
+const USDC = 1_000_000n;
 
-const PARAMS = {
-  minStake: new BN(50 * USDC),
-  feedBond: new BN(10 * USDC),
-  slashAmount: new BN(5 * USDC),
+const PARAMS: ConfigParams = {
+  minStake: 50n * USDC,
+  feedBond: 10n * USDC,
+  slashAmount: 5n * USDC,
   quorum: 2,
   tolerance: { abs: 2, bps: 300 },
   // A 60 s window plus post-roll and segment availability, then up to 8 minutes for verifiers that share one
@@ -54,126 +63,87 @@ const PARAMS = {
 
 const FEED = { name: "tokyo-yasukuni", tag: "yasukuni", vector: "tokyo-yasukuni v1", cadenceSecs: 600, offsetSecs: 0 };
 
-function explorer(signature: string): string {
-  return `https://explorer.solana.com/tx/${signature}?cluster=devnet`;
-}
+const wallet = Keypair.fromSecretKey(Uint8Array.from(await Bun.file(WALLET).json()));
+const chain = new RpcChain({ endpoints: endpointsFromEnv(), log: (l) => console.error(l) });
+const send = async (what: string, ix: Promise<Parameters<typeof chain.send>[0][number]>) =>
+  console.log(`${what}: ${explorerTx(await chain.send([await ix], [wallet]))}`);
 
-function hex(bytes: Uint8Array | number[]): string {
-  return Buffer.from(bytes).toString("hex");
-}
-
-const idl: Oracle = await Bun.file(join(ROOT, "target/idl/oracle.json")).json();
-const secret: number[] = await Bun.file(WALLET).json();
-const wallet = new Wallet(Keypair.fromSecretKey(Uint8Array.from(secret)));
-const connection = new Connection(RPC, "confirmed");
-const provider = new AnchorProvider(connection, wallet, { commitment: "confirmed" });
-const program = new Program<Oracle>(idl, provider);
-const programId = program.programId;
-const pda = (...seeds: (Buffer | Uint8Array)[]) => PublicKey.findProgramAddressSync(seeds, programId)[0];
-
-const config = pda(Buffer.from("config"));
-const pool = pda(Buffer.from("pool"));
-const stakeVault = pda(Buffer.from("stake_vault"), MINT.toBuffer());
-const rewardVault = pda(Buffer.from("reward_vault"), MINT.toBuffer());
-const treasury = pda(Buffer.from("treasury"), MINT.toBuffer());
-const feed = pda(Buffer.from("feed"), Buffer.from(FEED.name));
-const programData = PublicKey.findProgramAddressSync([programId.toBuffer()], UPGRADEABLE_LOADER)[0];
+const config = oraclePda.config();
+const feed = oraclePda.feed(FEED.name);
 
 const vectors = await Bun.file(join(ROOT, "vectors/spec_hash.json")).json();
 const specCase = vectors.valid.find((c: { name: string }) => c.name === FEED.vector);
 if (!specCase) throw new Error(`no "${FEED.vector}" in vectors/spec_hash.json`);
-const specHash = [...Buffer.from(specCase.hash, "hex")];
+const specHash = fromHex(specCase.hash);
 // The spec is content-addressed; this is its path in the repo until the API serves /v1/specs/{hash}
 // (then: set_feed_spec_uri).
 const specUri = `specs/${specCase.hash}.json`;
 
-console.log(`program ${programId.toBase58()}, wallet ${wallet.publicKey.toBase58()}, rpc ${RPC}`);
-const deployed = await connection.getAccountInfo(programId);
+console.log(`program ${ORACLE_PROGRAM_ID.toBase58()}, wallet ${wallet.publicKey.toBase58()}`);
+const [deployed] = await chain.accounts([ORACLE_PROGRAM_ID]);
 if (!deployed?.executable || !deployed.owner.equals(UPGRADEABLE_LOADER))
-  throw new Error(`no deployed program at ${programId.toBase58()} (the IDL's address); deploy it first`);
+  throw new Error(`no deployed program at ${ORACLE_PROGRAM_ID.toBase58()} (the IDL's address); deploy it first`);
 
 if (process.argv[2] === "approve") {
   const verifiers = process.argv.slice(3).map((a) => new PublicKey(a));
   if (verifiers.length === 0) throw new Error("usage: devnet-setup.ts approve <verifier> [<verifier>...]");
   for (const verifier of verifiers) {
-    const v = await program.account.verifier.fetch(verifier);
-    if ("approved" in v.status) {
+    const v = await fetchOracleAccount(chain, "verifier", verifier);
+    if (!v) throw new Error(`no Verifier account at ${verifier.toBase58()}`);
+    if (v.status === "approved") {
       console.log(`verifier ${verifier.toBase58()}: already approved`);
       continue;
     }
-    const sig = await program.methods
-      .approveVerifier()
-      .accountsPartial({ authority: wallet.publicKey, config, verifier })
-      .rpc();
-    console.log(`approve_verifier ${verifier.toBase58()} (operator ${v.operator.toBase58()}): ${explorer(sig)}`);
+    await send(
+      `approve_verifier ${verifier.toBase58()} (operator ${v.operator.toBase58()})`,
+      oracleIx.approveVerifier({ authority: wallet.publicKey, verifier }),
+    );
   }
   process.exit(0);
 }
 
 // Config ----------------------------------------------------------------------------------------------------------
-const existingConfig = await program.account.config.fetchNullable(config);
-if (!existingConfig) {
-  const sig = await program.methods
-    .initConfig(PARAMS)
-    .accountsPartial({
-      authority: wallet.publicKey,
-      program: programId,
-      programData,
-      config,
-      pool,
-      mint: MINT,
-      stakeVault,
-      rewardVault,
-      treasury,
-      tokenProgram: TOKEN_PROGRAM,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  console.log(`init_config: ${explorer(sig)}`);
-} else if (JSON.stringify(existingConfig.params) !== JSON.stringify(PARAMS)) {
-  const sig = await program.methods.updateConfig(PARAMS).accountsPartial({ authority: wallet.publicKey, config }).rpc();
-  console.log(`update_config: ${explorer(sig)}`);
-} else console.log("config: up to date");
+const existingConfig = await fetchOracleAccount(chain, "config", config);
+if (!existingConfig)
+  await send("init_config", oracleIx.initConfig({ authority: wallet.publicKey, mint: MINT, params: PARAMS }));
+else if (!Bun.deepEquals(existingConfig.params, PARAMS))
+  await send("update_config", oracleIx.updateConfig({ authority: wallet.publicKey, params: PARAMS }));
+else console.log("config: up to date");
 
 // Feed ------------------------------------------------------------------------------------------------------------
-const existingFeed = await program.account.feed.fetchNullable(feed);
-if (!existingFeed) {
-  const accounts = await connection.getTokenAccountsByOwner(wallet.publicKey, { mint: MINT });
-  if (accounts.value.length !== 1)
-    throw new Error(`expected one ${MINT.toBase58()} token account for the bond, found ${accounts.value.length}`);
-  const sig = await program.methods
-    .registerFeed(FEED.name, FEED.tag, specHash, specUri, FEED.cadenceSecs, FEED.offsetSecs)
-    .accountsPartial({
+const existingFeed = await fetchOracleAccount(chain, "feed", feed);
+if (!existingFeed)
+  await send(
+    `register_feed ${FEED.name}`,
+    oracleIx.registerFeed({
       creator: wallet.publicKey,
-      config,
-      feed,
-      creatorToken: accounts.value[0]!.pubkey,
-      stakeVault,
-      tokenProgram: TOKEN_PROGRAM,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  console.log(`register_feed ${FEED.name}: ${explorer(sig)}`);
-} else if (hex(existingFeed.specHash) !== specCase.hash) {
-  const sig = await program.methods
-    .updateFeedSpec(specHash, specUri)
-    .accountsPartial({ authority: wallet.publicKey, config, feed })
-    .rpc();
-  console.log(`update_feed_spec ${FEED.name}: ${explorer(sig)}`);
-} else console.log(`feed ${FEED.name}: spec up to date`);
+      mint: MINT,
+      creatorToken: getAssociatedTokenAddressSync(MINT, wallet.publicKey),
+      name: FEED.name,
+      tag: FEED.tag,
+      specHash,
+      specUri,
+      cadenceSecs: FEED.cadenceSecs,
+      offsetSecs: FEED.offsetSecs,
+    }),
+  );
+else if (toHex(existingFeed.specHash) !== specCase.hash)
+  // The wallet is the feed's custodian either way: its creator, and the config authority once it is rewarded.
+  await send(
+    `update_feed_spec ${FEED.name}`,
+    oracleIx.updateFeedSpec({ authority: wallet.publicKey, feed, specHash, specUri }),
+  );
+else console.log(`feed ${FEED.name}: spec up to date`);
 
-if (!(await program.account.feed.fetch(feed)).rewarded) {
-  const sig = await program.methods
-    .setFeedRewarded(true)
-    .accountsPartial({ authority: wallet.publicKey, config, feed })
-    .rpc();
-  console.log(`set_feed_rewarded ${FEED.name}: ${explorer(sig)}`);
-}
+if (!(await fetchOracleAccount(chain, "feed", feed))!.rewarded)
+  await send(
+    `set_feed_rewarded ${FEED.name}`,
+    oracleIx.setFeedRewarded({ authority: wallet.publicKey, feed, rewarded: true }),
+  );
 
-const f = await program.account.feed.fetch(feed);
+const f = (await fetchOracleAccount(chain, "feed", feed))!;
 console.log(
-  `feed ${feed.toBase58()} [${Buffer.from(f.tag.slice(0, f.tagLen)).toString()}]: ` +
-    `spec ${hex(f.specHash)} v${f.specVersion} (${f.specUri}), ` +
-    `cadence ${f.cadenceSecs}s + ${f.offsetSecs}s, quorum ${f.quorum}, bond ${f.bond.toString()}, ` +
-    `rewarded ${f.rewarded}, registered ${new Date(f.registeredAt.toNumber() * 1000).toISOString()}`,
+  `feed ${feed.toBase58()} [${feedTag(f)}]: spec ${toHex(f.specHash)} v${f.specVersion} (${f.specUri}), ` +
+    `cadence ${f.cadenceSecs}s + ${f.offsetSecs}s, quorum ${f.quorum}, bond ${f.bond}, rewarded ${f.rewarded}, ` +
+    `registered ${new Date(Number(f.registeredAt) * 1000).toISOString()}`,
 );

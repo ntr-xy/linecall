@@ -5,11 +5,13 @@
     "": {
       "name": "parallax",
       "dependencies": {
+        "@parallax/chain": "workspace:*",
         "@parallax/core": "workspace:*",
         "@parallax/engine": "workspace:*",
       },
       "devDependencies": {
         "@anchor-lang/core": "1.2.2",
+        "@solana/spl-token": "^0.4.13",
         "@solana/web3.js": "^1.98.4",
         "@types/bun": "^1.4.5",
         "prettier": "^3",
