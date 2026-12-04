@@ -103,8 +103,9 @@ pub mod oracle {
         instructions::feed::handle_set_feed_source_operator(ctx, operator)
     }
 
-    /// The feed's source operator only; the feed must be active. Remaining accounts: rounds of this feed to re-point,
-    /// each pending, at its canonical address, writable and with its window not yet started (anything else fails).
+    /// The feed's source operator only, while the custodian is who appointed it; the feed must be active. Remaining
+    /// accounts: rounds of this feed to re-point, each pending, at its canonical address, writable and with its
+    /// window not yet started (anything else fails).
     pub fn set_feed_source(ctx: Context<SetFeedSource>, source: SourceLocatorParts) -> Result<()> {
         instructions::feed::handle_set_feed_source(ctx, source)
     }

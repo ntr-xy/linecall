@@ -510,7 +510,7 @@ impl Env {
         source: SourceLocatorParts,
         rounds: &[AccountMeta],
     ) -> TxResult {
-        let accounts = oracle::accounts::SetFeedSource { feed, operator: operator.pubkey() };
+        let accounts = oracle::accounts::SetFeedSource { config: config_address(), feed, operator: operator.pubkey() };
         let mut instruction = ix(accounts, oracle::instruction::SetFeedSource { source });
         instruction.accounts.extend_from_slice(rounds);
         self.send(&[instruction], operator, &[])

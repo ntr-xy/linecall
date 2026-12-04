@@ -104,6 +104,7 @@ mod tests {
             bump: 0,
             source: parallax_core::source::SourceLocator::parse("youtube:ErHJBXTmm2Q").unwrap().into(),
             source_operator: Pubkey::default(),
+            source_operator_appointer: Pubkey::default(),
             name: "tokyo".into(),
             spec_uri: "u".into(),
         }

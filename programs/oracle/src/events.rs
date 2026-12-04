@@ -161,6 +161,8 @@ pub struct FeedSourceOperatorSet {
     pub feed: Pubkey,
     pub previous: Pubkey,
     pub operator: Pubkey,
+    /// The custodian that appointed it.
+    pub appointer: Pubkey,
 }
 
 #[event]

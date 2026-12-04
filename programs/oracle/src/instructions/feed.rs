@@ -93,6 +93,7 @@ pub fn handle_register_feed(
         bump: ctx.bumps.feed,
         source,
         source_operator,
+        source_operator_appointer: ctx.accounts.creator.key(),
         name: name.clone(),
         spec_uri: spec_uri.clone(),
     });
@@ -206,19 +207,27 @@ pub struct SetFeedSourceOperator<'info> {
 /// Names the key that may change the feed's source (the custodian may name itself).
 pub fn handle_set_feed_source_operator(ctx: Context<SetFeedSourceOperator>, operator: Pubkey) -> Result<()> {
     validate_source_operator(&operator)?;
+    let appointer = ctx.accounts.authority.key();
     let feed = &mut ctx.accounts.feed;
     let previous = feed.source_operator;
     feed.source_operator = operator;
-    emit!(FeedSourceOperatorSet { feed: feed.key(), previous, operator });
+    feed.source_operator_appointer = appointer;
+    emit!(FeedSourceOperatorSet { feed: feed.key(), previous, operator, appointer });
     Ok(())
 }
 
 #[derive(Accounts)]
 pub struct SetFeedSource<'info> {
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
     #[account(mut)]
     pub feed: Account<'info, Feed>,
-    /// The feed's source operator only; its custodian controls it by naming the operator.
-    #[account(address = feed.source_operator @ OracleError::NotSourceOperator)]
+    /// The feed's source operator only, and only while the custodian (`Feed::custodian`) is who appointed it: the
+    /// custodian controls the source by appointing the operator, and a change of custody retires the old one.
+    #[account(
+        address = feed.source_operator @ OracleError::NotSourceOperator,
+        constraint = feed.source_operator_appointer == feed.custodian(&config) @ OracleError::StaleSourceOperator
+    )]
     pub operator: Signer<'info>,
 }
 

@@ -129,6 +129,8 @@ pub enum OracleError {
     SourceUnchanged,
     #[msg("only the feed's source operator may do this")]
     NotSourceOperator,
+    #[msg("the source operator was appointed by someone who is no longer the feed's custodian")]
+    StaleSourceOperator,
     #[msg("a round to re-point must be a writable account of this program at its canonical Round address")]
     RoundNotRepointable,
     #[msg("the round is settled")]

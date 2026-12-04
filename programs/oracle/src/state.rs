@@ -2,7 +2,7 @@
 //! this crate (`features = ["no-entrypoint"]`), so within a deployment the layouts are **append-only at the end**: new
 //! fields go after the last field of an account and existing fields never move or change type. A layout that breaks
 //! the rule ships as a fresh deployment at new program ids, never as an in-place upgrade. The source locator
-//! (`Feed::source` and `Feed::source_operator` among the fixed fields, `Round::source` appended) is such a layout:
+//! (`Feed::source` and its operator among the fixed fields, `Round::source` appended) is such a layout:
 //! it replaces the deployment at `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH`.
 //!
 //! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
@@ -204,9 +204,13 @@ pub struct Feed {
     /// The stream verifiers read. Rounds snapshot it at open; `set_feed_source` changes it and re-points the rounds
     /// whose window has not started.
     pub source: SourceLocatorParts,
-    /// The only key that may call `set_feed_source`. Set by the custodian (`set_feed_source_operator`), so an
-    /// unattended source watcher never holds the custodian's key.
+    /// The only key that may call `set_feed_source`, and only while its appointer is the feed's custodian. Set by
+    /// the custodian (`set_feed_source_operator`), so an unattended source watcher never holds the custodian's key.
     pub source_operator: Pubkey,
+    /// Who appointed `source_operator`: the creator at registration, then whoever called `set_feed_source_operator`.
+    /// The operator acts only while this is `Feed::custodian`, so any change of custody (vetting, unvetting, a new
+    /// config authority) retires an operator the previous custodian appointed, until the new one appoints one.
+    pub source_operator_appointer: Pubkey,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,
     #[max_len(MAX_SPEC_URI)]
@@ -227,8 +231,8 @@ impl Feed {
     }
 
     /// Who may change what the feed's markets will see (its spec, `update_feed_spec`; whether it keeps running,
-    /// `retire_feed`; who may change its source, `set_feed_source_operator`): its creator until the config authority vets the feed for rewards, then only the config
-    /// authority. Markets open only on rewarded feeds, and a new spec or a retirement turns their following windows
+    /// `retire_feed`; who may change its source, `set_feed_source_operator`): its creator until the config authority
+    /// vets the feed for rewards, then only the config authority. Markets open only on rewarded feeds, and a new spec or a retirement turns their following windows
     /// into failed ones, so a creator alone must not be able to push a rewarded feed's open markets towards NO.
     /// `set_feed_rewarded(false)` (config authority only) hands custody back to the creator: the config authority is
     /// trusted not to do that under open markets.
@@ -754,7 +758,7 @@ mod tests {
     /// fixed offsets; the account's size is pinned.
     #[test]
     fn feed_layout_puts_the_source_before_the_strings() {
-        assert_eq!(8 + Feed::INIT_SPACE, 1217);
+        assert_eq!(8 + Feed::INIT_SPACE, 1249);
         let feed = Feed {
             creator: Pubkey::default(),
             registered_at: 0,
@@ -776,6 +780,7 @@ mod tests {
             bump: 0x30,
             source: SourceLocatorParts { platform: 0x31, id_len: 0x32, id: [0x33; SOURCE_ID_CAPACITY] },
             source_operator: Pubkey::new_from_array([0x34; 32]),
+            source_operator_appointer: Pubkey::new_from_array([0x35; 32]),
             name: "n".into(),
             spec_uri: "u".into(),
         };
@@ -785,7 +790,8 @@ mod tests {
         assert_eq!(bytes[910..913], [0x30, 0x31, 0x32]); // bump, source.platform, source.id_len
         assert!(bytes[913..945].iter().all(|&b| b == 0x33)); // source.id
         assert!(bytes[945..977].iter().all(|&b| b == 0x34)); // source_operator
-        assert_eq!(bytes[977..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
+        assert!(bytes[977..1009].iter().all(|&b| b == 0x35)); // source_operator_appointer
+        assert_eq!(bytes[1009..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
     }
 
     #[test]
