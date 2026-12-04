@@ -1,28 +1,37 @@
-// The client against test/vectors.json, which the programs' own Rust code writes (packages/chain/vectors): PDAs,
-// account decoding, and the Round/Feed semantics mirrored here.
+// The client against test/vectors.json, which the programs' own Rust code writes (packages/chain/vectors): program ids,
+// PDAs, account and event decoding, every field's offset, and the Round/Feed and schedule semantics mirrored here.
 
 import { toHex } from "@parallax/core";
 import { PublicKey } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
 import {
+  AccountDecodeError,
+  ALL_HOURS,
+  COLLATERAL_MINT,
   decodeOracle,
   decodePmamm,
   feedTag,
   fieldOffset,
-  variantByte,
-  absenceMeansNeverOpened,
   hourMean,
   hourOfDay,
   isAligned,
-  nextWindowAfter,
+  isOperating,
+  MIN_ROUND_RETENTION_SECS,
+  missingRound,
+  OPEN_HORIZON_SECS,
+  operatingWindowAtOrAfter,
   ORACLE_PROGRAM_ID,
+  oracleEvents,
   oraclePda,
   outcome,
   phase,
+  PM_AMM_PROGRAM_ID,
   PMAMM_PROGRAM_ID,
   pmammPda,
   retainedUntil,
+  TOKEN_METADATA_PROGRAM_ID,
   UnknownOutcome,
+  variantByte,
   windowCreatable,
   type Feed,
   type Round,
@@ -46,9 +55,12 @@ const data = (c: Case) => Buffer.from(c.hex, "hex");
 const pk = (s: string) => new PublicKey(s);
 
 describe("PDAs equal the Rust helpers'", () => {
-  test("program ids", () => {
+  test("program ids and the adapter's pinned accounts", () => {
     expect(ORACLE_PROGRAM_ID.toBase58()).toBe(vectors.pdas.oracleProgram);
     expect(PMAMM_PROGRAM_ID.toBase58()).toBe(vectors.pdas.pmammProgram);
+    expect(PM_AMM_PROGRAM_ID.toBase58()).toBe(vectors.pdas.pmAmmProgram);
+    expect(COLLATERAL_MINT.toBase58()).toBe(vectors.pdas.collateralMint);
+    expect(TOKEN_METADATA_PROGRAM_ID.toBase58()).toBe(vectors.pdas.tokenMetadataProgram);
   });
 
   test.each(vectors.pdas.oracle.map((c) => [c.kind, c] as const))("oracle %s", (_, c) => {
@@ -83,6 +95,14 @@ describe("accounts decode as the Rust structs serialize", () => {
     expect(jsonForm(decoded)).toEqual(c.expected);
   });
 
+  test.each(vectors.refusedAccounts.map((c) => [`${c.account} with an invalid source: ${c.case}`, c] as const))(
+    "%s is refused",
+    (_, c) => {
+      const info = { data: Buffer.from(c.hex, "hex"), owner: ORACLE_PROGRAM_ID };
+      expect(() => decodeOracle(c.account as "round" | "feed", info)).toThrow(AccountDecodeError);
+    },
+  );
+
   test("an account of another owner or type is refused", () => {
     const round = cases.find((c) => c.account === "round")!;
     expect(() => decodeOracle("round", { data: data(round), owner: PMAMM_PROGRAM_ID })).toThrow(/owned by/);
@@ -113,13 +133,9 @@ describe("Feed semantics", () => {
 
   test("tag", () => expect(feedTag(feed)).toBe(c.tagText as string));
 
-  test.each((c.cadence as { t: string; next: string; aligned: boolean }[]).map((x) => [x.t, x] as const))(
-    "cadence at %s",
-    (_, x) => {
-      expect(nextWindowAfter(feed, BigInt(x.t)).toString()).toBe(x.next);
-      expect(isAligned(feed, BigInt(x.t))).toBe(x.aligned);
-    },
-  );
+  test.each((c.aligned as { t: string; aligned: boolean }[]).map((x) => [x.t, x] as const))("aligned at %s", (_, x) => {
+    expect(isAligned(feed, BigInt(x.t))).toBe(x.aligned);
+  });
 
   test.each(vectors.hourOfDay.map((x) => [x.t, x] as const))("hour of day at %s", (_, x) => {
     expect(hourOfDay(BigInt(x.t))).toBe(x.hour);
@@ -133,14 +149,34 @@ describe("Feed semantics", () => {
 describe("field offsets from the IDL", () => {
   const at = (c: Case, offset: number, length: number) => toHex(data(c).subarray(offset, offset + length));
 
-  test.each(cases.filter((c) => c.account === "round").map((c) => [c.case, c] as const))(
-    "Round fields sit where the Rust serialized them: %s",
-    (_, c) => {
-      const expected = c.expected as Record<string, string>;
-      expect(at(c, fieldOffset("oracle", "round", "feed"), 32)).toBe(toHex(new PublicKey(expected.feed!).toBytes()));
-      expect(at(c, fieldOffset("oracle", "round", "payer"), 32)).toBe(toHex(new PublicKey(expected.payer!).toBytes()));
-    },
-  );
+  // Each field's own bytes, at the offset Anchor serialized it to: the IDL's offsets (filters.ts) must agree for every
+  // field with a fixed offset, and only fields behind a variable-size one may have none.
+  test.each([
+    ["round", vectors.layouts.round, []],
+    ["feed", vectors.layouts.feed, ["specUri"]],
+  ] as const)("%s: every field where the Rust serialized it", (account, layout, variable) => {
+    const bytes = Buffer.from(layout.hex, "hex");
+    const unplaced: string[] = [];
+    for (const field of layout.fields) {
+      let offset: number;
+      try {
+        offset = fieldOffset("oracle", account, field.name);
+      } catch {
+        unplaced.push(field.name);
+        continue;
+      }
+      expect([field.name, offset]).toEqual([field.name, field.offset]);
+      expect(toHex(bytes.subarray(offset, offset + field.hex.length / 2))).toBe(field.hex);
+    }
+    expect(unplaced).toEqual([...variable]);
+  });
+
+  test("account sizes: a Round is fixed-width, a Feed is allocated at its full space", () => {
+    for (const c of cases.filter((x) => x.account === "round"))
+      expect(data(c).length).toBe(vectors.layouts.round.space);
+    expect(Buffer.from(vectors.layouts.round.hex, "hex").length).toBe(vectors.layouts.round.space);
+    for (const c of cases.filter((x) => x.account === "feed")) expect(data(c).length).toBe(vectors.layouts.feed.space);
+  });
 
   test.each(cases.filter((c) => c.account === "market").map((c) => [c.case, c] as const))(
     "the Market status byte is its variant: %s",
@@ -158,9 +194,72 @@ describe("field offsets from the IDL", () => {
   });
 });
 
-describe("round horizons", () => {
-  test.each(vectors.horizons.map((x) => [x.now, x] as const))("window_creatable and absence at %s", (_, x) => {
-    expect(windowCreatable(BigInt(x.windowStart), BigInt(x.now))).toBe(x.creatable);
-    expect(absenceMeansNeverOpened(BigInt(x.windowStart), BigInt(x.now))).toBe(x.neverOpened);
+describe("events decode as the Rust structs emit them", () => {
+  const invoke = `Program ${ORACLE_PROGRAM_ID.toBase58()} invoke [1]`;
+  const success = `Program ${ORACLE_PROGRAM_ID.toBase58()} success`;
+  const dataLine = (hex: string) => `Program data: ${Buffer.from(hex, "hex").toString("base64")}`;
+
+  test.each(vectors.events.map((e) => [e.name, e] as const))("%s", (_, e) => {
+    const events = oracleEvents([invoke, "Program log: Instruction: X", dataLine(e.hex), success]);
+    expect(events.map((x) => ({ name: x.name, data: jsonForm(x.data) }))).toEqual([
+      { name: e.name as never, data: e.expected },
+    ]);
+  });
+
+  test("only the oracle's own data lines are its events; nothing undecodable or missing passes silently", () => {
+    const [first, second] = vectors.events;
+    const other = `Program ${PMAMM_PROGRAM_ID.toBase58()}`;
+    // Another program's data line, here inside the oracle's invocation, is not an oracle event.
+    const nested = [
+      invoke,
+      `${other} invoke [2]`,
+      dataLine(first!.hex),
+      `${other} success`,
+      dataLine(second!.hex),
+      success,
+    ];
+    expect(oracleEvents(nested).map((x) => x.name)).toEqual([second!.name as never]);
+    expect(() => oracleEvents([invoke, "Program data: AAAA", success])).toThrow(/not an oracle event/);
+    expect(() => oracleEvents([invoke, dataLine(first!.hex), "Log truncated"])).toThrow(/truncated/);
+  });
+});
+
+describe("the schedule", () => {
+  test("constants", () => {
+    expect(ALL_HOURS).toBe(vectors.constants.allHours);
+    expect(OPEN_HORIZON_SECS).toBe(vectors.constants.openHorizonSecs);
+    expect(MIN_ROUND_RETENTION_SECS).toBe(vectors.constants.minRoundRetentionSecs);
+  });
+
+  test("hour of day", () => {
+    for (const x of vectors.hourOfDay) expect([x.t, hourOfDay(BigInt(x.t))]).toEqual([x.t, x.hour]);
+  });
+
+  test(`isOperating: ${vectors.isOperating.length} cases`, () => {
+    for (const x of vectors.isOperating)
+      expect([x.hours, x.t, isOperating(x.hours, BigInt(x.t))]).toEqual([x.hours, x.t, x.operating]);
+  });
+
+  test(`operatingWindowAtOrAfter: ${vectors.operatingWindowAtOrAfter.length} cases`, () => {
+    for (const x of vectors.operatingWindowAtOrAfter) {
+      const got = operatingWindowAtOrAfter(x, BigInt(x.t));
+      expect({ ...x, window: got === null ? null : got.toString() }).toEqual(x);
+    }
+  });
+
+  test(`missingRound and windowCreatable: ${vectors.missingRound.length} cases`, () => {
+    for (const x of vectors.missingRound) {
+      const [w, now] = [BigInt(x.windowStart), BigInt(x.now)];
+      const got = { ...x, creatable: windowCreatable(w, now), missing: missingRound(x.hours, w, now) as string };
+      expect(got).toEqual(x);
+    }
+  });
+
+  test("inputs outside the Rust types are refused, not wrapped", () => {
+    const schedule = { cadenceSecs: 900, offsetSecs: 0, hours: ALL_HOURS };
+    expect(() => operatingWindowAtOrAfter(schedule, 1n << 63n)).toThrow(RangeError);
+    expect(() => operatingWindowAtOrAfter({ ...schedule, cadenceSecs: 2 ** 32 }, 0)).toThrow(RangeError);
+    expect(() => isOperating(-1, 0)).toThrow(RangeError);
+    expect(() => isOperating(1.5, 0)).toThrow(RangeError);
   });
 });
