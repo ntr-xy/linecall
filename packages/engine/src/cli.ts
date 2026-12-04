@@ -1,0 +1,141 @@
+#!/usr/bin/env bun
+// parallax: the reading engine's command line.
+//
+//   parallax read --spec specs/<hash>.json --start <ISO-8601 UTC> [--segments <capture dir>] [--save <dir>]
+//   parallax spec add <file.json>
+//
+// `read` prints exactly one Reading (canonical JSON) on stdout, for every outcome of the window, including the
+// failure statuses; diagnostics go to stderr. Exit codes: 0 a Reading was printed; 64 usage; 75 the window has not
+// finished at the live edge (retry later, nothing printed); 78 the engine refuses this spec on this machine
+// (ffmpeg/ORT/model mismatch, unsupported kind); 1 anything else.
+
+import { canonicalize, decodeSpec, encodeSpec } from "@parallax/core";
+import { mkdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { DirectorySource, writeCapture } from "./directory-source";
+import { Engine } from "./engine";
+import { EngineRefusal, WindowNotReady } from "./errors";
+import type { SegmentSource } from "./pipeline";
+import type { FetchedSegment } from "./segment";
+import { cliTransport, YouTubeSource } from "./youtube";
+
+const REPO = resolve(import.meta.dir, "../../..");
+const log = (line: string) => process.stderr.write(`parallax: ${line}\n`);
+
+class UsageError extends Error {}
+
+const USAGE = `usage:
+  parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> [--segments <capture dir>] [--save <dir>]
+                [--models <dir>] [--ip 4|6]
+  parallax spec add <file.json> [--dir <specs dir>]`;
+
+/** Strict UTC ISO-8601 to the second (windows start on whole seconds), never read in a local time zone. */
+export function parseStart(s: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s))
+    throw new UsageError(`--start must be a whole UTC second, YYYY-MM-DDTHH:MM:SSZ: ${s}`);
+  const ms = Date.parse(s);
+  if (!Number.isSafeInteger(ms) || ms < 0) throw new UsageError(`--start is not a valid time: ${s}`);
+  return ms;
+}
+
+async function read(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      spec: { type: "string" },
+      start: { type: "string" },
+      segments: { type: "string" },
+      save: { type: "string" },
+      models: { type: "string", default: join(REPO, "models") },
+      ip: { type: "string", default: "4" },
+    },
+  });
+  if (!values.spec || !values.start) throw new UsageError("read needs --spec and --start");
+  if (values.ip !== "4" && values.ip !== "6") throw new UsageError("--ip must be 4 or 6");
+  const startMs = parseStart(values.start);
+  const spec = decodeSpec(await Bun.file(values.spec).bytes());
+  const engine = await Engine.create(spec, { modelsDir: values.models, log });
+
+  let source: SegmentSource = values.segments
+    ? await DirectorySource.open(values.segments, spec.spec.source)
+    : new YouTubeSource(spec.spec.source.video, spec.spec.source.rung, {
+        transport: cliTransport({ ytDlp: ytDlp(), family: Number(values.ip) as 4 | 6, env: toolsEnv() }),
+        log,
+      });
+  const saved: FetchedSegment[] = [];
+  if (values.save) source = recording(source, saved);
+
+  const reading = await engine.read(startMs, source);
+  if (values.save) {
+    await writeCapture(values.save, spec.spec.source.video, saved);
+    log(`saved ${saved.length} segments to ${values.save}`);
+  }
+  process.stdout.write(canonicalize(reading) + "\n");
+  return 0;
+}
+
+/** A source that also keeps every segment it serves. */
+function recording(source: SegmentSource, into: FetchedSegment[]): SegmentSource {
+  return {
+    description: source.description,
+    index: (range) => source.index(range),
+    fetch: async (seg) => {
+      const s = await source.fetch(seg);
+      into.push(s);
+      return s;
+    },
+  };
+}
+
+/** The pinned yt-dlp in .tools/bin when installed (scripts/install-toolchain.sh), else the one on PATH. */
+const ytDlp = () => {
+  const pinned = join(REPO, ".tools/bin/yt-dlp");
+  return Bun.which("yt-dlp", { PATH: join(REPO, ".tools/bin") }) ? pinned : "yt-dlp";
+};
+/** yt-dlp finds its JS runtime (deno) on PATH. */
+const toolsEnv = () =>
+  ({ ...process.env, PATH: `${join(REPO, ".tools/bin")}:${process.env.PATH ?? ""}` }) as Record<string, string>;
+
+async function specAdd(args: string[]): Promise<number> {
+  const { positionals, values } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { dir: { type: "string", default: join(REPO, "specs") } },
+  });
+  if (positionals.length !== 1) throw new UsageError("spec add takes one file");
+  const { bytes, hash } = encodeSpec(await Bun.file(positionals[0]!).json());
+  await mkdir(values.dir, { recursive: true });
+  const dest = join(values.dir, `${hash}.json`);
+  await Bun.write(dest, bytes);
+  log(`wrote ${dest}`);
+  process.stdout.write(`${hash}\n`);
+  return 0;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  try {
+    const [cmd, sub, ...rest] = argv;
+    if (cmd === "read") return await read(argv.slice(1));
+    if (cmd === "spec" && sub === "add") return await specAdd(rest);
+    throw new UsageError(cmd ? `unknown command: ${argv.slice(0, 2).join(" ")}` : "no command");
+  } catch (e) {
+    if (e instanceof UsageError || (e as { code?: string }).code?.startsWith("ERR_PARSE_ARGS")) {
+      log((e as Error).message);
+      process.stderr.write(USAGE + "\n");
+      return 64;
+    }
+    if (e instanceof WindowNotReady) {
+      log(`${e.message}; retry after ${new Date(e.retryAfterMs).toISOString()}`);
+      return 75;
+    }
+    if (e instanceof EngineRefusal) {
+      log(`refusing: ${e.message}`);
+      return 78;
+    }
+    log(`error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+    return 1;
+  }
+}
+
+if (import.meta.main) process.exit(await main(Bun.argv.slice(2)));
