@@ -58,7 +58,7 @@ export class CaptureIncomplete extends Error {
   override name = "CaptureIncomplete";
 }
 
-/** This machine cannot run the spec as pinned (ffmpeg, ORT, model mismatch, unsupported kind). */
+/** This machine cannot run the spec as pinned (ffmpeg, ORT, model or view blob mismatch, unsupported kind). */
 export class EngineRefusal extends Error {
   override name = "EngineRefusal";
 }

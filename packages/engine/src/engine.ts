@@ -1,7 +1,7 @@
 // The reading engine: one spec, one window, one Reading.
 //
 // Engine.create() checks that this machine runs the spec as pinned (ffmpeg major.minor, ORT version and native
-// binaries, model sha256, supported kinds) and that its identity passes core's Reading checks, and refuses otherwise,
+// binaries, model sha256, supported kinds, view blobs) and that its identity passes core's Reading checks, and refuses otherwise,
 // so nothing fails after a long run. read() then runs the pipeline of pipeline.ts on a window and returns a Reading
 // that passed ReadingV1 and checkReading. Only FeedDown and FootageMissing (positive evidence about the feed,
 // errors.ts) and a view mismatch become failed Readings; every other failure throws and produces no Reading.
@@ -30,11 +30,12 @@ import { LineCrossing } from "./line-crossing";
 import { ORT_VERSION } from "./ort";
 import type { Decoder, Detector, FrameClock, Metric, SegmentSource, ViewCheck } from "./pipeline";
 import { framesIn, type FetchedSegment } from "./segment";
-import { NoViewCheck } from "./view";
+import { NoViewCheck, SobelOrientationV1 } from "./view";
 import { iso } from "./window";
 import { OrtYolox } from "./yolox";
 
 const DEFAULT_SELF_TEST = join(import.meta.dir, "../../../vectors/mpegts/boston-4849211-itag95-whole.mpegts");
+const DEFAULT_BLOBS = join(import.meta.dir, "../../../specs/blobs");
 
 /** Semver of this engine (the TypeScript engine; the Rust port will carry its own). */
 export const ENGINE_VERSION: string = pkg.version;
@@ -45,6 +46,8 @@ export type EngineOptions = {
   ffmpeg?: string;
   /** The decode self-test segment (decode.ts DECODE_SELF_TEST); defaults to the repository's vector. */
   decodeSelfTest?: string;
+  /** Directory holding the view blobs, each named <sha256>.bin (view.ts); defaults to the repository's specs/blobs. */
+  blobsDir?: string;
   log?: (line: string) => void;
 };
 
@@ -91,7 +94,7 @@ export class Engine {
         viewCheck = new NoViewCheck();
         break;
       case "sobel_orientation_v1":
-        throw new EngineRefusal(`engine ${ENGINE_VERSION} does not implement view kind ${s.view.kind}`);
+        viewCheck = await SobelOrientationV1.load(s.view, s.source.rung, opts.blobsDir ?? DEFAULT_BLOBS);
     }
     const identity = {
       version: ENGINE_VERSION,

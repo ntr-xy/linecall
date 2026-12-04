@@ -38,6 +38,16 @@ pipe:2`, one line per frame) and must equal the access units fed in; a sampled f
   bt709/tv tags; fast rounding, which also pins SIMD off; the frozen spec's crop and resize; a non-zero select phase;
   the luma plane), each pinned by sha256 with its frame numbers. Run them before anything else.
 
+## View check
+
+- `sobel_orientation_v1` is defined in the header of `src/sobel-orientation.ts`; everything is integer. The traps:
+  JS `Math.floor(a / b)` is the integer quotient only because every operand is far below 2^53 (use integer division);
+  orientation bins compare `4096 × |gy| > T × |gx|` strictly; normalization hands leftover units to the largest
+  remainders, lower bin first on ties; the median sorts numerically; sampled segment positions are
+  `(2k + 1) × N div 10`. Pin the port with the feature hashes in test/sobel-orientation.test.ts and test/view.test.ts
+  (sha256 of `encodeReference(features)`, big-endian, not the machine's byte order).
+- Each sampled segment is decoded alone with `sampleEvery` = its frame count, so only its first frame is output.
+
 ## Detector
 
 - ORT session: CPU provider, `intraOpNumThreads` = spec threads, `interOpNumThreads` 1, graph optimization "all"

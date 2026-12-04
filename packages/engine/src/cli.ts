@@ -2,6 +2,7 @@
 // parallax: the reading engine's command line.
 //
 //   parallax read --spec specs/<hash>.json --start <ISO-8601 UTC> [--segments <capture dir>] [--save <dir>]
+//                 [--models <dir>] [--blobs <dir>] [--ip 4|6]
 //   parallax spec add <file.json>
 //
 // `read` prints exactly one Reading (canonical JSON) on stdout when the window has one: ok, or a failure status the
@@ -12,9 +13,9 @@
 //   66  a local capture lacks the window or is not its segments (CaptureIncomplete); no Reading
 //   75  try again later: the window has not finished, this machine could not reach the feed, or a step timed
 //       out; no Reading
-//   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, unsupported kind, or not the pinned yt-dlp
-//       and deno from scripts/toolchain.env), or the spec is superseded (written for an earlier spec schema);
-//       no Reading
+//   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, a view blob missing, not the pinned bytes or
+//       malformed, unsupported kind, or not the pinned yt-dlp and deno from scripts/toolchain.env), or the spec is
+//       superseded (written for an earlier spec schema); no Reading
 //   1   anything else (a bug); no Reading
 
 import { canonicalize, decodeSpec, encodeSpec, SupersededSpec } from "@parallax/core";
@@ -45,7 +46,7 @@ class UsageError extends Error {}
 
 const USAGE = `usage:
   parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> [--segments <capture dir>] [--save <dir>]
-                [--models <dir>] [--ip 4|6]
+                [--models <dir>] [--blobs <dir>] [--ip 4|6]
   parallax spec add <file.json> [--dir <specs dir>]`;
 
 /** Strict UTC ISO-8601 to the second (windows start on whole seconds), never read in a local time zone. */
@@ -68,6 +69,7 @@ async function read(args: string[]): Promise<number> {
       segments: { type: "string" },
       save: { type: "string" },
       models: { type: "string", default: join(REPO, "models") },
+      blobs: { type: "string", default: join(REPO, "specs/blobs") },
       ip: { type: "string", default: "4" },
     },
   });
@@ -75,7 +77,7 @@ async function read(args: string[]): Promise<number> {
   if (values.ip !== "4" && values.ip !== "6") throw new UsageError("--ip must be 4 or 6");
   const startMs = parseStart(values.start);
   const spec = decodeSpec(await Bun.file(values.spec).bytes());
-  const engine = await Engine.create(spec, { modelsDir: values.models, log });
+  const engine = await Engine.create(spec, { modelsDir: values.models, blobsDir: values.blobs, log });
 
   let source: SegmentSource;
   if (values.segments) source = await DirectorySource.open(values.segments, spec.spec.source);

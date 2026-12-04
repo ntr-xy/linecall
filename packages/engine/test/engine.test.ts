@@ -46,12 +46,14 @@ describe("the engine refuses to run a spec this machine does not match", () => {
     await Bun.write(join(dir, manifest[sha].file), "not the model");
     await expect(Engine.create(tokyo, { modelsDir: dir })).rejects.toThrow(/has sha256 [0-9a-f]{64}, the spec pins/);
   });
-  test("an unimplemented view kind", async () => {
+  test("view blobs absent from the blobs directory", async () => {
     const spec = variant((s) => ({
       ...s,
       view: { kind: "sobel_orientation_v1", mask: "0".repeat(64), reference: "1".repeat(64), threshold: 700 },
     }));
-    await expect(Engine.create(spec, { modelsDir: MODELS })).rejects.toThrow(/does not implement view kind/);
+    await expect(Engine.create(spec, { modelsDir: MODELS, blobsDir: await tmp() })).rejects.toThrow(
+      /view blob .*0{64}\.bin does not exist/,
+    );
   });
 });
 
@@ -212,6 +214,27 @@ describe("cli", () => {
     expect(r.code).toBe(78);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/refusing: spec b779fb27\w+ is superseded: the Tokyo \(Yasukuni\) spec the live feed/);
+  });
+
+  test("read refuses a spec whose view blobs are not in --blobs (exit 78)", async () => {
+    const dir = await tmp();
+    const spec = variant((s) => ({
+      ...s,
+      view: { kind: "sobel_orientation_v1", mask: "0".repeat(64), reference: "1".repeat(64), threshold: 700 },
+    }));
+    await Bun.write(join(dir, `${spec.hash}.json`), spec.bytes);
+    const r = await cli(
+      "read",
+      "--spec",
+      join(dir, `${spec.hash}.json`),
+      "--start",
+      "2026-12-03T22:44:00Z",
+      "--blobs",
+      dir,
+    );
+    expect(r.code).toBe(78);
+    expect(r.out).toBe("");
+    expect(r.err).toMatch(/refusing: view blob .*0{64}\.bin does not exist/);
   });
 
   test("read rejects a start that is not UTC ISO-8601", async () => {
