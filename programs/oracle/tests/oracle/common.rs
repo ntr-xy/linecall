@@ -32,8 +32,9 @@ pub const PARAMS: ConfigParams = ConfigParams {
     quorum: 2,
     tolerance: Tolerance { abs: 2, bps: 0 },
     phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
-    round_retention_secs: 3_600,
+    round_retention_secs: 21_600,
     max_open_lead_secs: 7_200,
+    allocation_bps: 10_000,
 };
 
 /// What `Env::verifier` stakes: the minimum plus four penalties, so a verifier can have up to four commits open.
@@ -245,8 +246,14 @@ impl Env {
         tolerance: Tolerance,
     ) -> TxResult {
         let accounts =
-            oracle::accounts::UpdateFeedTerms { authority: authority.pubkey(), config: config_address(), feed };
+            oracle::accounts::FeedByConfigAuthority { authority: authority.pubkey(), config: config_address(), feed };
         self.send(&[ix(accounts, oracle::instruction::UpdateFeedTerms { quorum, tolerance })], authority, &[])
+    }
+
+    pub fn set_feed_rewarded(&mut self, authority: &Keypair, feed: Pubkey, rewarded: bool) -> TxResult {
+        let accounts =
+            oracle::accounts::FeedByConfigAuthority { authority: authority.pubkey(), config: config_address(), feed };
+        self.send(&[ix(accounts, oracle::instruction::SetFeedRewarded { rewarded })], authority, &[])
     }
 
     fn set_verifier_status(&mut self, authority: &Keypair, verifier: Pubkey, approve: bool) -> TxResult {
@@ -391,10 +398,12 @@ impl Env {
         self.send(&[ix(accounts, data)], creator, &[])
     }
 
-    /// Registers a feed with the Tokyo spec; returns (feed, creator).
+    /// Registers a feed with the Tokyo spec, marked rewarded by the config authority; returns (feed, creator).
     pub fn feed(&mut self, name: &str, cadence_secs: u32, offset_secs: u32) -> (Pubkey, Keypair) {
         let creator = self.funded();
         assert_ok(self.try_register_feed(&creator, name, "tokyo", tokyo_spec_hash(), cadence_secs, offset_secs));
+        let admin = self.admin.insecure_clone();
+        assert_ok(self.set_feed_rewarded(&admin, feed_address(name), true));
         (feed_address(name), creator)
     }
 

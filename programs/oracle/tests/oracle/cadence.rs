@@ -1,6 +1,7 @@
 //! Feeds: rounds open only on the cadence, ahead of their window but not too far, once; the tag; spec versions
 //! with their own history; consensus terms; retirement.
 
+use oracle::constants::MIN_ROUND_RETENTION_SECS;
 use oracle::error::OracleError;
 use oracle::state::*;
 
@@ -38,29 +39,53 @@ fn a_missed_window_gets_a_round_that_has_already_failed() {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
     let vs = env.verifiers(2);
-    // The window started a second ago, and one from yesterday: both get canonical failed rounds, at once.
-    env.warp_to(T0 + 601);
-    for window_start in [T0 + 600, T0 - 86_400] {
-        let round = env.open_round(feed, window_start);
-        let r = env.get::<Round>(&round);
-        assert_eq!(r.outcome(), Outcome::Failed { reason: FailReason::NotOpened });
-        assert_eq!((r.settled_at, r.phase(env.now())), (T0 + 601, Phase::Failed));
-        assert_eq!(r.next_window_start, window_start + CADENCE as i64);
-        // Nobody can take part, and it is not the feed's failure.
-        env.warp_to(r.commit_start.max(env.now()));
-        assert_err(env.try_commit(&vs[0], round, &Reading::ok(1, ROOT_A)), OracleError::NotCommitPhase);
-        env.warp_to(T0 + 601);
-    }
+    let expiry = MIN_ROUND_RETENTION_SECS as i64;
+
+    // At the very second the window starts it is already missed.
+    let w1 = T0 + 600;
+    env.warp_to(w1);
+    let round = env.open_round(feed, w1);
+    let r = env.get::<Round>(&round);
+    assert_eq!(r.outcome(), Outcome::Failed { reason: FailReason::NotOpened });
+    assert_eq!((r.settled_at, r.phase(env.now())), (w1, Phase::Failed));
+    assert_eq!(r.next_window_start, w1 + CADENCE as i64);
+    // Nobody can take part, and it is not the feed's failure.
+    env.warp_to(r.commit_start);
+    assert_err(env.try_commit(&vs[0], round, &Reading::ok(1, ROOT_A)), OracleError::NotCommitPhase);
     let f = env.get::<Feed>(&feed);
-    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (2, 0, 0));
-    assert_err(env.try_open_round(feed, T0 + 601), OracleError::WindowNotAligned);
-    // Closed like any settled round, after the retention it snapshotted (a later config change does not apply).
-    let round = round_address(&feed, T0 + 600);
+    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (1, 0, 0));
+
+    // Up to a second before MIN_ROUND_RETENTION_SECS after the window starts; not at it.
+    let w2 = T0 + 1_200;
+    env.warp_to(w2 + expiry);
+    assert_err(env.try_open_round(feed, w2), OracleError::WindowExpired);
+    env.warp_to(w2 + expiry - 1);
+    let opened = env.open_round(feed, w2);
+    assert_eq!(env.get::<Round>(&opened).outcome(), Outcome::Failed { reason: FailReason::NotOpened });
+
+    // Closed after the retention it snapshotted (a later config change does not apply), and never created again.
     let admin = env.admin.insecure_clone();
-    assert_ok(env.update_config(&admin, ConfigParams { round_retention_secs: 7_200, ..PARAMS }));
+    assert_ok(
+        env.update_config(&admin, ConfigParams { round_retention_secs: 2 * PARAMS.round_retention_secs, ..PARAMS }),
+    );
+    env.warp_to(w1 + PARAMS.round_retention_secs as i64 - 1);
     assert_err(env.try_close_round(round), OracleError::RetentionNotOver);
-    env.warp_to(T0 + 601 + PARAMS.round_retention_secs as i64);
+    env.warp_to(w1 + PARAMS.round_retention_secs as i64);
     assert_ok(env.try_close_round(round));
+    assert!(!env.exists(&round));
+    assert_err(env.try_open_round(feed, w1), OracleError::WindowExpired);
+}
+
+#[test]
+fn no_round_exists_for_a_window_before_the_feed() {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    assert_eq!(env.get::<Feed>(&feed).registered_at, T0);
+    assert_err(env.try_open_round(feed, T0 - CADENCE as i64), OracleError::WindowBeforeFeed);
+    assert_err(env.try_open_round(feed, T0 - 365 * 86_400), OracleError::WindowBeforeFeed);
+    // The window starting at registration is a missed window, not an earlier one.
+    let opened = env.open_round(feed, T0);
+    assert_eq!(env.get::<Round>(&opened).outcome(), Outcome::Failed { reason: FailReason::NotOpened });
 }
 
 #[test]

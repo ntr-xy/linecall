@@ -117,6 +117,12 @@ pub struct FeedTermsUpdated {
 }
 
 #[event]
+pub struct FeedRewardedSet {
+    pub feed: Pubkey,
+    pub rewarded: bool,
+}
+
+#[event]
 pub struct FeedRetired {
     pub feed: Pubkey,
     pub bond_returned: u64,

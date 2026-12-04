@@ -61,8 +61,13 @@ pub mod oracle {
     }
 
     /// Config authority only: a feed's quorum and tolerance for rounds opened afterwards.
-    pub fn update_feed_terms(ctx: Context<UpdateFeedTerms>, quorum: u8, tolerance: Tolerance) -> Result<()> {
+    pub fn update_feed_terms(ctx: Context<FeedByConfigAuthority>, quorum: u8, tolerance: Tolerance) -> Result<()> {
         instructions::admin::handle_update_feed_terms(ctx, quorum, tolerance)
+    }
+
+    /// Config authority only: whether the feed's Final rounds are allocated rewards.
+    pub fn set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
+        instructions::admin::handle_set_feed_rewarded(ctx, rewarded)
     }
 
     /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names.

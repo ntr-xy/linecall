@@ -38,8 +38,10 @@ pub const MAX_COMMITS: u16 = 16;
 /// the round (`FailReason::ValueOutOfRange`).
 pub const MAX_VALUE: u64 = u32::MAX as u64;
 
-/// Smallest `round_retention_secs`: consumers get at least an hour to read a settled round.
-pub const MIN_ROUND_RETENTION_SECS: u32 = 3_600;
+/// Smallest `round_retention_secs` (consumers get at least this long to read a settled round), and how long after
+/// its window starts a round can still be created. A round is only ever closed this long after its window started,
+/// so a closed window can never be reopened.
+pub const MIN_ROUND_RETENTION_SECS: u32 = 6 * 3_600;
 
 /// Basis-point denominator (tolerance, shrink weights, probabilities).
 pub const BPS: u64 = 10_000;

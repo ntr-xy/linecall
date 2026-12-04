@@ -68,6 +68,9 @@ pub struct ConfigParams {
     pub round_retention_secs: u32,
     /// A round may open at most this long before its window starts.
     pub max_open_lead_secs: u32,
+    /// Share of the reward vault's unallocated balance that a Final round of a rewarded feed allocates to its
+    /// agreeing reveals, in basis points (1..=10000).
+    pub allocation_bps: u16,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -133,9 +136,14 @@ pub enum FeedStatus {
 #[derive(InitSpace, Debug)]
 pub struct Feed {
     pub creator: Pubkey,
+    /// When the feed was registered (unix seconds). No round exists for an earlier window.
+    pub registered_at: i64,
     /// Bond held in the stake vault (0 once retired).
     pub bond: u64,
     pub status: FeedStatus,
+    /// Whether its Final rounds are allocated rewards. Set by the config authority only, so a feed nobody vetted
+    /// (say, a one-second cadence run by colluding verifiers) cannot drain the pool.
+    pub rewarded: bool,
     /// Current spec. Rounds snapshot it at open.
     pub spec_hash: [u8; 32],
     /// 1 at registration, +1 per spec change.
@@ -244,13 +252,17 @@ pub struct Verifier {
 }
 
 impl Verifier {
-    /// Stake that must stay in place: `min_stake + exposure` while any commit is open, nothing otherwise. Commit
-    /// requires it to hold after adding the round's `slash_amount` to the exposure (and approval).
-    pub fn stake_floor(min_stake: u64, exposure: u64) -> u128 {
-        if exposure == 0 {
-            0
+    /// Stake a commit needs: `min_stake` plus the exposure including the new commit. (Commit also needs approval.)
+    pub fn commit_floor(min_stake: u64, exposure_after: u64) -> u128 {
+        min_stake as u128 + exposure_after as u128
+    }
+
+    /// Stake that must stay in place: `min_stake + exposure` while any commit is open; nothing once none are.
+    pub fn withdraw_floor(&self, min_stake: u64) -> u128 {
+        if self.open_commits > 0 {
+            min_stake as u128 + self.exposure as u128
         } else {
-            min_stake as u128 + exposure as u128
+            0
         }
     }
 }
@@ -258,7 +270,9 @@ impl Verifier {
 // ---------------------------------------------------------------------------------------------------------------------
 // Round
 
-/// Why a round failed. Stored as one byte, the variant's position (append-only).
+/// Why a round failed. Stored as one byte, its [`code`](FailReason::code) (append-only; codes never change). Borsh
+/// writes the variant position, which equals the code (a test pins both); Anchor's IDL rejects explicit
+/// discriminants, so the codes are spelled out in `code` instead.
 #[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailReason {
     /// Fewer reveals than the quorum.
@@ -285,8 +299,15 @@ impl FailReason {
         Self::NotOpened,
     ];
 
-    pub fn code(self) -> u8 {
-        self as u8
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::NoQuorum => 0,
+            Self::MajorityNotOk => 1,
+            Self::EvidenceDisagreement => 2,
+            Self::ValueSpread => 3,
+            Self::ValueOutOfRange => 4,
+            Self::NotOpened => 5,
+        }
     }
 
     pub fn from_code(code: u8) -> Option<Self> {
@@ -567,6 +588,30 @@ mod tests {
     }
 
     #[test]
+    fn fail_reason_codes_are_fixed() {
+        let codes: Vec<u8> = FailReason::ALL.iter().map(|r| r.code()).collect();
+        assert_eq!(codes, vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            FailReason::ALL,
+            [
+                FailReason::NoQuorum,
+                FailReason::MajorityNotOk,
+                FailReason::EvidenceDisagreement,
+                FailReason::ValueSpread,
+                FailReason::ValueOutOfRange,
+                FailReason::NotOpened,
+            ]
+        );
+        // Events carry the enum itself: its Borsh byte is the same code.
+        for reason in FailReason::ALL {
+            let mut bytes = Vec::new();
+            anchor_lang::AnchorSerialize::serialize(&reason, &mut bytes).unwrap();
+            assert_eq!(bytes, vec![reason.code()]);
+            assert_eq!(FailReason::from_code(reason.code()), Some(reason));
+        }
+    }
+
+    #[test]
     fn outcomes_round_trip_through_the_record() {
         let outcomes = [Outcome::Pending, Outcome::Final { value: 57, evidence_root: [9; 32] }]
             .into_iter()
@@ -575,6 +620,7 @@ mod tests {
             assert_eq!(OutcomeRecord::from(outcome).decode(), Some(outcome));
         }
         assert_eq!(OutcomeRecord { tag: 3, ..Default::default() }.decode(), None);
+        assert_eq!((OutcomeRecord::PENDING, OutcomeRecord::FINAL, OutcomeRecord::FAILED), (0, 1, 2));
         assert_eq!(OutcomeRecord { tag: OutcomeRecord::FAILED, reason: 6, ..Default::default() }.decode(), None);
     }
 }

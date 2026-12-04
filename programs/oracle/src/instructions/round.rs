@@ -46,17 +46,22 @@ pub struct OpenRound<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Creates the round for one window on the feed's cadence, at most `max_open_lead_secs` ahead. Snapshots the spec
+/// Creates the round for one window on the feed's cadence: not before the feed was registered, at most
+/// `max_open_lead_secs` ahead, and less than `MIN_ROUND_RETENTION_SECS` after the window started. Snapshots the spec
 /// hash, quorum, tolerance, penalty, retention and phase deadlines.
 ///
 /// A window that has already started, or any window of a retired feed, gets its round settled at once as
-/// `Failed { NotOpened }`, so a consumer following a feed's rounds always finds one canonical round per window.
+/// `Failed { NotOpened }`, so a consumer following a feed's rounds always finds one canonical round per window. A
+/// round is closed at least `MIN_ROUND_RETENTION_SECS` after its window started, so a closed window cannot be
+/// created again.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
     require!(feed.is_aligned(window_start), OracleError::WindowNotAligned);
+    require!(window_start >= feed.registered_at, OracleError::WindowBeforeFeed);
     let now = now()?;
     require!(window_start - now <= params.max_open_lead_secs as i64, OracleError::WindowTooFar);
+    require!(now - window_start < MIN_ROUND_RETENTION_SECS as i64, OracleError::WindowExpired);
 
     let phases = params.phases;
     let commit_start = checked(window_start.checked_add(phases.observe_secs as i64))?;
@@ -145,7 +150,7 @@ pub fn handle_commit(ctx: Context<CommitReading>, commitment: [u8; 32]) -> Resul
     let verifier = &mut ctx.accounts.verifier;
     require!(verifier.status == VerifierStatus::Approved, OracleError::VerifierNotApproved);
     let exposure = verifier.exposure.checked_add(round.slash_amount).ok_or(OracleError::Overflow)?;
-    let floor = Verifier::stake_floor(ctx.accounts.config.params.min_stake, exposure);
+    let floor = Verifier::commit_floor(ctx.accounts.config.params.min_stake, exposure);
     require!(verifier.stake as u128 >= floor, OracleError::VerifierInactive);
 
     round.commit_count += 1;
@@ -224,9 +229,9 @@ pub struct Finalize<'info> {
 }
 
 /// Settles the round from all of its reveals, passed as remaining accounts (every revealed commit of the round, in
-/// strictly ascending address order). A Final round is allocated the reward vault's unallocated balance, split
-/// equally between its agreeing reveals (see `crate::pool`). If the round is of the feed's current spec version it
-/// is recorded in the feed's statistics and hour-of-day histogram.
+/// strictly ascending address order). A Final round of a rewarded feed is allocated `allocation_bps` of the reward
+/// vault's unallocated balance, split equally between its agreeing reveals (see `crate::pool`). If the round is of
+/// the feed's current spec version it is recorded in the feed's statistics and hour-of-day histogram.
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = now()?;
     let round = &mut ctx.accounts.round;
@@ -253,7 +258,12 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
                 hour.record(value)?;
                 feed.clean_rounds = feed.clean_rounds.checked_add(1).ok_or(OracleError::Overflow)?;
             }
-            ctx.accounts.pool.allocate(ctx.accounts.reward_vault.amount, agreeing as u64)?
+            if feed.rewarded {
+                let bps = ctx.accounts.config.params.allocation_bps;
+                ctx.accounts.pool.allocate(ctx.accounts.reward_vault.amount, agreeing as u64, bps)?
+            } else {
+                0
+            }
         }
         Outcome::Failed { .. } => {
             if recorded {

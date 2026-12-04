@@ -62,8 +62,10 @@ pub fn handle_register_feed(
     let feed = &mut ctx.accounts.feed;
     feed.set_inner(Feed {
         creator: ctx.accounts.creator.key(),
+        registered_at: Clock::get()?.unix_timestamp,
         bond: params.feed_bond,
         status: FeedStatus::Active,
+        rewarded: false,
         spec_hash,
         spec_version: 1,
         cadence_secs,

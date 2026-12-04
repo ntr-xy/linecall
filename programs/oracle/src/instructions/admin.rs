@@ -9,7 +9,8 @@ use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{
-    AuthorityChanged, AuthorityProposed, ConfigUpdated, FeedTermsUpdated, TreasuryWithdrawn, VerifierStatusChanged,
+    AuthorityChanged, AuthorityProposed, ConfigUpdated, FeedRewardedSet, FeedTermsUpdated, TreasuryWithdrawn,
+    VerifierStatusChanged,
 };
 use crate::program::Oracle;
 use crate::state::{Config, ConfigParams, Feed, RewardPool, Tolerance, Verifier, VerifierStatus};
@@ -29,6 +30,7 @@ impl ConfigParams {
         require!(self.slash_amount <= self.min_stake, OracleError::InvalidSlashAmount);
         require!(self.round_retention_secs >= MIN_ROUND_RETENTION_SECS, OracleError::InvalidRetention);
         require!(self.max_open_lead_secs > 0, OracleError::InvalidOpenLead);
+        require!((1..=BPS).contains(&(self.allocation_bps as u64)), OracleError::InvalidAllocation);
         Ok(())
     }
 }
@@ -166,7 +168,7 @@ pub fn handle_revoke_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
 }
 
 #[derive(Accounts)]
-pub struct UpdateFeedTerms<'info> {
+pub struct FeedByConfigAuthority<'info> {
     pub authority: Signer<'info>,
     #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = authority @ OracleError::NotConfigAuthority)]
     pub config: Account<'info, Config>,
@@ -175,11 +177,19 @@ pub struct UpdateFeedTerms<'info> {
 }
 
 /// Sets a feed's quorum and tolerance for rounds opened from now on.
-pub fn handle_update_feed_terms(ctx: Context<UpdateFeedTerms>, quorum: u8, tolerance: Tolerance) -> Result<()> {
+pub fn handle_update_feed_terms(ctx: Context<FeedByConfigAuthority>, quorum: u8, tolerance: Tolerance) -> Result<()> {
     validate_terms(quorum, &tolerance)?;
     let feed = &mut ctx.accounts.feed;
     feed.quorum = quorum;
     feed.tolerance = tolerance;
     emit!(FeedTermsUpdated { feed: feed.key(), quorum, tolerance });
+    Ok(())
+}
+
+/// Whether the feed's Final rounds are allocated rewards (from the next finalize on).
+pub fn handle_set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
+    let feed = &mut ctx.accounts.feed;
+    feed.rewarded = rewarded;
+    emit!(FeedRewardedSet { feed: feed.key(), rewarded });
     Ok(())
 }

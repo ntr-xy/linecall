@@ -92,14 +92,14 @@ pub fn handle_add_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
     Ok(())
 }
 
-/// Down to `Verifier::stake_floor`: `min_stake + exposure` while commits are open (so pending penalties stay
+/// Down to `Verifier::withdraw_floor`: `min_stake + exposure` while commits are open (so pending penalties stay
 /// covered), everything once none are.
 pub fn handle_withdraw_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
     require!(amount > 0, OracleError::ZeroAmount);
     let min_stake = ctx.accounts.config.params.min_stake;
     let verifier = &mut ctx.accounts.verifier;
     let remaining = verifier.stake.checked_sub(amount).ok_or(OracleError::InsufficientStake)?;
-    require!(remaining as u128 >= Verifier::stake_floor(min_stake, verifier.exposure), OracleError::InsufficientStake);
+    require!(remaining as u128 >= verifier.withdraw_floor(min_stake), OracleError::InsufficientStake);
     verifier.stake = remaining;
     vault::pay_out(
         &ctx.accounts.token_program,

@@ -42,7 +42,9 @@ fn config_updates_are_validated_and_apply_to_new_rounds() {
         (ConfigParams { min_stake: 0, ..PARAMS }, OracleError::InvalidMinStake),
         (ConfigParams { max_open_lead_secs: 0, ..PARAMS }, OracleError::InvalidOpenLead),
         (ConfigParams { slash_amount: PARAMS.min_stake + 1, ..PARAMS }, OracleError::InvalidSlashAmount),
-        (ConfigParams { round_retention_secs: 3_599, ..PARAMS }, OracleError::InvalidRetention),
+        (ConfigParams { round_retention_secs: 6 * 3_600 - 1, ..PARAMS }, OracleError::InvalidRetention),
+        (ConfigParams { allocation_bps: 0, ..PARAMS }, OracleError::InvalidAllocation),
+        (ConfigParams { allocation_bps: 10_001, ..PARAMS }, OracleError::InvalidAllocation),
     ];
     for (params, error) in bad {
         assert_err(env.update_config(&admin, params), error);

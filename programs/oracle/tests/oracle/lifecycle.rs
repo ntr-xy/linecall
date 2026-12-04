@@ -381,3 +381,71 @@ fn stake_moves_within_its_floor_and_the_operator_rotates() {
     assert_eq!(env.balance(&vs[0].token), before + STAKE);
     assert_eq!(env.get::<Verifier>(&vs[0].address).stake, 0);
 }
+
+#[test]
+fn only_rewarded_feeds_earn_and_each_final_round_takes_allocation_bps() {
+    let mut env = Env::new(ConfigParams { allocation_bps: 1_000, ..PARAMS });
+    let (rewarded, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let (unvetted, _) = env.feed("fast", CADENCE, 300);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.set_feed_rewarded(&admin, unvetted, false));
+    assert!(!env.get::<Feed>(&unvetted).rewarded);
+    // Enough stake for five unsettled commits.
+    let vs: Vec<TestVerifier> =
+        (0..2).map(|_| env.approved_verifier(PARAMS.min_stake + 5 * PARAMS.slash_amount)).collect();
+    let both: Vec<&TestVerifier> = vs.iter().collect();
+    let ok = Some(Reading::ok(35, ROOT_A));
+    let vault = reward_vault_address(&env.mint);
+
+    // A round on a feed that is not rewarded, right after a deposit, takes nothing.
+    assert_ok(env.deposit_rewards(10_000));
+    let (r0, outcome) = env.run_round(unvetted, T0 + 900, &both, &[ok, ok]);
+    assert!(matches!(outcome, Outcome::Final { .. }));
+    assert_eq!(env.get::<Round>(&r0).reward_per_agreeing, 0);
+
+    // Successive Final rounds of the rewarded feed each take 10% of what is still unallocated.
+    let mut rounds = vec![];
+    for k in 0..3 {
+        let (round, _) = env.run_round(rewarded, T0 + 1_800 + k * 600, &both, &[ok, ok]);
+        rounds.push(round);
+    }
+    let each: Vec<u64> = rounds.iter().map(|r| env.get::<Round>(r).reward_per_agreeing).collect();
+    assert_eq!(each, vec![500, 450, 405]);
+    // A round racing in right after a fresh deposit still takes at most 10% of the unallocated balance.
+    let unallocated_before = env.balance(&vault) - env.get::<RewardPool>(&pool_address()).allocated;
+    assert_ok(env.deposit_rewards(1_000_000));
+    let (race, _) = env.run_round(rewarded, T0 + 3_600, &both, &[ok, ok]);
+    let taken = 2 * env.get::<Round>(&race).reward_per_agreeing;
+    assert!(taken as u128 * 10_000 <= (unallocated_before + 1_000_000) as u128 * 1_000);
+
+    // Solvency: whatever is claimed, payouts + vault = deposits.
+    for round in rounds.iter().chain([&r0, &race]) {
+        for v in &vs {
+            assert_ok(env.try_close_commit(*round, v.address));
+        }
+    }
+    for v in &vs {
+        assert_ok(env.claim_rewards(v));
+    }
+    let claimed = env.get::<RewardPool>(&pool_address()).claimed;
+    assert_eq!(claimed, 2 * (500 + 450 + 405) + taken);
+    assert_eq!(claimed + env.balance(&vault), 10_000 + 1_000_000);
+    assert_eq!(env.get::<RewardPool>(&pool_address()).allocated, 0);
+}
+
+#[test]
+fn a_zero_penalty_does_not_waive_min_stake() {
+    let mut env = Env::new(ConfigParams { slash_amount: 0, ..PARAMS });
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let v = env.approved_verifier(PARAMS.min_stake);
+    // No commit open: the verifier may leave entirely, and then cannot commit.
+    assert_ok(env.withdraw_stake(&v, PARAMS.min_stake));
+    let round = env.open_round(feed, T0 + 600);
+    env.warp_to(env.get::<Round>(&round).commit_start);
+    assert_err(env.try_commit(&v, round, &Reading::ok(1, ROOT_A)), OracleError::VerifierInactive);
+    assert_ok(env.add_stake(&v, PARAMS.min_stake));
+    assert_ok(env.try_commit(&v, round, &Reading::ok(1, ROOT_A)));
+    // With a commit open (exposure 0), min_stake stays in place.
+    assert_eq!(env.get::<Verifier>(&v.address).exposure, 0);
+    assert_err(env.withdraw_stake(&v, 1), OracleError::InsufficientStake);
+}

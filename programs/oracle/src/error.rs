@@ -107,6 +107,12 @@ pub enum OracleError {
     InvalidSlashAmount,
     #[msg("round_retention_secs must be at least MIN_ROUND_RETENTION_SECS")]
     InvalidRetention,
+    #[msg("allocation_bps must be 1..=10000")]
+    InvalidAllocation,
+    #[msg("the window started before the feed was registered")]
+    WindowBeforeFeed,
+    #[msg("the window started MIN_ROUND_RETENTION_SECS ago or more; its round can no longer be created")]
+    WindowExpired,
 }
 
 impl From<crate::pool::Overflow> for Error {
