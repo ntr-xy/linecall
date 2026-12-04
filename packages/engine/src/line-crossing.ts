@@ -13,12 +13,16 @@
 // vehicle only when its own position cannot separate it from the vehicle: its anchor is inside the band (`band`), or
 // on the opposite side of the line from that track's known side (`opposite_side`). Each track keeps its own side
 // (a joining track starts with its parent's); the vehicle shares only its counted flag, so a re-boxed vehicle next to
-// the line counts once, and only when one of its tracks itself leaves its previous side inside the segment. Known
-// costs: same-side whole/part doubles remain; an opposite-side join counts at the birth frame (no interpolation); a
-// distinct oncoming vehicle born across the line overlapping another merges with it; a same-direction follower in a
-// queue, first detected above the line overlapping a leader already counted below the band, joins the leader and is
-// never counted; a parent of unknown side takes no birth outside the band. Every join is reported with its reason, and every count with how the counting track's
-// previous side was known (diagnostics), so their effect can be audited per run.
+// the line counts once, and only when one of its tracks itself leaves its previous side inside the segment.
+// Known costs: same-side whole/part doubles remain; a distinct oncoming vehicle born across the line overlapping
+// another merges with it; a same-direction follower in a queue, first detected above the line overlapping a leader
+// already counted below the band, joins the leader and is never counted; a parent of unknown side takes no birth
+// outside the band; and a join-timed count is not interpolated. A count is timed at the counting track's own last
+// zero crossing; a joining track that has not crossed the line itself (an opposite_side join, which counts at
+// birth, or a band join that leaves the band on the far side) is timed at the sample that counts it, up to
+// maxAgeSamples + 1 samples after the vehicle was last seen on its old side (the scorer's tolerance, replay.ts
+// matchMsOf, is derived from this). Every join is reported with its reason, and every count with how the counting
+// track's previous side was known (diagnostics), so their effect can be audited per run.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
 // pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.

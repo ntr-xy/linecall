@@ -123,9 +123,12 @@ const lineCrossing = z.strictObject({
     /** Greedy IoU matching; an unmatched detection starts a track with no history. */
     z.strictObject({ kind: z.literal("greedy_iou_v1"), iouMin: milli, maxAgeSamples: pos }),
     /**
-     * As v1, plus identity inheritance at birth: an unmatched detection overlapping a live or recently lost
-     * (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or containment ≥ contain continues that track's side and
-     * counted flag, so a re-boxed or fragmented vehicle cannot count again or in the wrong direction.
+     * As v1, plus side-ambiguity joins (architecture §12 as amended in packages/engine/TRACKER-DECISIONS.md): an
+     * unmatched detection overlapping a live or recently lost (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or
+     * containment ≥ contain joins that track's vehicle only when its own anchor is inside the band or across the line
+     * from that track's known side. Each track keeps its own side; the vehicle counts once. This removes doubles of
+     * a long vehicle re-boxed next to the line; same-side doubles remain, and a queued follower overlapping a counted
+     * leader can be swallowed.
      */
     z.strictObject({ kind: z.literal("greedy_iou_v2"), iouMin: milli, maxAgeSamples: pos, contain: milli }),
   ]),

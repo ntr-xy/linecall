@@ -180,7 +180,7 @@ TOKYO_SPEC = {
 
 
 def tokyo_v2():
-    """The Tokyo recipe on YOLOX-m 640x320 with the greedy_iou_v2 tracker (identity inheritance at birth)."""
+    """The Tokyo recipe on YOLOX-m 640x320 with the greedy_iou_v2 tracker (side-ambiguity joins)."""
     spec = json.loads(json.dumps(TOKYO_SPEC))
     spec["detector"]["sha256"] = "255ab6b6f02ffd49da9f5d31901060b7de53cd08f2a45c1edd3e4628e84bd074"
     spec["detector"]["input"] = [640, 320]

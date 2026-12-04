@@ -252,6 +252,23 @@ describe("known failure modes", () => {
     expect(m.finish().metric.events).toEqual([{ tMs: 200, track: 2, dir: 1, cls: 7 }]);
   });
 
+  test("a band join that never crosses the line itself counts uninterpolated, when it leaves the band", () => {
+    // Review probe D. Track 1 is above the line, not counted. A box overlapping it is born at step 2 (frame 6) inside
+    // the band but already past the line (y2 7620), so it joins (band) with track 1's side and has no zero crossing
+    // of its own: the vehicle counts when it leaves the band, at step 3 (frame 9 = 300 ms).
+    const P = (y2: number) => det(5000, y2 - 600, 5400, y2);
+    const steps = [
+      [P(7300)],
+      [P(7400)],
+      [P(7500), det(5000, 7020, 5400, 7620)],
+      [P(7500), det(5000, 7100, 5400, 7700)],
+    ];
+    const m = metricOf(v2, steps);
+    expect(m.finish().metric.events).toEqual([{ tMs: 300, track: 2, dir: 1, cls: 7 }]);
+    expect(m.joinCensus()).toEqual(["join band t=200ms track 2 -> 1 distance 20"]);
+    expect(m.countCensus()).toEqual({ crossed: 0, inherited: 1, unchanged: 0 });
+  });
+
   test("a queued follower born above the line, overlapping a leader counted below the band, is never counted", () => {
     // Review probe C. Leader L crosses down and counts; it is then below the band (side +1), slowing in a queue. The
     // follower F, a distinct car behind it moving the same way, is first detected above the band (side −1) with its

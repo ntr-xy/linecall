@@ -11,8 +11,9 @@ Everything below is a place where "the same algorithm" is not enough.
 - **Playlist times** (`src/hls.ts`, `src/time.ts`): PDT is strict RFC 3339 with an explicit offset, at most 3
   non-zero fraction digits, computed with integer days-from-civil. EXTINF is exact decimal milliseconds; finer is
   refused. A discontinuity without a new PDT makes the following segments untimed (not refused).
-- **Segment validity** (`src/segment.ts`, `src/sps.ts`): core's strict demuxer, access units = fps × EXTINF, and the
-  SPS's codec string and cropped size must equal the rung. Wrong rung is a distinct error (skip to the next client).
+- **Segment validity** (`src/segment.ts`, `src/sps.ts`): core's strict demuxer, access units = fps × EXTINF, the
+  SPS's codec string and cropped size must equal the rung, and the first coded slice (first NAL of type 1–5) must be
+  an IDR slice (type 5). Wrong rung is a distinct error (skip to the next client).
 - **Window selection** (`src/window.ts`) uses core's `trackingRange`/`overlaps`/`contiguous`/`covers`; the
   shortfall kinds (`broken` with `sq`/`time` gap, `startsLate`, `endsEarly`) drive the classification in
   `src/youtube.ts`. The classification is a closed set (`src/errors.ts`) and the CLI exit codes are part of the
@@ -21,12 +22,19 @@ Everything below is a place where "the same algorithm" is not enough.
 ## Decode
 
 - ffmpeg is a subprocess, fed the concatenated **video payloads** (`-f h264`), not the TS, with exactly the argument
-  list in `src/decode.ts` (`-cpuflags 0 -threads 1 -fflags +bitexact`, explicit `scale` conversion with the spec's
-  matrix, range, scaler and flags, then `format`, `crop`, `scale`, `pad`, `-flags +bitexact`). Changing the filter
-  order or letting ffmpeg insert its own conversion changes pixels.
+  list in `src/decode.ts` (`-cpuflags 0 -threads 1 -fflags +bitexact`; `select`, then the explicit conversion
+  `scale=flags=<convert flags>:in_color_matrix=<matrix>:in_range=<range>`, `format`, `crop`, then
+  `scale=<w>:<h>:flags=<resize.scaler>`, `pad`; `-flags +bitexact`). The convert flags (`convertFlags`) are `bilinear`
+  for `rounding: "fast"` (no `accurate_rnd`; fast has no chroma field, and on this build its pixels are the only ones
+  SIMD changes) and `<chroma>+accurate_rnd`, plus `+full_chroma_int` if set, for `rounding: "accurate"`. Changing the
+  filter order or letting ffmpeg insert its own conversion changes pixels.
+- Every decoded frame is counted (a second output, `-map 0:v:0 -fps_mode passthrough -c:v wrapped_avframe -f framecrc
+pipe:2`, one line per frame) and must equal the access units fed in; a sampled frame's number is its position.
 - Sampling: frame k of the window is sampled iff `floor(firstPdtMs × fps / 1000) + k` is a multiple of
   `sampleEvery`; ffmpeg's `select` gets the offset.
-- `DECODE_SELF_TEST` pins the hash of a fixed decode of the Boston vector segment; run it before anything else.
+- `DECODE_SELF_TESTS`: five recipes over the Boston vector segment (accurate conversion; bt601/pc against the stream's
+  bt709/tv tags; fast rounding, which also pins SIMD off; the frozen spec's crop and resize; a non-zero select phase),
+  each pinned by sha256 with its frame numbers. Run them before anything else.
 
 ## Detector
 
@@ -38,7 +46,9 @@ Everything below is a place where "the same algorithm" is not enough.
   `conf / 1000` as f64 (`300 / 1000` must be the same double as `0.3`).
 - Mapping to frame units, per axis: `x_units = round(((x × crop.w / scaled.w + crop.x) / W) × 10000)`, the same for
   y with `crop.h / scaled.h`. **JS `Math.round` rounds halves toward +∞** (`Math.round(-2.5) = -2`); Rust's
-  `f64::round` rounds halves away from zero. Use `(v + 0.5).floor()`. Evaluate in exactly this order of operations.
+  `f64::round` rounds halves away from zero. `(v + 0.5).floor()` is not an exact emulation (`v + 0.5` itself rounds:
+  0.49999999999999994 gives 1, and above 2^52 it is off by one). Emulate exactly with `let r = v.floor(); if v - r >=
+0.5 { r + 1.0 } else { r }` (`v - r` is exact). Evaluate in exactly this order of operations.
 - NMS: stable sort by score descending (equal scores keep anchor order), then integer IoU > nms/1000 or containment
   > contain/1000 against every kept box (cross-multiplied, no division).
 
@@ -46,16 +56,28 @@ Everything below is a place where "the same algorithm" is not enough.
 
 - All geometry is integer: anchors doubled (`x1 + x2`, `2 × y2`) and scaled by frame width/height; cross products
   and the band test (`cross² > (2·band·H)² · |PQ|²`) need 128-bit integers (JS uses BigInt).
-- Greedy matching: pairs with IoU ≥ iouMin, sorted by IoU descending (exact fraction comparison), then track id,
-  then detection index. Tracks expire when `step − lastStep > maxAgeSamples`, before matching.
-- greedy_iou_v2 inheritance: candidates are the tracks alive at the start of the sample with the box they had then;
-  best IoU, then containment, then lowest id.
-- Zero crossing: when the previous signed cross is non-zero and the new one is zero or of the other sign;
-  `zero = prev.frame + (frame − prev.frame) · prev / (prev − cross)` as an exact fraction; event time
-  `floor(offsetMs + zero × 1000 / fps)` floored toward −∞; count iff `0 ≤ tMs < lengthMs`.
+- Order within a sample: (1) tracks expire when `step − lastStep > maxAgeSamples`; (2) snapshot the surviving tracks
+  with their boxes (`before`); (3) greedy matching: pairs with IoU ≥ iouMin, sorted by IoU descending (exact fraction
+  comparison), then track id, then detection index; each accepted pair updates its track at once, in that order;
+  (4) births, in detection order: each unmatched detection picks a parent (v2), becomes a track and is updated at
+  once (it may count). The order matters: a vehicle's counted flag is shared, so the first of its tracks to qualify
+  counts, and a birth sees its parent's side and counted flag as already updated in this sample.
+- greedy_iou_v2 joins: parent candidates are the `before` tracks, with their `before` boxes, overlapping the birth by
+  IoU ≥ iouMin or containment ≥ contain (containment = intersection / the smaller area); best IoU, then containment,
+  then lowest id. The birth joins only if its own anchor is inside the band (`band`) or the parent's side is known and
+  the birth's side is its opposite (`opposite_side`); otherwise it is a vehicle of its own. A track's side starts as
+  its parent's (0 without one); the vehicle shares only `counted`.
+- Update: zero crossing when the previous signed cross is non-zero and the new one is zero or of the other sign;
+  `zero = prev.frame + (frame − prev.frame) · prev / (prev − cross)` as an exact fraction, kept on the track (the
+  latest one). Inside the band nothing else happens. Outside: if the track's side is known and differs, the vehicle
+  has not counted, and the anchor projects onto the segment, the vehicle counts, timed at the track's `zero` if it
+  has one, else at this sample's frame (a joining track that never crossed the line itself: not interpolated); then
+  the track's side becomes this side. Event time `floor(offsetMs + t × 1000 / fps)` floored toward −∞; count iff
+  `0 ≤ tMs < lengthMs`.
 - Events sorted by (tMs, track); value = number of events.
 
 ## Process hygiene
 
 Tools run in their own process groups with deadlines that kill the group; the engine kills every live tool group and
-the decoder on SIGTERM/SIGINT (`src/proc.ts`). yt-dlp and deno are hash-pinned from `scripts/toolchain.env`.
+the decoder on SIGTERM, SIGINT and SIGHUP (`src/proc.ts`), and each tool group also ends itself at its deadline if
+the engine dies without killing it. yt-dlp and deno are hash-pinned from `scripts/toolchain.env`.
