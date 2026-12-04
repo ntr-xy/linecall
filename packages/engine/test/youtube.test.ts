@@ -233,6 +233,16 @@ describe("plan on real playlists", () => {
     expect((await ok.src.plan(range(4616480, 4616494))).length).toBe(14);
   });
 
+  test("anchors that run backwards are unreachable, not a crash", async () => {
+    const back = before(
+      4616505,
+      "#EXT-X-DISCONTINUITY",
+      `#EXT-X-PROGRAM-DATE-TIME:${new Date(at(4616500)).toISOString()}`,
+    );
+    const { src } = harness({ default: { playlist: back }, android_vr: { playlist: back } });
+    await expect(src.plan(range(4616500, 4616514))).rejects.toThrow(/not after sq/);
+  });
+
   test("a body that is not a playlist is unreachable, not feed_down", async () => {
     const junk = () => ({ status: 200, body: new Uint8Array() });
     await expect(
@@ -289,6 +299,13 @@ describe("what the broadcast's timestamps say", () => {
       "ErHJBXTmm2Q",
     );
     await expect(both({ resolve: upcoming })).rejects.toThrow(FeedDown);
+  });
+
+  test("an upcoming broadcast's schedule is not evidence while the window is still open", async () => {
+    // Scheduled after the window's end, but the window has not ended: it might start early.
+    const scheduled = { resolve: { liveStatus: "is_upcoming", startMs: w.endMs + 3_600_000 } };
+    const open = harness({ default: scheduled, android_vr: scheduled }, { now: w.endMs - 1 });
+    await expect(open.src.plan(w)).rejects.toThrow(WindowNotReady);
   });
 
   test("one client unreachable means no positive status", async () => {

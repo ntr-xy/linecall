@@ -333,6 +333,12 @@ export class YouTubeSource implements SegmentSource {
     const timed: SegmentInfo[] = [];
     for (const p of playlist.segments) {
       if (p.pdtMs === null) continue;
+      const prev = timed.at(-1);
+      // A later segment timed at or before an earlier one: the playlist's anchors contradict each other.
+      if (prev && p.pdtMs <= prev.pdtMs)
+        throw new SourceUnreachable(
+          `${client}: sq ${p.sq} is timed ${iso(p.pdtMs)}, not after sq ${prev.sq} (${iso(prev.pdtMs)})`,
+        );
       timed.push({ sq: p.sq, pdtMs: p.pdtMs, durMs: p.durMs });
       const k = this.known.get(p.sq);
       if (!k) this.known.set(p.sq, { pdtMs: p.pdtMs, durMs: p.durMs, client });
@@ -359,16 +365,17 @@ export class YouTubeSource implements SegmentSource {
    */
   private checkTimeline(client: string, r: Resolution, range: TrackingRange): void {
     const at = `${client}: YouTube reports ${r.liveStatus ?? "no live status"}`;
+    // An upcoming broadcast's time is only a schedule (it may start early): only "not started, and the window is
+    // over" is evidence.
+    if (r.liveStatus === "is_upcoming") {
+      if (this.now() >= range.endMs) throw new FeedDown(`${at}: the broadcast had not started by ${iso(range.endMs)}`);
+      throw new WindowNotReady(`${at}; the window has not ended`, range.endMs);
+    }
     if (r.startMs !== null && r.startMs >= range.endMs)
-      throw new FeedDown(`${at}; the broadcast starts ${iso(r.startMs)}, after the window ends ${iso(range.endMs)}`);
+      throw new FeedDown(`${at}; the broadcast started ${iso(r.startMs)}, after the window ends ${iso(range.endMs)}`);
     switch (r.liveStatus) {
       case "is_live":
         return;
-      case "is_upcoming":
-        // Not started now; if the window is over, it was not live during it.
-        if (this.now() >= range.endMs)
-          throw new FeedDown(`${at}: the broadcast had not started by ${iso(range.endMs)}`);
-        throw new WindowNotReady(`${at}; the window has not ended`, range.endMs);
       default:
         if (r.startMs !== null && r.durationMs !== null && r.startMs + r.durationMs <= range.beginMs)
           throw new FeedDown(
