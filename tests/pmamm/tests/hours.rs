@@ -183,3 +183,22 @@ fn open_market_prices_with_the_hour_s_dispersion_ratio_shrunk_toward_the_pool() 
     let refused = env.open_market(&OpenArgs { market_id: 22, threshold: 200, feed, round });
     assert_fails(refused, &pmamm::ID, OracleError::IneligibleThreshold.into());
 }
+
+/// Most compute open_market may take on a feed with every hour of the day recorded (measured 170 943 CU: pm-AMM's
+/// initialize_market and Metaplex take ~150 000, pooling 24 hours' dispersion ratios ~20 000). Pooling twice would
+/// exceed it. Above the 200 000 CU default a keeper must request a limit.
+const OPEN_MARKET_MAX_CU: u64 = 180_000;
+
+#[test]
+fn open_market_pools_a_full_day_of_history_once_within_its_compute_bound() {
+    let mut env = Env::default();
+    let feed = env.register_feed("rich", "RICH", CADENCE, 0);
+    env.set_feed_rewarded(feed, true);
+    for hour in 0..24 {
+        let values: Vec<u64> = (0..40).map(|i| 30 + (i * 7 + hour as u64 * 3) % 50).collect();
+        env.record_hour(feed, hour, &values);
+    }
+    let round = env.open_round(feed, WINDOW_START);
+    let meta = env.open_market(&OpenArgs { market_id: 31, threshold: 55, feed, round }).unwrap();
+    assert!(meta.compute_units_consumed <= OPEN_MARKET_MAX_CU, "{} CU", meta.compute_units_consumed);
+}
