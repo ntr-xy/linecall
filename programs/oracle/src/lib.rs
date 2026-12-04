@@ -66,7 +66,8 @@ pub mod oracle {
     }
 
     /// Config authority only: whether the feed's Final rounds are allocated rewards. Also who is the feed's custodian
-    /// (`Feed::custodian`): unrewarding a feed hands its spec, retirement and source operator back to its creator.
+    /// (`Feed::custodian`): unrewarding a feed hands its spec, retirement and source operator back to its creator. A
+    /// change of custodian makes the new custodian the source operator.
     pub fn set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
         instructions::admin::handle_set_feed_rewarded(ctx, rewarded)
     }
