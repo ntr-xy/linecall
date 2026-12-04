@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { containedAbove, iouAbove, iouAtLeast, viewport, type Box } from "../src/geometry";
 import { LineCrossing } from "../src/line-crossing";
+import { suppress } from "../src/yolox";
 import type { Detection, FrameClock } from "../src/pipeline";
 import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
@@ -148,4 +149,68 @@ test("viewport: the Tokyo ROI crop, scaled to fit 640x640", () => {
     scaled: { w: 640, h: 293 },
     input: { w: 640, h: 640 },
   });
+});
+
+// Boundaries the golden windows only exercise by accident. Each is pinned exactly.
+
+test("equal IoU to two tracks: the lower track id wins", () => {
+  // Two identical tracks; the next detection overlaps both equally (IoU 0.2) and then crosses.
+  const r = count([[car(7450), car(7450)], [car(7650)], [car(7750)]], clock);
+  expect(r.metric.events.map((e) => e.track)).toEqual([1]);
+});
+
+test("a detection goes to the track it overlaps most, whatever the ids", () => {
+  // Track 1 at x 5000, track 2 at x 5150; the detection at x 5150 overlaps track 2 (IoU 0.5) more than 1 (0.26).
+  const r = count([[car(7450, 5000), car(7450, 5150)], [car(7550, 5150)], [car(7700, 5150)]], clock);
+  expect(r.metric.events.map((e) => e.track)).toEqual([2]);
+});
+
+test("an anchor exactly at the band's edge is inside the band", () => {
+  // Band ±60: 7660 is exactly on its lower edge, so the side stays unknown and nothing counts.
+  expect(count([[car(7450)], [car(7550)], [car(7660)]], clock).value).toBe(0);
+  expect(count([[car(7450)], [car(7550)], [car(7661)]], clock).value).toBe(1);
+});
+
+test("the line segment includes its endpoints", () => {
+  // Anchors at x = 2500 and x = 8000 exactly (box centre); one unit beyond each end does not count.
+  const across = (x1: number) =>
+    count(
+      [7450, 7550, 7650, 7750].map((b) => [car(b, x1)]),
+      clock,
+    ).value;
+  expect(across(2300)).toBe(1);
+  expect(across(7800)).toBe(1);
+  expect(across(2299)).toBe(0);
+  expect(across(7801)).toBe(0);
+});
+
+test("a track survives exactly maxAgeSamples unseen steps", () => {
+  // Last seen at step 1; at step 5 it is 4 steps old (kept), at step 6 it is 5 (dropped).
+  expect(count([[car(7450)], [car(7500)], [], [], [], [car(7700)]], clock).value).toBe(1);
+  expect(count([[car(7450)], [car(7500)], [], [], [], [], [car(7700)]], clock).value).toBe(0);
+});
+
+test("event times floor toward −∞, so a crossing 1/3 ms before the window is outside it", () => {
+  // Zero crossing at frame 6 + 3 · 70/150 = 7.4, i.e. 246⅔ ms into the capture.
+  const steps = [7350, 7450, 7530, 7680, 7780].map((b) => [car(b)]);
+  expect(count(steps, { ...clock, offsetMs: -246 }).metric.events[0]!.tMs).toBe(0); // +⅔ ms
+  expect(count(steps, { ...clock, offsetMs: -247 }).value).toBe(0); // −⅓ ms
+});
+
+test("NMS keeps the higher score of two overlapping boxes, whatever their order", () => {
+  const low = { score: 0.5, det: { box: [0, 0, 100, 100] as Box, cls: 2 } };
+  const high = { score: 0.9, det: { box: [10, 0, 110, 100] as Box, cls: 7 } };
+  expect(suppress([low, high], 500, 800)).toEqual([high.det]);
+  expect(suppress([high, low], 500, 800)).toEqual([high.det]);
+  // IoU exactly 0.5 is not above nms 500: both kept.
+  const half = { score: 0.4, det: { box: [10, 0, 110, 50] as Box, cls: 2 } };
+  expect(suppress([high, half], 500, 1000)).toEqual([high.det, half.det]);
+});
+
+test("iouAbove is strict, iouAtLeast is not", () => {
+  const a: Box = [0, 0, 100, 100];
+  const b: Box = [0, 0, 100, 50]; // IoU exactly 0.5
+  expect(iouAbove(a, b, 500)).toBe(false);
+  expect(iouAtLeast(a, b, 500)).toBe(true);
+  expect(iouAbove(a, b, 499)).toBe(true);
 });
