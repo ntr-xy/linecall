@@ -154,10 +154,16 @@ export function features(luma: Uint8Array, width: number, height: number): CellH
 
 /**
  * Steps 2 and 3 on a 160×90 grid: calls `visit(x, y, bin, m)` for each interior grid pixel whose Sobel weight m
- * reaches MAGNITUDE_FLOOR, row by row, left to right.
+ * reaches `floor`, row by row, left to right. sobel_orientation_v1's floor is MAGNITUDE_FLOOR; edge_alignment_v1
+ * passes its own.
  */
-export function forEachEdge(p: Uint8Array, visit: (x: number, y: number, bin: number, m: number) => void): void {
+export function forEachEdge(
+  p: Uint8Array,
+  visit: (x: number, y: number, bin: number, m: number) => void,
+  floor: number = MAGNITUDE_FLOOR,
+): void {
   if (p.length !== GRID_W * GRID_H) throw new Error(`${p.length} grid pixels, not ${GRID_W}x${GRID_H}`);
+  if (!Number.isInteger(floor) || floor < 0) throw new Error(`a magnitude floor is a whole number, not ${floor}`);
   // Only the interior has a gradient; a read outside the grid is a bug, not a 0 (or a neighbouring row's pixel).
   const at = (x: number, y: number) => {
     if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) throw new Error(`grid pixel (${x}, ${y}) is outside the grid`);
@@ -170,7 +176,7 @@ export function forEachEdge(p: Uint8Array, visit: (x: number, y: number, bin: nu
       const gy =
         at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
       const m = Math.abs(gx) + Math.abs(gy);
-      if (m >= MAGNITUDE_FLOOR) visit(x, y, orientationBin(gx, gy), m);
+      if (m >= floor) visit(x, y, orientationBin(gx, gy), m);
     }
 }
 

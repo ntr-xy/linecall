@@ -14,7 +14,9 @@ import {
   encodeMask,
   encodeReference,
   features,
+  forEachEdge,
   frameScore,
+  MAGNITUDE_FLOOR,
   MASK_TAG,
   median,
   MIN_MASK_CELLS,
@@ -129,6 +131,19 @@ describe("features", () => {
     expect(features(dot(15), W, H).every((v) => v === 0)).toBe(true);
     // Grid pixel (45, 45) and its neighbours are all in cell (4, 4): x and y 40..49.
     expect(edged(features(dot(16), W, H)).flatMap((on, c) => (on ? [c] : []))).toEqual([4 * 16 + 4]);
+  });
+  test("forEachEdge's floor is a parameter whose default is MAGNITUDE_FLOOR", () => {
+    // A step of 4 grid levels: m = 16 on grid columns 79 and 80 of each interior row.
+    const grid = downscale(step(100, 104), W, H);
+    const visited = (floor?: number) => {
+      const out: number[] = [];
+      forEachEdge(grid, (x, y, _bin, m) => out.push(x, y, m), floor);
+      return out.length / 3;
+    };
+    expect(MAGNITUDE_FLOOR).toBe(32);
+    expect([visited(), visited(MAGNITUDE_FLOOR), visited(18), visited(16), visited(0)]).toEqual([0, 0, 0, 176, 13904]);
+    expect(() => forEachEdge(grid, () => {}, -1)).toThrow(/whole number/);
+    expect(() => forEachEdge(grid, () => {}, 1.5)).toThrow(/whole number/);
   });
   test("flat, black and low-amplitude noise frames have no edges", () => {
     for (const p of [picture(() => 0), picture(() => 128), noise(1, 100, 110)])
