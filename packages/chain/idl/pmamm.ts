@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/pmamm.json`.
  */
 export type Pmamm = {
-  "address": "7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi",
+  "address": "83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2",
   "metadata": {
     "name": "pmamm",
     "version": "0.1.0",
@@ -18,14 +18,14 @@ export type Pmamm = {
       "docs": [
         "Open the market \"value > `threshold`\" on an oracle round. Permissionless.",
         "",
-        "The round must be accepting markets: still `Phase::Open` (pending, before its window starts), and opened under",
-        "the feed's current spec, whose history prices it. The feed must be rewarded (vetted by the oracle's config",
-        "authority), have a cadence giving `MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at",
-        "that window; the market opens at the feed's opening price",
-        "(`oracle::odds::{check_eligible, opening_price_bps}`). The market records the round's spec hash: only rounds of",
-        "that spec decide it. pm-AMM's `end_ts` is the window start, so trading stops when counting starts; pm-AMM",
-        "requires it to be more than 300 s away. `market_id` is pm-AMM's market PDA seed",
-        "(caller-chosen, so a squatted id costs only a retry)."
+        "The round must be accepting markets: still `Phase::Open` (pending, before its window starts), and opened in",
+        "the feed's current stats epoch (`Feed::stats_epoch`; a new spec or new hours starts one), whose history prices",
+        "it. The feed must be rewarded (vetted by the oracle's config authority), have a cadence giving",
+        "`MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at that window; the market opens at",
+        "the feed's opening price (`oracle::odds::FeedPricing::{check_eligible, opening_price_bps}`, from one pricing",
+        "of the feed). The market records the round's spec hash: only rounds of that spec decide it. pm-AMM's `end_ts`",
+        "is the window start, so trading stops when counting starts; pm-AMM requires it to be more than 300 s away.",
+        "`market_id` is pm-AMM's market PDA seed (caller-chosen, so a squatted id costs only a retry)."
       ],
       "discriminator": [
         116,
@@ -170,7 +170,7 @@ export type Pmamm = {
         "",
         "- Final: YES iff the value is more than K; the pm-AMM market resolves with the PDA signing.",
         "- A failed window (see [`WindowFailure`]): after `max_attempts` of them the market resolves NO; before that it",
-        "follows the feed's next window.",
+        "follows the feed's next operating window.",
         "- Pending, or no round yet while one can still be opened: nothing to do yet (an error).",
         "- No round and too late to know why (`RoundExpired`): never resolved by this instruction."
       ],
@@ -192,7 +192,8 @@ export type Pmamm = {
         {
           "name": "feed",
           "docs": [
-            "The market's feed (owner checked by `Account`): its cadence places the next window when a round never existed."
+            "The market's feed (owner checked by `Account`): its cadence and operating hours place the next window when a",
+            "round never existed."
           ],
           "relations": [
             "market"
@@ -393,58 +394,53 @@ export type Pmamm = {
     },
     {
       "code": 7005,
-      "name": "invalidRoundCadence",
-      "msg": "the round's next window is not after its own"
-    },
-    {
-      "code": 7006,
       "name": "notRewardVault",
       "msg": "fees go to the oracle's reward vault for the collateral mint"
     },
     {
-      "code": 7007,
+      "code": 7006,
       "name": "marketResolved",
       "msg": "the market is already resolved"
     },
     {
-      "code": 7008,
+      "code": 7007,
       "name": "roundPending",
       "msg": "the followed round has not settled yet"
     },
     {
-      "code": 7009,
+      "code": 7008,
       "name": "roundNotOpenedYet",
       "msg": "the followed window has no round yet; open it with the oracle's open_round"
     },
     {
-      "code": 7010,
+      "code": 7009,
       "name": "roundExpired",
       "msg": "the followed window has no round and is past the oracle's retention horizon: its round may have been closed"
     },
     {
-      "code": 7011,
+      "code": 7010,
       "name": "cadenceOutOfRange",
       "msg": "the feed's cadence gives a number of windows outside MIN_ATTEMPTS..=MAX_ATTEMPTS"
     },
     {
-      "code": 7012,
+      "code": 7011,
       "name": "feedNotRewarded",
       "msg": "markets open only on feeds the oracle rewards"
     },
     {
-      "code": 7013,
+      "code": 7012,
       "name": "openCostAboveBound",
       "msg": "pm-AMM's initialize_market took more than open_cost_bound"
     },
     {
-      "code": 7014,
+      "code": 7013,
       "name": "authorityCredited",
       "msg": "the authority PDA gained lamports during initialize_market"
     },
     {
-      "code": 7015,
-      "name": "roundSpecNotCurrent",
-      "msg": "the round was opened under an older spec than the feed's: its history does not price it"
+      "code": 7014,
+      "name": "roundEpochNotCurrent",
+      "msg": "the round was opened in an earlier stats epoch than the feed's (before a spec or hours change): its history \\\n         does not price it"
     }
   ],
   "types": [
@@ -576,8 +572,9 @@ export type Pmamm = {
           {
             "name": "cleanRounds",
             "docs": [
-              "Under the current spec version: rounds finalized with a value, rounds failed, and the hour-of-day",
-              "histogram. A new spec version resets them; rounds of an older version still settle but are not recorded."
+              "In the current stats epoch (`Feed::stats_epoch`): rounds finalized with a value, rounds failed, and the",
+              "hour-of-day histogram. A new epoch resets them; rounds opened in an earlier one still settle but are not",
+              "recorded."
             ],
             "type": "u64"
           },
@@ -620,6 +617,54 @@ export type Pmamm = {
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "source",
+            "docs": [
+              "The stream verifiers read. Rounds snapshot it at open; `set_feed_source` changes it, and `sync_round_source`",
+              "brings an earlier round whose window has not started up to date."
+            ],
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "sourceOperator",
+            "docs": [
+              "The only key that may call `set_feed_source`, and only while its appointer is the feed's custodian. Set by",
+              "the custodian (`set_feed_source_operator`), so an unattended source watcher never holds the custodian's key."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "sourceOperatorAppointer",
+            "docs": [
+              "Who appointed `source_operator`: the creator at registration, then whoever called `set_feed_source_operator`.",
+              "The operator acts only while this is `Feed::custodian`, so any change of custody (vetting, unvetting, a new",
+              "config authority) retires an operator the previous custodian appointed, until the new one appoints one."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "hours",
+            "docs": [
+              "Operating hours: bit h set when windows starting in UTC hour h are operating (`crate::schedule`). Only",
+              "operating windows get rounds. Valid masks that fit the cadence only (`schedule::is_valid_hours`,",
+              "`schedule::hours_fit_cadence`); set at registration, changed by the custodian (`set_feed_hours`)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "statsEpoch",
+            "docs": [
+              "The feed's statistics epoch: 1 at registration, +1 whenever what its history measures changes (a new spec,",
+              "`update_feed_spec`; new operating hours, `set_feed_hours`), which resets the statistics",
+              "([`Feed::start_stats_epoch`]). Rounds snapshot it at open; a settled round is recorded only if its epoch is",
+              "the feed's current one. `spec_version` counts specs only."
+            ],
+            "type": "u32"
           },
           {
             "name": "name",
@@ -830,7 +875,7 @@ export type Pmamm = {
           {
             "name": "initialPriceBps",
             "docs": [
-              "From the feed's hour-of-day histogram (`oracle::odds::opening_price_bps`)."
+              "From the feed's hour-of-day histogram (`oracle::odds::FeedPricing::opening_price_bps`)."
             ],
             "type": "u16"
           },
@@ -982,12 +1027,14 @@ export type Pmamm = {
         "`[\"round\", feed, window_start: i64 LE]`. Never re-keyed or retried; a consumer whose round fails follows",
         "`next_window_start`.",
         "",
-        "**One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than",
-        "`OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a",
-        "retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,",
-        "at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,",
-        "not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,",
-        "unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.",
+        "**One round per operating window, within a horizon.** A window in the feed's operating hours gets exactly one round",
+        "if anyone opens it less than `OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or",
+        "after the start, or on a retired feed) it is created already `Failed { NotOpened }`. A window outside the hours",
+        "gets none. A round is closed only after `Round::retained_until`, at least `MIN_ROUND_RETENTION_SECS` after its",
+        "window started. So a missing account means ([`missing_round`]): outside the hours, once the window has started, no",
+        "round under them; before the open horizon, not opened yet; between the horizons, never opened; after the retention",
+        "horizon, unknown (never opened, or opened and since closed). Consumers must read a window before its retention",
+        "horizon.",
         "",
         "Fixed-width: every field is at a fixed offset (see the layout test)."
       ],
@@ -1008,7 +1055,8 @@ export type Pmamm = {
           {
             "name": "nextWindowStart",
             "docs": [
-              "The feed's next window on the cadence."
+              "The feed's next operating window, under its operating hours at open (`Feed::next_operating_window_after`):",
+              "where a consumer goes when this window fails."
             ],
             "type": "i64"
           },
@@ -1114,6 +1162,63 @@ export type Pmamm = {
                 "name": "outcomeRecord"
               }
             }
+          },
+          {
+            "name": "source",
+            "docs": [
+              "The feed's source at open. Verifiers read this stream, taking it from the Round when they read. Brought up to",
+              "date with the feed by `sync_round_source` while the round is pending and its window has not started; fixed",
+              "from the window start."
+            ],
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "statsEpoch",
+            "docs": [
+              "The feed's stats epoch at open (`Feed::stats_epoch`): the round is recorded in the feed's statistics only if it",
+              "is still the feed's epoch when the round settles."
+            ],
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sourceLocatorParts",
+      "docs": [
+        "Which stream a feed watches (`parallax_core::source`): its binary form's fields, `platform || id_len || id`",
+        "(34 bytes, the id's bytes then zeros). The spec names the camera by its view, so the locator lives on the Feed,",
+        "where its source operator can follow a stream that rotates ids, and each Round snapshots it at open.",
+        "",
+        "Instruction data is only bytes: an instruction takes one through [`SourceLocatorParts::checked`], which accepts",
+        "exactly what `SourceLocator::from_parts` accepts. Only checked values are stored."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "platform",
+            "docs": [
+              "`parallax_core::source::Platform` code."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "idLen",
+            "type": "u8"
+          },
+          {
+            "name": "id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
@@ -1166,6 +1271,9 @@ export type Pmamm = {
           },
           {
             "name": "specChanged"
+          },
+          {
+            "name": "outsideHours"
           }
         ]
       }

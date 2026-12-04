@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/oracle.json`.
  */
 export type Oracle = {
-  "address": "FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH",
+  "address": "2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ",
   "metadata": {
     "name": "oracle",
     "version": "0.1.0",
@@ -715,7 +715,7 @@ export type Oracle = {
         },
         {
           "name": "program",
-          "address": "FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH"
+          "address": "2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ"
         },
         {
           "name": "programData"
@@ -994,7 +994,9 @@ export type Oracle = {
     {
       "name": "registerFeed",
       "docs": [
-        "`tag`: 1..=8 ASCII letters, digits or '-', shown in market names."
+        "`tag`: 1..=8 ASCII letters, digits or '-', shown in market names. `hours`: the operating hours, a non-zero",
+        "mask of UTC hours, every hour if the cadence is above an hour (`schedule`). `source`: a valid locator",
+        "(`parallax_core::source`). `source_operator`: who may change the source (the creator may name itself)."
       ],
       "discriminator": [
         138,
@@ -1122,6 +1124,22 @@ export type Oracle = {
         {
           "name": "offsetSecs",
           "type": "u32"
+        },
+        {
+          "name": "hours",
+          "type": "u32"
+        },
+        {
+          "name": "source",
+          "type": {
+            "defined": {
+              "name": "sourceLocatorParts"
+            }
+          }
+        },
+        {
+          "name": "sourceOperator",
+          "type": "pubkey"
         }
       ]
     },
@@ -1457,10 +1475,64 @@ export type Oracle = {
       "args": []
     },
     {
+      "name": "setFeedHours",
+      "docs": [
+        "The feed's custodian (`Feed::custodian`): the active feed's operating hours, a non-zero mask of UTC hours (every",
+        "hour if the cadence is above an hour). Starts a new stats epoch."
+      ],
+      "discriminator": [
+        61,
+        219,
+        12,
+        94,
+        28,
+        224,
+        51,
+        5
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "hours",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "setFeedRewarded",
       "docs": [
         "Config authority only: whether the feed's Final rounds are allocated rewards. Also who is the feed's custodian",
-        "(`Feed::custodian`): unrewarding a feed hands its spec and retirement back to its creator."
+        "(`Feed::custodian`): unrewarding a feed hands its spec, retirement and source operator back to its creator."
       ],
       "discriminator": [
         221,
@@ -1507,6 +1579,118 @@ export type Oracle = {
         {
           "name": "rewarded",
           "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "setFeedSource",
+      "docs": [
+        "The feed's source operator only, while the custodian is who appointed it; the feed must be active. Rounds",
+        "already open keep their snapshot until `sync_round_source`."
+      ],
+      "discriminator": [
+        43,
+        28,
+        95,
+        43,
+        2,
+        31,
+        95,
+        250
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        },
+        {
+          "name": "operator",
+          "docs": [
+            "The feed's source operator only, and only while the custodian (`Feed::custodian`) is who appointed it: the",
+            "custodian controls the source by appointing the operator, and a change of custody retires the old one."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "source",
+          "type": {
+            "defined": {
+              "name": "sourceLocatorParts"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "setFeedSourceOperator",
+      "docs": [
+        "The feed's custodian (`Feed::custodian`): names the key that may change the feed's source."
+      ],
+      "discriminator": [
+        69,
+        43,
+        238,
+        207,
+        173,
+        211,
+        15,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "operator",
+          "type": "pubkey"
         }
       ]
     },
@@ -1576,6 +1760,33 @@ export type Oracle = {
           "type": "pubkey"
         }
       ]
+    },
+    {
+      "name": "syncRoundSource",
+      "docs": [
+        "Permissionless: copies the feed's source onto one of its pending rounds whose window has not started, opened",
+        "under the feed's current spec before its source last changed."
+      ],
+      "discriminator": [
+        123,
+        253,
+        171,
+        238,
+        81,
+        236,
+        206,
+        195
+      ],
+      "accounts": [
+        {
+          "name": "feed"
+        },
+        {
+          "name": "round",
+          "writable": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "updateConfig",
@@ -2088,6 +2299,19 @@ export type Oracle = {
       ]
     },
     {
+      "name": "feedHoursSet",
+      "discriminator": [
+        190,
+        43,
+        173,
+        239,
+        122,
+        247,
+        217,
+        166
+      ]
+    },
+    {
       "name": "feedRegistered",
       "discriminator": [
         96,
@@ -2127,6 +2351,32 @@ export type Oracle = {
       ]
     },
     {
+      "name": "feedSourceOperatorSet",
+      "discriminator": [
+        58,
+        4,
+        181,
+        135,
+        237,
+        86,
+        134,
+        193
+      ]
+    },
+    {
+      "name": "feedSourceUpdated",
+      "discriminator": [
+        30,
+        215,
+        13,
+        172,
+        139,
+        209,
+        19,
+        75
+      ]
+    },
+    {
       "name": "feedSpecUpdated",
       "discriminator": [
         133,
@@ -2137,6 +2387,19 @@ export type Oracle = {
         36,
         216,
         186
+      ]
+    },
+    {
+      "name": "feedStatsEpochStarted",
+      "discriminator": [
+        230,
+        206,
+        81,
+        79,
+        192,
+        43,
+        213,
+        83
       ]
     },
     {
@@ -2215,6 +2478,19 @@ export type Oracle = {
         57,
         109,
         178
+      ]
+    },
+    {
+      "name": "roundSourceSynced",
+      "discriminator": [
+        221,
+        20,
+        90,
+        157,
+        110,
+        14,
+        169,
+        180
       ]
     },
     {
@@ -2547,6 +2823,81 @@ export type Oracle = {
       "code": 6057,
       "name": "statusNotCommittable",
       "msg": "only footage-derived statuses (ok, view_mismatch) may be revealed"
+    },
+    {
+      "code": 6058,
+      "name": "invalidSource",
+      "msg": "not a valid source locator (parallax_core::source)"
+    },
+    {
+      "code": 6059,
+      "name": "invalidSourceOperator",
+      "msg": "the source operator must not be the default public key"
+    },
+    {
+      "code": 6060,
+      "name": "sourceUnchanged",
+      "msg": "the new source equals the current one"
+    },
+    {
+      "code": 6061,
+      "name": "notSourceOperator",
+      "msg": "only the feed's source operator may do this"
+    },
+    {
+      "code": 6062,
+      "name": "staleSourceOperator",
+      "msg": "the source operator was appointed by someone who is no longer the feed's custodian"
+    },
+    {
+      "code": 6063,
+      "name": "notCanonicalRound",
+      "msg": "the account is not the Round address of its feed and window"
+    },
+    {
+      "code": 6064,
+      "name": "roundAlreadySettled",
+      "msg": "the round is settled"
+    },
+    {
+      "code": 6065,
+      "name": "windowStarted",
+      "msg": "the round's window has started; its source is fixed"
+    },
+    {
+      "code": 6066,
+      "name": "roundSpecOutdated",
+      "msg": "the round was opened under another spec than the feed's current one"
+    },
+    {
+      "code": 6067,
+      "name": "roundSourceInSync",
+      "msg": "the round's source already equals the feed's"
+    },
+    {
+      "code": 6068,
+      "name": "invalidHours",
+      "msg": "operating hours must be a non-zero mask of UTC hours 0..=23"
+    },
+    {
+      "code": 6069,
+      "name": "windowOutsideHours",
+      "msg": "the window is outside the feed's operating hours"
+    },
+    {
+      "code": 6070,
+      "name": "noOperatingWindow",
+      "msg": "the feed's cadence reaches no operating window within the search horizon"
+    },
+    {
+      "code": 6071,
+      "name": "hoursUnchanged",
+      "msg": "the new operating hours equal the current ones"
+    },
+    {
+      "code": 6072,
+      "name": "hoursNeedHourlyCadence",
+      "msg": "a feed with a cadence above an hour must operate every hour"
     }
   ],
   "types": [
@@ -3025,8 +3376,9 @@ export type Oracle = {
           {
             "name": "cleanRounds",
             "docs": [
-              "Under the current spec version: rounds finalized with a value, rounds failed, and the hour-of-day",
-              "histogram. A new spec version resets them; rounds of an older version still settle but are not recorded."
+              "In the current stats epoch (`Feed::stats_epoch`): rounds finalized with a value, rounds failed, and the",
+              "hour-of-day histogram. A new epoch resets them; rounds opened in an earlier one still settle but are not",
+              "recorded."
             ],
             "type": "u64"
           },
@@ -3071,12 +3423,84 @@ export type Oracle = {
             "type": "u8"
           },
           {
+            "name": "source",
+            "docs": [
+              "The stream verifiers read. Rounds snapshot it at open; `set_feed_source` changes it, and `sync_round_source`",
+              "brings an earlier round whose window has not started up to date."
+            ],
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "sourceOperator",
+            "docs": [
+              "The only key that may call `set_feed_source`, and only while its appointer is the feed's custodian. Set by",
+              "the custodian (`set_feed_source_operator`), so an unattended source watcher never holds the custodian's key."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "sourceOperatorAppointer",
+            "docs": [
+              "Who appointed `source_operator`: the creator at registration, then whoever called `set_feed_source_operator`.",
+              "The operator acts only while this is `Feed::custodian`, so any change of custody (vetting, unvetting, a new",
+              "config authority) retires an operator the previous custodian appointed, until the new one appoints one."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "hours",
+            "docs": [
+              "Operating hours: bit h set when windows starting in UTC hour h are operating (`crate::schedule`). Only",
+              "operating windows get rounds. Valid masks that fit the cadence only (`schedule::is_valid_hours`,",
+              "`schedule::hours_fit_cadence`); set at registration, changed by the custodian (`set_feed_hours`)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "statsEpoch",
+            "docs": [
+              "The feed's statistics epoch: 1 at registration, +1 whenever what its history measures changes (a new spec,",
+              "`update_feed_spec`; new operating hours, `set_feed_hours`), which resets the statistics",
+              "([`Feed::start_stats_epoch`]). Rounds snapshot it at open; a settled round is recorded only if its epoch is",
+              "the feed's current one. `spec_version` counts specs only."
+            ],
+            "type": "u32"
+          },
+          {
             "name": "name",
             "type": "string"
           },
           {
             "name": "specUri",
             "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "feedHoursSet",
+      "docs": [
+        "The custodian changed the feed's operating hours (`Feed::hours`). Rounds already open keep running; windows from",
+        "now on are operating by the new mask."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous",
+            "type": "u32"
+          },
+          {
+            "name": "hours",
+            "type": "u32"
           }
         ]
       }
@@ -3126,6 +3550,25 @@ export type Oracle = {
           {
             "name": "bond",
             "type": "u64"
+          },
+          {
+            "name": "source",
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "sourceOperator",
+            "type": "pubkey"
+          },
+          {
+            "name": "hours",
+            "docs": [
+              "Operating hours (`Feed::hours`)."
+            ],
+            "type": "u32"
           }
         ]
       }
@@ -3163,6 +3606,61 @@ export type Oracle = {
       }
     },
     {
+      "name": "feedSourceOperatorSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous",
+            "type": "pubkey"
+          },
+          {
+            "name": "operator",
+            "type": "pubkey"
+          },
+          {
+            "name": "appointer",
+            "docs": [
+              "The custodian that appointed it."
+            ],
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "feedSourceUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous",
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "source",
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "feedSpecUpdated",
       "type": {
         "kind": "struct",
@@ -3187,6 +3685,26 @@ export type Oracle = {
           {
             "name": "specUri",
             "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "feedStatsEpochStarted",
+      "docs": [
+        "The feed started a new stats epoch (`Feed::start_stats_epoch`, on a new spec or new operating hours): its clean",
+        "rounds, failures and hour-of-day histogram are reset, and rounds opened before are no longer recorded."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "statsEpoch",
+            "type": "u32"
           }
         ]
       }
@@ -3477,12 +3995,14 @@ export type Oracle = {
         "`[\"round\", feed, window_start: i64 LE]`. Never re-keyed or retried; a consumer whose round fails follows",
         "`next_window_start`.",
         "",
-        "**One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than",
-        "`OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a",
-        "retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,",
-        "at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,",
-        "not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,",
-        "unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.",
+        "**One round per operating window, within a horizon.** A window in the feed's operating hours gets exactly one round",
+        "if anyone opens it less than `OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or",
+        "after the start, or on a retired feed) it is created already `Failed { NotOpened }`. A window outside the hours",
+        "gets none. A round is closed only after `Round::retained_until`, at least `MIN_ROUND_RETENTION_SECS` after its",
+        "window started. So a missing account means ([`missing_round`]): outside the hours, once the window has started, no",
+        "round under them; before the open horizon, not opened yet; between the horizons, never opened; after the retention",
+        "horizon, unknown (never opened, or opened and since closed). Consumers must read a window before its retention",
+        "horizon.",
         "",
         "Fixed-width: every field is at a fixed offset (see the layout test)."
       ],
@@ -3503,7 +4023,8 @@ export type Oracle = {
           {
             "name": "nextWindowStart",
             "docs": [
-              "The feed's next window on the cadence."
+              "The feed's next operating window, under its operating hours at open (`Feed::next_operating_window_after`):",
+              "where a consumer goes when this window fails."
             ],
             "type": "i64"
           },
@@ -3609,6 +4130,27 @@ export type Oracle = {
                 "name": "outcomeRecord"
               }
             }
+          },
+          {
+            "name": "source",
+            "docs": [
+              "The feed's source at open. Verifiers read this stream, taking it from the Round when they read. Brought up to",
+              "date with the feed by `sync_round_source` while the round is pending and its window has not started; fixed",
+              "from the window start."
+            ],
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "statsEpoch",
+            "docs": [
+              "The feed's stats epoch at open (`Feed::stats_epoch`): the round is recorded in the feed's statistics only if it",
+              "is still the feed's epoch when the round settles."
+            ],
+            "type": "u32"
           }
         ]
       }
@@ -3668,7 +4210,7 @@ export type Oracle = {
           {
             "name": "recorded",
             "docs": [
-              "Whether the feed's statistics recorded it (the round's spec version is the feed's current one)."
+              "Whether the feed's statistics recorded it (the round's stats epoch is the feed's current one)."
             ],
             "type": "bool"
           }
@@ -3712,6 +4254,85 @@ export type Oracle = {
           {
             "name": "revealEnd",
             "type": "i64"
+          },
+          {
+            "name": "source",
+            "docs": [
+              "The round's source snapshot (the feed's source at open)."
+            ],
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "roundSourceSynced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "previous",
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          },
+          {
+            "name": "source",
+            "type": {
+              "defined": {
+                "name": "sourceLocatorParts"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "sourceLocatorParts",
+      "docs": [
+        "Which stream a feed watches (`parallax_core::source`): its binary form's fields, `platform || id_len || id`",
+        "(34 bytes, the id's bytes then zeros). The spec names the camera by its view, so the locator lives on the Feed,",
+        "where its source operator can follow a stream that rotates ids, and each Round snapshots it at open.",
+        "",
+        "Instruction data is only bytes: an instruction takes one through [`SourceLocatorParts::checked`], which accepts",
+        "exactly what `SourceLocator::from_parts` accepts. Only checked values are stored."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "platform",
+            "docs": [
+              "`parallax_core::source::Platform` code."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "idLen",
+            "type": "u8"
+          },
+          {
+            "name": "id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }
