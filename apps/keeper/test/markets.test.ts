@@ -22,10 +22,9 @@ import {
   retainedUntil,
   TOKEN_METADATA_PROGRAM_ID,
   tokenBalance,
-  type Chain,
   type Market,
 } from "@parallax/chain";
-import { T0 } from "@parallax/chain/testing";
+import { T0, overrideChain } from "@parallax/chain/testing";
 import { BN } from "@anchor-lang/core";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
@@ -407,15 +406,12 @@ describe("a market side that cannot be read", async () => {
     const h = await marketHarness();
     const { env } = h;
     await h.keeper().tick();
-    const failing: Chain = {
-      accounts: (a) => env.chain.accounts(a),
+    const failing = overrideChain(env.chain, {
       programAccounts: async (p, f) => {
         if (p.equals(PMAMM_PROGRAM_ID)) throw new Error("rpc: adapter accounts unavailable");
         return env.chain.programAccounts(p, f);
       },
-      now: () => env.chain.now(),
-      send: (ixs, s, o) => env.chain.send(ixs, s, o),
-    };
+    });
     // Far enough on that the T0 round (NotOpened at once) is past retention and windows are settling.
     env.chain.setTime(T0 + 13 * HOUR);
     const { actions, alerts, failed } = await h.keeper(failing).tick();

@@ -3,16 +3,8 @@
 // lifecycle runs twice: with one keeper process, and with a fresh process (same key and status file) before every
 // tick, which is a restart in every state.
 
-import {
-  fetchOracleAccount,
-  oracleIx,
-  oraclePda,
-  outcome,
-  retainedUntil,
-  type Chain,
-  type SendOptions,
-} from "@parallax/chain";
-import { T0 } from "@parallax/chain/testing";
+import { fetchOracleAccount, oracleIx, oraclePda, outcome, retainedUntil, type SendOptions } from "@parallax/chain";
+import { T0, overrideChain } from "@parallax/chain/testing";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Status } from "../src/status";
@@ -150,15 +142,12 @@ describe("the open horizon", async () => {
   test("upcoming windows are sent with their window start as deadline, earliest first", async () => {
     const h = await harness();
     const sent: { options: SendOptions | undefined }[] = [];
-    const recording: Chain = {
-      accounts: (a) => h.env.chain.accounts(a),
-      programAccounts: (p, f) => h.env.chain.programAccounts(p, f),
-      now: () => h.env.chain.now(),
+    const recording = overrideChain(h.env.chain, {
       send: (ixs, signers, options) => {
         sent.push({ options });
         return h.env.chain.send(ixs, signers);
       },
-    };
+    });
     const { actions } = await h.keeper(recording).tick();
     const starts = actions.flatMap((a) =>
       a.kind === "openRound" && a.why === "cadence" ? [Number(a.windowStart)] : [],
@@ -220,16 +209,13 @@ describe("penalties and scope", async () => {
     const [v] = [await env.addVerifier()];
     await verify(h, [v], w, [57n]);
     env.chain.setTime(Number(r.revealEnd) + h.config.alerts.stuckSettlingSecs + 1);
-    const hiding: Chain = {
-      accounts: (a) => env.chain.accounts(a),
+    const hiding = overrideChain(env.chain, {
       programAccounts: async (p, f) => {
         const found = await env.chain.programAccounts(p, f);
         // Every commit of this round is invisible.
         return f.some((x) => "memcmp" in x && x.memcmp.bytes === oraclePda.round(h.feed, w).toBase58()) ? [] : found;
       },
-      now: () => env.chain.now(),
-      send: (ixs, s, o) => env.chain.send(ixs, s, o),
-    };
+    });
     const { actions, alerts } = await h.keeper(hiding).tick();
     expect(actions.filter((a) => a.kind === "finalize" && a.windowStart === BigInt(w))).toEqual([]);
     expect(alerts.filter((a) => a.kind === "stuckRound").length).toBe(1);
