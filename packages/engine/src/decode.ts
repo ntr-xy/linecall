@@ -4,19 +4,32 @@
 // file layout is involved. SIMD must be off: with only the bitexact flags, ffmpeg 9.0.2 on arm64 produces different
 // pixels with SIMD on than off (measured on the Tokyo window 1 capture), and SIMD code differs between CPU families,
 // while the C path is the same everywhere. The engine refuses to run unless ffmpeg's major.minor equals the spec's.
+//
+// The decoder is paced by its consumer (the detector reads frames as it goes), so its deadline is generous; it is
+// killed as soon as the consumer stops early or throws.
+
+/** Upper bound on one window's decode, consumer time included (detection of a window takes minutes under load). */
+const DECODE_TIMEOUT_MS = 30 * 60_000;
 
 import type { Spec } from "@parallax/core";
 import { EngineRefusal } from "./errors";
+import { runTool, ToolFailure } from "./proc";
 import type { Decoder, Frame, FramePlan } from "./pipeline";
 import type { FetchedSegment } from "./segment";
 
-/** Full version (e.g. "9.0.2") of the ffmpeg-suite binary `bin`. */
+/** The version of the ffmpeg-suite binary `bin`, as major.minor.patch ("9.0" is reported as "9.0.0"). */
 export async function toolVersion(bin: string): Promise<string> {
-  const proc = Bun.spawn([bin, "-version"], { stdout: "pipe", stderr: "pipe" });
-  const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-  const m = out.match(/^\S+ version n?(\d+\.\d+(?:\.\d+)?)\b/);
-  if (code !== 0 || !m) throw new EngineRefusal(`cannot determine the version of ${bin}: ${out.split("\n")[0]}`);
-  return m[1]!;
+  let r;
+  try {
+    r = await runTool([bin, "-version"], { timeoutMs: 30_000 });
+  } catch (e) {
+    if (e instanceof ToolFailure) throw new EngineRefusal(e.message);
+    throw e;
+  }
+  const first = new TextDecoder().decode(r.stdout).split("\n")[0] ?? "";
+  const m = first.match(/^\S+ version n?(\d+)\.(\d+)(?:\.(\d+))?\b/);
+  if (r.code !== 0 || !m) throw new EngineRefusal(`cannot determine the version of ${bin}: ${first}`);
+  return `${Number(m[1])}.${Number(m[2])}.${Number(m[3] ?? 0)}`;
 }
 
 const majorMinor = (v: string) => v.split(".").slice(0, 2).join(".");
@@ -55,29 +68,43 @@ export class FfmpegDecoder implements Decoder {
         ...["-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough"],
         ...["-flags", "+bitexact", "-f", "rawvideo", "-pix_fmt", plan.pixelFormat, "pipe:1"],
       ],
-      { stdin: new Blob(segments.map((s) => s.bytes)), stdout: "pipe", stderr: "pipe" },
+      {
+        stdin: new Blob(segments.map((s) => s.bytes)),
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: DECODE_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+      },
     );
-    const stderr = new Response(proc.stderr).text();
-    const frameBytes = pad.w * pad.h * (plan.pixelFormat === "bgr24" ? 3 : 1);
-    let frame = new Uint8Array(frameBytes);
-    let filled = 0;
-    let k = 0;
-    for await (const chunk of proc.stdout) {
-      let at = 0;
-      while (at < chunk.length) {
-        const n = Math.min(frameBytes - filled, chunk.length - at);
-        frame.set(chunk.subarray(at, at + n), filled);
-        filled += n;
-        at += n;
-        if (filled === frameBytes) {
-          yield { index: k++ * plan.sampleEvery, pixels: frame };
-          frame = new Uint8Array(frameBytes);
-          filled = 0;
+    let finished = false;
+    try {
+      const stderr = new Response(proc.stderr).text();
+      const frameBytes = pad.w * pad.h * (plan.pixelFormat === "bgr24" ? 3 : 1);
+      let frame = new Uint8Array(frameBytes);
+      let filled = 0;
+      let k = 0;
+      for await (const chunk of proc.stdout) {
+        let at = 0;
+        while (at < chunk.length) {
+          const n = Math.min(frameBytes - filled, chunk.length - at);
+          frame.set(chunk.subarray(at, at + n), filled);
+          filled += n;
+          at += n;
+          if (filled === frameBytes) {
+            yield { index: k++ * plan.sampleEvery, pixels: frame };
+            frame = new Uint8Array(frameBytes);
+            filled = 0;
+          }
         }
       }
+      const code = await proc.exited;
+      finished = true;
+      if (proc.killed) throw new Error(`ffmpeg decode did not finish within ${DECODE_TIMEOUT_MS} ms`);
+      if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${(await stderr).trim()}`);
+      if (filled !== 0) throw new Error(`ffmpeg output ends with a partial frame (${filled} of ${frameBytes} bytes)`);
+    } finally {
+      // The consumer stopped early or threw: don't leave ffmpeg running.
+      if (!finished) proc.kill("SIGKILL");
     }
-    const code = await proc.exited;
-    if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${(await stderr).trim()}`);
-    if (filled !== 0) throw new Error(`ffmpeg output ends with a partial frame (${filled} of ${frameBytes} bytes)`);
   }
 }
