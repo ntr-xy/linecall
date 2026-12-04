@@ -582,3 +582,45 @@ move:
   −34, −5° → −79; every other figure above is unchanged. Mutations of the consensus rule, the rank floor, NMS (off,
   plateau, border, odd bins), the alias guard, the agreement rule, the window's extreme, the step tie-break, the
   rounding, the cross terms, the scale guard, maxRoll and the blob tag each fail at least one test.
+
+### Probe of the amended kind (dev captures only)
+
+Run once after 66dd269 and 8e5fe2a were committed, niced, on the same six Tokyo windows as the first probe (3 Dec
+20:30Z, 22:44Z, 23:37Z `C@95+roll2`; 4 Dec 13:30Z, 14:30Z, 15:30Z `C@95+night`; no `heldout` path, refused by name),
+five pictures each through `viewPictures` (decoder self-test passed), mask all cells. Nothing was changed afterwards.
+
+- **Edge density:** 1738–1770 edges in every frame, day or dark (the budget plus ties): lighting-normalised as intended.
+- **Leave one window out**, reference from (a) all five other windows ("mixed", 920–1031 edges) and (b) the other
+  windows of the same lighting ("same": the other day window, or the other three dark ones; 1141–1468 edges). Window
+  result, measured frames, valid/consensus regions per frame:
+
+| window | (a) mixed | (b) same lighting |
+|---|---|---|
+| 20:30Z dark | (0, 0, 0, 0), 5/5, 9/9 each | (0, 0, 0, 0), 5/5, 10/10 each |
+| 22:44Z day | **unmeasured**, 0/5, 2 valid each | (0, 0, 0, 0), 5/5, 7–9 in full consensus |
+| 23:37Z day | **unmeasured**, 0/5, 2 valid each | (0, 0, 0, 0), 5/5, 7–8 in full consensus |
+| 13:30Z dark | (0, 0, 0, 0), 5/5, 9–10 | (0, 0, 0, 0), 5/5, 9–10 |
+| 14:30Z dark | (0, 0, 0, 0), 5/5, 9–10 | (0, 0, 0, 0), 5/5, 9–10 |
+| 15:30Z dark | (0, 0, 0, 0), 5/5, 9 | (0, 0, 0, 0), 5/5, 9–10 |
+
+  Every frame that measured, measured (0, 0, 0, 0) with every valid region in consensus.
+- **Transforms on real frames**, each window against its same-lighting reference (b): shifts of 16, 32 and 64 px in
+  all four directions → exactly (±2, ±4, ±8 on the moved axis, 0 elsewhere, scale 0, roll 0), 5/5 frames, in all six
+  windows; zoom 1.1× → 100 ‰ in all six; zoom 1.25× → unmeasured in all six; roll 2° → 32–40 ‰ (tan 2° = 35), −2° →
+  −34 to −39, all six measured; roll 5° → unmeasured in four, 95 and 97 ‰ (tan 87) in two dark windows. Against the
+  all-window reference (mostly dark, 848 edges) the four dark windows give the same results and both day windows are
+  unmeasured under every transform.
+- **Other cameras** against Tokyo's all-window reference: NYC `ZxCeWQ3Lcig` 20:40Z and Jackson North Cache
+  `YALaT1P39xs` 16:43Z → unmeasured, 0 valid regions in every frame. (NYC 22:48Z `C@95` was not read: the probe
+  script could not read its older report format; not a kind failure.)
+- **CPU:** 215–358 ms per window for the five frames' edge maps and fits (user + system, load average about 9), on top
+  of the decodes identity already does; down from about 0.85 s for the dense first definition.
+
+Read: the false passes the review found are gone on real frames too (every failure is "unmeasured", every
+measurement is right), and a moved, zoomed (1.1×) or rolled (2°) view is measured exactly against a reference of its
+own lighting. The day/night problem is not solved by sparse, lighting-normalised edges: against a mixed reference
+(four of the five other windows dark) daylight keeps 2 valid regions and is unmeasured, which fails. The edges a dark frame keeps
+(lit signs, windows, lamps) and those a day frame keeps (facades, road markings) barely overlap, so no single
+majority reference serves both. That is the trigger the lead named for appearance-specific (day/night) references;
+whether to take it is the lead's decision, not this slice's. 1.25× zoom and 5° roll are unmeasured on real frames
+(fail safe), unlike the synthetic scene.
