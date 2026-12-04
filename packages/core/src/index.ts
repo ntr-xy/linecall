@@ -5,6 +5,7 @@ export * from "./jcs";
 export * from "./models";
 export * from "./mpegts";
 export * from "./reading";
+export * from "./source";
 export * from "./spec";
 export * from "./status";
 export * from "./window";

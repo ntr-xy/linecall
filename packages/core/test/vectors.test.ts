@@ -22,6 +22,16 @@ import {
   ReadingMismatch,
   ReadingV1,
   checkReading,
+  decodeSource,
+  encodeSource,
+  formatSource,
+  parseSource,
+  PLATFORM_NAMES,
+  PLATFORMS,
+  SOURCE_ID_CAPACITY,
+  SOURCE_LEN,
+  SourceError,
+  SourceLocatorJson,
   sha256,
   signReading,
   verifySignedReading,
@@ -50,6 +60,7 @@ const V = {
   evidence: await load("evidence.json"),
   mpegts: await load("mpegts.json"),
   reading: await load("reading.json"),
+  source: await load("source.json"),
 };
 
 describe("status", () => {
@@ -273,4 +284,46 @@ describe("signed reading", () => {
     expect(() => verifySignedReading({ ...env, verifier: "z".repeat(44) })).toThrow();
     expect(() => verifySignedReading({ ...env, signature: env.signature.slice(1) })).toThrow();
   });
+});
+
+describe("source", () => {
+  const v = V.source;
+  /** The reason a source is refused for; throws if it is accepted or fails any other way. */
+  const refusal = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      if (e instanceof SourceError) return e.reason;
+      throw e;
+    }
+    throw new Error("accepted");
+  };
+  test("layout and platform table", () => {
+    expect([SOURCE_LEN, SOURCE_ID_CAPACITY]).toEqual([v.length, v.idCapacity]);
+    expect(
+      v.platforms.map((p: { name: string; code: number; idLength: number }) => [p.name, p.code, p.idLength]),
+    ).toEqual(PLATFORM_NAMES.map((n) => [n, PLATFORMS[n].code, PLATFORMS[n].idLength]));
+    for (const p of v.platforms)
+      for (let c = 0; c < 256; c++)
+        expect([c, PLATFORMS[p.name as keyof typeof PLATFORMS].allows(c)]).toEqual([
+          c,
+          p.alphabet.includes(String.fromCharCode(c)),
+        ]);
+  });
+  for (const c of v.valid)
+    test(c.name, () => {
+      const fromBytes = decodeSource(fromHex(c.bytes));
+      expect(fromBytes).toEqual(c.json);
+      expect(parseSource(c.text)).toEqual(c.json);
+      expect(SourceLocatorJson.parse(c.json)).toEqual(c.json);
+      expect(canonicalize(fromBytes)).toBe(c.canonical);
+      expect(toHex(encodeSource(c.json))).toBe(c.bytes);
+      expect(formatSource(c.json)).toBe(c.text);
+    });
+  for (const c of v.invalidBytes)
+    test(`invalid bytes: ${c.name}`, () => expect(refusal(() => decodeSource(fromHex(c.bytes)))).toBe(c.reason));
+  for (const c of v.invalidText)
+    test(`invalid text: ${c.name}`, () => expect(refusal(() => parseSource(c.text))).toBe(c.reason));
+  for (const c of v.invalidJson)
+    test(`invalid JSON: ${c.name}`, () => expect(SourceLocatorJson.safeParse(c.json).success).toBe(false));
 });
