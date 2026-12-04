@@ -62,7 +62,7 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
     );
 
     // The PDA paid for every account pm-AMM created, within the fronted bound, entirely with the opener's lamports.
-    let [opened] = events::<MarketOpened>(&meta).try_into().unwrap();
+    let [opened] = env.events::<MarketOpened>(&meta).try_into().unwrap();
     let created = [pm.market, pm.yes_mint, pm.no_mint, pm.vault, pm.yes_metadata, pm.no_metadata];
     assert_eq!(opened.rent_paid, created.iter().map(|a| env.lamports(a)).sum::<u64>());
     assert!(opened.rent_paid <= open_cost_bound(&env.rent()));
@@ -100,7 +100,7 @@ fn third_party_trades_pay_the_creator_fee_into_the_pda_and_sweep_fees_moves_it_t
     let meta = env.sweep_fees(fee_account, pool).unwrap();
     assert_eq!(env.token_balance(&fee_account), 0);
     assert_eq!(env.token_balance(&pool), 50_000);
-    let [swept] = events::<pmamm::FeesSwept>(&meta).try_into().unwrap();
+    let [swept] = env.events::<pmamm::FeesSwept>(&meta).try_into().unwrap();
     assert_eq!((swept.fee_account, swept.destination, swept.amount), (fee_account, pool, 50_000));
 
     assert_fails(env.sweep_fees(fee_account, pool), &pmamm::ID, AdapterError::NothingToSweep.into());

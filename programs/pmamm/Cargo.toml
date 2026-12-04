@@ -21,7 +21,7 @@ custom-heap = []
 custom-panic = []
 
 [dependencies]
-anchor-lang.workspace = true
+anchor-lang = { workspace = true, features = ["event-cpi"] }
 anchor-spl.workspace = true
 # Round and Feed layouts, their address helpers and the market odds; read directly, never CPI'd.
 oracle = { path = "../oracle", features = ["no-entrypoint"] }

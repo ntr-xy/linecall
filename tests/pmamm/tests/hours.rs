@@ -36,8 +36,8 @@ fn open_on(env: &mut Env, market_id: u64, feed: Pubkey, round: Pubkey) {
     env.open_market(&OpenArgs { market_id, threshold: K, feed, round }).unwrap();
 }
 
-fn rolled(meta: &TransactionMetadata) -> MarketRolled {
-    let [rolled] = events::<MarketRolled>(meta).try_into().unwrap();
+fn rolled(env: &Env, meta: &TransactionMetadata) -> MarketRolled {
+    let [rolled] = env.events::<MarketRolled>(meta).try_into().unwrap();
     rolled
 }
 
@@ -59,17 +59,20 @@ fn a_failed_window_rolls_the_market_to_the_feed_s_next_operating_window() {
 
     // Through the round's snapshot: the 14:50 round points over 15:xx at 16:00.
     assert_eq!(env.account::<Round>(&r50).next_window_start, HOUR_14 + 2 * H);
-    let r = rolled(&env.resolve(11).unwrap());
+    let meta = env.resolve(11).unwrap();
+    let r = rolled(&env, &meta);
     assert_eq!(
         (r.failed_window_start, r.failure, r.window_start, r.attempts),
         (HOUR_14 + 3_000, WindowFailure::Round { reason: FailReason::NoQuorum }, HOUR_14 + 2 * H, 2)
     );
 
     // Through the feed's hours, for a window that never had a round: 14:50 never opened → 16:00.
-    assert_eq!(rolled(&env.resolve(12).unwrap()).window_start, HOUR_14 + 3_000);
+    let meta = env.resolve(12).unwrap();
+    assert_eq!(rolled(&env, &meta).window_start, HOUR_14 + 3_000);
     env.clock_to(HOUR_14 + 3_000 + OPEN_HORIZON_SECS as i64);
     assert_fails(env.try_open_round(feed_b, HOUR_14 + 3_000), &oracle::ID, OracleError::WindowExpired.into());
-    let r = rolled(&env.resolve(12).unwrap());
+    let meta = env.resolve(12).unwrap();
+    let r = rolled(&env, &meta);
     assert_eq!(
         (r.failed_window_start, r.failure, r.window_start, r.attempts),
         (HOUR_14 + 3_000, WindowFailure::NeverOpened, HOUR_14 + 2 * H, 3)
@@ -86,7 +89,7 @@ fn a_round_open_in_an_hour_that_stops_operating_still_decides_the_market() {
     env.clock_to(after_reveals(&env, &round));
     env.settle_round(&round, Outcome::Final { value: K + 1, evidence_root: [0xaa; 32] });
     let meta = env.resolve(args.market_id).unwrap();
-    let [resolved] = events::<MarketResolved>(&meta).try_into().unwrap();
+    let [resolved] = env.events::<MarketResolved>(&meta).try_into().unwrap();
     assert_eq!(
         (resolved.window_start, resolved.outcome, resolved.value),
         (WINDOW_START, MarketStatus::Yes, Some(K + 1))
@@ -111,7 +114,8 @@ fn a_followed_window_whose_hour_stops_operating_is_a_failed_window_and_the_marke
     env.set_feed_hours(feed, ALL_HOURS & !mask(&[14]));
     assert_fails(env.try_open_round(feed, w1), &oracle::ID, OracleError::WindowOutsideHours.into());
     env.clock_to(w1);
-    let r = rolled(&env.resolve(args.market_id).unwrap());
+    let meta = env.resolve(args.market_id).unwrap();
+    let r = rolled(&env, &meta);
     assert_eq!(
         (r.failed_window_start, r.failure, r.window_start, r.attempts),
         (w1, WindowFailure::OutsideHours, HOUR_14 + H, 3)
@@ -123,7 +127,7 @@ fn a_followed_window_whose_hour_stops_operating_is_a_failed_window_and_the_marke
     env.clock_to(after_reveals(&env, &r1500));
     env.settle_round(&r1500, Outcome::Final { value: K - 1, evidence_root: [0xaa; 32] });
     let meta = env.resolve(args.market_id).unwrap();
-    let [resolved] = events::<MarketResolved>(&meta).try_into().unwrap();
+    let [resolved] = env.events::<MarketResolved>(&meta).try_into().unwrap();
     assert_eq!((resolved.window_start, resolved.attempts, resolved.outcome), (HOUR_14 + H, 3, MarketStatus::No));
 }
 
@@ -145,11 +149,11 @@ fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
         env.set_feed_hours(feed, ALL_HOURS & !(1 << hour_of_day(market.window_start)));
         env.clock_to(market.window_start.max(env.now()));
         let meta = env.resolve(args.market_id).unwrap();
-        if let Ok([resolved]) = <[MarketResolved; 1]>::try_from(events::<MarketResolved>(&meta)) {
+        if let Ok([resolved]) = <[MarketResolved; 1]>::try_from(env.events::<MarketResolved>(&meta)) {
             assert_eq!((resolved.attempts, resolved.outcome, resolved.value), (max_attempts, MarketStatus::No, None));
             break;
         }
-        let r = rolled(&meta);
+        let r = rolled(&env, &meta);
         assert_eq!(r.failure, WindowFailure::OutsideHours);
         // The next operating window: the first of the next hour.
         assert_eq!(r.window_start, market.window_start - market.window_start.rem_euclid(H) + H);
@@ -187,7 +191,8 @@ fn a_window_taken_out_of_the_hours_before_it_starts_costs_no_attempt() {
     let r1 = env.open_round(feed, w1);
     env.clock_to(after_reveals(&env, &r1));
     env.settle_round(&r1, Outcome::Final { value: K + 1, evidence_root: [0xaa; 32] });
-    let [resolved] = events::<MarketResolved>(&env.resolve(args.market_id).unwrap()).try_into().unwrap();
+    let meta = env.resolve(args.market_id).unwrap();
+    let [resolved] = env.events::<MarketResolved>(&meta).try_into().unwrap();
     assert_eq!((resolved.window_start, resolved.attempts, resolved.outcome), (w1, 2, MarketStatus::Yes));
 }
 
@@ -210,7 +215,7 @@ fn open_market_prices_with_the_hour_s_dispersion_ratio_shrunk_toward_the_pool() 
     let own = state.hour_stats(WINDOW_START).exceed_probability_bps(150, None).unwrap();
     assert_eq!(shrink_toward_half_bps(own, 3, OPENING_PRIOR_SAMPLES), 4_537);
     let meta = env.open_market(&OpenArgs { market_id: 21, threshold: 150, feed, round }).unwrap();
-    let [opened] = events::<MarketOpened>(&meta).try_into().unwrap();
+    let [opened] = env.events::<MarketOpened>(&meta).try_into().unwrap();
     assert_eq!(opened.initial_price_bps, 4_223);
     let market: pm_amm::accounts::Market = env.account(&PmAccounts::new(21).market);
     assert_eq!(market.initial_price_bps, 4_223);
@@ -221,9 +226,9 @@ fn open_market_prices_with_the_hour_s_dispersion_ratio_shrunk_toward_the_pool() 
     assert_fails(refused, &pmamm::ID, OracleError::IneligibleThreshold.into());
 }
 
-/// Most compute open_market may take on a feed with every hour of the day recorded (measured 170 943 CU: pm-AMM's
-/// initialize_market and Metaplex take ~150 000, pooling 24 hours' dispersion ratios ~20 000). Pooling twice would
-/// exceed it. Above the 200 000 CU default a keeper must request a limit.
+/// Most compute open_market may take on a feed with every hour of the day recorded (measured 174 291 CU: pm-AMM's
+/// initialize_market and Metaplex take ~150 000, pooling 24 hours' dispersion ratios ~20 000, the MarketOpened event
+/// self-CPI ~3 200). Pooling twice would exceed it. Above the 200 000 CU default a keeper must request a limit.
 const OPEN_MARKET_MAX_CU: u64 = 180_000;
 
 #[test]

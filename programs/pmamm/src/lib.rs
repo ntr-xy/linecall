@@ -7,6 +7,8 @@
 //! payer of every account it creates, so the PDA must pay while it signs by `invoke_signed`. It holds no standing
 //! float: within `open_market` the opener fronts it an upper bound of the cost and the PDA refunds the excess, so the
 //! PDA ends every instruction with the balance it started with (normally none) and opening stays permissionless.
+//!
+//! Events are emitted with `emit_cpi!` only, as self-CPI data read from inner instructions (see `oracle::events`).
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
@@ -171,7 +173,7 @@ pub mod pmamm {
             status: MarketStatus::Unresolved,
             bump: ctx.bumps.market,
         });
-        emit!(MarketOpened {
+        emit_cpi!(MarketOpened {
             market: ctx.accounts.market.key(),
             pm_amm_market,
             market_id,
@@ -207,7 +209,7 @@ pub mod pmamm {
                 let market = &mut ctx.accounts.market;
                 market.window_start = next_window_start;
                 market.attempts += 1;
-                emit!(MarketRolled {
+                emit_cpi!(MarketRolled {
                     market: market.key(),
                     failed_window_start: window_start,
                     failure,
@@ -236,7 +238,7 @@ pub mod pmamm {
             ),
             amount,
         )?;
-        emit!(FeesSwept {
+        emit_cpi!(FeesSwept {
             fee_account: ctx.accounts.fee_account.key(),
             destination: ctx.accounts.destination.key(),
             amount,
@@ -245,6 +247,7 @@ pub mod pmamm {
     }
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct OpenMarket<'info> {
     /// Pays the adapter Market's rent and, through the authority PDA, everything pm-AMM's `initialize_market` takes.
@@ -380,7 +383,7 @@ fn settle(ctx: Context<Resolve>, outcome: MarketStatus, value: Option<u64>) -> R
     )?;
     let market = &mut ctx.accounts.market;
     market.status = outcome;
-    emit!(MarketResolved {
+    emit_cpi!(MarketResolved {
         market: market.key(),
         pm_amm_market: market.pm_amm_market,
         window_start: market.window_start,
@@ -391,6 +394,7 @@ fn settle(ctx: Context<Resolve>, outcome: MarketStatus, value: Option<u64>) -> R
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Resolve<'info> {
     #[account(
@@ -414,6 +418,7 @@ pub struct Resolve<'info> {
     pub pm_amm_program: Program<'info, pm_amm::program::PmAmm>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SweepFees<'info> {
     #[account(seeds = [AUTHORITY_SEED], bump)]

@@ -43,7 +43,7 @@ fn a_final_round_resolves_yes_exactly_when_the_value_is_more_than_k() {
         let meta = env.resolve(market_id).unwrap();
         assert_eq!(env.market(market_id).status, outcome);
         assert_eq!(env.pm_amm_outcome(market_id), outcome);
-        let [resolved] = events::<MarketResolved>(&meta).try_into().unwrap();
+        let [resolved] = env.events::<MarketResolved>(&meta).try_into().unwrap();
         assert_eq!(
             (resolved.window_start, resolved.attempts, resolved.outcome, resolved.value),
             (WINDOW_START, 1, outcome, Some(K + 1))
@@ -67,7 +67,7 @@ fn a_market_rolls_forward_through_failed_and_never_opened_windows() {
     env.clock_to(after_reveals(&env, &r0));
     env.settle_round(&r0, failed(FailReason::NoQuorum));
     let meta = env.resolve(args.market_id).unwrap();
-    let [rolled] = events::<MarketRolled>(&meta).try_into().unwrap();
+    let [rolled] = env.events::<MarketRolled>(&meta).try_into().unwrap();
     assert_eq!(
         (rolled.failed_window_start, rolled.failure, rolled.window_start, rolled.attempts),
         (window(0), WindowFailure::Round { reason: FailReason::NoQuorum }, window(1), 2)
@@ -81,7 +81,7 @@ fn a_market_rolls_forward_through_failed_and_never_opened_windows() {
     env.clock_to(window(1) + 1);
     env.open_round(env.feed, window(1));
     let meta = env.resolve(args.market_id).unwrap();
-    let [rolled] = events::<MarketRolled>(&meta).try_into().unwrap();
+    let [rolled] = env.events::<MarketRolled>(&meta).try_into().unwrap();
     let not_opened = WindowFailure::Round { reason: FailReason::NotOpened };
     assert_eq!((rolled.failure, rolled.window_start, rolled.attempts), (not_opened, window(2), 3));
 
@@ -91,7 +91,7 @@ fn a_market_rolls_forward_through_failed_and_never_opened_windows() {
     env.clock_to(after_reveals(&env, &r2));
     env.settle_round(&r2, final_value(K + 10));
     let meta = env.resolve(args.market_id).unwrap();
-    let [resolved] = events::<MarketResolved>(&meta).try_into().unwrap();
+    let [resolved] = env.events::<MarketResolved>(&meta).try_into().unwrap();
     assert_eq!((resolved.window_start, resolved.attempts, resolved.value), (window(2), 3, Some(K + 10)));
     assert_eq!(env.market(args.market_id).status, MarketStatus::Yes);
     assert_eq!(env.pm_amm_outcome(args.market_id), MarketStatus::Yes);
@@ -119,7 +119,7 @@ fn a_missing_round_counts_as_failed_only_between_the_oracle_s_open_and_retention
     let (open, keep) = (window1 + OPEN_HORIZON_SECS as i64, window1 + MIN_ROUND_RETENTION_SECS as i64);
     let never_opened = |env: &mut Env, market_id| {
         let meta = env.resolve(market_id).unwrap();
-        let [rolled] = events::<MarketRolled>(&meta).try_into().unwrap();
+        let [rolled] = env.events::<MarketRolled>(&meta).try_into().unwrap();
         assert_eq!(
             (rolled.failed_window_start, rolled.failure, rolled.window_start, rolled.attempts),
             (window1, WindowFailure::NeverOpened, window1 + CADENCE as i64, 3)
@@ -182,7 +182,7 @@ fn a_round_measured_under_another_spec_is_a_failed_window() {
     env.clock_to(after_reveals(&env, &r1));
     env.settle_round(&r1, final_value(K + 20));
     let meta = env.resolve(args.market_id).unwrap();
-    let [rolled] = events::<MarketRolled>(&meta).try_into().unwrap();
+    let [rolled] = env.events::<MarketRolled>(&meta).try_into().unwrap();
     assert_eq!((rolled.failed_window_start, rolled.failure, rolled.attempts), (w1, WindowFailure::SpecChanged, 3));
     assert_eq!(env.market(args.market_id).status, MarketStatus::Unresolved);
 }
@@ -195,10 +195,10 @@ fn roll_through_not_opened_windows(env: &mut Env, market_id: u64, feed: Pubkey, 
         env.clock_to(env.now().max(window + 1));
         env.open_round(feed, window);
         let meta = env.resolve(market_id).unwrap();
-        if let Ok([resolved]) = <[MarketResolved; 1]>::try_from(events::<MarketResolved>(&meta)) {
+        if let Ok([resolved]) = <[MarketResolved; 1]>::try_from(env.events::<MarketResolved>(&meta)) {
             return resolved;
         }
-        let [rolled] = events::<MarketRolled>(&meta).try_into().unwrap();
+        let [rolled] = env.events::<MarketRolled>(&meta).try_into().unwrap();
         assert_eq!(
             (rolled.failure, rolled.window_start),
             (WindowFailure::Round { reason: FailReason::NotOpened }, window + cadence)

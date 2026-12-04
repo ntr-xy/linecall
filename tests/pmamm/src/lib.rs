@@ -10,10 +10,12 @@
 // Helpers pass LiteSVM's own `TransactionResult` through.
 #![allow(clippy::result_large_err)]
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
+use anchor_lang::event::EVENT_IX_TAG_LE;
 use anchor_lang::prelude::{AccountInfo, Clock, Pubkey, Rent, Sysvar};
 use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::solana_program::sysvar::SysvarId;
@@ -21,7 +23,6 @@ use anchor_lang::AnchorDeserialize;
 use anchor_lang::{
     system_program, AccountDeserialize, AccountSerialize, Discriminator, InstructionData, ToAccountMetas,
 };
-use base64::Engine;
 use litesvm::LiteSVM;
 use oracle::schedule::ALL_HOURS;
 use oracle::state::{
@@ -37,7 +38,7 @@ use solana_keypair::Keypair;
 use solana_program_option::COption;
 use solana_program_pack::Pack;
 use solana_signer::Signer;
-use solana_transaction::Transaction;
+use solana_transaction::{Signature, Transaction};
 use spl_associated_token_account_interface::address::get_associated_token_address;
 use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
 
@@ -188,6 +189,8 @@ pub struct Env {
     /// The default feed (with history) and its round for `WINDOW_START` (pending).
     pub feed: Pubkey,
     pub round: Pubkey,
+    /// The account keys of every transaction sent, by signature: inner instructions index them.
+    sent: HashMap<Signature, Vec<Pubkey>>,
 }
 
 impl Default for Env {
@@ -224,7 +227,14 @@ impl Default for Env {
 
         let keeper = Keypair::new();
         svm.airdrop(&keeper.pubkey(), 10_000_000_000).unwrap();
-        let mut env = Self { svm, keeper, usdc_authority, feed: Pubkey::default(), round: Pubkey::default() };
+        let mut env = Self {
+            svm,
+            keeper,
+            usdc_authority,
+            feed: Pubkey::default(),
+            round: Pubkey::default(),
+            sent: HashMap::new(),
+        };
         env.configure_oracle();
         env.feed = env.feed_with_history(FEED_NAME, FEED_TAG, CADENCE, 0, &HISTORY);
         env.round = env.open_round(env.feed, WINDOW_START);
@@ -457,9 +467,20 @@ impl Env {
         all.extend_from_slice(ixs);
         let tx =
             Transaction::new_signed_with_payer(&all, Some(&signers[0].pubkey()), signers, self.svm.latest_blockhash());
+        self.sent.insert(tx.signatures[0], tx.message.account_keys.clone());
         let result = self.svm.send_transaction(tx);
         self.svm.expire_blockhash();
         result
+    }
+
+    /// The account keys of a transaction this Env sent.
+    pub fn account_keys(&self, meta: &TransactionMetadata) -> &[Pubkey] {
+        self.sent.get(&meta.signature).expect("a transaction sent by this Env")
+    }
+
+    /// The events `E` the adapter emitted in a successful transaction, in order (`inner_events`).
+    pub fn events<E: Discriminator + AnchorDeserialize>(&self, meta: &TransactionMetadata) -> Vec<E> {
+        inner_events(self.account_keys(meta), meta)
     }
 
     pub fn lamports(&self, address: &Pubkey) -> u64 {
@@ -547,6 +568,8 @@ impl Env {
                 system_program: system_program::ID,
                 token_program: TOKEN_PROGRAM,
                 rent: <anchor_lang::prelude::Rent as anchor_lang::solana_program::sysvar::SysvarId>::id(),
+                event_authority: PMAMM_EVENT_AUTHORITY,
+                program: pmamm::ID,
             }
             .to_account_metas(None),
             data: pmamm::instruction::OpenMarket { market_id: args.market_id, threshold: args.threshold }.data(),
@@ -641,6 +664,8 @@ impl Env {
                 authority: authority(),
                 pm_amm_market,
                 pm_amm_program: pm_amm::ID,
+                event_authority: PMAMM_EVENT_AUTHORITY,
+                program: pmamm::ID,
             }
             .to_account_metas(None),
             data: pmamm::instruction::Resolve {}.data(),
@@ -673,6 +698,8 @@ impl Env {
                 fee_account,
                 destination,
                 token_program: TOKEN_PROGRAM,
+                event_authority: PMAMM_EVENT_AUTHORITY,
+                program: pmamm::ID,
             }
             .to_account_metas(None),
             data: pmamm::instruction::SweepFees {}.data(),
@@ -702,15 +729,32 @@ pub fn assert_fails(result: TransactionResult, program: &Pubkey, code: u32) {
     assert_eq!(first_failure, Some(&raised), "logs: {:#?}", failed.meta.logs);
 }
 
+/// The adapter's event authority: Anchor's `["__event_authority"]` PDA, which signs every adapter event self-CPI.
+pub const PMAMM_EVENT_AUTHORITY: Pubkey = pmamm::EVENT_AUTHORITY_AND_BUMP.0;
 /// The oracle's event authority, an account of every oracle instruction.
 pub const ORACLE_EVENT_AUTHORITY: Pubkey = oracle::EVENT_AUTHORITY_AND_BUMP.0;
 
-pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> Vec<E> {
-    meta.logs
+/// The events `E` the adapter emitted in this transaction's inner instructions, in order, whether or not the
+/// transaction succeeded (that is the caller's to check: see `Env::events`). An event is an inner instruction of the
+/// adapter whose only account is its event authority and whose data is Anchor's event tag (`EVENT_IX_TAG_LE`), the
+/// event's discriminator and its fields. `account_keys` are the transaction's, which the inner instructions index.
+pub fn inner_events<E: Discriminator + AnchorDeserialize>(
+    account_keys: &[Pubkey],
+    meta: &TransactionMetadata,
+) -> Vec<E> {
+    let key = |index: u8| account_keys[index as usize];
+    meta.inner_instructions
         .iter()
-        .filter_map(|l| l.strip_prefix("Program data: "))
-        .map(|b64| base64::engine::general_purpose::STANDARD.decode(b64).unwrap())
-        .filter_map(|data| data.strip_prefix(E::DISCRIMINATOR).map(|mut body| E::deserialize(&mut body).unwrap()))
+        .flatten()
+        .map(|inner| &inner.instruction)
+        .filter(|ix| key(ix.program_id_index) == pmamm::ID)
+        .filter_map(|ix| {
+            let event = ix.data.strip_prefix(EVENT_IX_TAG_LE)?;
+            let accounts: Vec<Pubkey> = ix.accounts.iter().map(|&i| key(i)).collect();
+            assert_eq!(accounts, [PMAMM_EVENT_AUTHORITY], "an adapter event not by its event authority");
+            let body = event.strip_prefix(E::DISCRIMINATOR)?;
+            Some(E::deserialize(&mut &body[..]).unwrap())
+        })
         .collect()
 }
 
