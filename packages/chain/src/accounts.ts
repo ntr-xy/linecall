@@ -1,14 +1,15 @@
 // Account decoding. The layouts come from the IDLs through Anchor's coder (never re-spelled here); decoded values are
 // normalized for TypeScript: u64/i64/u128 → bigint, byte arrays → Uint8Array, unit enums → their camelCase variant
-// name. On top of that, the few semantics consumers need off-chain mirror the Rust they are named after:
-// `outcome` (Round::outcome), `phase` (Round::phase), `retainedUntil` (Round::retained_until), `feedTag`
-// (Feed::tag), `isAligned` / `nextWindowAfter` (Feed), `hourMean` (HourStats::mean), `hourOfDay`, and the round
-// horizons `windowCreatable` / `absenceMeansNeverOpened` (oracle::state). test/vectors.json, written by the Rust code
-// itself, pins every one of them.
+// name. On top of that, the few semantics consumers need off-chain mirror the Rust they are named after: `outcome`
+// (Round::outcome), `phase` (Round::phase), `retainedUntil` (Round::retained_until), `feedTag` (Feed::tag),
+// `isAligned` (Feed), `hourMean` (HourStats::mean), and the round horizons `windowCreatable` / `missingRound`
+// (oracle::state); the schedule's are in schedule.ts.
+// test/vectors.json, written by the Rust code itself, pins every one of them.
 
 import { BN, type IdlAccounts, type IdlTypes } from "@anchor-lang/core";
 import { PublicKey, type AccountInfo } from "@solana/web3.js";
 import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram, type Oracle, type Pmamm } from "./programs";
+import { isOperating } from "./schedule";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Normalization
@@ -203,11 +204,28 @@ export const windowCreatable = (windowStart: bigint | number, now: bigint | numb
   BigInt(now) - BigInt(windowStart) < BigInt(OPEN_HORIZON_SECS);
 
 /**
- * Whether a missing round account proves the window never had one (`oracle::state::absence_means_never_opened`):
- * no longer creatable, and not yet past the retention horizon (before which no round of the window can be closed).
+ * What a missing round account for a feed's window means at `now` (`oracle::state::MissingRound`):
+ * - `notOpenedYet`: the window may still get a round (creatable and operating, or not started yet: its hour may
+ *   operate again by then);
+ * - `outsideHours`: it has started outside the feed's operating hours, so it has no round and gets none under them;
+ * - `neverOpened`: an operating window that can no longer be created: it never had a round (a failed window);
+ * - `unknown`: from the retention horizon, a round may have been opened and since closed.
  */
-export const absenceMeansNeverOpened = (windowStart: bigint | number, now: bigint | number): boolean =>
-  !windowCreatable(windowStart, now) && BigInt(now) - BigInt(windowStart) < BigInt(MIN_ROUND_RETENTION_SECS);
+export type MissingRound = "notOpenedYet" | "outsideHours" | "neverOpened" | "unknown";
+
+/**
+ * What a missing round account for the window starting at `windowStart`, on a feed with operating hours `hours`,
+ * proves at `now` (`oracle::state::missing_round`). Until MIN_ROUND_RETENTION_SECS after the window starts no round
+ * of it can have been closed, so the absence is the window's own; from then on it is unknown. A window outside the
+ * hours is a failed one (`outsideHours`) only once it has started.
+ */
+export function missingRound(hours: number, windowStart: bigint | number, now: bigint | number): MissingRound {
+  const [w, t] = [BigInt(windowStart), BigInt(now)];
+  if (t - w >= BigInt(MIN_ROUND_RETENTION_SECS)) return "unknown";
+  if (!isOperating(hours, w) && t >= w) return "outsideHours";
+  if (windowCreatable(w, t)) return "notOpenedYet";
+  return "neverOpened";
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Feed semantics (mirrors of oracle::state::Feed)
@@ -222,16 +240,6 @@ export const feedTag = (feed: Feed): string =>
 export const isAligned = (feed: Feed, windowStart: bigint | number): boolean =>
   remEuclid(BigInt(windowStart) - BigInt(feed.offsetSecs), BigInt(feed.cadenceSecs)) === 0n;
 
-/** The first window on the feed's cadence starting strictly after `t`. */
-export function nextWindowAfter(feed: Feed, t: bigint | number): bigint {
-  const time = BigInt(t);
-  const cadence = BigInt(feed.cadenceSecs);
-  return time - remEuclid(time - BigInt(feed.offsetSecs), cadence) + cadence;
-}
-
 /** Mean of an hour's finalized values, rounded down (`HourStats::mean`); null without samples. */
 export const hourMean = (stats: HourStats): bigint | null =>
   stats.samples > 0 ? stats.sum / BigInt(stats.samples) : null;
-
-/** UTC hour of day (0..24) of a unix timestamp: the feed histogram's index. */
-export const hourOfDay = (unixSecs: bigint | number): number => Number(remEuclid(BigInt(unixSecs), 86_400n) / 3_600n);

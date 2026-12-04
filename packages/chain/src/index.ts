@@ -5,5 +5,6 @@ export * from "./instructions";
 export * from "./pda";
 export * from "./programs";
 export * from "./reads";
+export * from "./schedule";
 export * from "./pm-amm";
 export * from "./filters";
