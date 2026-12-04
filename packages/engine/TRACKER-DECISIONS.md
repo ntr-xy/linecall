@@ -172,3 +172,24 @@ against crossings at 0.70 s and 1.05 s gave a miss and an extra instead of two p
 - **Dev under the new scorer** (in-sample): unchanged from the old one, error for error. Primary: w1 +1 (extra at
   37.82 s), w2 0, night 0, pooled 1/95 = 1.05%: PASS. Comparator: w1 +1 (miss 1.68 s, extras 37.82 s and 40.61 s),
   pooled 3/95 = 3.16%: FAIL.
+
+## 2026-12-04 — freeze candidate after the review of 1c47a20
+
+**Freeze candidate: b1e4584** (engine 0.2.0), spec
+`specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json` (bytes unchanged). The freeze bundle
+above stands except:
+
+- **Tracker:** per-track sides (f4a1269); the dev replay of all six dumps under both trackers is identical, event for
+  event and join for join, to a0c24e4 (re-checked at b1e4584).
+- **Decode:** every decoded frame is counted against the access units fed in; a segment must start with an IDR
+  slice; five decode self-tests (sha256 prefixes: accurate conversion 4eee9a0e, bt601/pc against bt709/tv tags
+  1a132961, fast rounding and SIMD off ae087a52, spec geometry 6e48b556, select phase 2 dcd86d69; full values in
+  src/decode.ts).
+- **Scorer and pass rule:** as declared in the scorer section above (maximum matching, 534 ms, verdictOf).
+- **Dumps (gzip sha256)**, regenerated with engine 0.2.0 (rows byte-identical to the previous dumps; the headers'
+  engine version and the stale reading values of w1 and w2 640x320, 37 and 51 from the shared-identity tracker, are
+  now 39 and 52): tokyo-w1-640x320 9e91ea89…, tokyo-w2-640x320 88c596d3…, tokyo-night-640x320 5873f616…;
+  comparison: tokyo-w1-640x640 f928662b…, tokyo-w2-640x640 0d3e8141…, tokyo-night-640x640 3096ee4e… (full values in
+  test/golden.json).
+- **Superseded spec:** specs/b779fb27….json (the spec the live Tokyo feed is registered with) is kept under its
+  hash; this engine refuses it by name (exit 78). The switch to d69b3146… is a re-registration after merge.
