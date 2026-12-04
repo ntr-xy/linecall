@@ -8,7 +8,7 @@ Workstream C, 3–4 Dec 2026. The question (plan §3.4, fix 1): can YOLOX-m run 
   byte for byte (5 runs on this machine; other machines untested). Manifest source kind `export`.
 - **Speed:** ~2× faster than 640×640 (paired ratio 1.97 at 8 threads, 2.21 at 4), measured under heavy contention.
 - **Counting: the gate fails on one event.** Night and w2 agree with 640×640 vehicle for vehicle (event times within
-  0.01 s). On w1 the 640×320 model counts one box truck twice as it crawls over the line (39 vs 38). Neither model is
+  0.01 s). On w1 the 640×320 model counts one box truck twice as it crawls over the line (39 vs 38): a duplicate box's bottom edge ends 1 px past the hysteresis band where 640×640's ends just inside it (3.3). Stable across thread counts. Neither model is
   exact on w1 against the hand truth: 640×640 also counts one truck in the wrong direction, which 640×320 does too.
 - **Hand truths** for these captures under today's counter: night 5 (4 down / 1 up), w1 38 (27/11), w2 52 (33/19).
   The FINDINGS figures (1, 35, 57) are superseded.
@@ -161,7 +161,7 @@ Also on the slit-scan: two cars at about −1.9 s (previous window) and a light 
 | # | t 640×640 (s) | t 640×320 (s) | dir | x | class | verdict |
 |---|---|---|---|---|---|---|
 | 1 | 1.51 | 1.52 | up | 0.477 | truck | real crossing |
-| 2 | 1.68 | 1.69 | up | 0.660 | truck | **real vehicle, wrong direction**: a flatbed truck moving down (front on the line ≈1.5 s); the track was handed over from the truck ahead of it in the same lane, so it flipped below→above (frames: w1-frames-t-0.4_0.9_1.7_2.6.png) |
+| 2 | 1.68 | 1.69 | up | 0.660 | truck | **real vehicle, wrong direction (both models)**: a flatbed truck moving down, front on the line at ≈1.5 s. Its track was replaced by a new one born inside the band; a frame later the detector boxed only part of the truck and the box bottom jumped from 0.777 back to 0.744, so the new track went below → above and counted up (frames: w1-frames-t-0.4_0.9_1.7_2.6.png) |
 | 3 | 3.29 | 3.29 | down | 0.685 | car | real crossing |
 | 4 | 4.84 | 4.84 | down | 0.673 | car | real crossing |
 | 5 | 6.68 | 6.68 | up | 0.526 | car | real crossing |
@@ -197,7 +197,7 @@ Also on the slit-scan: two cars at about −1.9 s (previous window) and a light 
 | 35 | 34.06 | 34.06 | down | 0.733 | car | real crossing |
 | 36 | 37.85 | 37.84 | down | 0.673 | bus | real crossing |
 | 37 | 40.29 | 40.28 | down | 0.620 | truck | real crossing |
-| 38 | – | 40.64 | down | 0.672 | truck | **double (640×320 only)**: the box truck counted at 37.85 crawls over the line (≈8 s on it) and gets a second track (frames: w1-frames-t37.9_40.6_43.4.png) |
+| 38 | – | 40.64 | down | 0.672 | truck | **double (640×320 only)**: the box truck counted at 37.85 crawls over the line; see 3.3 (frames: w1-frames-t37.9_40.6_43.4.png) |
 | 39 | 54.13 | 54.13 | down | 0.620 | truck | real crossing |
 
 Also on the slit-scan: motorbikes at ~1 s and ~13.4 s, a pedestrian on the right-hand pavement at ~9.3 s, and a thin
@@ -263,6 +263,32 @@ slow streak at x ≈ 0.42 from ~41 s (a pedestrian). None is a vehicle crossing.
 Also on the slit-scan: nothing crosses in 0–13 s (red light both ways); motorbikes at ~25.4, ~33.5, ~37 and ~53.7 s;
 cyclists or pedestrians at the right-hand kerb (~30–35 s, ~43–45 s).
 
+### 3.3 Why w1 differs: one pixel at the band edge
+
+Replaying both models' detections (`--dump`) through the tracker around 40.6 s:
+- Both models track the box truck as one vehicle (counted at 37.85 s) until frame 1377, when the detector starts
+  boxing its cab separately (y 0.721–0.794, "car") from the whole truck (y 0.659–0.75x, "truck"). Containment NMS
+  keeps both: only ~60% of the cab box lies inside the truck box, below the 0.8 threshold. The cab box keeps the
+  existing track; the truck box starts a new one above the line (side −1).
+- The new track's bottom edge creeps down with the truck: 0.752, 0.756, 0.760, and at frame 1389 **0.76582 in
+  640×640 and 0.76726 in 640×320**. The band's lower edge is 0.766 (line 0.76 + band 0.006). So 640×640 stays inside
+  the band (side unknown, no count) and 640×320 crosses it by 0.0013 of frame height (~1 px at 720p) and counts a
+  second crossing. The box then disappears.
+
+The difference is a stable property of the input shape, not run-to-run noise:
+
+| w1 run | count | per-vehicle vs the 8-thread run of the same model |
+|---|---|---|
+| 640×640 official, 4 threads | 38 (26/12) | identical (max \|Δt\| 0.00 s) |
+| 640×320, 4 threads | 39 (27/12) | identical, including the 40.64 s double |
+| 640×640 re-exported with this recipe, 8 threads | 38 (26/12) | identical to the official 640×640 |
+
+So the toolchain is not the cause (the re-exported 640×640 matches the official one), and the thread count does not
+flip it either way. The weakness the double exposes is in the pipeline, not the model: a duplicate whole-vehicle box
+on a slow truck starts a track next to the line, and whether it then counts depends on a pixel. The 640×640 model
+has the same duplicate track and escapes by 0.0002 of frame height. The direction error at 1.68 s (both models) is
+the same family: a track lost and re-born inside the band, then a box-edge jump. Neither was tuned here.
+
 ## 4. Speed
 
 **Contention.** Every measurement here ran while other agents were running inference and Rust builds on the same
@@ -308,3 +334,23 @@ speed-up is the pixel ratio (2×), as expected for a fully convolutional network
 ~95 s per window at 8 threads, 252 ms/frame at 4), 640×320 would be ~80 ms/frame and **~50 s per 60 s window at
 8 threads**, and ~115 ms/frame (~80 s per window) at 4 threads. For plan §3.4 that is 3 feeds × 3 verifiers × ~50 s
 ≈ 450 s of 8-thread work per round instead of ~855 s. An uncontended measurement on an idle machine is still to do.
+
+## 5. Open questions and what was not done
+
+- **Decision needed on the gate.** 640×320 fails the strict per-vehicle gate on w1 by one event that sits 1 px past
+  the hysteresis band. Options: accept the model (the plan's 15-minute-cadence fallback then isn't needed), or keep
+  640×640 and the fallback. Either way the tracker's handling of duplicate boxes on slow vehicles (a new track born
+  next to the line; a box edge jumping across it) decides these cases for both models, and is the engine's to fix.
+  Nothing was tuned here.
+- **Cross-machine reproducibility** of the export (Linux x86_64, other Macs) is untested; the lock covers both
+  platforms.
+- **Uncontended speed** is unmeasured; the paired ratio is solid, the absolute numbers are not.
+- **Build-time licences:** the export toolchain includes BSD-licensed packages (torch, torchvision, numpy, psutil)
+  and opencv-python-headless (Apache-2.0, with LGPL ffmpeg inside the wheel). They run only at export time and
+  nothing from them ships; the model file is Apache-2.0.
+- **Static vs dynamic input.** The spec carries `detector.input` beside the model's sha256; with static exports the
+  engine must check that they agree. A single export with dynamic H/W would make `input` meaningful on its own, at
+  the cost of departing from the official export (and possibly some speed); not explored.
+- The spike counter changes (rectangular input), `slit2.ts`, the paired benchmark and the tracker replay live in a
+  scratch directory and are not committed (spike code). The rectangular decode needs to land in `packages/engine`
+  with its restructuring: pad to `input` [w, h], tensor [1, 3, h, w], and w/s × h/s grid cells per stride.
