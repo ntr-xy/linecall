@@ -747,3 +747,122 @@ The re-review's other findings are calibration rules (slice 3a'), not changes to
   costs about 6 s per window at K = 3. A map the reference rule builds stays within the bound: each of its edges is an
   edge in a strict majority of its group's frames, and a frame keeps about EDGE_BUDGET edges, so a group's map holds
   fewer than twice a frame's edges. A larger map was not built by that rule.
+
+## 2026-12-04 — view calibration protocol, amended: identity and aim, after the split
+
+The protocol above (7c24cdc, amended 943b17b) calibrated sobel_orientation_v1 alone. The view check is now two checks
+(architecture §12, "View check split into identity and aim"): **identity** (`sobel_orientation_v1`) and **aim**
+(`edge_alignment_v1`, with the appearance references of 306f995 and the window rule of cebb959). This amendment states
+how both are calibrated from one manifest, with the slice-3a review's fixes (F1–F6) and the slice-2b' re-review's
+calibration rules (M2, L1, the mid-window re-aim). It is committed before the amended tool exists and before any score
+under it; the only real-capture numbers seen so far are those of the first provisional run (identity) and the
+probes recorded above (aim, sanity only). Everything of the protocol above still applies unless changed here: rule 0
+(held-out refusal, now also by resolved path), rule 1 (frames), rule 2 (positives), rule 3 (leave one window out for
+identity), rule 4 (identity's mask rule), rule 6 (identity's threshold rule) and rule 7 (provisional and final).
+
+### The manifest: both cameras, their metadata declared before scoring
+
+- **One manifest, every target camera.** It names the decode spec, the status (`provisional` or `final`), the target
+  cameras and the other-camera captures. Each target camera has: its name, video id, local zone and UTC offset (for the
+  report), its **location** (decimal degrees, three places or better) and its **overlay rectangles**, then its
+  positives. Target cameras: Tokyo Yasukuni-dori / Kabukicho `ErHJBXTmm2Q` at **35.694 N, 139.703 E**; Jackson Town
+  Square `3MUS7A8OTXo` at **43.4799 N, 110.7624 W** (−110.7624).
+- **Overlay rectangles** are the burned-in title, clock and weather overlays, set by looking at ONE dev frame per
+  camera (the first frame of the first sampled segment) and written in grid pixels of the 160×90 grid (x, y, width,
+  height; grid pixel (gx, gy) is pixels [gx·b, (gx+1)·b) × [gy·b, (gy+1)·b) of a 160b × 90b frame):
+  - Tokyo, from 2026-12-03 22:43:55Z `C@95+roll2` sq 4612029: **(0, 0, 24, 20)**, the AccuWeather panel (place name
+    歌舞伎町, clock, temperature, weather icon, humidity and wind, update time, "AccuWeather"): a translucent dark box at
+    about 14–187 × 13–152 px of the 1280×720 frame.
+  - Jackson, from 2026-12-04 17:29:55Z `C@95+dev` sq 9368: **(0, 0, 160, 5)**, the title bar "Jackson, Town Square -
+    SeeJH.ai <date> <time>": a grey bar over the full width, rows 0–36 px.
+    A 16×9 cell (10×10 grid pixels) is an **overlay cell** iff it shares at least one grid pixel with an overlay
+    rectangle (Tokyo: cell columns 0–2 of rows 0–1, 6 cells; Jackson: all of row 0, 16 cells). Overlay cells are in
+    neither check's mask.
+- **Other cameras** are listed once and are required negatives of every target camera; each target camera's positives
+  are, in addition, required negatives of every other target camera (no manifest entry: the tool derives them). An
+  entry may say it is a target camera under another video id (`DoUOrTJbIu4`, Jackson Town Square's previous id):
+  reported for that camera, required for the others.
+- **The declared other-camera negatives (F2).** The tool refuses a manifest that does not list every one of these,
+  with exactly the declared camera attribution: NYC `ZxCeWQ3Lcig` 2026-12-03T20:39:55.000Z `C@95+roll2`,
+  2026-12-03T22:48:00.000Z `C@95`, 2026-12-03T23:37:00.000Z `A@232`; Boston `exkU6Rjn0vM` 2026-12-03T22:48:00.000Z
+  `C@95`; Jackson North Cache `YALaT1P39xs` 2026-12-04T16:43:00.000Z `C@95+probe`; Jackson PTZ `B_waF26In9o`
+  2026-12-04T16:43:00.000Z `C@95+probe`; the westframes files `1EiC9bvVGnk`, `AQMaw6OAeHY`, `CXYr04BWvmc`,
+  `DoUOrTJbIu4` (Jackson Town Square), `GYEdeLtxz6c`, `YALaT1P39xs`, `dMufmNEwXRc`, `eSWxGOZLgCU`, `sTF-6_xinUU`. It
+  also refuses a manifest whose target cameras are not exactly Tokyo `ErHJBXTmm2Q` and Jackson `3MUS7A8OTXo`.
+- **The report embeds the manifest's bytes and their sha256 (F2)**, and each check's policy object (F5): its kind,
+  its required and reported negative sets by name, and its pass rule in words. The transforms and synthetic pictures
+  are fixed by the protocol (the tool's code), not by the manifest.
+- **Held-out (F1).** Every input path is refused by name (rule 0) and then resolved (symlinks followed, `realpath`)
+  and refused again if the resolved path has a component mentioning `heldout`; every file read (a capture's
+  `report.json` and each segment, a loose `.ts`) goes through the same two refusals, before its bytes are read.
+- **Blobs (F3).** `--write-blobs` is refused before anything is read unless the manifest's status is `final`; blobs
+  are written only for a camera whose two checks both pass.
+
+### Identity (`sobel_orientation_v1`)
+
+- **Mask:** rule 4 as declared (automatic stability rule; cutoff the lower median of the stability of every edged
+  cell, computed exactly as before), then the camera's overlay cells removed. The same for every leave-one-out mask.
+  The minimum of 36 cells applies to the mask after removal.
+- **Positives:** rule 3 unchanged: leave one window out across ALL positives of the camera, whatever their lighting.
+- **Required negatives, NARROWED** (architecture §12: v1 is the identity check): other cameras (every listed one, and
+  each target camera's positives against the other's reference), the horizontal mirror of every positive window, and
+  the synthetic pictures of rule 5c (uniform grey 128, black, pixel noise, 8 px and 16 px blocks, 16 px checkerboard).
+  **Reported, not required:** translations by 16, 32, 48 and 64 px (four directions each), zoom 1.1× and 1.25×, roll
+  ±2° and ±5°. This narrowing was made **after seeing the first provisional result** (Tokyo's 64 px shift at 791
+  against P 830); it is the user's decision of the split, recorded here as such: re-aim is now aim's to catch, and
+  identity's threshold must no longer be bought by shifted views of its own camera.
+- **Threshold rule:** unchanged (P − N ≥ 100 milli, threshold = floor((P + N) / 2); a final mask under 36 cells is
+  insufficient).
+
+### Aim (`edge_alignment_v1`)
+
+- **Appearance groups:** each positive window goes to **day** (sun elevation > 0°), **twilight** (−6°..0°, inclusive at
+  both ends) or **night** (< −6°), the elevation computed at the midpoint of the capture's window span (UTC) at the
+  manifest's location, with the NOAA algorithm exactly as declared in the appearance-reference amendment (306f995).
+  It is implemented in view-calibration.ts and tested against published sunrise, sunset, civil-twilight and
+  solar-noon values for both locations (timeanddate.com, December 2026, minutes and 0.1° as published): the series
+  is good to about 0.2° and a published minute is about 0.15° of elevation here, so the tests allow 0.3°. The report
+  prints every window's elevation and flags any within 0.5° of a boundary; grouping still uses the computed value.
+- **Aim mask:** every cell except the camera's overlay cells. **Reference:** `buildAimReference` over the groups in
+  the order day, twilight, night, empty groups omitted (K = the non-empty groups).
+- **Tolerances, fixed by the measurement's resolution, not by data:** maxShift = **2** grid pixels (twice the 1 grid
+  pixel within which measured frames must agree), maxScale = **34** and maxRoll = **34** permille (twice the 17
+  permille agreement step). Inside what a spec may pin (6, 150, 40).
+- **Positives (leave one window out):** each window measured (the kind's `aim`, its own map selection) against the
+  reference grouped from every OTHER positive window: its own group's map rebuilt without it; if its group then has
+  no other window, the report says **no sibling** and the window is measured against the remaining maps. With a
+  single positive window in all, there is no reference: refused (at least two positives, as before).
+- **Required negatives**, every transform applied to every positive window's five pictures (luma plane, before the
+  kind), each a window, each measured against the camera's final reference. A required negative **fails** (as it
+  must) iff it is unmeasured or outside the tolerance in EVERY evaluation: against each map on its own (the kind with
+  that single map as its reference) AND against the whole reference under the kind's own map selection (L1):
+  - translation by 64 px in each of 4 directions; zoom 1.25×; roll +5° and −5°;
+  - **re-aim mid-window:** pictures 1–3 unchanged and pictures 4–5 translated by 64 px, and likewise by 160 px, each
+    in each of the 4 directions (8 windows per positive);
+  - **overlay-preserving shift (M2):** each picture translated by 64 px in each of the 4 directions, then the
+    camera's overlay rectangles (in pixels) copied back from the untransformed picture, unshifted;
+  - other cameras (as for identity: every listed one, and the other target camera's positives).
+    **Reported only:** translations by 16, 32 and 48 px (4 directions each), zoom 1.1×, roll +2° and −2°.
+- **Transforms** stay integer: translate and zoom as in rule 5b; mirror left to right. **Roll** by θ about the
+  picture's centre, clockwise on screen for θ > 0 (edge_alignment_v1's sign: + is clockwise), nearest pixel, vacated
+  pixels repeating the nearest edge pixel (as translate): fixed-point constants c = round(65536 cos θ) and s =
+  round(65536 sin θ), declared as integers (2°: 65496, 2287; 5°: 65287, 5712; −θ negates s); output pixel (x, y) with
+  u = 2x + 1 − W, v = 2y + 1 − H takes source x = floor((c·u + s·v + 65536·W) / 131072), source y = floor((−s·u +
+  c·v + 65536·H) / 131072), each clamped to the picture. The map of source indices is computed once per angle and
+  size. It only builds negatives.
+
+### Pass rules
+
+- **Identity:** rule 6 as before.
+- **Aim** passes for a camera iff the final reference is one the engine accepts (`checkAim` with the tolerances
+  above), every required negative fails in every evaluation, AND every positive window (leave one out) is measured
+  within the tolerance. The report gives the availability (the fraction of positive windows measured, and of their
+  frames measured against the chosen map), every positive failure, and every required negative that does not fail,
+  with the evaluation it passed in.
+- If either check fails its rule for a camera, it is reported and calibration stops for that camera: nothing is tuned.
+
+### Provisional and final
+
+Rule 7 stands: final only after the last declared calibration capture exists (Jackson 2026-12-05T21:00Z, so the
+final run is about Sat 5 Dec 21:10Z); runs before it are provisional, fix nothing, and write no blobs
+(`--write-blobs` refused unless the manifest says `final`).
