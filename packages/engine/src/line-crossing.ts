@@ -17,7 +17,7 @@
 // pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
 
 import type { Spec } from "@parallax/core";
-import { compareFractions, iou, iouAtLeast, type Box } from "./geometry";
+import { compareFractions, containedAtLeast, containment, iou, iouAtLeast, type Box } from "./geometry";
 import type { Detection, FrameClock, Metric, MetricResult, Sample } from "./pipeline";
 
 type LineCrossingSpec = Extract<Spec["metric"], { kind: "line_crossing" }>;
@@ -76,6 +76,8 @@ export class LineCrossing implements Metric {
   observe({ step, frame, detections }: Sample): void {
     const { iouMin, maxAgeSamples } = this.spec.tracker;
     this.tracks = this.tracks.filter((t) => step - t.lastStep <= maxAgeSamples);
+    // Every live or recently lost track with its last box, before this sample updates any of them.
+    const before = this.tracks.map((track) => ({ track, box: track.box }));
 
     // Greedy assignment: best IoU first; ties by track id, then detection order.
     const pairs: { t: number; d: number; v: { num: number; den: number } }[] = [];
@@ -95,18 +97,45 @@ export class LineCrossing implements Metric {
     }
     detections.forEach((d, di) => {
       if (usedD.has(di)) return;
+      const parent = this.parentOf(d.box, before);
       const t: Track = {
         id: this.nextId++,
         box: d.box,
         lastStep: step,
-        side: 0,
-        counted: false,
+        side: parent?.side ?? 0,
+        counted: parent?.counted ?? false,
         prev: null,
         zero: null,
       };
       this.tracks.push(t);
       this.update(t, d, step, frame);
     });
+  }
+
+  /**
+   * greedy_iou_v2's identity inheritance: the track an unmatched detection continues, if any. A track is a vehicle,
+   * so a re-boxed or fragmented vehicle near the line must not start a history-less track that can count again or in
+   * the wrong direction. Candidates are the tracks alive before this sample (live or lost ≤ maxAgeSamples), with the
+   * box they had then; the detection must overlap it by IoU ≥ iouMin or containment ≥ contain. Best IoU wins, then
+   * containment, then the lower track id. greedy_iou_v1 has no inheritance.
+   */
+  private parentOf(box: Box, before: readonly { track: Track; box: Box }[]): Track | null {
+    const tracker = this.spec.tracker;
+    if (tracker.kind !== "greedy_iou_v2") return null;
+    let best: { track: Track; v: { num: number; den: number }; c: { num: number; den: number } } | null = null;
+    for (const b of before) {
+      if (!iouAtLeast(b.box, box, tracker.iouMin) && !containedAtLeast(b.box, box, tracker.contain)) continue;
+      const cand = { track: b.track, v: iou(b.box, box), c: containment(b.box, box) };
+      if (
+        !best ||
+        compareFractions(cand.v, best.v) > 0 ||
+        (compareFractions(cand.v, best.v) === 0 &&
+          (compareFractions(cand.c, best.c) > 0 ||
+            (compareFractions(cand.c, best.c) === 0 && cand.track.id < best.track.id)))
+      )
+        best = cand;
+    }
+    return best?.track ?? null;
   }
 
   finish(): MetricResult {

@@ -69,6 +69,17 @@ export function iouAbove(a: Box, b: Box, milli: number): boolean {
   return den > 0 && 1000 * num > milli * den;
 }
 
+/** The fraction of the smaller box's area inside the other, exactly ({ num, den }; den 0 iff a box is empty). */
+export function containment(a: Box, b: Box): { num: number; den: number } {
+  return { num: intersection(a, b), den: Math.min(area(a), area(b)) };
+}
+
+/** At least milli / 1000 of the smaller box's area lies inside the other box. */
+export function containedAtLeast(a: Box, b: Box, milli: number): boolean {
+  const smaller = Math.min(area(a), area(b));
+  return smaller > 0 && 1000 * intersection(a, b) >= milli * smaller;
+}
+
 /** More than milli / 1000 of the smaller box's area lies inside the other box. */
 export function containedAbove(a: Box, b: Box, milli: number): boolean {
   const smaller = Math.min(area(a), area(b));
