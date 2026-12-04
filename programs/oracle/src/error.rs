@@ -117,8 +117,8 @@ pub enum OracleError {
     UnknownOutcome,
     #[msg("too many of the hour's rounds failed for a market to open on it")]
     IneligibleFailureRate,
-    #[msg("only the feed's spec authority may change its spec: the creator, or the config authority once rewarded")]
-    NotSpecAuthority,
+    #[msg("only the feed's custodian may do this: its creator, or the config authority once it is rewarded")]
+    NotCustodian,
     #[msg("only footage-derived statuses (ok, view_mismatch) may be revealed")]
     StatusNotCommittable,
 }

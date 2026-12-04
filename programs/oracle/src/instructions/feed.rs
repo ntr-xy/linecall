@@ -102,8 +102,8 @@ pub struct UpdateFeedSpec<'info> {
     pub config: Account<'info, Config>,
     #[account(mut)]
     pub feed: Account<'info, Feed>,
-    /// `Feed::spec_authority`: the creator, or the config authority once the feed is rewarded.
-    #[account(address = feed.spec_authority(&config) @ OracleError::NotSpecAuthority)]
+    /// `Feed::custodian`: the creator, or the config authority once the feed is rewarded.
+    #[account(address = feed.custodian(&config) @ OracleError::NotCustodian)]
     pub authority: Signer<'info>,
 }
 
@@ -141,16 +141,19 @@ pub fn handle_set_feed_spec_uri(ctx: Context<SetFeedSpecUri>, spec_uri: String) 
 
 #[derive(Accounts)]
 pub struct RetireFeed<'info> {
-    pub creator: Signer<'info>,
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Account<'info, Config>,
-    #[account(mut, has_one = creator @ OracleError::NotFeedCreator)]
+    #[account(mut)]
     pub feed: Account<'info, Feed>,
-    #[account(mut, token::mint = config.mint)]
+    /// A token account of the feed's creator: the bond goes back to the creator whoever retires the feed.
+    #[account(mut, token::mint = config.mint, token::authority = feed.creator)]
     pub destination: Account<'info, TokenAccount>,
     #[account(mut, seeds = [STAKE_VAULT_SEED, config.mint.as_ref()], bump = config.stake_vault_bump)]
     pub stake_vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
+    /// `Feed::custodian`: the creator, or the config authority once the feed is rewarded.
+    #[account(address = feed.custodian(&config) @ OracleError::NotCustodian)]
+    pub authority: Signer<'info>,
 }
 
 /// Retires the feed: no new rounds; rounds already open still settle. The bond goes back to the creator.

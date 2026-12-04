@@ -321,7 +321,7 @@ impl Env {
         self.send(&[ix], &[&keeper]).unwrap();
     }
 
-    /// The oracle's `update_feed_spec`, by the keeper: the config authority, so the spec authority of any feed.
+    /// The oracle's `update_feed_spec`, by the keeper: the config authority, so the custodian of any rewarded feed.
     pub fn update_feed_spec(&mut self, feed: Pubkey, spec_hash: [u8; 32]) {
         let keeper = self.keeper.insecure_clone();
         let accounts = oracle::accounts::UpdateFeedSpec { config: config_address(), feed, authority: keeper.pubkey() };
@@ -330,17 +330,17 @@ impl Env {
         self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
     }
 
-    /// The oracle's `retire_feed`.
+    /// The oracle's `retire_feed`, by the keeper: the feeds' creator and the config authority, so their custodian.
     pub fn retire_feed(&mut self, feed: Pubkey) {
         let keeper = self.keeper.insecure_clone();
         let destination = self.ata(&keeper.pubkey(), &COLLATERAL_MINT);
         let accounts = oracle::accounts::RetireFeed {
-            creator: keeper.pubkey(),
             config: config_address(),
             feed,
             destination,
             stake_vault: stake_vault_address(&COLLATERAL_MINT),
             token_program: TOKEN_PROGRAM,
+            authority: keeper.pubkey(),
         };
         self.send(&[oracle_ix(accounts, oracle::instruction::RetireFeed {})], &[&keeper]).unwrap();
     }

@@ -417,16 +417,16 @@ impl Env {
         self.send(&[ix(accounts, data)], authority, &[])
     }
 
-    pub fn retire_feed(&mut self, creator: &Keypair, feed: Pubkey, destination: Pubkey) -> TxResult {
+    pub fn retire_feed(&mut self, authority: &Keypair, feed: Pubkey, destination: Pubkey) -> TxResult {
         let accounts = oracle::accounts::RetireFeed {
-            creator: creator.pubkey(),
             config: config_address(),
             feed,
             destination,
             stake_vault: stake_vault_address(&self.mint),
             token_program: spl_token::ID,
+            authority: authority.pubkey(),
         };
-        self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], creator, &[])
+        self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], authority, &[])
     }
 
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {

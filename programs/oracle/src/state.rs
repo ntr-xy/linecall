@@ -187,11 +187,13 @@ impl Feed {
         core::str::from_utf8(&self.tag[..len]).expect("register_feed stores ASCII tags only")
     }
 
-    /// Who may change the feed's spec: its creator until the config authority vets the feed for rewards, then only
-    /// the config authority. Markets open only on rewarded feeds, and a round under a new spec does not decide a
-    /// market opened under the old one (it counts as a failed window), so a creator alone must not be able to
-    /// change a rewarded feed's spec and push its open markets towards NO.
-    pub fn spec_authority(&self, config: &Config) -> Pubkey {
+    /// Who may change what the feed's markets will see (its spec, `update_feed_spec`; whether it keeps running,
+    /// `retire_feed`): its creator until the config authority vets the feed for rewards, then only the config
+    /// authority. Markets open only on rewarded feeds, and a new spec or a retirement turns their following windows
+    /// into failed ones, so a creator alone must not be able to push a rewarded feed's open markets towards NO.
+    /// `set_feed_rewarded(false)` (config authority only) hands custody back to the creator: the config authority is
+    /// trusted not to do that under open markets.
+    pub fn custodian(&self, config: &Config) -> Pubkey {
         if self.rewarded {
             config.authority
         } else {
