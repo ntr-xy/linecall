@@ -2,7 +2,7 @@
 
 use anchor_lang::prelude::*;
 
-use crate::state::{ConfigParams, Outcome};
+use crate::state::{ConfigParams, Outcome, Tolerance, VerifierStatus};
 
 #[event]
 pub struct ConfigUpdated {
@@ -14,6 +14,7 @@ pub struct FeedRegistered {
     pub feed: Pubkey,
     pub creator: Pubkey,
     pub name: String,
+    pub tag: String,
     pub spec_hash: [u8; 32],
     pub spec_uri: String,
     pub cadence_secs: u32,
@@ -71,6 +72,10 @@ pub struct RoundFinalized {
     pub window_start: i64,
     pub outcome: Outcome,
     pub reveal_count: u16,
+    /// Reward shares minted (agreeing reveals of a Final round).
+    pub shares: u16,
+    /// Whether the feed's statistics recorded it (the round's spec version is the feed's current one).
+    pub recorded: bool,
 }
 
 #[event]
@@ -98,6 +103,24 @@ pub struct RewardsDeposited {
 #[event]
 pub struct RewardsClaimed {
     pub verifier: Pubkey,
-    pub shares: u64,
     pub amount: u64,
+}
+
+#[event]
+pub struct FeedTermsUpdated {
+    pub feed: Pubkey,
+    pub quorum: u8,
+    pub tolerance: Tolerance,
+}
+
+#[event]
+pub struct FeedRetired {
+    pub feed: Pubkey,
+    pub bond_returned: u64,
+}
+
+#[event]
+pub struct VerifierStatusChanged {
+    pub verifier: Pubkey,
+    pub status: VerifierStatus,
 }

@@ -6,6 +6,7 @@ use core::num::NonZeroU32;
 
 use anchor_lang::prelude::*;
 
+use crate::constants::MAX_VALUE;
 use crate::error::OracleError;
 use crate::histogram::shrink_toward_half_bps;
 use crate::state::{Feed, FeedStatus};
@@ -37,11 +38,13 @@ pub fn opening_price_bps(feed: &Feed, window_start: i64, threshold: u64) -> u16 
     shrunk.clamp(MIN_PRICE_BPS, MAX_PRICE_BPS)
 }
 
-/// Whether a market "value > `threshold`" may open on the window at `window_start`: the feed is active, has
-/// [`MIN_CLEAN_ROUNDS`] clean rounds and [`MIN_HOUR_SAMPLES`] samples in that hour of day, the hour's mean is at
-/// least [`MIN_EXPECTED_VALUE`], and history does not already decide the market (the unshrunk probability is
-/// within the price bounds).
+/// Whether a market "value > `threshold`" may open on the window at `window_start`: the threshold is below
+/// `MAX_VALUE` (a final value never exceeds it), the feed is active, has [`MIN_CLEAN_ROUNDS`] clean rounds and
+/// [`MIN_HOUR_SAMPLES`] samples in that hour of day under its current spec, the hour's mean is at least
+/// [`MIN_EXPECTED_VALUE`], and history does not already decide the market (the unshrunk probability is within the
+/// price bounds, so [`opening_price_bps`] is not clamped).
 pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64) -> Result<()> {
+    require!(threshold < MAX_VALUE, OracleError::IneligibleThreshold);
     require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
     require!(feed.clean_rounds >= MIN_CLEAN_ROUNDS, OracleError::IneligibleFeedHistory);
     let stats = feed.hour_stats(window_start);
@@ -67,6 +70,8 @@ mod tests {
             histogram[9].record(v).unwrap();
         }
         Feed {
+            tag: *b"tokyo\0\0\0",
+            tag_len: 5,
             creator: Pubkey::default(),
             bond: 0,
             status: FeedStatus::Active,
@@ -120,5 +125,36 @@ mod tests {
         assert_eq!(err(&feed(12, &[1, 2, 3]), 2), n(OracleError::IneligibleExpectedValue));
         assert_eq!(err(&feed(12, &traffic), 200), n(OracleError::IneligibleThreshold));
         assert_eq!(err(&feed(12, &traffic), 0), n(OracleError::IneligibleThreshold));
+        assert_eq!(err(&feed(12, &traffic), MAX_VALUE), n(OracleError::IneligibleThreshold));
+        assert_eq!(err(&feed(12, &traffic), u64::MAX), n(OracleError::IneligibleThreshold));
+        let mut retired = feed(12, &traffic);
+        retired.status = FeedStatus::Retired;
+        assert_eq!(err(&retired, 45), n(OracleError::FeedNotActive));
+    }
+
+    #[test]
+    fn price_and_eligibility_agree_over_the_whole_range() {
+        let f = feed(12, &[35, 57, 41, 47, 52, 38]);
+        let stats = f.hour_stats(NINE_AM);
+        let mut eligible = 0;
+        let mut last_price = u16::MAX;
+        for k in crate::histogram::tests::sampled_thresholds() {
+            let price = opening_price_bps(&f, NINE_AM, k);
+            assert!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&price));
+            assert!(price <= last_price, "price rises at {k}");
+            last_price = price;
+            let p = stats.exceed_probability_bps(k).unwrap();
+            let shrunk = shrink_toward_half_bps(p, stats.samples, OPENING_PRIOR_SAMPLES);
+            if check_eligible(&f, NINE_AM, k).is_ok() {
+                // An eligible market opens at its unclamped, shrunk probability.
+                eligible += 1;
+                assert_eq!(price, shrunk, "{k}");
+                assert!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p));
+            } else {
+                // Ineligible only by threshold here: history decides it, or it is out of the value range.
+                assert!(!(MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p) || k >= MAX_VALUE, "{k}");
+            }
+        }
+        assert!(eligible > 10);
     }
 }

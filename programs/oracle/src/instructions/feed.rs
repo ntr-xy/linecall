@@ -1,4 +1,4 @@
-//! Feeds: anyone may register one by posting the bond; only its creator may change its spec.
+//! Feeds: anyone may register one by posting the bond; only its creator may change its spec or retire it.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
@@ -6,8 +6,8 @@ use anchor_spl::token::{Token, TokenAccount};
 use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
-use crate::events::{FeedRegistered, FeedSpecUpdated};
-use crate::state::{Config, Feed, FeedStatus, HourStats};
+use crate::events::{FeedRegistered, FeedRetired, FeedSpecUpdated};
+use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats};
 
 fn validate_spec_uri(uri: &str) -> Result<()> {
     require!(!uri.is_empty() && uri.len() <= MAX_SPEC_URI, OracleError::InvalidSpecUri);
@@ -31,9 +31,11 @@ pub struct RegisterFeed<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[allow(clippy::too_many_arguments)] // one per instruction argument
 pub fn handle_register_feed(
     ctx: Context<RegisterFeed>,
     name: String,
+    tag: String,
     spec_hash: [u8; 32],
     spec_uri: String,
     cadence_secs: u32,
@@ -41,6 +43,7 @@ pub fn handle_register_feed(
 ) -> Result<()> {
     // The seed itself bounds the name at 32 bytes; an empty name is refused here.
     require!(!name.is_empty() && name.len() <= MAX_FEED_NAME, OracleError::InvalidFeedName);
+    require!(is_valid_tag(&tag), OracleError::InvalidFeedTag);
     validate_spec_uri(&spec_uri)?;
     require!(cadence_secs > 0 && offset_secs < cadence_secs, OracleError::InvalidCadence);
 
@@ -54,6 +57,8 @@ pub fn handle_register_feed(
             params.feed_bond,
         )?;
     }
+    let mut tag_bytes = [0u8; MAX_FEED_TAG];
+    tag_bytes[..tag.len()].copy_from_slice(tag.as_bytes());
     let feed = &mut ctx.accounts.feed;
     feed.set_inner(Feed {
         creator: ctx.accounts.creator.key(),
@@ -69,6 +74,8 @@ pub fn handle_register_feed(
         clean_rounds: 0,
         failures: 0,
         histogram: [HourStats::default(); HOURS_PER_DAY],
+        tag: tag_bytes,
+        tag_len: tag.len() as u8,
         bump: ctx.bumps.feed,
         name: name.clone(),
         spec_uri: spec_uri.clone(),
@@ -77,6 +84,7 @@ pub fn handle_register_feed(
         feed: feed.key(),
         creator: feed.creator,
         name,
+        tag,
         spec_hash,
         spec_uri,
         cadence_secs,
@@ -93,7 +101,8 @@ pub struct UpdateFeedSpec<'info> {
     pub feed: Account<'info, Feed>,
 }
 
-/// A new spec is a new version. Rounds already open keep the hash they snapshotted.
+/// A new spec is a new version with its own history: clean rounds, failures and the histogram start over. Rounds
+/// already open keep the hash they snapshotted (and are not recorded when they settle).
 pub fn handle_update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32], spec_uri: String) -> Result<()> {
     validate_spec_uri(&spec_uri)?;
     let feed = &mut ctx.accounts.feed;
@@ -101,6 +110,9 @@ pub fn handle_update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32]
     feed.spec_hash = spec_hash;
     feed.spec_version = feed.spec_version.checked_add(1).ok_or(OracleError::Overflow)?;
     feed.spec_uri = spec_uri.clone();
+    feed.clean_rounds = 0;
+    feed.failures = 0;
+    feed.histogram = [HourStats::default(); HOURS_PER_DAY];
     emit!(FeedSpecUpdated { feed: feed.key(), spec_hash, spec_version: feed.spec_version, spec_uri });
     Ok(())
 }
@@ -111,5 +123,39 @@ pub fn handle_set_feed_spec_uri(ctx: Context<UpdateFeedSpec>, spec_uri: String) 
     let feed = &mut ctx.accounts.feed;
     feed.spec_uri = spec_uri.clone();
     emit!(FeedSpecUpdated { feed: feed.key(), spec_hash: feed.spec_hash, spec_version: feed.spec_version, spec_uri });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct RetireFeed<'info> {
+    pub creator: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, has_one = creator @ OracleError::NotFeedCreator)]
+    pub feed: Account<'info, Feed>,
+    #[account(mut, token::mint = config.mint)]
+    pub destination: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [STAKE_VAULT_SEED, config.mint.as_ref()], bump = config.stake_vault_bump)]
+    pub stake_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// Retires the feed: no new rounds; rounds already open still settle. The bond goes back to the creator.
+pub fn handle_retire_feed(ctx: Context<RetireFeed>) -> Result<()> {
+    let feed = &mut ctx.accounts.feed;
+    require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
+    let bond = feed.bond;
+    feed.status = FeedStatus::Retired;
+    feed.bond = 0;
+    if bond > 0 {
+        vault::pay_out(
+            &ctx.accounts.token_program,
+            &ctx.accounts.stake_vault,
+            &ctx.accounts.destination,
+            &ctx.accounts.config,
+            bond,
+        )?;
+    }
+    emit!(FeedRetired { feed: ctx.accounts.feed.key(), bond_returned: bond });
     Ok(())
 }

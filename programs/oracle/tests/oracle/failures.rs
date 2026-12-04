@@ -4,9 +4,12 @@ use oracle::error::OracleError;
 use oracle::state::*;
 use parallax_core::status::ReadingStatus;
 
+use anchor_lang::prelude::Pubkey;
+use solana_signer::Signer;
+
 use crate::common::*;
 
-fn setup(n: usize) -> (Env, anchor_lang::prelude::Pubkey, Vec<TestVerifier>) {
+fn setup(n: usize) -> (Env, Pubkey, Vec<TestVerifier>) {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
     let vs = env.verifiers(n);
@@ -53,10 +56,26 @@ fn majority_not_ok_whatever_the_roots() {
         ],
         FailReason::MajorityNotOk,
     );
-    // Half is not a majority.
+}
+
+#[test]
+fn a_tie_with_non_ok_reveals_is_decided_by_the_ok_reveals() {
+    // Two ok against two non-ok: the ok reveals agree, so the round is Final.
+    let (mut env, feed, vs) = setup(4);
+    let all: Vec<&TestVerifier> = vs.iter().collect();
+    let readings = [
+        Some(Reading::ok(35, ROOT_A)),
+        Some(Reading::ok(36, ROOT_A)),
+        Some(Reading::failed(ReadingStatus::MissingSegments, ROOT_B)),
+        Some(Reading::failed(ReadingStatus::FeedDown, ROOT_C)),
+    ];
+    let (_, outcome) = env.run_round(feed, T0 + 600, &all, &readings);
+    assert_eq!(outcome, Outcome::Final { value: 35, evidence_root: ROOT_A });
+    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 2);
+    // One ok against one non-ok: the single ok reveal is below the quorum of 2.
     assert_fails(
         &[Some(Reading::ok(35, ROOT_A)), Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_A))],
-        FailReason::MajorityNotOk,
+        FailReason::ValueSpread,
     );
 }
 
@@ -178,4 +197,73 @@ fn a_round_holds_at_most_max_commits() {
         assert_ok(env.try_commit(v, round, &reading));
     }
     assert_err(env.try_commit(&vs[n], round, &reading), OracleError::RoundFull);
+}
+
+/// A revealed round on `feed` with two verifiers, ready to finalize, plus a second registered feed.
+fn settling_round() -> (Env, Pubkey, Pubkey, Vec<TestVerifier>) {
+    let (mut env, feed, vs) = setup(2);
+    let round = env.open_round(feed, T0 + 600);
+    let deadlines = env.get::<Round>(&round);
+    let reading = Reading::ok(35, ROOT_A);
+    env.warp_to(deadlines.commit_start);
+    for v in &vs {
+        assert_ok(env.try_commit(v, round, &reading));
+    }
+    env.warp_to(deadlines.commit_end);
+    for v in &vs {
+        assert_ok(env.try_reveal(v, round, &reading));
+    }
+    env.warp_to(deadlines.reveal_end);
+    (env, feed, round, vs)
+}
+
+#[test]
+fn finalize_refuses_a_commit_owned_by_another_program() {
+    let (mut env, _, round, vs) = settling_round();
+    let real: Vec<Pubkey> = vs.iter().map(|v| commit_address(&round, &v.address)).collect();
+    // A byte-for-byte copy of a revealed commit of this round, at another address, owned by another program.
+    let forged = Pubkey::new_unique();
+    let mut account = env.svm.get_account(&real[0]).unwrap();
+    account.owner = anchor_lang::system_program::ID;
+    env.svm.set_account(forged, account).unwrap();
+    let mut commits = vec![forged, real[1]];
+    commits.sort();
+    assert_err(env.try_finalize_with(round, &commits), OracleError::NotARevealedCommit);
+}
+
+#[test]
+fn finalize_updates_only_the_rounds_feed() {
+    let (mut env, _, round, vs) = settling_round();
+    let (other_feed, _) = env.feed("tokyo-seibu", CADENCE, 0);
+    let mut commits: Vec<Pubkey> = vs.iter().map(|v| commit_address(&round, &v.address)).collect();
+    commits.sort();
+    assert_err(env.try_finalize_with_feed(round, other_feed, &commits), OracleError::WrongFeed);
+    assert_ok(env.try_finalize_with(round, &commits));
+}
+
+#[test]
+fn close_commit_credits_only_the_commits_verifier_and_pays_only_its_payer() {
+    let (mut env, _, round, vs) = settling_round();
+    let all: Vec<&TestVerifier> = vs.iter().collect();
+    assert_ok(env.try_finalize(round, &all));
+    let commit = commit_address(&round, &vs[0].address);
+    let payer = env.get::<Commit>(&commit).payer;
+    let thief = env.funded();
+    assert_err(env.try_close_commit_with(round, commit, vs[1].address, payer), OracleError::WrongVerifier);
+    assert_err(env.try_close_commit_with(round, commit, vs[0].address, thief.pubkey()), OracleError::WrongPayer);
+    assert_ok(env.try_close_commit_with(round, commit, vs[0].address, payer));
+}
+
+#[test]
+fn close_round_pays_only_its_payer() {
+    let (mut env, _, round, vs) = settling_round();
+    let all: Vec<&TestVerifier> = vs.iter().collect();
+    assert_ok(env.try_finalize(round, &all));
+    for v in &vs {
+        assert_ok(env.try_close_commit(round, v.address));
+    }
+    env.warp_to(env.get::<Round>(&round).settled_at + PARAMS.round_retention_secs as i64);
+    let thief = env.funded();
+    assert_err(env.try_close_round_with(round, thief.pubkey()), OracleError::WrongPayer);
+    assert_ok(env.try_close_round(round));
 }

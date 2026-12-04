@@ -11,7 +11,9 @@ use crate::consensus::{self, Settlement};
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{CommitRevealed, CommitSettled, Committed, RoundClosed, RoundFinalized, RoundOpened};
-use crate::state::{Commit, Config, Feed, FeedStatus, Outcome, Phase, Revealed, RewardPool, Round, Verifier};
+use crate::state::{
+    Commit, Config, Feed, FeedStatus, Outcome, Phase, Revealed, RewardPool, Round, Verifier, VerifierStatus,
+};
 
 fn now() -> Result<i64> {
     Ok(Clock::get()?.unix_timestamp)
@@ -43,15 +45,18 @@ pub struct OpenRound<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Opens the round for one window on the feed's cadence, before the window starts. Snapshots the spec hash, quorum,
-/// tolerance and phase deadlines.
+/// Opens the round for one window on the feed's cadence, before the window starts and at most
+/// `max_open_lead_secs` ahead. Snapshots the spec hash, quorum, tolerance, penalty and phase deadlines.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
+    let params = ctx.accounts.config.params;
     require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
     require!(feed.is_aligned(window_start), OracleError::WindowNotAligned);
-    require!(now()? < window_start, OracleError::WindowStarted);
+    let now = now()?;
+    require!(now < window_start, OracleError::WindowStarted);
+    require!(window_start - now <= params.max_open_lead_secs as i64, OracleError::WindowTooFar);
 
-    let phases = ctx.accounts.config.params.phases;
+    let phases = params.phases;
     let commit_start = checked(window_start.checked_add(phases.observe_secs as i64))?;
     let commit_end = checked(commit_start.checked_add(phases.commit_secs as i64))?;
     let reveal_end = checked(commit_end.checked_add(phases.reveal_secs as i64))?;
@@ -65,6 +70,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         spec_version: feed.spec_version,
         quorum: feed.quorum,
         tolerance: feed.tolerance,
+        slash_amount: params.slash_amount,
         commit_start,
         commit_end,
         reveal_end,
@@ -73,8 +79,9 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         settled_count: 0,
         payer: ctx.accounts.payer.key(),
         bump: ctx.bumps.round,
-        outcome: Outcome::Pending,
         settled_at: 0,
+        acc_at_settle: 0,
+        outcome: Outcome::Pending,
     });
     feed.rounds_opened = feed.rounds_opened.checked_add(1).ok_or(OracleError::Overflow)?;
     emit!(RoundOpened {
@@ -117,7 +124,8 @@ pub fn handle_commit(ctx: Context<CommitReading>, commitment: [u8; 32]) -> Resul
     require!(round.phase(now()?) == Phase::Commit, OracleError::NotCommitPhase);
     require!(round.commit_count < MAX_COMMITS, OracleError::RoundFull);
     let verifier = &mut ctx.accounts.verifier;
-    require!(verifier.is_active(&ctx.accounts.config), OracleError::VerifierInactive);
+    require!(verifier.status == VerifierStatus::Approved, OracleError::VerifierNotApproved);
+    require!(verifier.stake as u128 >= verifier.stake_required(&ctx.accounts.config), OracleError::VerifierInactive);
 
     round.commit_count += 1;
     verifier.open_commits = verifier.open_commits.checked_add(1).ok_or(OracleError::Overflow)?;
@@ -181,14 +189,21 @@ pub fn handle_reveal(
 
 #[derive(Accounts)]
 pub struct Finalize<'info> {
-    #[account(mut, address = round.feed)]
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [POOL_SEED], bump = pool.bump)]
+    pub pool: Account<'info, RewardPool>,
+    #[account(seeds = [REWARD_VAULT_SEED, config.mint.as_ref()], bump = config.reward_vault_bump)]
+    pub reward_vault: Account<'info, TokenAccount>,
+    #[account(mut, address = round.feed @ OracleError::WrongFeed)]
     pub feed: Account<'info, Feed>,
     #[account(mut)]
     pub round: Account<'info, Round>,
 }
 
 /// Settles the round from all of its reveals, passed as remaining accounts (every revealed commit of the round, in
-/// strictly ascending address order). Updates the feed's statistics and hour-of-day histogram.
+/// strictly ascending address order). Mints the round's reward shares (see `crate::pool`) and, if the round is of
+/// the feed's current spec version, records it in the feed's statistics and hour-of-day histogram.
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = now()?;
     let round = &mut ctx.accounts.round;
@@ -205,20 +220,24 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         reveals.push(commit.reveal.ok_or(OracleError::NotARevealedCommit)?);
     }
 
-    let outcome = consensus::tally(&reveals, round.quorum, &round.tolerance);
+    let (outcome, agreeing) = consensus::tally(&reveals, round.quorum, &round.tolerance);
     let feed = &mut ctx.accounts.feed;
-    let hour = &mut feed.histogram[crate::state::hour_of_day(round.window_start)];
-    match outcome {
-        Outcome::Final { value, .. } => {
-            hour.record(value)?;
-            feed.clean_rounds = feed.clean_rounds.checked_add(1).ok_or(OracleError::Overflow)?;
+    let recorded = round.spec_version == feed.spec_version;
+    if recorded {
+        let hour = &mut feed.histogram[crate::state::hour_of_day(round.window_start)];
+        match outcome {
+            Outcome::Final { value, .. } => {
+                hour.record(value)?;
+                feed.clean_rounds = feed.clean_rounds.checked_add(1).ok_or(OracleError::Overflow)?;
+            }
+            Outcome::Failed { .. } => {
+                hour.record_failure()?;
+                feed.failures = feed.failures.checked_add(1).ok_or(OracleError::Overflow)?;
+            }
+            Outcome::Pending => unreachable!("tally always decides"),
         }
-        Outcome::Failed { .. } => {
-            hour.record_failure()?;
-            feed.failures = feed.failures.checked_add(1).ok_or(OracleError::Overflow)?;
-        }
-        Outcome::Pending => unreachable!("tally always decides"),
     }
+    round.acc_at_settle = ctx.accounts.pool.mint(ctx.accounts.reward_vault.amount, agreeing as u64)?;
     round.outcome = outcome;
     round.settled_at = now;
     emit!(RoundFinalized {
@@ -227,6 +246,8 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         window_start: round.window_start,
         outcome,
         reveal_count: round.reveal_count,
+        shares: agreeing as u16,
+        recorded,
     });
     Ok(())
 }
@@ -237,13 +258,11 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
 pub struct CloseCommit<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Account<'info, Config>,
-    #[account(mut, seeds = [POOL_SEED], bump = pool.bump)]
-    pub pool: Account<'info, RewardPool>,
     #[account(mut)]
     pub round: Account<'info, Round>,
-    #[account(mut, address = commit.verifier)]
+    #[account(mut, address = commit.verifier @ OracleError::WrongVerifier)]
     pub verifier: Account<'info, Verifier>,
-    #[account(mut, close = payer, has_one = round, has_one = payer)]
+    #[account(mut, close = payer, has_one = round, has_one = payer @ OracleError::WrongPayer)]
     pub commit: Account<'info, Commit>,
     /// CHECK: receives the commit's rent; must be the commit's payer (`has_one` above).
     #[account(mut)]
@@ -255,8 +274,9 @@ pub struct CloseCommit<'info> {
     pub token_program: Program<'info, Token>,
 }
 
-/// Settles one commit against its settled round (a reward share, a penalty, or neither; see
-/// `consensus::settle`) and closes it, returning the rent to whoever paid it.
+/// Settles one commit against its settled round (see `consensus::settle`) and closes it, returning the rent to
+/// whoever paid it. An agreeing commit credits its verifier the share minted at finalize; a penalty moves the
+/// round's `slash_amount` (at most the remaining stake) into the reward vault.
 pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
     let round = &mut ctx.accounts.round;
     require!(round.is_settled(), OracleError::RoundNotSettled);
@@ -266,14 +286,11 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
     let mut slashed = 0;
     match settlement {
         Settlement::Reward => {
-            verifier.shares = verifier.shares.checked_add(1).ok_or(OracleError::Overflow)?;
+            verifier.credit_share(round.acc_at_settle)?;
             verifier.agreements = verifier.agreements.checked_add(1).ok_or(OracleError::Overflow)?;
-            let pool = &mut ctx.accounts.pool;
-            pool.total_shares = pool.total_shares.checked_add(1).ok_or(OracleError::Overflow)?;
-            pool.shares_issued = pool.shares_issued.checked_add(1).ok_or(OracleError::Overflow)?;
         }
         Settlement::Penalty => {
-            slashed = ctx.accounts.config.params.slash_amount.min(verifier.stake);
+            slashed = round.slash_amount.min(verifier.stake);
             verifier.stake -= slashed;
             verifier.slashes = verifier.slashes.checked_add(1).ok_or(OracleError::Overflow)?;
             verifier.slashed = verifier.slashed.checked_add(slashed).ok_or(OracleError::Overflow)?;
@@ -309,7 +326,7 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
 pub struct CloseRound<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Account<'info, Config>,
-    #[account(mut, close = payer, has_one = payer)]
+    #[account(mut, close = payer, has_one = payer @ OracleError::WrongPayer)]
     pub round: Account<'info, Round>,
     /// CHECK: receives the round's rent; must be the round's payer (`has_one` above).
     #[account(mut)]

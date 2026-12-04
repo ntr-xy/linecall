@@ -91,6 +91,30 @@ pub enum OracleError {
     IneligibleExpectedValue,
     #[msg("ineligible: the threshold makes the outcome near-certain")]
     IneligibleThreshold,
+    #[msg("the window starts further ahead than max_open_lead_secs")]
+    WindowTooFar,
+    #[msg("max_open_lead_secs must be positive")]
+    InvalidOpenLead,
+    #[msg("feed tag must be 1..=8 ASCII letters, digits or '-'")]
+    InvalidFeedTag,
+    #[msg("the verifier is not approved")]
+    VerifierNotApproved,
+    #[msg("the feed is not this round's feed")]
+    WrongFeed,
+    #[msg("the verifier is not this commit's verifier")]
+    WrongVerifier,
+    #[msg("the rent receiver is not the account's payer")]
+    WrongPayer,
+    #[msg("no authority change is pending for this signer")]
+    NotPendingAuthority,
+    #[msg("the reward accumulator overflowed")]
+    RewardOverflow,
+}
+
+impl From<crate::pool::Overflow> for Error {
+    fn from(_: crate::pool::Overflow) -> Self {
+        error!(OracleError::RewardOverflow)
+    }
 }
 
 impl From<RecordError> for Error {

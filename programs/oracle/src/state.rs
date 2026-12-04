@@ -1,7 +1,10 @@
 //! Account layouts. Other programs (the pm-AMM adapter, buckets) deserialize `Round` and read `Feed` directly through
 //! this crate (`features = ["no-entrypoint"]`), so the layouts are **append-only**: new fields go at the end of an
-//! account, after its variable-length tail, and existing fields never move or change type. Within each account the
-//! fixed-size fields come first, so their offsets are stable for `memcmp` filters.
+//! account and existing fields never move or change type.
+//!
+//! Offsets are stable: every account puts its fixed-size fields first and its one variable-size field (a Borsh enum
+//! with data, or strings) last. `Round` has every field at a fixed offset; its `outcome` is last, so only its tail
+//! varies with the variant.
 
 use anchor_lang::prelude::*;
 use parallax_core::status::ReadingStatus;
@@ -47,11 +50,11 @@ pub struct PhaseDurations {
 /// to feeds registered and rounds opened afterwards.
 #[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConfigParams {
-    /// Stake a verifier needs to commit.
+    /// Stake a verifier needs to commit (plus `slash_amount` per commit it has open).
     pub min_stake: u64,
-    /// Bond a feed creator deposits at registration.
+    /// Bond a feed creator deposits at registration; returned when the feed retires.
     pub feed_bond: u64,
-    /// Stake moved to the reward pool per penalty (capped at the remaining stake).
+    /// Stake moved to the reward pool per penalty (capped at the remaining stake). Snapshotted into each round.
     pub slash_amount: u64,
     /// Quorum given to new feeds.
     pub quorum: u8,
@@ -62,6 +65,8 @@ pub struct ConfigParams {
     /// A settled round can be closed only this long after it settled (`Round::settled_at`). This is the window
     /// in which consumers (market programs, which resolve permissionlessly) must read it.
     pub round_retention_secs: u32,
+    /// A round may open at most this long before its window starts.
+    pub max_open_lead_secs: u32,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -79,18 +84,24 @@ pub struct Config {
     pub bump: u8,
     pub stake_vault_bump: u8,
     pub reward_vault_bump: u8,
+    /// Proposed by the authority; becomes the authority when it accepts.
+    pub pending_authority: Option<Pubkey>,
 }
 
-/// `["pool"]`. Verifier rewards: every agreeing reveal earns its verifier one share; a claim redeems all of a
-/// verifier's shares for `vault_balance · shares / total_shares` of the reward vault at claim time. Fees and slashed
-/// stake arrive in the reward vault ([`reward_vault_address`]), by `deposit_rewards` or a plain token transfer.
+/// `["pool"]`. Verifier rewards, as a reward-per-share accumulator (see `crate::pool`). Every agreeing reveal of a
+/// Final round is one share, minted when the round finalizes. Tokens that reach the reward vault
+/// ([`reward_vault_address`]: market fees, deposits, slashed stake) are split over the shares that exist when they
+/// are next folded in; tokens that arrive while there are no shares wait for the first shares.
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct RewardPool {
-    /// Shares earned and not yet claimed, across all verifiers.
+    /// Shares minted, ever (shares are never burned).
     pub total_shares: u64,
-    /// Lifetime totals, for display.
-    pub shares_issued: u64,
+    /// Σ (tokens folded in / total_shares at the time), scaled by `pool::ACC_SCALE`.
+    pub acc_per_share: u128,
+    /// The part of the reward vault's balance already folded into `acc_per_share` and not yet claimed.
+    pub accounted: u64,
+    /// Lifetime tokens claimed.
     pub claimed: u64,
     pub bump: u8,
 }
@@ -116,14 +127,16 @@ pub struct HourStats {
 pub enum FeedStatus {
     /// Rounds may open.
     Active,
+    /// Retired by its creator: no new rounds; the bond has been returned.
+    Retired,
 }
 
-/// `["feed", name]`. A camera with a spec, a round cadence and its history.
+/// `["feed", name]`. A camera with a spec, a round cadence and its history under the current spec.
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct Feed {
     pub creator: Pubkey,
-    /// Bond held in the stake vault.
+    /// Bond held in the stake vault (0 once retired).
     pub bond: u64,
     pub status: FeedStatus,
     /// Current spec. Rounds snapshot it at open.
@@ -136,13 +149,17 @@ pub struct Feed {
     /// Snapshotted into each round.
     pub quorum: u8,
     pub tolerance: Tolerance,
+    /// Rounds opened, ever.
     pub rounds_opened: u64,
-    /// Rounds finalized with a value.
+    /// Under the current spec version: rounds finalized with a value, rounds failed, and the hour-of-day
+    /// histogram. A new spec version resets them; rounds of an older version still settle but are not recorded.
     pub clean_rounds: u64,
-    /// Rounds that failed.
     pub failures: u64,
     /// Indexed by UTC hour of the window start.
     pub histogram: [HourStats; HOURS_PER_DAY],
+    /// Short display tag (market names): the first `tag_len` bytes, ASCII letters, digits or '-'. See [`Feed::tag`].
+    pub tag: [u8; MAX_FEED_TAG],
+    pub tag_len: u8,
     pub bump: u8,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,
@@ -150,7 +167,19 @@ pub struct Feed {
     pub spec_uri: String,
 }
 
+/// Whether `tag` is a valid feed tag: 1..=`MAX_FEED_TAG` bytes of ASCII letters, digits or '-'.
+pub fn is_valid_tag(tag: &str) -> bool {
+    (1..=MAX_FEED_TAG).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 impl Feed {
+    /// The feed's tag. Only valid tags are stored (register_feed checks them), and only this program writes Feed
+    /// accounts.
+    pub fn tag(&self) -> &str {
+        let len = (self.tag_len as usize).min(MAX_FEED_TAG);
+        core::str::from_utf8(&self.tag[..len]).expect("register_feed stores ASCII tags only")
+    }
+
     /// Whether `window_start` is on this feed's cadence.
     pub fn is_aligned(&self, window_start: i64) -> bool {
         (window_start - self.offset_secs as i64).rem_euclid(self.cadence_secs as i64) == 0
@@ -177,6 +206,18 @@ pub fn hour_of_day(unix_secs: i64) -> usize {
 // ---------------------------------------------------------------------------------------------------------------------
 // Verifier
 
+/// Admission of a verifier to rounds. Registration is open (with stake); committing needs approval by the config
+/// authority. Permissionless admission against real-value stake is post-hackathon; anyone can rerun and check
+/// readings off-chain regardless.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerifierStatus {
+    /// Registered, not yet approved.
+    Pending,
+    Approved,
+    /// Approval withdrawn: commits already made still reveal and settle; no new commits.
+    Revoked,
+}
+
 /// `["verifier", authority]`. The stake identity: commitments bind this account's address. The authority owns the
 /// stake and may rotate the operator; the operator signs commits and reveals.
 #[account]
@@ -184,6 +225,7 @@ pub fn hour_of_day(unix_secs: i64) -> usize {
 pub struct Verifier {
     pub authority: Pubkey,
     pub operator: Pubkey,
+    pub status: VerifierStatus,
     /// Held in the stake vault.
     pub stake: u64,
     /// Commits not yet settled. Stake can be withdrawn only at zero.
@@ -195,17 +237,22 @@ pub struct Verifier {
     /// Penalties applied, and the stake they moved to the reward pool.
     pub slashes: u64,
     pub slashed: u64,
-    /// Reward shares earned and not yet claimed.
+    /// Reward shares credited (never burned).
     pub shares: u64,
+    /// `pool::ACC_SCALE`-scaled rewards already accounted for these shares (paid, or accrued before a share
+    /// existed). Owed = `shares · acc_per_share − reward_debt`, in scaled units.
+    pub reward_debt: u128,
     /// Lifetime rewards claimed.
     pub claimed: u64,
     pub bump: u8,
 }
 
 impl Verifier {
-    /// A verifier may commit while its stake meets the minimum.
-    pub fn is_active(&self, config: &Config) -> bool {
-        self.stake >= config.params.min_stake
+    /// Stake needed to make another commit: the minimum plus one penalty for each commit already open. (Commit
+    /// also requires approval.)
+    pub fn stake_required(&self, config: &Config) -> u128 {
+        let p = &config.params;
+        self.open_commits as u128 * p.slash_amount as u128 + p.min_stake as u128
     }
 }
 
@@ -217,12 +264,11 @@ impl Verifier {
 pub enum FailReason {
     /// Fewer reveals than the quorum.
     NoQuorum,
-    /// Ok reveals are not a strict majority of reveals (the window was not observable).
+    /// More non-ok reveals than ok reveals (the window was not observable).
     MajorityNotOk,
-    /// No evidence root is held by a strict majority of reveals.
+    /// No evidence root is held by a strict majority of the ok reveals.
     EvidenceDisagreement,
-    /// The reveals on the majority root are too spread: fewer than a strict majority of reveals (or fewer than
-    /// the quorum) sit within tolerance of their median.
+    /// Too few ok reveals on the majority root sit within tolerance of their median.
     ValueSpread,
     /// The agreed value exceeds `MAX_VALUE`.
     ValueOutOfRange,
@@ -254,7 +300,7 @@ pub enum Phase {
 }
 
 /// `["round", feed, window_start: i64 LE]`. One round per feed window; never re-keyed or retried. A consumer whose
-/// round fails follows `next_window_start`.
+/// round fails follows `next_window_start`. Every field is at a fixed offset; `outcome` is last.
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct Round {
@@ -263,11 +309,12 @@ pub struct Round {
     pub window_start: i64,
     /// The feed's next window on the cadence.
     pub next_window_start: i64,
-    /// Snapshotted at open; never changes.
+    /// Snapshotted at open; never change.
     pub spec_hash: [u8; 32],
     pub spec_version: u32,
     pub quorum: u8,
     pub tolerance: Tolerance,
+    pub slash_amount: u64,
     /// Commits are accepted in `[commit_start, commit_end)`, reveals in `[commit_end, reveal_end)`, finalize from
     /// `reveal_end`.
     pub commit_start: i64,
@@ -280,9 +327,12 @@ pub struct Round {
     /// Opened the round; gets the rent back at close.
     pub payer: Pubkey,
     pub bump: u8,
-    pub outcome: Outcome,
     /// When finalize ran (unix seconds); meaningful once the outcome is settled. Starts the retention period.
     pub settled_at: i64,
+    /// The pool's `acc_per_share` when this round's shares were minted (at finalize). Each agreeing commit's share
+    /// earns from here on, whenever its commit is closed.
+    pub acc_at_settle: u128,
+    pub outcome: Outcome,
 }
 
 impl Round {

@@ -1,4 +1,5 @@
 //! Verifiers: a staked identity owned by an authority key; a separate operator key signs commits and reveals.
+//! Anyone may register with stake; the config authority approves verifiers before they can commit.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
@@ -7,7 +8,7 @@ use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::VerifierStakeChanged;
-use crate::state::{Config, Verifier};
+use crate::state::{Config, Verifier, VerifierStatus};
 
 fn emit_stake(verifier: &Account<Verifier>) {
     emit!(VerifierStakeChanged {
@@ -46,6 +47,7 @@ pub fn handle_register_verifier(ctx: Context<RegisterVerifier>, operator: Pubkey
     ctx.accounts.verifier.set_inner(Verifier {
         authority: ctx.accounts.authority.key(),
         operator,
+        status: VerifierStatus::Pending,
         stake,
         open_commits: 0,
         rounds_served: 0,
@@ -53,6 +55,7 @@ pub fn handle_register_verifier(ctx: Context<RegisterVerifier>, operator: Pubkey
         slashes: 0,
         slashed: 0,
         shares: 0,
+        reward_debt: 0,
         claimed: 0,
         bump: ctx.bumps.verifier,
     });

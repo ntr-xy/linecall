@@ -1,21 +1,28 @@
-//! Config: created once by the program's upgrade authority, tunable by the config authority.
+//! Config: created once by the program's upgrade authority. The config authority tunes parameters, admits
+//! verifiers, sets feed consensus terms and hands over its role in two steps.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Mint, Token, TokenAccount};
 
 use crate::constants::*;
 use crate::error::OracleError;
-use crate::events::ConfigUpdated;
+use crate::events::{ConfigUpdated, FeedTermsUpdated, VerifierStatusChanged};
 use crate::program::Oracle;
-use crate::state::{Config, ConfigParams, RewardPool};
+use crate::state::{Config, ConfigParams, Feed, RewardPool, Tolerance, Verifier, VerifierStatus};
+
+fn validate_terms(quorum: u8, tolerance: &Tolerance) -> Result<()> {
+    require!(quorum >= 1 && quorum as u16 <= MAX_COMMITS, OracleError::InvalidQuorum);
+    require!(tolerance.bps as u64 <= BPS, OracleError::InvalidTolerance);
+    Ok(())
+}
 
 impl ConfigParams {
     pub fn validate(&self) -> Result<()> {
-        require!(self.quorum >= 1 && self.quorum as u16 <= MAX_COMMITS, OracleError::InvalidQuorum);
-        require!(self.tolerance.bps as u64 <= BPS, OracleError::InvalidTolerance);
+        validate_terms(self.quorum, &self.tolerance)?;
         let p = &self.phases;
         require!(p.observe_secs > 0 && p.commit_secs > 0 && p.reveal_secs > 0, OracleError::InvalidPhaseDurations);
         require!(self.min_stake > 0, OracleError::InvalidMinStake);
+        require!(self.max_open_lead_secs > 0, OracleError::InvalidOpenLead);
         Ok(())
     }
 }
@@ -50,22 +57,96 @@ pub fn handle_init_config(ctx: Context<InitConfig>, params: ConfigParams) -> Res
         bump: ctx.bumps.config,
         stake_vault_bump: ctx.bumps.stake_vault,
         reward_vault_bump: ctx.bumps.reward_vault,
+        pending_authority: None,
     });
-    ctx.accounts.pool.set_inner(RewardPool { total_shares: 0, shares_issued: 0, claimed: 0, bump: ctx.bumps.pool });
+    ctx.accounts.pool.set_inner(RewardPool {
+        total_shares: 0,
+        acc_per_share: 0,
+        accounted: 0,
+        claimed: 0,
+        bump: ctx.bumps.pool,
+    });
     emit!(ConfigUpdated { params });
     Ok(())
 }
 
 #[derive(Accounts)]
-pub struct UpdateConfig<'info> {
+pub struct ConfigAuthority<'info> {
     pub authority: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = authority @ OracleError::NotConfigAuthority)]
     pub config: Account<'info, Config>,
 }
 
-pub fn handle_update_config(ctx: Context<UpdateConfig>, params: ConfigParams) -> Result<()> {
+pub fn handle_update_config(ctx: Context<ConfigAuthority>, params: ConfigParams) -> Result<()> {
     params.validate()?;
     ctx.accounts.config.params = params;
     emit!(ConfigUpdated { params });
+    Ok(())
+}
+
+/// Step one of handing over the config: the authority names its successor (or `None` to cancel).
+pub fn handle_propose_authority(ctx: Context<ConfigAuthority>, new_authority: Option<Pubkey>) -> Result<()> {
+    ctx.accounts.config.pending_authority = new_authority;
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct AcceptAuthority<'info> {
+    pub new_authority: Signer<'info>,
+    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+}
+
+/// Step two: the proposed authority accepts.
+pub fn handle_accept_authority(ctx: Context<AcceptAuthority>) -> Result<()> {
+    let config = &mut ctx.accounts.config;
+    require!(config.pending_authority == Some(ctx.accounts.new_authority.key()), OracleError::NotPendingAuthority);
+    config.authority = ctx.accounts.new_authority.key();
+    config.pending_authority = None;
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct SetVerifierStatus<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = authority @ OracleError::NotConfigAuthority)]
+    pub config: Account<'info, Config>,
+    #[account(mut)]
+    pub verifier: Account<'info, Verifier>,
+}
+
+fn set_verifier_status(ctx: Context<SetVerifierStatus>, status: VerifierStatus) -> Result<()> {
+    let verifier = &mut ctx.accounts.verifier;
+    verifier.status = status;
+    emit!(VerifierStatusChanged { verifier: verifier.key(), status });
+    Ok(())
+}
+
+/// Admits a verifier to commit.
+pub fn handle_approve_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
+    set_verifier_status(ctx, VerifierStatus::Approved)
+}
+
+/// Stops a verifier from committing. Commits it already made still reveal and settle.
+pub fn handle_revoke_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
+    set_verifier_status(ctx, VerifierStatus::Revoked)
+}
+
+#[derive(Accounts)]
+pub struct UpdateFeedTerms<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = authority @ OracleError::NotConfigAuthority)]
+    pub config: Account<'info, Config>,
+    #[account(mut)]
+    pub feed: Account<'info, Feed>,
+}
+
+/// Sets a feed's quorum and tolerance for rounds opened from now on.
+pub fn handle_update_feed_terms(ctx: Context<UpdateFeedTerms>, quorum: u8, tolerance: Tolerance) -> Result<()> {
+    validate_terms(quorum, &tolerance)?;
+    let feed = &mut ctx.accounts.feed;
+    feed.quorum = quorum;
+    feed.tolerance = tolerance;
+    emit!(FeedTermsUpdated { feed: feed.key(), quorum, tolerance });
     Ok(())
 }

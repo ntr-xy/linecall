@@ -1,4 +1,4 @@
-//! The reward pool: anyone deposits; a verifier redeems all of its shares for its pro-rata slice of the vault.
+//! The reward pool: anyone deposits; a verifier claims what its shares have earned (see `crate::pool`).
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
@@ -51,20 +51,11 @@ pub struct ClaimRewards<'info> {
     pub token_program: Program<'info, Token>,
 }
 
-/// Redeems all of the verifier's shares for `vault · shares / total_shares` (rounded down; the remainder stays for
-/// the other shares).
+/// Pays the verifier everything its shares have earned so far (see `crate::pool`).
 pub fn handle_claim_rewards(ctx: Context<ClaimRewards>) -> Result<()> {
-    let shares = ctx.accounts.verifier.shares;
-    require!(shares > 0, OracleError::NoShares);
-    let pool = &mut ctx.accounts.pool;
-    let amount = (ctx.accounts.reward_vault.amount as u128 * shares as u128 / pool.total_shares as u128) as u64;
+    require!(ctx.accounts.verifier.shares > 0, OracleError::NoShares);
+    let amount = ctx.accounts.pool.claim(ctx.accounts.reward_vault.amount, &mut ctx.accounts.verifier)?;
     require!(amount > 0, OracleError::NothingToClaim);
-
-    pool.total_shares -= shares;
-    pool.claimed = pool.claimed.checked_add(amount).ok_or(OracleError::Overflow)?;
-    let verifier = &mut ctx.accounts.verifier;
-    verifier.shares = 0;
-    verifier.claimed = verifier.claimed.checked_add(amount).ok_or(OracleError::Overflow)?;
     vault::pay_out(
         &ctx.accounts.token_program,
         &ctx.accounts.reward_vault,
@@ -72,6 +63,6 @@ pub fn handle_claim_rewards(ctx: Context<ClaimRewards>) -> Result<()> {
         &ctx.accounts.config,
         amount,
     )?;
-    emit!(RewardsClaimed { verifier: ctx.accounts.verifier.key(), shares, amount });
+    emit!(RewardsClaimed { verifier: ctx.accounts.verifier.key(), amount });
     Ok(())
 }

@@ -41,6 +41,7 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
             spec_version: 1,
             quorum: 2,
             tolerance: PARAMS.tolerance,
+            slash_amount: PARAMS.slash_amount,
             commit_start: now - 100,
             commit_end: now - 10,
             reveal_end: now + 1_000,
@@ -49,8 +50,9 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
             settled_count: 0,
             payer: Pubkey::new_unique(),
             bump: 255,
-            outcome: Outcome::Pending,
             settled_at: 0,
+            acc_at_settle: 0,
+            outcome: Outcome::Pending,
         },
     );
     let operator = env.funded();
@@ -59,6 +61,7 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
         &Verifier {
             authority: Pubkey::new_unique(),
             operator: operator.pubkey(),
+            status: VerifierStatus::Approved,
             stake: PARAMS.min_stake,
             open_commits: 1,
             rounds_served: 0,
@@ -66,6 +69,7 @@ fn fixture(env: &mut Env, round: Pubkey, verifier: Pubkey, commitment: [u8; 32])
             slashes: 0,
             slashed: 0,
             shares: 0,
+            reward_debt: 0,
             claimed: 0,
             bump: 255,
         },

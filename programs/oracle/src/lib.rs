@@ -14,10 +14,11 @@ pub mod events;
 pub mod histogram;
 pub mod instructions;
 pub mod odds;
+pub mod pool;
 pub mod state;
 
 pub use instructions::*;
-use state::ConfigParams;
+use state::{ConfigParams, Tolerance};
 
 declare_id!("CT5EgbVvsqW8djdcqxegf4PSXDZWs8AJ4NMrGiKwbbAa");
 
@@ -31,19 +32,50 @@ pub mod oracle {
     }
 
     /// Config authority only. Applies to feeds registered and rounds opened afterwards.
-    pub fn update_config(ctx: Context<UpdateConfig>, params: ConfigParams) -> Result<()> {
+    pub fn update_config(ctx: Context<ConfigAuthority>, params: ConfigParams) -> Result<()> {
         instructions::admin::handle_update_config(ctx, params)
     }
 
+    /// Config authority only: names the next authority (`None` cancels). It takes over when it accepts.
+    pub fn propose_authority(ctx: Context<ConfigAuthority>, new_authority: Option<Pubkey>) -> Result<()> {
+        instructions::admin::handle_propose_authority(ctx, new_authority)
+    }
+
+    pub fn accept_authority(ctx: Context<AcceptAuthority>) -> Result<()> {
+        instructions::admin::handle_accept_authority(ctx)
+    }
+
+    /// Config authority only: admits a registered verifier to commit.
+    pub fn approve_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
+        instructions::admin::handle_approve_verifier(ctx)
+    }
+
+    /// Config authority only: stops a verifier from committing (its open commits still settle).
+    pub fn revoke_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
+        instructions::admin::handle_revoke_verifier(ctx)
+    }
+
+    /// Config authority only: a feed's quorum and tolerance for rounds opened afterwards.
+    pub fn update_feed_terms(ctx: Context<UpdateFeedTerms>, quorum: u8, tolerance: Tolerance) -> Result<()> {
+        instructions::admin::handle_update_feed_terms(ctx, quorum, tolerance)
+    }
+
+    /// `tag`: 1..=8 ASCII letters, digits or '-', shown in market names.
     pub fn register_feed(
         ctx: Context<RegisterFeed>,
         name: String,
+        tag: String,
         spec_hash: [u8; 32],
         spec_uri: String,
         cadence_secs: u32,
         offset_secs: u32,
     ) -> Result<()> {
-        instructions::feed::handle_register_feed(ctx, name, spec_hash, spec_uri, cadence_secs, offset_secs)
+        instructions::feed::handle_register_feed(ctx, name, tag, spec_hash, spec_uri, cadence_secs, offset_secs)
+    }
+
+    /// Creator only: no new rounds; the bond goes back to the creator.
+    pub fn retire_feed(ctx: Context<RetireFeed>) -> Result<()> {
+        instructions::feed::handle_retire_feed(ctx)
     }
 
     pub fn update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32], spec_uri: String) -> Result<()> {

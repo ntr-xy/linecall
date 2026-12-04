@@ -39,6 +39,7 @@ fn config_updates_are_validated_and_apply_to_new_rounds() {
             OracleError::InvalidPhaseDurations,
         ),
         (ConfigParams { min_stake: 0, ..PARAMS }, OracleError::InvalidMinStake),
+        (ConfigParams { max_open_lead_secs: 0, ..PARAMS }, OracleError::InvalidOpenLead),
     ];
     for (params, error) in bad {
         assert_err(env.update_config(&admin, params), error);
@@ -52,4 +53,28 @@ fn config_updates_are_validated_and_apply_to_new_rounds() {
     let after = env.open_round(feed, T0 + 1_200);
     assert_eq!(env.get::<Round>(&before).commit_start, T0 + 600 + 180);
     assert_eq!(env.get::<Round>(&after).commit_start, T0 + 1_200 + 600);
+}
+
+#[test]
+fn the_config_authority_hands_over_in_two_steps() {
+    let mut env = Env::new(PARAMS);
+    let admin = env.admin.insecure_clone();
+    let successor = env.funded();
+    let stranger = env.funded();
+    assert_err(env.propose_authority(&stranger, Some(stranger.pubkey())), OracleError::NotConfigAuthority);
+    assert_err(env.accept_authority(&successor), OracleError::NotPendingAuthority);
+    assert_ok(env.propose_authority(&admin, Some(successor.pubkey())));
+    assert_eq!(env.get::<Config>(&config_address()).pending_authority, Some(successor.pubkey()));
+    // Proposing changes nothing yet; only the proposed key can accept.
+    assert_ok(env.update_config(&admin, PARAMS));
+    assert_err(env.accept_authority(&stranger), OracleError::NotPendingAuthority);
+    assert_ok(env.accept_authority(&successor));
+    let config = env.get::<Config>(&config_address());
+    assert_eq!((config.authority, config.pending_authority), (successor.pubkey(), None));
+    assert_err(env.update_config(&admin, PARAMS), OracleError::NotConfigAuthority);
+    assert_ok(env.update_config(&successor, PARAMS));
+    // A proposal can be withdrawn.
+    assert_ok(env.propose_authority(&successor, Some(stranger.pubkey())));
+    assert_ok(env.propose_authority(&successor, None));
+    assert_err(env.accept_authority(&stranger), OracleError::NotPendingAuthority);
 }

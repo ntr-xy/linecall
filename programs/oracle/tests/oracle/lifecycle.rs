@@ -1,6 +1,5 @@
-//! A round from open to close, with rewards, penalties and rent reclaim.
+//! A round from open to close, with admission, rewards, penalties and rent reclaim.
 
-use anchor_lang::prelude::Pubkey;
 use oracle::error::OracleError;
 use oracle::state::*;
 use parallax_core::status::ReadingStatus;
@@ -15,7 +14,7 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     let vs = env.verifiers(3);
     let window_start = T0 + CADENCE as i64;
 
-    // Open: snapshots the feed's spec, quorum and tolerance and derives the deadlines.
+    // Open: snapshots the feed's spec, quorum and tolerance and the config's penalty, and derives the deadlines.
     let round_address = env.open_round(feed, window_start);
     let round = env.get::<Round>(&round_address);
     assert_eq!(round_address, oracle::state::round_address(&feed, window_start));
@@ -24,7 +23,7 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     assert_eq!(round.next_window_start, window_start + CADENCE as i64);
     assert_eq!(round.spec_hash, tokyo_spec_hash());
     assert_eq!(round.spec_version, 1);
-    assert_eq!((round.quorum, round.tolerance), (PARAMS.quorum, PARAMS.tolerance));
+    assert_eq!((round.quorum, round.tolerance, round.slash_amount), (PARAMS.quorum, PARAMS.tolerance, 100));
     assert_eq!(round.commit_start, window_start + 180);
     assert_eq!(round.commit_end, window_start + 240);
     assert_eq!(round.reveal_end, window_start + 300);
@@ -63,7 +62,7 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     assert_eq!(commit.reveal, Some(Revealed { value: 36, evidence_root: ROOT_A, status: ReadingStatus::Ok.code() }));
     assert_eq!(env.get::<Round>(&round_address).reveal_count, 3);
 
-    // Finalize after the reveal phase, once.
+    // Finalize after the reveal phase, once. It mints the round's three shares.
     let all: Vec<&TestVerifier> = vs.iter().collect();
     assert_err(env.try_finalize(round_address, &all), OracleError::NotSettlingPhase);
     env.warp_to(round.reveal_end);
@@ -72,6 +71,8 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     let round = env.get::<Round>(&round_address);
     assert_eq!(round.outcome, Outcome::Final { value: 35, evidence_root: ROOT_A });
     assert_eq!(round.phase(env.now()), Phase::Final);
+    assert_eq!(round.settled_at, round.reveal_end);
+    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 3);
     assert_err(env.try_finalize(round_address, &all), OracleError::NotSettlingPhase);
 
     // Feed statistics and the hour-of-day histogram (window at 09:10 UTC).
@@ -92,12 +93,11 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
         assert_eq!(env.lamports(&v.operator.pubkey()), operator_before + commit_rent);
         let verifier = env.get::<Verifier>(&v.address);
         assert_eq!((verifier.shares, verifier.agreements, verifier.rounds_served), (1, 1, 1));
-        assert_eq!((verifier.open_commits, verifier.slashes, verifier.stake), (0, 0, PARAMS.min_stake));
+        assert_eq!((verifier.open_commits, verifier.slashes, verifier.stake), (0, 0, STAKE));
     }
     assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 3);
     assert_eq!(env.get::<Round>(&round_address).settled_count, 3);
 
-    assert_eq!(round.settled_at, round.reveal_end);
     assert_err(env.try_close_round(round_address), OracleError::RetentionNotOver);
     env.warp_to(round.settled_at + PARAMS.round_retention_secs as i64 - 1);
     assert_err(env.try_close_round(round_address), OracleError::RetentionNotOver);
@@ -108,46 +108,70 @@ fn full_lifecycle_settles_rewards_and_reclaims_rent() {
     assert_eq!(env.lamports(&env.admin.pubkey()), payer_before + round_rent);
 }
 
-#[test]
-fn rewards_are_claimed_pro_rata_by_shares() {
+/// Tokens reach the pool before any share, between two rounds, and after both (plus one slashed stake). Each is
+/// split over the shares minted before it, whatever order the commits are closed in.
+fn reward_scenario(reverse_closing: bool) -> Vec<u64> {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
-    let vs = env.verifiers(3);
-    let all: Vec<&TestVerifier> = vs.iter().collect();
-
-    // Round 1: all three agree. Round 2: only the first two take part.
+    let vs = env.verifiers(4);
+    let (a, b, c, d) = (&vs[0], &vs[1], &vs[2], &vs[3]);
     let ok = Some(Reading::ok(35, ROOT_A));
-    let (r1, _) = env.run_round(feed, T0 + 600, &all, &[ok, ok, ok]);
-    let (r2, _) = env.run_round(feed, T0 + 1_200, &all[..2], &[ok, ok]);
-    for v in &vs {
-        assert_ok(env.try_close_commit(r1, v.address));
-    }
-    for v in &vs[..2] {
-        assert_ok(env.try_close_commit(r2, v.address));
-    }
+    let vault = reward_vault_address(&env.mint);
+
+    // Before any share: unallocated until round 1 mints A, B and C one share each.
+    assert_ok(env.deposit_rewards(600));
+    let (r1, _) = env.run_round(feed, T0 + 600, &[a, b, c], &[ok, ok, ok]);
+    assert_eq!(env.get::<Round>(&r1).acc_at_settle, 0);
+    assert_err(env.claim_rewards(a), OracleError::NoShares);
+    // Between the rounds: 300 more. Round 2 mints A and B a share each; D commits and never reveals.
+    assert_ok(env.deposit_rewards(300));
+    let (r2, _) = env.run_round(feed, T0 + 1_200, &[a, b, d], &[ok, ok, None]);
     assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 5);
+    // After both: 500, and D's penalty (100) when its commit closes.
+    assert_ok(env.deposit_rewards(500));
 
-    assert_err(env.claim_rewards(&vs[0]), OracleError::NothingToClaim);
-    assert_ok(env.deposit_rewards(1_000));
-    assert_eq!(env.balance(&reward_vault_address(&env.mint)), 1_000);
+    let mut closing = vec![(r1, a), (r1, b), (r1, c), (r2, a), (r2, b), (r2, d)];
+    if reverse_closing {
+        closing.reverse();
+    }
+    for (round, v) in closing {
+        assert_ok(env.try_close_commit(round, v.address));
+    }
+    assert_eq!(env.balance(&vault), 1_500);
 
-    // 2/5 of 1000; then 2/3 of 600; then the remaining 1/1.
     let before: Vec<u64> = vs.iter().map(|v| env.balance(&v.token)).collect();
-    assert_ok(env.claim_rewards(&vs[0]));
-    assert_ok(env.claim_rewards(&vs[1]));
-    assert_ok(env.claim_rewards(&vs[2]));
-    let got: Vec<u64> = vs.iter().zip(&before).map(|(v, b)| env.balance(&v.token) - b).collect();
-    assert_eq!(got, vec![400, 400, 200]);
-    assert_eq!(env.balance(&reward_vault_address(&env.mint)), 0);
+    for v in [a, b, c] {
+        assert_ok(env.claim_rewards(v));
+        assert_err(env.claim_rewards(v), OracleError::NothingToClaim);
+    }
+    assert_err(env.claim_rewards(d), OracleError::NoShares);
     let pool = env.get::<RewardPool>(&pool_address());
-    assert_eq!((pool.total_shares, pool.shares_issued, pool.claimed), (0, 5, 1_000));
-    assert_eq!(env.get::<Verifier>(&vs[0].address).claimed, 400);
-    assert_err(env.claim_rewards(&vs[0]), OracleError::NoShares);
+    assert_eq!((pool.total_shares, pool.claimed, pool.accounted), (5, 1_500, 0));
+    assert_eq!(env.balance(&vault), 0);
+    vs.iter().zip(&before).map(|(v, b)| env.balance(&v.token) - b).collect()
+}
 
-    // Only the verifier's authority claims.
+#[test]
+fn rewards_accrue_per_share_whatever_the_closing_order() {
+    // 600 + 300 before round 2: over A, B, C (300 each). 500 + 100 after: over 5 shares (120 each).
+    let expected = vec![300 + 2 * 120, 300 + 2 * 120, 300 + 120, 0];
+    assert_eq!(reward_scenario(false), expected);
+    assert_eq!(reward_scenario(true), expected);
+}
+
+#[test]
+fn only_the_verifier_authority_claims() {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let vs = env.verifiers(2);
+    let ok = Some(Reading::ok(35, ROOT_A));
+    let (round, _) = env.run_round(feed, T0 + 600, &[&vs[0], &vs[1]], &[ok, ok]);
+    assert_ok(env.try_close_commit(round, vs[0].address));
+    assert_ok(env.deposit_rewards(100));
     let mut impostor = env.verifier();
     impostor.address = vs[0].address;
     assert_err(env.claim_rewards(&impostor), OracleError::NotVerifierAuthority);
+    assert_ok(env.claim_rewards(&vs[0]));
 }
 
 #[test]
@@ -166,36 +190,96 @@ fn penalties_fund_the_pool_and_non_ok_reveals_are_neutral() {
     ];
     let (round, outcome) = env.run_round(feed, T0 + 600, &all, &readings);
     assert_eq!(outcome, Outcome::Final { value: 35, evidence_root: ROOT_A });
+    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 3);
 
+    // The penalty is the round's snapshot, not the config's current value.
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.update_config(&admin, ConfigParams { slash_amount: 300, ..PARAMS }));
     for v in &vs {
         assert_ok(env.try_close_commit(round, v.address));
     }
     let state: Vec<Verifier> = vs.iter().map(|v| env.get::<Verifier>(&v.address)).collect();
     let summary: Vec<(u64, u64, u64, u64)> = state.iter().map(|v| (v.shares, v.slashes, v.slashed, v.stake)).collect();
-    let full = PARAMS.min_stake;
-    let cut = full - PARAMS.slash_amount;
+    let cut = STAKE - PARAMS.slash_amount;
     assert_eq!(
         summary,
-        vec![(1, 0, 0, full), (1, 0, 0, full), (1, 0, 0, full), (0, 1, 100, cut), (0, 1, 100, cut), (0, 0, 0, full)]
+        vec![
+            (1, 0, 0, STAKE),
+            (1, 0, 0, STAKE),
+            (1, 0, 0, STAKE),
+            (0, 1, 100, cut),
+            (0, 1, 100, cut),
+            (0, 0, 0, STAKE)
+        ]
     );
     assert!(state.iter().all(|v| v.rounds_served == 1 && v.open_commits == 0));
     assert_eq!(env.balance(&reward_vault_address(&env.mint)), 2 * PARAMS.slash_amount);
-    assert_eq!(env.balance(&stake_vault_address(&env.mint)), 6 * full - 2 * PARAMS.slash_amount + PARAMS.feed_bond);
+    assert_eq!(env.balance(&stake_vault_address(&env.mint)), 6 * STAKE - 2 * PARAMS.slash_amount + PARAMS.feed_bond);
+}
 
-    // Slashed below the minimum: inactive until topped up.
+#[test]
+fn stake_must_cover_a_penalty_for_every_open_commit() {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let (result, _) = env.try_register_verifier(PARAMS.min_stake - 1);
+    assert_err(result, OracleError::StakeBelowMinimum);
+    let v = env.approved_verifier(PARAMS.min_stake);
+
+    // A second commit while the first is unsettled needs min_stake + one slash_amount.
+    let r1 = env.open_round(feed, T0 + 600);
+    let r2 = env.open_round(feed, T0 + 1_200);
+    let (d1, d2) = (env.get::<Round>(&r1), env.get::<Round>(&r2));
+    env.warp_to(d1.commit_start);
+    assert_ok(env.try_commit(&v, r1, &Reading::ok(1, ROOT_A)));
+    env.warp_to(d2.commit_start);
+    assert_eq!(env.get::<Verifier>(&v.address).open_commits, 1);
+    assert_err(env.try_commit(&v, r2, &Reading::ok(1, ROOT_A)), OracleError::VerifierInactive);
+    assert_ok(env.add_stake(&v, PARAMS.slash_amount));
+    assert_ok(env.try_commit(&v, r2, &Reading::ok(1, ROOT_A)));
+}
+
+#[test]
+fn only_approved_verifiers_commit() {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let admin = env.admin.insecure_clone();
+    let (result, pending) = env.try_register_verifier(STAKE);
+    assert_ok(result);
+    assert_eq!(env.get::<Verifier>(&pending.address).status, VerifierStatus::Pending);
+    let v = env.verifier();
+
+    let r1 = env.open_round(feed, T0 + 600);
+    let d1 = env.get::<Round>(&r1);
+    env.warp_to(d1.commit_start);
+    let reading = Reading::ok(35, ROOT_A);
+    assert_err(env.try_commit(&pending, r1, &reading), OracleError::VerifierNotApproved);
+    let stranger = env.funded();
+    assert_err(env.approve_verifier(&stranger, pending.address), OracleError::NotConfigAuthority);
+    assert_ok(env.approve_verifier(&admin, pending.address));
+    assert_ok(env.try_commit(&pending, r1, &reading));
+    assert_ok(env.try_commit(&v, r1, &reading));
+
+    // Revoked mid-round: its commit still reveals and settles, but it cannot commit again.
+    assert_err(env.revoke_verifier(&stranger, v.address), OracleError::NotConfigAuthority);
+    assert_ok(env.revoke_verifier(&admin, v.address));
+    assert_eq!(env.get::<Verifier>(&v.address).status, VerifierStatus::Revoked);
+    env.warp_to(d1.commit_end);
+    assert_ok(env.try_reveal(&pending, r1, &reading));
+    assert_ok(env.try_reveal(&v, r1, &reading));
+    env.warp_to(d1.reveal_end);
+    assert_ok(env.try_finalize(r1, &[&pending, &v]));
+    assert_ok(env.try_close_commit(r1, v.address));
+    assert_eq!(env.get::<Verifier>(&v.address).shares, 1);
+
     let r2 = env.open_round(feed, T0 + 1_200);
     env.warp_to(env.get::<Round>(&r2).commit_start);
-    assert_err(env.try_commit(&vs[3], r2, &Reading::ok(1, ROOT_A)), OracleError::VerifierInactive);
-    assert_ok(env.add_stake(&vs[3], PARAMS.slash_amount));
-    assert_ok(env.try_commit(&vs[3], r2, &Reading::ok(1, ROOT_A)));
+    assert_err(env.try_commit(&v, r2, &reading), OracleError::VerifierNotApproved);
 }
 
 #[test]
 fn stake_moves_only_without_open_commits_and_the_operator_rotates() {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
-    let (result, _) = env.try_register_verifier(PARAMS.min_stake - 1);
-    assert_err(result, OracleError::StakeBelowMinimum);
     let vs = env.verifiers(2);
 
     let round = env.open_round(feed, T0 + 600);
@@ -226,9 +310,8 @@ fn stake_moves_only_without_open_commits_and_the_operator_rotates() {
     assert!(env.lamports(&old_operator.pubkey()) > before);
 
     let before = env.balance(&vs[0].token);
-    assert_err(env.withdraw_stake(&vs[0], PARAMS.min_stake + 1), OracleError::InsufficientStake);
-    assert_ok(env.withdraw_stake(&vs[0], PARAMS.min_stake));
-    assert_eq!(env.balance(&vs[0].token), before + PARAMS.min_stake);
+    assert_err(env.withdraw_stake(&vs[0], STAKE + 1), OracleError::InsufficientStake);
+    assert_ok(env.withdraw_stake(&vs[0], STAKE));
+    assert_eq!(env.balance(&vs[0].token), before + STAKE);
     assert_eq!(env.get::<Verifier>(&vs[0].address).stake, 0);
-    let _: Pubkey = vs[1].address;
 }

@@ -22,11 +22,13 @@ pub const COMMIT_SEED: &[u8] = b"commit";
 
 /// Longest feed name, in bytes (it is a PDA seed).
 pub const MAX_FEED_NAME: usize = 32;
+/// Longest feed tag, in bytes.
+pub const MAX_FEED_TAG: usize = 8;
 /// Longest spec URI, in bytes.
 pub const MAX_SPEC_URI: usize = 200;
 
-/// Most commits one round accepts. Finalize reads every revealed commit in one transaction, so the bound is what
-/// keeps a round finalizable.
+/// Most commits one round accepts (only approved verifiers commit). Finalize reads every revealed commit in one
+/// transaction, so the bound is what keeps a round finalizable.
 pub const MAX_COMMITS: u16 = 16;
 
 /// Largest value a round can finalize with. The hour-of-day histogram keeps a sum of squares in a u128 and a sum in a

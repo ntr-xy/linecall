@@ -33,7 +33,11 @@ pub const PARAMS: ConfigParams = ConfigParams {
     tolerance: Tolerance { abs: 2, bps: 0 },
     phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
     round_retention_secs: 3_600,
+    max_open_lead_secs: 7_200,
 };
+
+/// What `Env::verifier` stakes: the minimum plus four penalties, so a verifier can have several commits open.
+pub const STAKE: u64 = PARAMS.min_stake + 4 * PARAMS.slash_amount;
 
 pub const ROOT_A: [u8; 32] = [0xaa; 32];
 pub const ROOT_B: [u8; 32] = [0xbb; 32];
@@ -204,8 +208,50 @@ impl Env {
     }
 
     pub fn update_config(&mut self, authority: &Keypair, params: ConfigParams) -> TxResult {
-        let accounts = oracle::accounts::UpdateConfig { authority: authority.pubkey(), config: config_address() };
+        let accounts = oracle::accounts::ConfigAuthority { authority: authority.pubkey(), config: config_address() };
         self.send(&[ix(accounts, oracle::instruction::UpdateConfig { params })], authority, &[])
+    }
+
+    pub fn propose_authority(&mut self, authority: &Keypair, new_authority: Option<Pubkey>) -> TxResult {
+        let accounts = oracle::accounts::ConfigAuthority { authority: authority.pubkey(), config: config_address() };
+        self.send(&[ix(accounts, oracle::instruction::ProposeAuthority { new_authority })], authority, &[])
+    }
+
+    pub fn accept_authority(&mut self, new_authority: &Keypair) -> TxResult {
+        let accounts =
+            oracle::accounts::AcceptAuthority { new_authority: new_authority.pubkey(), config: config_address() };
+        self.send(&[ix(accounts, oracle::instruction::AcceptAuthority {})], new_authority, &[])
+    }
+
+    pub fn update_feed_terms(
+        &mut self,
+        authority: &Keypair,
+        feed: Pubkey,
+        quorum: u8,
+        tolerance: Tolerance,
+    ) -> TxResult {
+        let accounts =
+            oracle::accounts::UpdateFeedTerms { authority: authority.pubkey(), config: config_address(), feed };
+        self.send(&[ix(accounts, oracle::instruction::UpdateFeedTerms { quorum, tolerance })], authority, &[])
+    }
+
+    fn set_verifier_status(&mut self, authority: &Keypair, verifier: Pubkey, approve: bool) -> TxResult {
+        let accounts =
+            oracle::accounts::SetVerifierStatus { authority: authority.pubkey(), config: config_address(), verifier };
+        let instruction = if approve {
+            ix(accounts, oracle::instruction::ApproveVerifier {})
+        } else {
+            ix(accounts, oracle::instruction::RevokeVerifier {})
+        };
+        self.send(&[instruction], authority, &[])
+    }
+
+    pub fn approve_verifier(&mut self, authority: &Keypair, verifier: Pubkey) -> TxResult {
+        self.set_verifier_status(authority, verifier, true)
+    }
+
+    pub fn revoke_verifier(&mut self, authority: &Keypair, verifier: Pubkey) -> TxResult {
+        self.set_verifier_status(authority, verifier, false)
     }
 
     // -- chain access ------------------------------------------------------------------------------------------------
@@ -294,6 +340,7 @@ impl Env {
         &mut self,
         creator: &Keypair,
         name: &str,
+        tag: &str,
         spec_hash: [u8; 32],
         cadence_secs: u32,
         offset_secs: u32,
@@ -310,6 +357,7 @@ impl Env {
         };
         let data = oracle::instruction::RegisterFeed {
             name: name.to_string(),
+            tag: tag.to_string(),
             spec_hash,
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
             cadence_secs,
@@ -321,7 +369,7 @@ impl Env {
     /// Registers a feed with the Tokyo spec; returns (feed, creator).
     pub fn feed(&mut self, name: &str, cadence_secs: u32, offset_secs: u32) -> (Pubkey, Keypair) {
         let creator = self.funded();
-        assert_ok(self.try_register_feed(&creator, name, tokyo_spec_hash(), cadence_secs, offset_secs));
+        assert_ok(self.try_register_feed(&creator, name, "tokyo", tokyo_spec_hash(), cadence_secs, offset_secs));
         (feed_address(name), creator)
     }
 
@@ -332,6 +380,18 @@ impl Env {
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
         };
         self.send(&[ix(accounts, data)], creator, &[])
+    }
+
+    pub fn retire_feed(&mut self, creator: &Keypair, feed: Pubkey, destination: Pubkey) -> TxResult {
+        let accounts = oracle::accounts::RetireFeed {
+            creator: creator.pubkey(),
+            config: config_address(),
+            feed,
+            destination,
+            stake_vault: stake_vault_address(&self.mint),
+            token_program: spl_token::ID,
+        };
+        self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], creator, &[])
     }
 
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {
@@ -361,10 +421,17 @@ impl Env {
         (result, TestVerifier { authority, operator, address, token })
     }
 
-    pub fn verifier(&mut self) -> TestVerifier {
-        let (result, verifier) = self.try_register_verifier(PARAMS.min_stake);
+    /// A registered verifier with `stake`, approved by the config authority.
+    pub fn approved_verifier(&mut self, stake: u64) -> TestVerifier {
+        let (result, verifier) = self.try_register_verifier(stake);
         assert_ok(result);
+        let admin = self.admin.insecure_clone();
+        assert_ok(self.approve_verifier(&admin, verifier.address));
         verifier
+    }
+
+    pub fn verifier(&mut self) -> TestVerifier {
+        self.approved_verifier(STAKE)
     }
 
     pub fn verifiers(&mut self, n: usize) -> Vec<TestVerifier> {
@@ -459,7 +526,18 @@ impl Env {
     /// Finalize with exactly these commit accounts as remaining accounts, in this order.
     pub fn try_finalize_with(&mut self, round: Pubkey, commits: &[Pubkey]) -> TxResult {
         let feed = self.get::<Round>(&round).feed;
-        let mut instruction = ix(oracle::accounts::Finalize { feed, round }, oracle::instruction::Finalize {});
+        self.try_finalize_with_feed(round, feed, commits)
+    }
+
+    pub fn try_finalize_with_feed(&mut self, round: Pubkey, feed: Pubkey, commits: &[Pubkey]) -> TxResult {
+        let accounts = oracle::accounts::Finalize {
+            config: config_address(),
+            pool: pool_address(),
+            reward_vault: reward_vault_address(&self.mint),
+            feed,
+            round,
+        };
+        let mut instruction = ix(accounts, oracle::instruction::Finalize {});
         instruction.accounts.extend(commits.iter().map(|c| AccountMeta::new_readonly(*c, false)));
         let payer = self.admin.insecure_clone();
         self.send(&[instruction], &payer, &[])
@@ -479,9 +557,19 @@ impl Env {
     pub fn try_close_commit(&mut self, round: Pubkey, verifier: Pubkey) -> TxResult {
         let commit = commit_address(&round, &verifier);
         let payer = self.get::<Commit>(&commit).payer;
+        self.try_close_commit_with(round, commit, verifier, payer)
+    }
+
+    /// Close `commit`, passing `verifier` and `payer` as given.
+    pub fn try_close_commit_with(
+        &mut self,
+        round: Pubkey,
+        commit: Pubkey,
+        verifier: Pubkey,
+        payer: Pubkey,
+    ) -> TxResult {
         let accounts = oracle::accounts::CloseCommit {
             config: config_address(),
-            pool: pool_address(),
             round,
             verifier,
             commit,
@@ -496,6 +584,10 @@ impl Env {
 
     pub fn try_close_round(&mut self, round: Pubkey) -> TxResult {
         let payer = self.get::<Round>(&round).payer;
+        self.try_close_round_with(round, payer)
+    }
+
+    pub fn try_close_round_with(&mut self, round: Pubkey, payer: Pubkey) -> TxResult {
         let accounts = oracle::accounts::CloseRound { config: config_address(), round, payer };
         let cranker = self.funded();
         self.send(&[ix(accounts, oracle::instruction::CloseRound {})], &cranker, &[])
