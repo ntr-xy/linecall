@@ -11,7 +11,9 @@ agreed count. Anyone can rerun a reading with one command.
 | `crates/parallax-core` | Rust, `no_std`: Q48 LMSR, commitment and evidence layouts, spec hash, reading status |
 | `packages/core` | TypeScript mirror (`@parallax/core`): spec and reading schemas, JCS, hashes, MPEG-TS video payload |
 | `vectors/` | golden vectors both implementations must pass, written by an independent reference |
-| `programs/` | Anchor programs (SBPFv3) |
+| `programs/` | Anchor programs (SBPFv3); `pmamm` is the pm-AMM adapter |
+| `idls/` | vendored IDLs of programs we CPI (`pm_amm.json`, upstream bytes) |
+| `fixtures/` | `programs.json`: sha256 of the devnet program binaries LiteSVM tests load; the binaries are fetched |
 | `specs/` | content-addressed specs: `specs/<hash>.json`, blobs in `specs/blobs/<sha256>` |
 | `models/` | detector manifest (`manifest.json`); model files are fetched, not committed |
 | `scripts/` | toolchain install, SBF build, model fetch, the full check |
@@ -22,6 +24,7 @@ agreed count. Anyone can rerun a reading with one command.
 scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
 bun install
 bun run fetch-models           # models listed in models/manifest.json, sha256-verified
+bun run fetch-programs         # devnet program binaries listed in fixtures/programs.json, sha256-verified
 scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
 ```
 
