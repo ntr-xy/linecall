@@ -78,8 +78,9 @@ pub const ORACLE_PARAMS: ConfigParams = ConfigParams {
 pub const FEED_NAME: &str = "shinjuku-1";
 pub const FEED_TAG: &str = "SHJ1";
 pub const CADENCE: u32 = 600;
-/// Each hour of the default feed's history: final values with mean 45.
-pub const HISTORY: [u64; 4] = [35, 57, 41, 47];
+/// Each hour of the default feed's history: final values with mean 45, twelve of them (at least
+/// `oracle::odds::MIN_FAILURE_SAMPLES` rounds per hour).
+pub const HISTORY: [u64; 12] = [35, 57, 41, 47, 35, 57, 41, 47, 35, 57, 41, 47];
 /// A threshold the default feed is eligible for.
 pub const K: u64 = 45;
 /// The spec every feed here registers with.
@@ -276,15 +277,20 @@ impl Env {
     pub fn feed_with_history(&mut self, name: &str, tag: &str, cadence: u32, offset: u32, history: &[u64]) -> Pubkey {
         let feed = self.register_feed(name, tag, cadence, offset);
         self.set_feed_rewarded(feed, true);
+        self.record_history(feed, history);
+        feed
+    }
+
+    /// Records `history` as the final values of every hour of the day under the feed's current spec, through the
+    /// oracle's own `Feed::record_value` (fixture: see the crate docs).
+    pub fn record_history(&mut self, feed: Pubkey, history: &[u64]) {
         let mut state: Feed = self.account(&feed);
-        for hour in state.histogram.iter_mut() {
+        for hour in 0..24 {
             for &value in history {
-                hour.record(value).unwrap();
+                state.record_value(hour * 3_600, value).unwrap();
             }
         }
-        state.clean_rounds = (history.len() * state.histogram.len()) as u64;
         self.put_oracle_account(&feed, &state);
-        feed
     }
 
     /// Registers a feed with no history.

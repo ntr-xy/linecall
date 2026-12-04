@@ -89,6 +89,12 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         reward_per_agreeing: 0,
         result: OutcomeRecord::from(outcome),
     });
+    // A missed window of an active feed is a failed window for anything following the feed (markets roll over it),
+    // so it counts in the hour's failure rate. A retired feed's windows are not the feed failing.
+    let recorded = not_opened && feed.status == FeedStatus::Active;
+    if recorded {
+        feed.record_failure(window_start)?;
+    }
     feed.rounds_opened = feed.rounds_opened.checked_add(1).ok_or(OracleError::Overflow)?;
     let round = ctx.accounts.round.key();
     emit!(RoundOpened {
@@ -109,7 +115,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
             reveal_count: 0,
             agreeing: 0,
             reward_per_agreeing: 0,
-            recorded: false,
+            recorded,
         });
     }
     Ok(())
@@ -253,12 +259,10 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let (outcome, agreeing) = consensus::tally(&reveals, round.quorum, &round.tolerance);
     let feed = &mut ctx.accounts.feed;
     let recorded = round.spec_version == feed.spec_version;
-    let hour = &mut feed.histogram[crate::state::hour_of_day(round.window_start)];
     let reward_per_agreeing = match outcome {
         Outcome::Final { value, .. } => {
             if recorded {
-                hour.record(value)?;
-                feed.clean_rounds = feed.clean_rounds.checked_add(1).ok_or(OracleError::Overflow)?;
+                feed.record_value(round.window_start, value)?;
             }
             if feed.rewarded {
                 let bps = ctx.accounts.config.params.allocation_bps;
@@ -269,8 +273,7 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         }
         Outcome::Failed { .. } => {
             if recorded {
-                hour.record_failure()?;
-                feed.failures = feed.failures.checked_add(1).ok_or(OracleError::Overflow)?;
+                feed.record_failure(round.window_start)?;
             }
             0
         }

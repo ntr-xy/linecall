@@ -182,7 +182,7 @@ fn open_market_rejects_a_feed_not_eligible_for_the_threshold() {
 fn open_market_rejects_a_threshold_whose_name_lead_would_not_survive_the_token_name_cut() {
     let mut env = Env::default();
     // Six-digit traffic: K = 100000 is eligible, but its name would lose the window start in wallets.
-    let busy = env.feed_with_history("busy", "BUSY", CADENCE, 0, &[99_990, 100_020, 100_005, 99_995]);
+    let busy = env.feed_with_history("busy", "BUSY", CADENCE, 0, &[99_990, 100_020, 100_005, 99_995].repeat(3));
     let round = env.open_round(busy, WINDOW_START);
     let args = OpenArgs { feed: busy, round, threshold: MAX_THRESHOLD + 1, ..env.open_args() };
     assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::ThresholdTooLarge.into());
@@ -215,6 +215,36 @@ fn open_market_requires_a_cadence_of_six_to_thirty_six_windows_in_the_outage_hor
             assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::CadenceOutOfRange.into());
         }
     }
+}
+
+#[test]
+fn open_market_requires_the_round_to_be_under_the_feed_s_current_spec() {
+    // The opening price comes from the feed's current-spec history; it must be the spec the market's round measures.
+    let mut env = Env::default();
+    let feed = env.feed;
+    env.update_feed_spec(feed, [8; 32]);
+    env.record_history(feed, &HISTORY);
+    assert_fails(env.open_market(&env.open_args()), &pmamm::ID, AdapterError::RoundSpecNotCurrent.into());
+    // A round of the current spec opens.
+    let round = env.open_round(feed, WINDOW_START + CADENCE as i64);
+    env.open_market(&OpenArgs { round, ..env.open_args() }).unwrap();
+}
+
+#[test]
+fn open_market_requires_rare_failures_in_every_hour_the_market_can_follow() {
+    // The window starts at 14:20 and the market can follow it for 3 h: hours 14 to 17.
+    let failing_hour = |env: &mut Env, hour: usize| {
+        let mut feed: Feed = env.account(&env.feed);
+        feed.histogram[hour].failures = 3; // 3 of 15 rounds
+        let address = env.feed;
+        env.put_oracle_account(&address, &feed);
+    };
+    let mut env = Env::default();
+    failing_hour(&mut env, 17);
+    assert_fails(env.open_market(&env.open_args()), &pmamm::ID, OracleError::IneligibleFailureRate.into());
+    let mut env = Env::default();
+    failing_hour(&mut env, 18);
+    env.open_market(&env.open_args()).unwrap();
 }
 
 #[test]

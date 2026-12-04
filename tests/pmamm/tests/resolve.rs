@@ -174,7 +174,8 @@ fn a_round_measured_under_another_spec_is_a_failed_window() {
     env.settle_round(&r0, failed(FailReason::NoQuorum));
     env.resolve(args.market_id).unwrap();
 
-    // The feed's creator changes the spec; window 1's round measures under it and finalizes above K.
+    // The feed's custodian (the config authority: the feed is rewarded) changes the spec; window 1's round measures
+    // under it and finalizes above K.
     env.update_feed_spec(env.feed, [8; 32]);
     let r1 = env.open_round(env.feed, w1);
     assert_eq!(env.account::<Round>(&r1).spec_hash, [8; 32]);

@@ -49,11 +49,13 @@ fn a_missed_window_gets_a_round_that_has_already_failed() {
     assert_eq!(r.outcome().unwrap(), Outcome::Failed { reason: FailReason::NotOpened });
     assert_eq!((r.settled_at, r.phase(env.now()).unwrap()), (w1, Phase::Failed));
     assert_eq!(r.next_window_start, w1 + CADENCE as i64);
-    // Nobody can take part, and it is not the feed's failure.
+    // Nobody can take part. For anything following the feed it is a failed window, so it counts in the hour's
+    // failure rate.
     env.warp_to(r.commit_start);
     assert_err(env.try_commit(&vs[0], round, &Reading::ok(1, ROOT_A)), OracleError::NotCommitPhase);
     let f = env.get::<Feed>(&feed);
-    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (1, 0, 0));
+    assert_eq!((f.rounds_opened, f.clean_rounds, f.failures), (1, 0, 1));
+    assert_eq!(f.histogram[9], HourStats { samples: 0, failures: 1, sum: 0, sum_sq: 0 });
 
     // Up to a second before OPEN_HORIZON_SECS after the window starts; not at it.
     let w2 = T0 + 1_200;
@@ -243,6 +245,8 @@ fn retiring_a_feed_returns_the_bond_and_stops_new_rounds() {
     // Windows after retirement get rounds that have already failed, so consumers rolling forward find them.
     let after = env.open_round(feed, T0 + 1_200);
     assert_eq!(env.get::<Round>(&after).outcome().unwrap(), Outcome::Failed { reason: FailReason::NotOpened });
+    // A retired feed is not failing: those windows are not recorded.
+    assert_eq!(env.get::<Feed>(&feed).failures, 0);
 
     // A round opened before retirement still runs to the end.
     let deadlines = env.get::<Round>(&open);

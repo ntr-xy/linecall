@@ -53,11 +53,14 @@ const _: () = assert!(OUTAGE_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
 /// Bounds on `max_attempts`, which a market takes from its feed's cadence ([`max_attempts`]): it opens only on feeds
 /// with a cadence of about 5 to 30 minutes.
 ///
-/// Why the NO-by-outage rule leaves the opening price meaning P(value > K): a market resolves NO without a value only
-/// after `max_attempts` consecutive failed windows, and it opens only on rewarded feeds whose hour has failed at most
-/// `oracle::odds::MAX_FAILURE_RATE_BPS` (10%) of its rounds (`check_eligible`). At least [`MIN_ATTEMPTS`] consecutive
-/// failures at a 10% rate (about 1e-6 if independent) happen only in a real outage, which is the disclosed NO; so
-/// `opening_price_bps`, which prices "value > K" from finalized values alone, is the market's price.
+/// What the NO-by-outage rule leaves of the opening price: a market resolves NO without a value only after
+/// `max_attempts` (at least [`MIN_ATTEMPTS`]) consecutive failed windows. It opens only on rewarded feeds, and only if
+/// every hour of day it can follow (the [`OUTAGE_HORIZON_SECS`] from its window, `check_eligible`'s span) has at
+/// least `oracle::odds::MIN_FAILURE_SAMPLES` recorded rounds, finalized or failed (never-opened windows of an active
+/// feed count as failed), of which at most `oracle::odds::MAX_FAILURE_RATE_BPS` (10%) failed. That is guaranteed;
+/// what follows is not: if the feed keeps to that history and failures are independent, [`MIN_ATTEMPTS`] of them in
+/// a row has odds of about 1e-6, so a NO without a value means an outage, which is disclosed, and
+/// `opening_price_bps` (from finalized values alone) prices "value > K".
 /// [`MAX_ATTEMPTS`] bounds how many windows one market can be rolled through (and so the work and the time to reach
 /// its answer) on a very fast feed.
 pub const MIN_ATTEMPTS: u16 = 6;
@@ -85,18 +88,20 @@ pub mod pmamm {
 
     /// Open the market "value > `threshold`" on an oracle round. Permissionless.
     ///
-    /// The round must be accepting markets: still `Phase::Open` (pending, before its window starts). The feed must be
-    /// rewarded (vetted by the oracle's config authority), have a cadence giving `MIN_ATTEMPTS..=MAX_ATTEMPTS`
-    /// windows, and be eligible for the threshold at that window; the market opens at the feed's opening price
-    /// (`oracle::odds::{check_eligible, opening_price_bps}`). The market records the round's spec hash: only rounds
-    /// of that spec decide it. pm-AMM's `end_ts` is the window start, so trading stops
-    /// when counting starts; pm-AMM requires it to be more than 300 s away. `market_id` is pm-AMM's market PDA seed
+    /// The round must be accepting markets: still `Phase::Open` (pending, before its window starts), and opened under
+    /// the feed's current spec, whose history prices it. The feed must be rewarded (vetted by the oracle's config
+    /// authority), have a cadence giving `MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at
+    /// that window over the `OUTAGE_HORIZON_SECS` the market can follow; the market opens at the feed's opening price
+    /// (`oracle::odds::{check_eligible, opening_price_bps}`). The market records the round's spec hash: only rounds of
+    /// that spec decide it. pm-AMM's `end_ts` is the window start, so trading stops when counting starts; pm-AMM
+    /// requires it to be more than 300 s away. `market_id` is pm-AMM's market PDA seed
     /// (caller-chosen, so a squatted id costs only a retry).
     pub fn open_market(ctx: Context<OpenMarket>, market_id: u64, threshold: u64) -> Result<()> {
         let (feed, round) = (&ctx.accounts.feed, &ctx.accounts.round);
         require!(round.phase(Clock::get()?.unix_timestamp)? == Phase::Open, AdapterError::RoundNotAcceptingMarkets);
         let window_start = round.window_start;
-        oracle::odds::check_eligible(feed, window_start, threshold)?;
+        require!(round.spec_version == feed.spec_version, AdapterError::RoundSpecNotCurrent);
+        oracle::odds::check_eligible(feed, window_start, threshold, OUTAGE_HORIZON_SECS)?;
         let initial_price_bps = oracle::odds::opening_price_bps(feed, window_start, threshold);
         let name = name::market_name(feed.tag(), threshold, window_start)?;
         let max_attempts = max_attempts(round_cadence(round)?);
@@ -495,6 +500,8 @@ pub enum AdapterError {
     OpenCostAboveBound,
     #[msg("the authority PDA gained lamports during initialize_market")]
     AuthorityCredited,
+    #[msg("the round was opened under an older spec than the feed's: its history does not price it")]
+    RoundSpecNotCurrent,
 }
 
 #[cfg(test)]

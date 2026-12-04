@@ -11,6 +11,7 @@ use parallax_core::status::ReadingStatus;
 
 use crate::constants::*;
 use crate::error::OracleError;
+use crate::histogram::RecordError;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared value types
@@ -211,6 +212,21 @@ impl Feed {
         let cadence = self.cadence_secs as i64;
         let since = (t - self.offset_secs as i64).rem_euclid(cadence);
         t - since + cadence
+    }
+
+    /// Records a value finalized for the window at `window_start` under the current spec.
+    pub fn record_value(&mut self, window_start: i64, value: u64) -> core::result::Result<(), RecordError> {
+        self.histogram[hour_of_day(window_start)].record(value)?;
+        self.clean_rounds = self.clean_rounds.checked_add(1).ok_or(RecordError::Overflow)?;
+        Ok(())
+    }
+
+    /// Records a failed window at `window_start` under the current spec: a round that failed at finalize, or one
+    /// created after its window had started (never opened).
+    pub fn record_failure(&mut self, window_start: i64) -> core::result::Result<(), RecordError> {
+        self.histogram[hour_of_day(window_start)].record_failure()?;
+        self.failures = self.failures.checked_add(1).ok_or(RecordError::Overflow)?;
+        Ok(())
     }
 
     /// Statistics for the hour of day containing `window_start`.
