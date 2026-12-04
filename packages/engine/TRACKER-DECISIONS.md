@@ -323,3 +323,13 @@ below is tuned on the results of either run (rule 7). Integer arithmetic through
 7. **Provisional and final.** The final reference, mask and threshold are produced only once every declared
    calibration capture exists (the last, Jackson 2026-12-05T21:00Z; run about 21:10Z). The run of 2026-12-04 is
    PROVISIONAL: it informs whether v1 is adequate; its blobs are not committed and its numbers fix nothing.
+
+### Amendment, still before any calibration score
+
+The tool's first run stopped at its first positive, before scoring anything: the `C@95+roll` captures of 3 Dec
+(20:29:55, 22:43:55, 23:36:55) start 4.5 s late (the older capture script kept only segments starting inside the span),
+so they do not hold the window's tracking range; the `C@95+roll2` captures of the same windows do. Rule 2 meant the
+capture that holds the full tracking range, so the Tokyo positives of 3 Dec are the `C@95+roll2` captures. A positive
+must hold its whole span (the tool refuses one that does not). A negative capture that does not hold its whole span (the
+60 s captures of 3 Dec 22:48Z and 23:37Z start up to 1.4 s late) is read as its own segments overlapping the span (one
+unbroken run), rule 1's formula applied to them, and is marked partial in the report.
