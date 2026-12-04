@@ -8,6 +8,8 @@ step() { echo; echo "== $*"; }
 step "golden vectors match the reference implementation"; python3 -I vectors/reference.py --check
 step "rust fmt";    cargo fmt --all --check
 step "rust clippy"; cargo clippy --workspace --all-targets -- -D warnings
+# Program tests run on LiteSVM against the SBF builds, so build every program first.
+for program in programs/*/; do step "sbf build $(basename "$program")"; scripts/build-sbf.sh "$(basename "$program")"; done
 step "rust tests";  cargo test --workspace
 step "ts format";   bunx prettier --check .
 step "ts types";    bun run --filter '*' typecheck
