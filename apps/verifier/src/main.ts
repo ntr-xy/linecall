@@ -27,7 +27,7 @@ import {
 } from "@parallax/chain";
 import { getAssociatedTokenAddressSync, unpackMint } from "@solana/spl-token";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -131,9 +131,15 @@ async function main(argv: string[]): Promise<number> {
           pendingRewards: v.pendingRewards.toString(),
         },
       };
+      const storePath = join(dataDir, "verifier.sqlite");
       let store: Store | undefined;
       try {
-        store = new Store(join(dataDir, "verifier.sqlite"));
+        if (!existsSync(storePath)) {
+          out.local = { data: dataDir, rounds: "no store yet (never run)" };
+          console.log(JSON.stringify(out, null, 2));
+          return 0;
+        }
+        store = new Store(storePath);
         const rows = store.all();
         const byState: Record<string, number> = {};
         for (const r of rows) byState[r.state] = (byState[r.state] ?? 0) + 1;
