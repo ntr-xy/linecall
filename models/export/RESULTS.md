@@ -8,8 +8,9 @@ Workstream C, 3–4 Dec 2026. The question (plan §3.4, fix 1): can YOLOX-m run 
   byte for byte (5 runs on this machine; other machines untested). Manifest source kind `export`.
 - **Speed:** ~2× faster than 640×640 (paired ratio 1.97 at 8 threads, 2.21 at 4), measured under heavy contention.
 - **Counting: the gate fails on one event.** Night and w2 agree with 640×640 vehicle for vehicle (event times within
-  0.01 s). On w1 the 640×320 model counts one box truck twice as it crawls over the line (39 vs 38): a duplicate box's bottom edge ends 1 px past the hysteresis band where 640×640's ends just inside it (3.3). Stable across thread counts. Neither model is
-  exact on w1 against the hand truth: 640×640 also counts one truck in the wrong direction, which 640×320 does too.
+  0.01 s). On w1 the 640×320 model counts one box truck twice as it crawls over the line (39 vs 38): a duplicate
+  box's bottom edge ends 1 px past the hysteresis band, where 640×640's ends just inside it (3.3); stable across
+  thread counts. Neither model is exact on w1 against the hand truth: both count one truck in the wrong direction.
 - **Hand truths** for these captures under today's counter: night 5 (4 down / 1 up), w1 38 (27/11), w2 52 (33/19).
   The FINDINGS figures (1, 35, 57) are superseded.
 
@@ -53,10 +54,10 @@ input (`torch.randn`) only drives tracing, and BN folding and onnxsim's constant
 file is expected to reproduce on other machines with the same wheels, but that is untested. If it ever doesn't,
 `fetch-models` fails loudly with both hashes and the file must be hosted (manifest kind `url`).
 
-Control: the same toolchain at 640×640 gives the official file's graph (same opset, op counts, 224 initializers, input and
-output names and shapes) except that the Focus stem's strided slices are 4 `Slice` ops instead of 8 (354 vs 358
-nodes; torch 2.4 vs 1.7 exporter); outputs agree with the
-official `yolox_m.onnx` to max |Δ| 2.2e-5 (mean 4.7e-8) on a random 0..255 input.
+Control: the same toolchain at 640×640 gives the official file's graph (same opset, op counts, 224 initializers,
+input and output names and shapes) except that the Focus stem's strided slices are 4 `Slice` ops instead of 8 (354
+vs 358 nodes; torch 2.4 vs 1.7 exporter). Its outputs agree with the official `yolox_m.onnx` to max |Δ| 2.2e-5
+(mean 4.7e-8) on a random 0..255 input, and it counts w1 identically to the official file (3.3).
 
 ## 2. Input size: 640×320
 
