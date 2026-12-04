@@ -2,7 +2,7 @@
 // `scripts/build-sbf.sh <name>` emits (target/idl/<name>.json, target/types/<name>.ts); scripts/check.sh fails if
 // they drift from a fresh build, so the client can never disagree with the programs in this checkout.
 
-import { Program, type Provider } from "@anchor-lang/core";
+import { Program, type Idl, type Provider } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import oracleJson from "../idl/oracle.json";
 import type { Oracle } from "../idl/oracle";
@@ -28,6 +28,11 @@ const offline = {
 
 export const oracleProgram = new Program<Oracle>(ORACLE_IDL, offline);
 export const pmammProgram = new Program<Pmamm>(PMAMM_IDL, offline);
+/**
+ * pm-AMM itself, from its vendored upstream IDL, for the liquidity side of markets (deposit, withdraw, claims). The
+ * upstream IDL ships without generated types, so its accounts and builders are typed by hand in pm-amm.ts.
+ */
+export const pmAmmProgram = new Program(pmAmmJson as Idl, offline);
 
 export const ORACLE_PROGRAM_ID = oracleProgram.programId;
 export const PMAMM_PROGRAM_ID = pmammProgram.programId;

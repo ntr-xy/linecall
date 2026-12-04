@@ -47,6 +47,9 @@ export const pmAmmPda = {
   yesMint: (market: PublicKey) => find(PM_AMM_PROGRAM_ID, text("yes_mint"), market.toBytes()),
   noMint: (market: PublicKey) => find(PM_AMM_PROGRAM_ID, text("no_mint"), market.toBytes()),
   vault: (market: PublicKey) => find(PM_AMM_PROGRAM_ID, text("vault"), market.toBytes()),
+  /** `owner`'s liquidity position in `market`. */
+  lpPosition: (market: PublicKey, owner: PublicKey) =>
+    find(PM_AMM_PROGRAM_ID, text("lp"), market.toBytes(), owner.toBytes()),
   /** Metaplex metadata of a mint. */
   metadata: (mint: PublicKey) =>
     find(TOKEN_METADATA_PROGRAM_ID, text("metadata"), TOKEN_METADATA_PROGRAM_ID.toBytes(), mint.toBytes()),
