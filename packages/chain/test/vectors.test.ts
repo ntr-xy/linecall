@@ -8,6 +8,8 @@ import {
   decodeOracle,
   decodePmamm,
   feedTag,
+  fieldOffset,
+  variantByte,
   absenceMeansNeverOpened,
   hourMean,
   hourOfDay,
@@ -125,6 +127,34 @@ describe("Feed semantics", () => {
 
   test("hour means", () => {
     expect(feed.histogram.map((s) => hourMean(s)?.toString() ?? null)).toEqual(c.hourMeans as (string | null)[]);
+  });
+});
+
+describe("field offsets from the IDL", () => {
+  const at = (c: Case, offset: number, length: number) => toHex(data(c).subarray(offset, offset + length));
+
+  test.each(cases.filter((c) => c.account === "round").map((c) => [c.case, c] as const))(
+    "Round fields sit where the Rust serialized them: %s",
+    (_, c) => {
+      const expected = c.expected as Record<string, string>;
+      expect(at(c, fieldOffset("oracle", "round", "feed"), 32)).toBe(toHex(new PublicKey(expected.feed!).toBytes()));
+      expect(at(c, fieldOffset("oracle", "round", "payer"), 32)).toBe(toHex(new PublicKey(expected.payer!).toBytes()));
+    },
+  );
+
+  test.each(cases.filter((c) => c.account === "market").map((c) => [c.case, c] as const))(
+    "the Market status byte is its variant: %s",
+    (_, c) => {
+      const status = (c.expected as { status: string }).status;
+      expect(at(c, fieldOffset("pmamm", "market", "status"), 1)).toBe(
+        toHex(variantByte("pmamm", "marketStatus", status)),
+      );
+    },
+  );
+
+  test("a field behind a variable-size one has no fixed offset", () => {
+    expect(() => fieldOffset("oracle", "feed", "specUri")).toThrow(/no fixed size/);
+    expect(() => fieldOffset("oracle", "round", "nope")).toThrow(/no field/);
   });
 });
 

@@ -136,24 +136,28 @@ export class OracleEnv {
   }
 
   /**
-   * Gives a feed `values` as finalized rounds in every hour of the day, counted as clean rounds: the history hundreds
+   * Gives a feed `values` (the same for every hour of the day, or per UTC hour) as finalized rounds, counted as clean rounds: the history hundreds
    * of verified rounds would leave, written in place through the oracle's own account coder (a fixture, as in the
    * adapter's Rust harness).
    */
-  async recordHistory(feed: PublicKey, values: readonly bigint[]): Promise<void> {
+  async recordHistory(
+    feed: PublicKey,
+    values: readonly bigint[] | ((hour: number) => readonly bigint[]),
+  ): Promise<void> {
     const account = this.svm.getAccount(address(feed.toBase58()));
     if (!account.exists) throw new Error(`no feed at ${feed.toBase58()}`);
     const raw = oracleProgram.coder.accounts.decode("feed", Buffer.from(account.data));
     const bn = (v: bigint) => new BN(v.toString());
     const big = (v: BN) => BigInt(v.toString());
-    const sum = values.reduce((a, v) => a + v, 0n);
-    const sumSq = values.reduce((a, v) => a + v * v, 0n);
-    for (const hour of raw.histogram) {
-      hour.samples += values.length;
-      hour.sum = bn(big(hour.sum) + sum);
-      hour.sumSq = bn(big(hour.sumSq) + sumSq);
-    }
-    raw.cleanRounds = bn(big(raw.cleanRounds) + BigInt(values.length * raw.histogram.length));
+    let recorded = 0n;
+    raw.histogram.forEach((hour: { samples: number; sum: BN; sumSq: BN }, h: number) => {
+      const hourValues = typeof values === "function" ? values(h) : values;
+      hour.samples += hourValues.length;
+      hour.sum = bn(big(hour.sum) + hourValues.reduce((a, v) => a + v, 0n));
+      hour.sumSq = bn(big(hour.sumSq) + hourValues.reduce((a, v) => a + v * v, 0n));
+      recorded += BigInt(hourValues.length);
+    });
+    raw.cleanRounds = bn(big(raw.cleanRounds) + recorded);
     const encoded = await oracleProgram.coder.accounts.encode("feed", raw);
     const data = new Uint8Array(account.data.length);
     data.set(encoded);

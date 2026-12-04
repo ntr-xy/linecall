@@ -1,11 +1,14 @@
 // The keeper's configuration file and its pause list.
 //
 // The configuration names the feeds the keeper serves (it pays rent for their rounds, so it never adopts feeds on its
-// own: anyone can register a feed with any cadence) and its market and alert policy. The pause list is a separate file,
-// re-read every tick, so an operator can stop new markets on a feed before a planned spec change without a restart
-// (architecture §12: a rewarded feed's spec changes only after its markets are paused and the open ones resolved).
+// own: anyone can register a feed with any cadence) and its market and alert policy. Relative paths in it are relative
+// to the configuration file. The pause list is a separate file, re-read every tick, so an operator can stop new markets
+// on a feed before a planned spec change without a restart (architecture §12: a rewarded feed's spec changes only
+// after its markets are paused and the open ones resolved). It fails closed: a missing or unreadable pause list pauses
+// every feed.
 
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { z } from "zod";
 
 const usdc = z
@@ -35,16 +38,16 @@ export const KeeperConfigSchema = z.strictObject({
   commitCloseGraceSecs: z.number().int().nonnegative().default(600),
   /** Where the status JSON is written after every tick (atomically). */
   statusPath: z.string().min(1),
-  /** JSON file `{ "paused": ["<feed name>", …] }`; a missing file pauses nothing. */
+  /** JSON file `{ "paused": ["<feed name>", …] }`. Missing or unreadable: every feed is paused. */
   pauseListPath: z.string().min(1),
   markets: z
     .strictObject({
       /** Collateral the keeper deposits as liquidity into each market it opens (whole mUSDC). */
       seedUsdc: usdc.refine((v) => v > 0n, "pm-AMM refuses an empty deposit").prefault("50"),
       /**
-       * Markets open on the first window of each period of this many seconds (UTC-aligned), not on every window:
-       * each market locks ~0.0278 SOL that pm-AMM never returns (its market, mints and vault, two Metaplex metadata
-       * accounts holding Metaplex's 0.01 SOL fee each, and the adapter's Market).
+       * Markets open on one window of each period of this many seconds (UTC-aligned), not on every window: each market
+       * locks ~0.0278 SOL that pm-AMM never returns (its market, mints and vault, two Metaplex metadata accounts
+       * holding Metaplex's 0.01 SOL fee each, and the adapter's Market).
        */
       windowEverySecs: z
         .number()
@@ -56,7 +59,9 @@ export const KeeperConfigSchema = z.strictObject({
        * than 300 s away.
        */
       minLeadSecs: z.number().int().min(360).default(1800),
-      /** Open no market unless the keeper keeps at least this much SOL afterwards. */
+      /** What one market costs the opener, for the reserve check: the ~0.0278 SOL measured on devnet, rounded up. */
+      costSol: sol.prefault(0.03),
+      /** Open no market unless the wallet keeps at least this much SOL after the tick's spending. */
       reserveSol: sol.prefault(0.4),
     })
     .prefault({}),
@@ -67,29 +72,25 @@ export const KeeperConfigSchema = z.strictObject({
       lowUsdc: usdc.prefault("100"),
       /** Alert on an unresolved market whose followed window started longer ago than this. */
       unresolvedSecs: z.number().int().positive().default(3600),
+      /** Alert on a round still settling this long after its reveal phase ended. */
+      stuckSettlingSecs: z.number().int().positive().default(900),
     })
     .prefault({}),
 });
 
 export type KeeperConfig = z.output<typeof KeeperConfigSchema>;
 
+/** Reads and checks the configuration; its relative paths become relative to the configuration file. */
 export function loadConfig(path: string): KeeperConfig {
-  return KeeperConfigSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+  const config = KeeperConfigSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+  const dir = dirname(resolve(path));
+  return { ...config, statusPath: resolve(dir, config.statusPath), pauseListPath: resolve(dir, config.pauseListPath) };
 }
 
 const PauseListSchema = z.strictObject({ paused: z.array(z.string()) });
 
-/**
- * The feed names paused for new markets. A missing file pauses nothing; an unreadable or malformed one throws, so a
- * typo can never silently un-pause a feed.
- */
+/** The feed names paused for new markets. Throws if the file is missing, unreadable or malformed: the caller fails
+ *  closed (pauses every feed). */
 export function readPauseList(path: string): Set<string> {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return new Set();
-    throw e;
-  }
-  return new Set(PauseListSchema.parse(JSON.parse(text)).paused);
+  return new Set(PauseListSchema.parse(JSON.parse(readFileSync(path, "utf8"))).paused);
 }

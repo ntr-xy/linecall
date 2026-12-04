@@ -2,11 +2,10 @@
 
 import { unpackAccount } from "@solana/spl-token";
 import type { PublicKey } from "@solana/web3.js";
-import { base58 } from "@scure/base";
+import { accountFilter, variantByte } from "./filters";
 import {
   decodeOracle,
   decodePmamm,
-  oracleDiscriminator,
   type Commit,
   type Market,
   type OracleAccountName,
@@ -16,7 +15,7 @@ import {
 } from "./accounts";
 import type { Chain } from "./chain";
 import { oraclePda } from "./pda";
-import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram } from "./programs";
+import { ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID } from "./programs";
 
 /** Oracle accounts of one type at `addresses`, in order; null where none exists. */
 export async function fetchOracleAccounts<K extends OracleAccountName>(
@@ -52,29 +51,20 @@ export async function fetchConfig(chain: Chain) {
 }
 
 /**
- * A `getProgramAccounts` filter on an oracle account type whose first field equals `value` (e.g. every Commit of a
- * round, every Round of a feed). Checks against the IDL that `field` is the first field, so the offset (right after
- * the discriminator) cannot silently go stale.
+ * A `getProgramAccounts` filter on an oracle account type whose `field` equals `value` (e.g. every Commit of a round,
+ * every Round of a feed), the offset computed from the IDL (filters.ts).
  */
 export function firstFieldFilter(name: OracleAccountName, field: string, value: PublicKey) {
-  const def = oracleProgram.idl.types?.find((t) => t.name === name);
-  const first =
-    def?.type.kind === "struct" ? (def.type.fields as { name: string }[] | undefined)?.[0]?.name : undefined;
-  if (first !== field) throw new Error(`IDL: the first field of ${name} is ${first}, not ${field}`);
-  const discriminator = oracleDiscriminator(name);
-  return [
-    { memcmp: { offset: 0, bytes: base58.encode(discriminator) } },
-    { memcmp: { offset: discriminator.length, bytes: value.toBase58() } },
-  ];
+  return accountFilter("oracle", name, { [field]: value });
 }
 
-/** Every oracle account of one type, decoded, with its address. */
-export async function allOracleAccounts<K extends OracleAccountName>(
+/** Oracle accounts of one type whose fields equal the given values (every one of that type without any), decoded. */
+export async function oracleAccountsWhere<K extends OracleAccountName>(
   chain: Chain,
   name: K,
+  fields: Record<string, PublicKey | Uint8Array> = {},
 ): Promise<{ address: PublicKey; account: OracleAccounts[K]; lamports: number }[]> {
-  const filter = [{ memcmp: { offset: 0, bytes: base58.encode(oracleDiscriminator(name)) } }];
-  const found = await chain.programAccounts(ORACLE_PROGRAM_ID, filter);
+  const found = await chain.programAccounts(ORACLE_PROGRAM_ID, accountFilter("oracle", name, fields));
   return found.map(({ address, account }) => ({
     address,
     account: decodeOracle(name, account),
@@ -82,14 +72,21 @@ export async function allOracleAccounts<K extends OracleAccountName>(
   }));
 }
 
-/** Every adapter Market, decoded, with its address. */
-export async function allMarkets(chain: Chain): Promise<{ address: PublicKey; market: Market }[]> {
-  const def = pmammProgram.idl.accounts?.find((a) => a.name === "market");
-  if (!def) throw new Error("IDL: the adapter has no Market account");
-  const filter = [{ memcmp: { offset: 0, bytes: base58.encode(Uint8Array.from(def.discriminator)) } }];
-  const found = await chain.programAccounts(PMAMM_PROGRAM_ID, filter);
+/** Every oracle account of one type, decoded, with its address. */
+export const allOracleAccounts = <K extends OracleAccountName>(chain: Chain, name: K) =>
+  oracleAccountsWhere(chain, name);
+
+async function marketsWhere(chain: Chain, fields: Record<string, PublicKey | Uint8Array>) {
+  const found = await chain.programAccounts(PMAMM_PROGRAM_ID, accountFilter("pmamm", "market", fields));
   return found.map(({ address, account }) => ({ address, market: decodePmamm("market", account) }));
 }
+
+/** Every adapter Market, decoded, with its address. */
+export const allMarkets = (chain: Chain): Promise<{ address: PublicKey; market: Market }[]> => marketsWhere(chain, {});
+
+/** The adapter Markets not yet resolved (the only ones whose rounds still matter). */
+export const unresolvedMarkets = (chain: Chain): Promise<{ address: PublicKey; market: Market }[]> =>
+  marketsWhere(chain, { status: variantByte("pmamm", "marketStatus", "unresolved") });
 
 /** Every Commit account of a round (revealed or not), with its address. */
 export async function commitsOfRound(

@@ -7,6 +7,7 @@ import {
   fetchOracleAccount,
   oracleIx,
   oraclePda,
+  type Chain,
   type Round,
 } from "@parallax/chain";
 import { OracleEnv, type TestVerifier } from "@parallax/chain/testing";
@@ -31,8 +32,8 @@ export type Harness = {
   config: KeeperConfig;
   paused: Set<string>;
   logs: string[];
-  /** A keeper as a fresh process would build it (same key, status file and pause list). */
-  keeper: () => Keeper;
+  /** A keeper as a fresh process would build it (same key, status file and pause list), optionally over another chain. */
+  keeper: (chain?: Chain) => Keeper;
 };
 
 export async function harness(
@@ -56,9 +57,9 @@ export async function harness(
     warn: (m) => logs.push(`WARN ${m}`),
     error: (m) => logs.push(`ERROR ${m}`),
   };
-  const keeper = () =>
+  const keeper = (chain: Chain = env.chain) =>
     new Keeper({
-      chain: env.chain,
+      chain,
       payer,
       config,
       paused: () => paused,
