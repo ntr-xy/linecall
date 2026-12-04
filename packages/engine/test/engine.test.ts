@@ -131,7 +131,7 @@ describe("assembled engines", () => {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     scale: { w: 1, h: 1 },
     pad: { w: 1, h: 1, gray: 0 },
-    pixelFormat: "gray",
+    pixelFormat: "luma",
   };
   const detector: Detector = { geometry, detect: async () => [] };
   /** A decoder yielding `n` sampled frames whatever it is given. */

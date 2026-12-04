@@ -8,7 +8,8 @@
 //   everywhere. On the C path `bitexact` and `full_chroma_inp` change nothing, so specs cannot carry them.
 // - The YUV→BGR conversion is explicit: the spec's matrix, range, rounding and chroma filter (decode.convert), at full
 //   resolution before cropping (so an odd crop offset never lands inside a chroma-subsampled block). Nothing is left
-//   to ffmpeg's defaults or the stream's metadata.
+//   to ffmpeg's defaults or the stream's metadata. A luma plan (the view check's) takes the decoded Y plane as coded,
+//   with no conversion at all (`extractplanes`), so it does not depend on the conversion recipe.
 // - Frames are sampled on the stream's absolute frame number (first segment's PDT × fps, plus the frame's position):
 //   two windows that share a segment sample the same frames of it. A sampled frame's number is its position in the
 //   decode, so every decoded frame is counted (a second ffmpeg output, one framecrc line per decoded frame, on stderr)
@@ -77,6 +78,12 @@ const FULL_FRAME = {
   scale: { w: 320, h: 180 },
   pad: { w: 320, h: 192, gray: 114 },
 };
+/** The whole 1280x720 picture, unscaled: the view check's luma geometry for this segment. */
+const WHOLE_PICTURE = {
+  crop: { x: 0, y: 0, w: 1280, h: 720 },
+  scale: { w: 1280, h: 720 },
+  pad: { w: 1280, h: 720, gray: 0 },
+};
 /** The frozen 640x320 spec's geometry (ROI [2300, 5000, 8200, 9800] of 1280x720, letterboxed into 640x320). */
 const SPEC_GEOMETRY = {
   crop: { x: 294, y: 360, w: 755, h: 346 },
@@ -127,6 +134,15 @@ export const DECODE_SELF_TESTS: readonly { name: string; plan: FramePlan; recipe
     plan: { firstSampled: 2, sampleEvery: 3, ...SPEC_GEOMETRY, pixelFormat: "bgr24" },
     recipe: { convert: { ...ACCURATE, matrix: "bt709", range: "tv" }, resize: { scaler: "bilinear" } },
     sha256: "dcd86d69a8aa43f4365d758e2869e9c7e1b55198e46413db54bb4644994b1ba8",
+  },
+  {
+    // The decoded Y plane, untouched: the same bytes as the first plane of `-pix_fmt yuv420p` raw output. Under
+    // bt709/tv, where a conversion shows: `format=gray` in place of `extractplanes` gives 7ee45e6e…, and the
+    // conversion followed by `format=gray` 2d43967c… (these bytes only under bt601/pc).
+    name: "luma plane",
+    plan: { firstSampled: 0, sampleEvery: 1, ...WHOLE_PICTURE, pixelFormat: "luma" },
+    recipe: { convert: { ...ACCURATE, matrix: "bt709", range: "tv" }, resize: { scaler: "bilinear" } },
+    sha256: "ddc9f586b38fedd07c8692a062db818a8d69f613b166bbfa377683a97a8faf5d",
   },
 ];
 
@@ -191,10 +207,18 @@ export class FfmpegDecoder implements Decoder {
     const { convert, resize } = this.recipe;
     const gray = pad.gray.toString(16).padStart(2, "0");
     const every = plan.sampleEvery;
+    // BGR: the explicit conversion. Luma: the decoded Y plane as coded, no conversion (`format=gray` would run one:
+    // its pixels depend on the matrix and range, measured).
+    const pixels =
+      plan.pixelFormat === "bgr24"
+        ? [
+            `scale=flags=${convertFlags(convert)}:in_color_matrix=${convert.matrix}:in_range=${convert.range}`,
+            "format=bgr24",
+          ]
+        : ["extractplanes=y"];
     const vf = [
       `select='not(mod(n+${(every - plan.firstSampled) % every}\\,${every}))'`,
-      `scale=flags=${convertFlags(convert)}:in_color_matrix=${convert.matrix}:in_range=${convert.range}`,
-      `format=${plan.pixelFormat}`,
+      ...pixels,
       `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`,
       `scale=${scale.w}:${scale.h}:flags=${resize.scaler}`,
       `pad=${pad.w}:${pad.h}:0:0:color=0x${gray.repeat(3)}`,
@@ -204,7 +228,15 @@ export class FfmpegDecoder implements Decoder {
         this.bin,
         ...["-nostdin", "-v", "error", "-cpuflags", "0", "-threads", "1", "-fflags", "+bitexact"],
         ...["-f", "h264", "-i", "pipe:0", "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough"],
-        ...["-flags", "+bitexact", "-f", "rawvideo", "-pix_fmt", plan.pixelFormat, "pipe:1"],
+        ...[
+          "-flags",
+          "+bitexact",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          plan.pixelFormat === "bgr24" ? "bgr24" : "gray",
+          "pipe:1",
+        ],
         // Every decoded frame, unsampled: a framecrc line each (of the wrapped frame, so nothing is computed per pixel).
         ...["-map", "0:v:0", "-fps_mode", "passthrough", "-c:v", "wrapped_avframe", "-f", "framecrc", "pipe:2"],
       ],

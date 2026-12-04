@@ -35,7 +35,11 @@ export type FrameGeometry = {
   scale: { w: number; h: number };
   /** Output size; the scaled image sits top-left, the rest is `pad.gray`. */
   pad: { w: number; h: number; gray: number };
-  pixelFormat: "bgr24" | "gray";
+  /**
+   * bgr24: the spec's explicit YUV→BGR conversion (decode.convert). luma: the decoded Y plane exactly as coded (one
+   * byte per pixel, no conversion, so the spec's matrix and range do not apply).
+   */
+  pixelFormat: "bgr24" | "luma";
 };
 
 /**

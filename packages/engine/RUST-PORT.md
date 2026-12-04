@@ -32,9 +32,11 @@ Everything below is a place where "the same algorithm" is not enough.
 pipe:2`, one line per frame) and must equal the access units fed in; a sampled frame's number is its position.
 - Sampling: frame k of the window is sampled iff `floor(firstPdtMs × fps / 1000) + k` is a multiple of
   `sampleEvery`; ffmpeg's `select` gets the offset.
-- `DECODE_SELF_TESTS`: five recipes over the Boston vector segment (accurate conversion; bt601/pc against the stream's
-  bt709/tv tags; fast rounding, which also pins SIMD off; the frozen spec's crop and resize; a non-zero select phase),
-  each pinned by sha256 with its frame numbers. Run them before anything else.
+- Luma plans (the view check's) replace the conversion and `format` with `extractplanes=y` and output `-pix_fmt gray`:
+  the decoded Y plane as coded. `format=gray` is not the same (it converts, and its pixels depend on matrix and range).
+- `DECODE_SELF_TESTS`: six recipes over the Boston vector segment (accurate conversion; bt601/pc against the stream's
+  bt709/tv tags; fast rounding, which also pins SIMD off; the frozen spec's crop and resize; a non-zero select phase;
+  the luma plane), each pinned by sha256 with its frame numbers. Run them before anything else.
 
 ## Detector
 
