@@ -447,3 +447,121 @@ unmeasured rather than measured (the scale steps recover 1.25× on synthetic sce
 CPU: about 0.85 s per window (five frames, 7 scale steps × 12 regions × 625 shifts each), user + system, at load
 average about 11, on top of the five decodes identity already does (the pictures are shared). That is roughly half of
 identity's whole check including decodes; a cost to weigh against the verifier's budget in slice 4.
+
+## 2026-12-04 — amendment to edge_alignment_v1 (review of slice 2b: FAIL), before any further real-capture measurement
+
+The review of 0242227 failed the kind; this amendment states the new definition and is committed before the kind is
+run on any real capture again (the probe above, under the old definition, is superseded and fixes nothing). The name
+stays `edge_alignment_v1`: it has never been registered and no spec uses it. The reference blob's content changes
+(sparse edges), so its tag becomes `parallax/view/edge_alignment_v1/reference/v2`; a v1 blob is refused by its tag.
+The definition is the header of `src/edge-alignment.ts`. `sobel_orientation_v1` is untouched: `forEachEdge` gains a
+floor parameter whose default is its MAGNITUDE_FLOOR, and its pinned features hash does not move.
+
+### What the review found, and what changes
+
+1. **False pass from a signed lower median** (6 regions at 0 and 6 at +8 → tx 0; the mirror → −8; frames
+   [0, 0, 8, 8] → 0; likewise scale). The lower median picks the value nearer −∞, so it favours "unmoved" for moves in
+   one direction only. **Change:** no median of signed values anywhere. A frame is a similarity model with a
+   consensus; a window requires its measured frames to agree and reports the most extreme of them.
+2. **Roll read as aligned** (1° → (0, 0, 0); 5° → (0, −1, 0) though the outer regions move ±7 grid pixels): the fit
+   used only dx along rows and dy down columns. **Change:** the fit is a similarity model (tx, ty, scale, roll), whose
+   cross terms are exactly a roll's signature; a roll is measured and a spec pins a tolerance on it.
+3. **Saturated edge map** (75–82 % of grid pixels were edges at v1's floor 32, so rivals sat beside the peak; daylight
+   windows kept 2–4 distinct regions against a mostly-dark reference). **Change:** aim has its own sparse edges:
+   non-maximum suppression along the gradient and a per-frame rank floor (a fixed budget of the strongest ridges),
+   which is lighting-normalised: a dark frame and a bright one keep the same number of edges.
+4. **Aliasing** (a lattice of period 160×128 px shifted by one period measured (0, 0, 0): rivals were sought only
+   inside ±12). **Change:** rivals are sought over a wide reach (one region: ±40 × ±30 grid pixels).
+5. **Unmeasured frames dropped silently** (3 aligned + 2 unmeasured → pass). **Decision (lead):** kept, declared and
+   reported (`measuredFrames`), with the agreement rule below; the residual limit is stated under Known limits.
+6. **Untested scale-step tie-break.** **Change:** the step choice is its own function (`chooseScale`), pinned.
+
+### The new definition
+
+- **Edges of a picture** (`edgeMap`). The 160×90 grid, Sobel and bins of sobel_orientation_v1 (shared, not
+  re-spelled), with the aim's own magnitude floor **AIM_MAGNITUDE_FLOOR = 10**: a flat area whose box means differ
+  by rounding alone (at most 1 level) gives |gx|, |gy| ≤ 4, m ≤ 8, and m is always even, so 10 is the least m that
+  rounding cannot produce. Then:
+  - **Non-maximum suppression along the gradient, via the bin.** Bin 2k is the gradient direction k × 45°, neighbour
+    step (1, 0), (1, 1), (0, 1), (−1, 1) for k = 0..3; an odd bin lies exactly between two of those directions and must
+    pass both (an edge's ridge is a maximum across it in any direction not along it). A pixel is a ridge iff, for each
+    of its steps s, m(p) > m(p − s) and m(p) ≥ m(p + s): of a two-pixel plateau (a step edge on a grid-pixel boundary)
+    exactly one pixel survives, the same one in every frame.
+  - **Rank floor.** **EDGE_BUDGET = 1738** = 1/8 of the 13 904 interior grid pixels. The cut-off is the 1738th largest
+    ridge magnitude; every ridge at or above it is kept (all ties kept, so the rule is shift-equivariant: a raster-
+    order tie-break would make which ridges survive depend on where they sit). A frame with fewer ridges keeps them
+    all. Why 1/8: a region (1200 grid pixels) then holds 145 edges on average, at least 4 × MIN_PEAK, so a region at
+    half the average density with half its edges matched still reaches MIN_PEAK; and a random coincidence at a wrong
+    shift lands on a frame edge of an accepted bin with probability about 1/8 × 3/8 ≈ 4.7 %, so even the best of the
+    ~5000 wrong shifts in the rival reach stays far below 3/4 of a genuine peak (same-picture peaks 96–187 against
+    rivals 20–55 on the synthetic scene). The budget counts the whole interior, not "in-mask" pixels: the frame is
+    deliberately not masked (after a re-aim scenery moves into masked cells and must be found there), and one edge
+    function must serve reference frames and window frames alike; a masked overlay therefore spends at most its own
+    area's share of the budget.
+- **Reference:** unchanged rule (strict majority of the frames' edge maps at a pixel, commonest bin, lowest on a tie;
+  masked cells never vote), now over sparse edge maps.
+- **Match: exact position, bin ±1.** No ±1 px positional tolerance. Under NMS an edge is one pixel wide and its ridge is
+  a function of the scene's position against the grid, so exact matching keeps the peak one shift wide. A tolerance
+  would triple every edge's catchment (raising every rival with it) and flatten the peak into a plateau of equal
+  counts, which the tie-break (smallest |dx| + |dy|) would resolve toward "unmoved": the unsafe direction. Ridge
+  jitter costs peak height, not position: a half-grid-pixel (4 px) shift along one axis still matches 61–79 % of a
+  region's edges exactly (43–59 % along both).
+- **Scale steps:** unchanged (σ ∈ {−300, …, +300} permille, nearest pixel about the centre).
+- **Regions and the alias guard.** 4 × 3 regions of 40 × 30. Counts of matched edges at every shift in
+  [−ALIAS_X, ALIAS_X] × [−ALIAS_Y, ALIAS_Y] with **ALIAS_X = 40, ALIAS_Y = 30** (one region). The region's shift is the
+  best count inside the fine search **SEARCH = 12** (tie-break unchanged); its **rival** is the best count anywhere in
+  the wide reach at Chebyshev distance ≥ **RIVAL_DISTANCE = 3** from it (the peak's own spread is ridge jitter, 1, plus
+  the residual zoom between steps, at most 50 ‰ × 20 px = 1). **Valid** iff peak ≥ **MIN_PEAK = 32** (32 grid pixels
+  of thin edge line, 256 px at 720p) and 4 × rival ≤ 3 × peak. So a peak beyond the fine window that is as good as the
+  chosen one (an alias of a repeating structure with any period up to a region's size, or a true re-aim of 13 to 40
+  grid pixels whose real peak lies outside the search) voids the region rather than letting it measure the wrong
+  shift. Exhaustive rather than coarse: with exact positional matching a coarse sampling would step over an alias
+  peak, and the exhaustive count costs about 80 ms per frame on the dense synthetic scene.
+- **Scale step of a frame** (`chooseScale`): the step with the most valid regions; ties to the smallest |σ|, then the
+  smallest σ (unchanged, now pinned).
+- **Fit of a frame** (`fitRegions`), at that step, over its valid regions. Model: a region whose unzoomed centre is
+  P = (X, Y) (grid pixels from the grid's centre: X ∈ {−60, −20, 20, 60}, Y ∈ {−30, 0, 30}) shifts by
+  (αX − βY + tx, βX + αY + ty); the frame shows the reference transformed by (1 + σ/1000 + α) I + β J plus (tx, ty).
+  1. Fewer than **MIN_VALID_REGIONS = 4** valid regions: unmeasured.
+  2. Every pair of valid regions (in region order) defines a model exactly; the pair whose model has the most valid
+     regions within **INLIER = 1** grid pixel (Chebyshev, exact rational comparison) wins, the first pair on a tie.
+  3. The least-squares model over that pair's agreeing regions (exact integers over a common denominator).
+  4. **Consensus:** the valid regions within 1 grid pixel of that model. Measured iff they are a strict majority of the
+     valid regions; otherwise unmeasured. Six regions at 0 and six at ±8 have no model that seven agree with:
+     unmeasured, in both directions.
+  5. Outputs, each rounded half away from zero (symmetric: −x gives −round(x)): tx, ty (grid pixels, +x right, +y
+     down); scalePermille = σ + 1000α (the similarity's s·cos θ − 1: within 4 ‰ of s − 1 for rolls up to 5°);
+     rollPermille = 1000 β / (1 + σ/1000 + α) = 1000 tan θ (about milliradians; + is clockwise on screen, y down).
+- **Window** (`windowAim`): measured iff a strict majority of its frames (3 of 5) is measured **and** all measured
+  frames agree: tx and ty each within **AGREE_SHIFT = 1** grid pixel of one another, scale and roll each within
+  **AGREE_PERMILLE = 17** (1000 / 60: the change that moves the outermost region centres, 60 grid pixels from the
+  centre, by one grid pixel, the same step as the shift's). Then each component is the measured frames' value of
+  largest magnitude (the positive one on a tie): the window matches only if every measured frame would. Otherwise
+  unmeasured, which does not match.
+- **Match** (`aimMatches`): measured, |tx| ≤ maxShift, |ty| ≤ maxShift, |scale| ≤ maxScale, |roll| ≤ maxRoll.
+- **What a spec may pin** (`checkAim`; refusals exit 78): maxShift 0..6 grid pixels and maxScale 0..150 ‰ (unchanged:
+  the inner half of each search), **maxRoll 0..40 ‰** (about 2.3°: below half the largest roll the synthetic scene
+  measures, 5° = tan 87 ‰; at 7° no frame is measured), and a reference with ≥ 4 regions of ≥ 32 edges.
+- **Blob:** `parallax/view/edge_alignment_v1/reference/v2\n`, u8 160, u8 90, u8 8, then 14 400 bytes (0 or 1 + bin);
+  the same single encoding and refusals as before.
+
+### Synthetic evidence (before any real capture)
+
+The 400-rectangle scene (1280×720), reference from that one picture (1749 edges, 96–187 per region): shifts of
+±2, ±4, ±8, ±12 grid pixels, mixed (−12, 12) → exact, scale 0, roll 0, all 12 regions in consensus; shifts of 13, 16,
+20, 25, 32, 40 grid pixels → unmeasured (their true peak is a rival); zoom 1.1× → 100 ‰, 1.15× → 144 ‰, 1.25× → 242 ‰;
+roll 1°, 2°, 3°, 5° → 17, 34, 50, 74 ‰ (true tan: 17, 35, 52, 87), −2° → −33, −5° → −95; 7° and 10° → unmeasured;
+±8 and ±20 level per-pixel noise → (0, 0, 0, 0); another scene, black, pixel noise, 8 and 16 px blocks → unmeasured;
+the 160×128 px lattice, unshifted or shifted by one period in x, in x and y, or by half a period → unmeasured (every
+region's rival equals its peak). About 80 ms of CPU per frame, at load.
+
+### Known limits
+
+- **A moved frame that is unmeasured rather than measured is not seen.** A window with three aligned frames and two
+  unmeasured ones is measured as aligned, so a re-aim between sampled frames that leaves its two frames unmeasured (a
+  re-aim beyond the search, or onto featureless view) passes. Accepted (lead): a re-aim mid-window that moves two
+  frames measurably makes the frames disagree, and the window then fails.
+- Rolls beyond about 5° and zooms beyond the scale steps' reach are unmeasured (fail), not measured.
+- The rank budget is per frame, not per region: at night the budget goes to lit structure, so a dark region may hold
+  too few edges to be valid; that costs availability (unmeasured), not correctness.
+- A periodic scene, or one whose static structure repeats within a region's size, is unmeasured by construction.
