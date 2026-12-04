@@ -14,6 +14,7 @@ import {
   explorerTx,
   fetchConfig,
   fetchOracleAccount,
+  isSettled,
   nextWindowAfter,
   oracleIx,
   oraclePda,
@@ -68,6 +69,14 @@ switch (positionals[0]) {
     const roundAddress = oraclePda.round(feedAddress, BigInt(values.window));
     const round = await fetchOracleAccount(chain, "round", roundAddress);
     if (!round) throw new Error(`no round ${roundAddress.toBase58()}`);
+    const show = (r: NonNullable<typeof round>) =>
+      JSON.stringify(outcome(r), (_, v) =>
+        typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? toHex(v) : v,
+      );
+    if (isSettled(round)) {
+      console.log(`round ${roundAddress.toBase58()} is already settled: ${show(round)}`);
+      break;
+    }
     for (let now = await chain.now(); BigInt(now) < round.revealEnd; now = await chain.now()) {
       console.error(`waiting ${Number(round.revealEnd) - now} s for the reveal phase to end`);
       await Bun.sleep(Math.min(30, Number(round.revealEnd) - now + 2) * 1000);
@@ -88,9 +97,7 @@ switch (positionals[0]) {
     );
     const settled = (await fetchOracleAccount(chain, "round", roundAddress))!;
     console.log(`finalize ${roundAddress.toBase58()}: ${explorerTx(sig)}`);
-    console.log(
-      `outcome: ${JSON.stringify(outcome(settled), (_, v) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? toHex(v) : v))}`,
-    );
+    console.log(`outcome: ${show(settled)}`);
     break;
   }
   default:
