@@ -14,8 +14,13 @@
 //! - the id: every byte in the platform's alphabet, then the platform's length.
 //!
 //! Locked by `vectors/source.json`, which `@parallax/core` (packages/core/src/source.ts, also the JSON form) passes too.
+//!
+//! On chain: this crate stays Borsh-free, so a program declares its own account struct with the binary form's fields
+//! (`platform: u8, id_len: u8, id: [u8; SOURCE_ID_CAPACITY]`, the layout above) and converts through
+//! [`SourceLocator::from_parts`] on the way in and [`Platform::code`] of [`SourceLocator::platform`],
+//! [`SourceLocator::id_len`] and [`SourceLocator::id_field`] on the way out.
 
-use core::fmt;
+use core::fmt::{self, Write};
 use core::str::FromStr;
 
 /// Length of the binary form.
@@ -45,7 +50,7 @@ impl Platform {
         }
     }
 
-    /// The exact length of this platform's ids, in bytes (all alphabets are ASCII).
+    /// The exact length of this platform's ids, in bytes (one byte per character: every alphabet is ASCII).
     pub const fn id_len(self) -> usize {
         match self {
             Self::YouTube => 11,
@@ -68,11 +73,20 @@ impl Platform {
     }
 }
 
-// Every platform's ids fit the binary form.
+// Every platform's ids fit the binary form, and every alphabet is ASCII, so a checked id is one character per byte.
 const _: () = {
     let mut i = 0;
     while i < Platform::ALL.len() {
-        assert!(Platform::ALL[i].id_len() <= SOURCE_ID_CAPACITY);
+        let p = Platform::ALL[i];
+        assert!(p.id_len() <= SOURCE_ID_CAPACITY);
+        let mut b = 0x80u8;
+        loop {
+            assert!(!p.allows(b));
+            if b == u8::MAX {
+                break;
+            }
+            b += 1;
+        }
         i += 1;
     }
 };
@@ -163,17 +177,19 @@ impl SourceLocator {
         &self.id
     }
 
-    /// The id.
-    pub fn id(&self) -> &str {
-        // Construction admits only bytes of a platform alphabet, all of which are ASCII.
-        core::str::from_utf8(&self.id[..self.id_len as usize]).expect("a checked id is ASCII")
+    /// The id's bytes, without the padding: ASCII characters of the platform's alphabet.
+    pub fn id_bytes(&self) -> &[u8] {
+        &self.id[..self.id_len as usize]
     }
 }
 
 /// The text form.
 impl fmt::Display for SourceLocator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.platform.name(), self.id())
+        f.write_str(self.platform.name())?;
+        f.write_char(':')?;
+        // Each byte is an ASCII character (alphabets are checked ASCII at compile time above).
+        self.id_bytes().iter().try_for_each(|&b| f.write_char(char::from(b)))
     }
 }
 

@@ -144,26 +144,39 @@ fn source_locators() {
             assert_eq!(p.allows(b), alphabet.contains(&b), "{} byte {b:#04x}", p.name());
         }
     }
-    for c in v["valid"].as_array().unwrap() {
+    let list = |key: &str| {
+        let cases = v[key].as_array().unwrap_or_else(|| panic!("{key} is not a list"));
+        assert!(!cases.is_empty(), "{key} is empty");
+        cases
+    };
+    let (valid, invalid_bytes, invalid_text) = (list("valid"), list("invalidBytes"), list("invalidText"));
+    let mut checked = [0usize; 3];
+    for c in valid {
         let bytes = hex::decode(s(&c["bytes"])).unwrap();
         let from_bytes = SourceLocator::decode(&bytes).unwrap();
         let from_text = SourceLocator::parse(s(&c["text"])).unwrap();
         assert_eq!(from_bytes, from_text, "{}", c["name"]);
         assert_eq!(from_bytes.platform().name(), s(&c["json"]["platform"]), "{}", c["name"]);
-        assert_eq!(from_bytes.id(), s(&c["json"]["id"]), "{}", c["name"]);
+        assert_eq!(from_bytes.id_bytes(), s(&c["json"]["id"]).as_bytes(), "{}", c["name"]);
         assert_eq!(from_text.encode().as_slice(), bytes.as_slice(), "{}", c["name"]);
         assert_eq!(from_bytes.to_string(), s(&c["text"]), "{}", c["name"]);
-        let parts = SourceLocator::from_parts(bytes[0], from_bytes.id_len(), *from_bytes.id_field()).unwrap();
+        let parts =
+            SourceLocator::from_parts(from_bytes.platform().code(), from_bytes.id_len(), *from_bytes.id_field())
+                .unwrap();
         assert_eq!(parts, from_bytes, "{}", c["name"]);
+        checked[0] += 1;
     }
-    for c in v["invalidBytes"].as_array().unwrap() {
+    for c in invalid_bytes {
         let err = SourceLocator::decode(&hex::decode(s(&c["bytes"])).unwrap()).unwrap_err();
         assert_eq!(reason(err), s(&c["reason"]), "{}: {err:?}", c["name"]);
+        checked[1] += 1;
     }
-    for c in v["invalidText"].as_array().unwrap() {
+    for c in invalid_text {
         let err = s(&c["text"]).parse::<SourceLocator>().unwrap_err();
         assert_eq!(reason(err), s(&c["reason"]), "{}: {err:?}", c["name"]);
+        checked[2] += 1;
     }
+    assert_eq!(checked, [valid.len(), invalid_bytes.len(), invalid_text.len()]);
 }
 
 #[test]
