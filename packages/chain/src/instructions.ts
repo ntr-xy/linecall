@@ -5,11 +5,12 @@
 // Accounts that hold vault PDAs need the config's mint: pass `Config.mint` (fetch the config once).
 
 import { BN } from "@anchor-lang/core";
-import { statusCode, type Reveal } from "@parallax/core";
+import { statusCode, type Reveal, type SourceLocator } from "@parallax/core";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
 import type { ConfigParams, Tolerance } from "./accounts";
 import { oraclePda, pmAmmPda, pmammPda } from "./pda";
+import { sourceToParts } from "./source";
 import {
   COLLATERAL_MINT,
   ORACLE_PROGRAM_ID,
@@ -106,7 +107,12 @@ export const oracleIx = {
   // -------------------------------------------------------------------------------------------------------------------
   // Feeds
 
-  /** `feed` is derived from `name`. `creatorToken` holds the config mint and pays the bond. */
+  /**
+   * `feed` is derived from `name`. `creatorToken` holds the config mint and pays the bond. `hours`: the operating
+   * hours, a non-zero mask of UTC hours (bit h for windows starting in hour h; ALL_HOURS if the cadence is above an
+   * hour). `source`: the stream verifiers read. `sourceOperator`: the key that may change it (`setFeedSource`),
+   * appointed by the creator (who may name itself).
+   */
   registerFeed: (a: {
     creator: PublicKey;
     mint: PublicKey;
@@ -117,9 +123,22 @@ export const oracleIx = {
     specUri: string;
     cadenceSecs: number;
     offsetSecs: number;
+    hours: number;
+    source: SourceLocator;
+    sourceOperator: PublicKey;
   }) =>
     m
-      .registerFeed(a.name, a.tag, bytes32(a.specHash, "spec hash"), a.specUri, a.cadenceSecs, a.offsetSecs)
+      .registerFeed(
+        a.name,
+        a.tag,
+        bytes32(a.specHash, "spec hash"),
+        a.specUri,
+        a.cadenceSecs,
+        a.offsetSecs,
+        a.hours,
+        arg(sourceToParts(a.source)),
+        a.sourceOperator,
+      )
       .accountsStrict({
         creator: a.creator,
         config: config(),
@@ -157,6 +176,30 @@ export const oracleIx = {
 
   setFeedSpecUri: (a: { creator: PublicKey; feed: PublicKey; specUri: string }) =>
     m.setFeedSpecUri(a.specUri).accountsStrict({ creator: a.creator, feed: a.feed }).instruction(),
+
+  /**
+   * Sets an active feed's operating hours and starts a new stats epoch (its history and failure rate start over).
+   * Signed by the feed's custodian.
+   */
+  setFeedHours: (a: { authority: PublicKey; feed: PublicKey; hours: number }) =>
+    m.setFeedHours(a.hours).accountsStrict({ config: config(), feed: a.feed, authority: a.authority }).instruction(),
+
+  /** Names the key that may change the feed's source. Signed by the feed's custodian, who becomes its appointer. */
+  setFeedSourceOperator: (a: { authority: PublicKey; feed: PublicKey; operator: PublicKey }) =>
+    m
+      .setFeedSourceOperator(a.operator)
+      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority })
+      .instruction(),
+
+  /**
+   * Points an active feed at a new stream. Signed by its source operator, while the custodian is who appointed it.
+   * Rounds already open keep their source until `syncRoundSource`.
+   */
+  setFeedSource: (a: { operator: PublicKey; feed: PublicKey; source: SourceLocator }) =>
+    m
+      .setFeedSource(arg(sourceToParts(a.source)))
+      .accountsStrict({ config: config(), feed: a.feed, operator: a.operator })
+      .instruction(),
 
   // -------------------------------------------------------------------------------------------------------------------
   // Verifiers
@@ -228,6 +271,17 @@ export const oracleIx = {
         round: oraclePda.round(a.feed, a.windowStart),
         systemProgram: SystemProgram.programId,
       })
+      .instruction(),
+
+  /**
+   * Copies the feed's source onto its round at `windowStart` (derived from `feed` and `windowStart`): one opened
+   * before the feed's source last changed, still pending, its window not started, of the feed's current spec.
+   * Permissionless.
+   */
+  syncRoundSource: (a: { feed: PublicKey; windowStart: bigint }) =>
+    m
+      .syncRoundSource()
+      .accountsStrict({ feed: a.feed, round: oraclePda.round(a.feed, a.windowStart) })
       .instruction(),
 
   /** `commitment` from @parallax/core's `commitment({ round, verifier, reveal, salt })`. Signed by the operator. */
