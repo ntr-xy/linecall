@@ -3,6 +3,7 @@
 
 use oracle::constants::{MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS};
 use oracle::error::OracleError;
+use oracle::events::{FeedStatsEpochStarted, RoundFinalized};
 use oracle::state::*;
 
 use crate::common::*;
@@ -164,17 +165,18 @@ fn a_spec_version_has_its_own_history() {
     assert_err(env.update_feed_spec(&stranger, feed, v2), OracleError::NotCustodian);
     assert_err(env.update_feed_spec(&creator, feed, v2), OracleError::NotCustodian);
     assert_err(env.update_feed_spec(&admin, feed, v1), OracleError::SpecUnchanged);
-    assert_ok(env.update_feed_spec(&admin, feed, v2));
+    let meta = assert_ok(env.update_feed_spec(&admin, feed, v2));
+    assert_eq!(one::<FeedStatsEpochStarted>(&meta).stats_epoch, 2);
     let f = env.get::<Feed>(&feed);
-    assert_eq!((f.spec_hash, f.spec_version), (v2, 2));
+    assert_eq!((f.spec_hash, f.spec_version, f.stats_epoch), (v2, 2, 2));
     assert!(f.spec_uri.ends_with(&hex::encode(v2)));
     assert_eq!((f.clean_rounds, f.failures, f.histogram[9]), (0, 0, HourStats::default()));
     assert_eq!(f.rounds_opened, 2);
 
     let late = env.open_round(feed, T0 + 1_800);
     let (e, l) = (env.get::<Round>(&early), env.get::<Round>(&late));
-    assert_eq!((e.spec_hash, e.spec_version), (v1, 1));
-    assert_eq!((l.spec_hash, l.spec_version), (v2, 2));
+    assert_eq!((e.spec_hash, e.spec_version, e.stats_epoch), (v1, 1, 1));
+    assert_eq!((l.spec_hash, l.spec_version, l.stats_epoch), (v2, 2, 2));
 
     // The v1 round still settles, but the v2 history does not record it.
     env.warp_to(e.commit_start);
@@ -186,7 +188,7 @@ fn a_spec_version_has_its_own_history() {
         assert_ok(env.try_reveal(v, early, &reading));
     }
     env.warp_to(e.reveal_end);
-    assert_ok(env.try_finalize(early, &both));
+    assert!(!one::<RoundFinalized>(&assert_ok(env.try_finalize(early, &both))).recorded);
     assert!(matches!(env.get::<Round>(&early).outcome().unwrap(), Outcome::Final { .. }));
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.clean_rounds, f.histogram[9]), (0, HourStats::default()));

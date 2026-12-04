@@ -1,9 +1,11 @@
 //! Operating hours: valid masks at registration, changed by the custodian only; rounds open only on operating
 //! windows (missed or not), snapshot the next operating window, and only operating windows are recorded as failures;
-//! a round already open in an hour that stops operating still settles.
+//! a change of hours starts a new stats epoch, and a round already open in an hour that stops operating still settles,
+//! unrecorded.
 
 use oracle::error::OracleError;
-use oracle::events::{FeedHoursSet, FeedRegistered};
+use oracle::events::{FeedHoursSet, FeedRegistered, FeedStatsEpochStarted, RoundFinalized};
+use oracle::odds::FeedPricing;
 use oracle::schedule::ALL_HOURS;
 use oracle::state::*;
 use solana_signer::Signer;
@@ -141,18 +143,20 @@ fn only_operating_windows_count_as_failed_or_never_opened() {
 }
 
 #[test]
-fn a_round_open_in_an_hour_that_stops_operating_still_settles_and_is_recorded() {
+fn a_round_open_in_an_hour_that_stops_operating_still_settles_unrecorded() {
     let mut env = Env::new(PARAMS);
     let (feed, _) = env.feed_with_hours("tokyo-yasukuni", CADENCE, 0, ALL_HOURS);
     let vs = env.verifiers(2);
     let round = env.open_round(feed, T0 + 600);
     let admin = env.admin.insecure_clone();
-    assert_ok(env.set_feed_hours(&admin, feed, ALL_HOURS & !mask(&[9, 11])));
+    let meta = assert_ok(env.set_feed_hours(&admin, feed, ALL_HOURS & !mask(&[9, 11])));
+    assert_eq!(one::<FeedStatsEpochStarted>(&meta).stats_epoch, 2);
 
-    // No new 09:xx round, but the open one runs to the end and counts in hour 9.
+    // No new 09:xx round, but the open one, of epoch 1, runs to the end; the feed's epoch-2 history does not record it.
     assert_err(env.try_open_round(feed, T0 + 1_200), OracleError::WindowOutsideHours);
     let r = env.get::<Round>(&round);
     assert_eq!(r.next_window_start, T0 + 1_200); // snapshotted at open, under the old hours
+    assert_eq!(r.stats_epoch, 1);
     let reading = Reading::ok(35, ROOT_A);
     env.warp_to(r.commit_start);
     for v in &vs {
@@ -163,13 +167,48 @@ fn a_round_open_in_an_hour_that_stops_operating_still_settles_and_is_recorded() 
         assert_ok(env.try_reveal(v, round, &reading));
     }
     env.warp_to(r.reveal_end);
-    assert_ok(env.try_finalize(round, &[&vs[0], &vs[1]]));
+    let meta = assert_ok(env.try_finalize(round, &[&vs[0], &vs[1]]));
+    assert!(!one::<RoundFinalized>(&meta).recorded);
     assert!(matches!(env.get::<Round>(&round).outcome().unwrap(), Outcome::Final { value: 35, .. }));
     let f = env.get::<Feed>(&feed);
-    assert_eq!((f.clean_rounds, f.histogram[9].samples), (1, 1));
-    // Rounds opened now snapshot the next operating window under the new hours: 10:50 → 12:00.
+    assert_eq!((f.stats_epoch, f.clean_rounds, f.failures, f.histogram[9].samples), (2, 0, 0, 0));
+    // Rounds opened now snapshot the next operating window under the new hours (10:50 → 12:00), and the new epoch.
     let later = env.open_round(feed, T0 + 2 * H - 600);
-    assert_eq!(env.get::<Round>(&later).next_window_start, T0 + 3 * H);
+    let l = env.get::<Round>(&later);
+    assert_eq!((l.next_window_start, l.stats_epoch), (T0 + 3 * H, 2));
+}
+
+#[test]
+fn an_outage_cannot_be_hidden_by_taking_its_hour_out() {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed_with_hours("tokyo-yasukuni", CADENCE, 0, ALL_HOURS);
+    // A day of clean history, four rounds an hour (fixture, through the oracle's own Feed::record_value): eligible.
+    let mut f = env.get::<Feed>(&feed);
+    for hour in 0..24 {
+        for v in [35, 57, 41, 47] {
+            f.record_value(T0 - DAY + hour * H, v).unwrap();
+        }
+    }
+    env.put(feed, &f);
+    assert!(FeedPricing::of(&f).check_eligible(T0 + 2 * H, 45).is_ok());
+
+    // The feed is down from 09:00. Before any 09:xx window is opened as never opened (a failure), the custodian takes
+    // hour 9 out: those windows can no longer be opened, so they would never count. But the change starts a new stats
+    // epoch: the clean history goes with them, and the feed must earn its eligibility again.
+    env.warp_to(T0 + H + 300);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.set_feed_hours(&admin, feed, ALL_HOURS & !mask(&[9])));
+    assert_err(env.try_open_round(feed, T0), OracleError::WindowOutsideHours);
+    // And back: another epoch, still nothing to show.
+    assert_ok(env.set_feed_hours(&admin, feed, ALL_HOURS));
+    let f = env.get::<Feed>(&feed);
+    assert_eq!((f.stats_epoch, f.clean_rounds, f.failures), (3, 0, 0));
+    assert_eq!(f.histogram, [HourStats::default(); 24]);
+    let refused = FeedPricing::of(&f).check_eligible(T0 + 2 * H, 45).unwrap_err();
+    assert_eq!(refused, anchor_lang::error!(OracleError::IneligibleFeedHistory));
+    // A window of the restored hour still within the open horizon is a failure of the new epoch.
+    env.open_round(feed, T0 + 3_000);
+    assert_eq!(env.get::<Feed>(&feed).failures, 1);
 }
 
 #[test]

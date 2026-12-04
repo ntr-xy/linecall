@@ -56,12 +56,12 @@ const _: () = assert!(OUTAGE_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
 ///
 /// What the NO-by-outage rule leaves of the opening price: a market resolves NO without a value only after
 /// `max_attempts` (at least [`MIN_ATTEMPTS`]) consecutive failed windows. It opens only on rewarded feeds, and only if
-/// the feed has recorded at least `oracle::odds::MIN_FAILURE_SAMPLES` rounds under its current spec, finalized or
-/// failed (never-opened windows of an active feed count as failed), of which at most
-/// `oracle::odds::MAX_FAILURE_RATE_BPS` (10%) failed (`FeedPricing::check_eligible`). That is guaranteed; what follows
-/// is not: if the feed keeps failing at that rate and failures are independent, [`MIN_ATTEMPTS`] of them in a row has
-/// odds of about 1e-6, so a NO without a value means an outage, which is disclosed, and `opening_price_bps` (from
-/// finalized values alone) prices "value > K".
+/// the feed has recorded at least `oracle::odds::MIN_FAILURE_SAMPLES` rounds in its current stats epoch (reset by a
+/// spec or hours change), finalized or failed (never-opened windows of an active feed count as failed), of which at
+/// most `oracle::odds::MAX_FAILURE_RATE_BPS` (10%) failed (`FeedPricing::check_eligible`). That is guaranteed; what
+/// follows is not: if the feed keeps failing at that rate and failures are independent, [`MIN_ATTEMPTS`] of them in a
+/// row has odds of about 1e-6, so a NO without a value means an outage, which is disclosed, and `opening_price_bps`
+/// (from finalized values alone) prices "value > K".
 /// [`MAX_ATTEMPTS`] bounds how many windows one market can be rolled through (and so the work and the time to reach
 /// its answer) on a very fast feed.
 pub const MIN_ATTEMPTS: u16 = 6;

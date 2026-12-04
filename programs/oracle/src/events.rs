@@ -81,7 +81,7 @@ pub struct RoundFinalized {
     /// Agreeing reveals, and the reward allocated to each (0 unless Final).
     pub agreeing: u16,
     pub reward_per_agreeing: u64,
-    /// Whether the feed's statistics recorded it (the round's spec version is the feed's current one).
+    /// Whether the feed's statistics recorded it (the round's stats epoch is the feed's current one).
     pub recorded: bool,
 }
 
@@ -189,4 +189,12 @@ pub struct FeedHoursSet {
     pub feed: Pubkey,
     pub previous: u32,
     pub hours: u32,
+}
+
+/// The feed started a new stats epoch (`Feed::start_stats_epoch`, on a new spec or new operating hours): its clean
+/// rounds, failures and hour-of-day histogram are reset, and rounds opened before are no longer recorded.
+#[event]
+pub struct FeedStatsEpochStarted {
+    pub feed: Pubkey,
+    pub stats_epoch: u32,
 }

@@ -9,6 +9,7 @@ use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{
     FeedHoursSet, FeedRegistered, FeedRetired, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated,
+    FeedStatsEpochStarted,
 };
 use crate::schedule::is_valid_hours;
 use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats, SourceLocatorParts};
@@ -103,6 +104,7 @@ pub fn handle_register_feed(
         source_operator,
         source_operator_appointer: ctx.accounts.creator.key(),
         hours,
+        stats_epoch: 1,
         name: name.clone(),
         spec_uri: spec_uri.clone(),
     });
@@ -141,8 +143,8 @@ pub struct SetFeedSpecUri<'info> {
     pub feed: Account<'info, Feed>,
 }
 
-/// A new spec is a new version with its own history: clean rounds, failures and the histogram start over. Rounds
-/// already open keep the hash they snapshotted (and are not recorded when they settle).
+/// A new spec is a new version, in a new stats epoch with its own history (`Feed::start_stats_epoch`). Rounds already
+/// open keep the hash they snapshotted (and are not recorded when they settle).
 pub fn handle_update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32], spec_uri: String) -> Result<()> {
     validate_spec_uri(&spec_uri)?;
     let feed = &mut ctx.accounts.feed;
@@ -150,10 +152,9 @@ pub fn handle_update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32]
     feed.spec_hash = spec_hash;
     feed.spec_version = feed.spec_version.checked_add(1).ok_or(OracleError::Overflow)?;
     feed.spec_uri = spec_uri.clone();
-    feed.clean_rounds = 0;
-    feed.failures = 0;
-    feed.histogram = [HourStats::default(); HOURS_PER_DAY];
+    feed.start_stats_epoch()?;
     emit!(FeedSpecUpdated { feed: feed.key(), spec_hash, spec_version: feed.spec_version, spec_uri });
+    emit!(FeedStatsEpochStarted { feed: feed.key(), stats_epoch: feed.stats_epoch });
     Ok(())
 }
 
@@ -216,9 +217,11 @@ pub struct SetFeedHours<'info> {
 
 /// Sets an active feed's operating hours. Like a spec change it decides which windows run, so it is the custodian's:
 /// removing an hour fails, for the markets following them, the windows in it that have no round yet (a market
-/// rolls past such a window as a failed one), so on a rewarded feed only the config authority may. A round already
-/// open in a removed hour still runs and settles (and is recorded); from now on `open_round` refuses windows outside
-/// the new hours and rounds snapshot the next operating window under them. The history is kept: it is per hour.
+/// rolls past such a window as a failed one, once it has started), so on a rewarded feed only the config authority
+/// may. Like a spec change it starts a new stats epoch (`Feed::start_stats_epoch`): the history and the failure rate
+/// start over, so taking an hour out during an outage cannot keep the outage out of the record, and trimming to the
+/// good hours costs the history. A round already open still runs and settles, unrecorded; from now on `open_round`
+/// refuses windows outside the new hours and rounds snapshot the next operating window under them.
 pub fn handle_set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<()> {
     validate_hours(hours)?;
     let feed = &mut ctx.accounts.feed;
@@ -226,7 +229,9 @@ pub fn handle_set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<(
     require!(hours != feed.hours, OracleError::HoursUnchanged);
     let previous = feed.hours;
     feed.hours = hours;
+    feed.start_stats_epoch()?;
     emit!(FeedHoursSet { feed: feed.key(), previous, hours });
+    emit!(FeedStatsEpochStarted { feed: feed.key(), stats_epoch: feed.stats_epoch });
     Ok(())
 }
 

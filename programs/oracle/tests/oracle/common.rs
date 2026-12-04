@@ -103,6 +103,13 @@ pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) 
         .collect()
 }
 
+/// The one event `E` the transaction emitted.
+pub fn one<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> E {
+    let mut all = events::<E>(meta);
+    assert_eq!(all.len(), 1, "expected exactly one event");
+    all.pop().unwrap()
+}
+
 pub fn hex32(s: &str) -> [u8; 32] {
     hex::decode(s).unwrap().try_into().unwrap()
 }

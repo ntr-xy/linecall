@@ -35,21 +35,21 @@ const _: () = assert!(VARIANCE_PRIOR_SAMPLES.get() as u32 == OPENING_PRIOR_SAMPL
 /// pm-AMM's price bounds.
 pub const MIN_PRICE_BPS: u16 = 100;
 pub const MAX_PRICE_BPS: u16 = 9_900;
-/// Eligibility: rounds the feed must have finalized with a value, ever.
+/// Eligibility: rounds the feed must have finalized with a value in its current stats epoch (`Feed::stats_epoch`).
 pub const MIN_CLEAN_ROUNDS: u64 = 12;
 /// Eligibility: finalized samples in the window's hour of day.
 pub const MIN_HOUR_SAMPLES: u32 = 3;
 /// Eligibility: floor on the hour's mean value.
 pub const MIN_EXPECTED_VALUE: u64 = 10;
-/// Eligibility: ceiling on the feed's failure rate under its current spec (`Feed::failure_rate_bps`: failed rounds,
+/// Eligibility: ceiling on the feed's failure rate in its current stats epoch (`Feed::failure_rate_bps`: failed rounds,
 /// including windows of an active feed that were never opened, per recorded round). Failures are a property of the
 /// feed (outages, rate limits), not of the hour of day, so they are measured feed-wide, while the hour-of-day
 /// histogram prices values. A market that rolls over failed windows and resolves NO after enough of them (the pm-AMM
 /// adapter) prices only "value > K" when failures are rare: then several consecutive failures are improbable unless
 /// the feed stops behaving as it has (an outage), which is the disclosed NO.
 pub const MAX_FAILURE_RATE_BPS: u16 = 1_000;
-/// Eligibility: rounds (finalized or failed) the feed must have recorded under its current spec for its failure rate
-/// to count. With one round per 15 minutes, six hours.
+/// Eligibility: rounds (finalized or failed) the feed must have recorded in its current stats epoch for its failure
+/// rate to count. With one round per 15 minutes, six hours.
 pub const MIN_FAILURE_SAMPLES: u32 = 24;
 
 /// A feed's history, ready to price markets on its windows: the feed and its pooled dispersion ratio, computed once
@@ -105,9 +105,9 @@ impl<'a> FeedPricing<'a> {
 
     /// Whether a market "value > `threshold`" may open on the window at `window_start`: the threshold is below
     /// `MAX_VALUE` (a final value never exceeds it), the feed is active, has [`MIN_CLEAN_ROUNDS`] clean rounds and
-    /// [`MIN_HOUR_SAMPLES`] samples in the window's hour of day under its current spec, that hour's mean is at least
-    /// [`MIN_EXPECTED_VALUE`], the feed has recorded at least [`MIN_FAILURE_SAMPLES`] rounds under its current spec
-    /// of which at most [`MAX_FAILURE_RATE_BPS`] failed, and history does not already decide the market
+    /// [`MIN_HOUR_SAMPLES`] samples in the window's hour of day in its current stats epoch, that hour's mean is at
+    /// least [`MIN_EXPECTED_VALUE`], the feed has recorded at least [`MIN_FAILURE_SAMPLES`] rounds in its current
+    /// stats epoch of which at most [`MAX_FAILURE_RATE_BPS`] failed, and history does not already decide the market
     /// ([`Self::history_probability_bps`], before the shrink toward 50%, is within the price bounds, so
     /// [`Self::opening_price_bps`] is not clamped).
     pub fn check_eligible(&self, window_start: i64, threshold: u64) -> Result<()> {
@@ -164,6 +164,7 @@ mod tests {
             source_operator: Pubkey::default(),
             source_operator_appointer: Pubkey::default(),
             hours: crate::schedule::ALL_HOURS,
+            stats_epoch: 1,
             name: "tokyo".into(),
             spec_uri: "u".into(),
         }

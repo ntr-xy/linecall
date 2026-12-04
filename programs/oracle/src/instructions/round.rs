@@ -50,9 +50,9 @@ pub struct OpenRound<'info> {
 
 /// Creates the round for one window on the feed's cadence and in its operating hours (a missed window or a retired
 /// feed's included): not before the feed was registered, at most `max_open_lead_secs` ahead, and while the window is
-/// creatable (less than `OPEN_HORIZON_SECS` after it started). Snapshots the spec hash, source, quorum, tolerance,
-/// penalty, retention, phase deadlines and the feed's next operating window. See `Round` for what a missing round
-/// means at each point in time.
+/// creatable (less than `OPEN_HORIZON_SECS` after it started). Snapshots the spec hash, source, stats epoch, quorum,
+/// tolerance, penalty, retention, phase deadlines and the feed's next operating window. See `Round` for what a missing
+/// round means at each point in time.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
@@ -93,6 +93,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         reward_per_agreeing: 0,
         result: OutcomeRecord::from(outcome),
         source: feed.source,
+        stats_epoch: feed.stats_epoch,
     });
     // A missed window of an active feed is a failed window for anything following the feed (markets roll over it),
     // so it counts in the feed's failure rate. Only operating windows get here, so only they count. A retired feed's
@@ -272,8 +273,9 @@ pub struct Finalize<'info> {
 
 /// Settles the round from all of its reveals, passed as remaining accounts (every revealed commit of the round, in
 /// strictly ascending address order). A Final round of a rewarded feed is allocated `allocation_bps` of the reward
-/// vault's unallocated balance, split equally between its agreeing reveals (see `crate::pool`). If the round is of
-/// the feed's current spec version it is recorded in the feed's statistics and hour-of-day histogram.
+/// vault's unallocated balance, split equally between its agreeing reveals (see `crate::pool`). If the round was
+/// opened in the feed's current stats epoch (`Feed::records_epoch`) it is recorded in the feed's statistics and
+/// hour-of-day histogram.
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let now = now()?;
     let round = &mut ctx.accounts.round;
@@ -292,7 +294,7 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
 
     let (outcome, agreeing) = consensus::tally(&reveals, round.quorum, &round.tolerance);
     let feed = &mut ctx.accounts.feed;
-    let recorded = round.spec_version == feed.spec_version;
+    let recorded = feed.records_epoch(round.stats_epoch);
     let reward_per_agreeing = match outcome {
         Outcome::Final { value, .. } => {
             if recorded {

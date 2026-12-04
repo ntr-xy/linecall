@@ -36,13 +36,6 @@ fn encode(parts: &SourceLocatorParts) -> Vec<u8> {
 /// Byte offset of `Round::source` in the account (see the layout test in `state.rs`).
 const ROUND_SOURCE_OFFSET: usize = 232;
 
-/// The one event `E` the transaction emitted.
-fn one<E: anchor_lang::Discriminator + AnchorDeserialize>(meta: &litesvm::types::TransactionMetadata) -> E {
-    let mut all = events::<E>(meta);
-    assert_eq!(all.len(), 1, "expected exactly one event");
-    all.pop().unwrap()
-}
-
 const JACKSON: &str = "youtube:3MUS7A8OTXo";
 const JACKSON_OLD: &str = "youtube:DoUOrTJbIu4";
 
@@ -255,7 +248,8 @@ fn sync_round_source_brings_a_round_opened_before_a_change_up_to_date() {
         (before, feed, tokyo_source(), source(JACKSON))
     );
     let mut expected = bytes;
-    expected[ROUND_SOURCE_OFFSET..].copy_from_slice(&encode(&source(JACKSON)));
+    let jackson = encode(&source(JACKSON));
+    expected[ROUND_SOURCE_OFFSET..ROUND_SOURCE_OFFSET + jackson.len()].copy_from_slice(&jackson);
     assert_eq!(round_bytes(&env, &before), expected);
     println!("sync_round_source: {} compute units", meta.compute_units_consumed);
     assert!(meta.compute_units_consumed < 20_000, "{}", meta.compute_units_consumed);

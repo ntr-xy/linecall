@@ -1,9 +1,10 @@
 //! Account layouts. Other programs (the pm-AMM adapter, buckets) deserialize `Round` and read `Feed` directly through
 //! this crate (`features = ["no-entrypoint"]`), so within a deployment the layouts are **append-only at the end**: new
 //! fields go after the last field of an account and existing fields never move or change type. A layout that breaks
-//! the rule ships as a fresh deployment at new program ids, never as an in-place upgrade. The source locator
-//! (`Feed::source` and its operator among the fixed fields, `Round::source` appended) is such a layout:
-//! it replaces the deployment at `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH`.
+//! the rule ships as a fresh deployment at new program ids, never as an in-place upgrade. The source locator, the
+//! operating hours and the stats epoch (`Feed::source`, its operator, `Feed::hours` and `Feed::stats_epoch` among the
+//! fixed fields; `Round::source` and `Round::stats_epoch` appended) are such a layout: it replaces the deployment at
+//! `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH`.
 //!
 //! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
 //! a test. Other accounts put their fixed-size fields first and strings last.
@@ -192,8 +193,9 @@ pub struct Feed {
     pub tolerance: Tolerance,
     /// Rounds opened, ever.
     pub rounds_opened: u64,
-    /// Under the current spec version: rounds finalized with a value, rounds failed, and the hour-of-day
-    /// histogram. A new spec version resets them; rounds of an older version still settle but are not recorded.
+    /// In the current stats epoch (`Feed::stats_epoch`): rounds finalized with a value, rounds failed, and the
+    /// hour-of-day histogram. A new epoch resets them; rounds opened in an earlier one still settle but are not
+    /// recorded.
     pub clean_rounds: u64,
     pub failures: u64,
     /// Indexed by UTC hour of the window start.
@@ -216,6 +218,11 @@ pub struct Feed {
     /// operating windows get rounds. Valid masks only (`schedule::is_valid_hours`); set at registration, changed by
     /// the custodian (`set_feed_hours`).
     pub hours: u32,
+    /// The feed's statistics epoch: 1 at registration, +1 whenever what its history measures changes (a new spec,
+    /// `update_feed_spec`; new operating hours, `set_feed_hours`), which resets the statistics
+    /// ([`Feed::start_stats_epoch`]). Rounds snapshot it at open; a settled round is recorded only if its epoch is
+    /// the feed's current one. `spec_version` counts specs only.
+    pub stats_epoch: u32,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,
     #[max_len(MAX_SPEC_URI)]
@@ -269,14 +276,32 @@ impl Feed {
             .ok_or_else(|| error!(OracleError::NoOperatingWindow))
     }
 
-    /// Records a value finalized for the window at `window_start` under the current spec.
+    /// Starts a new stats epoch: clean rounds, failures and the hour-of-day histogram start over, and rounds opened
+    /// so far are no longer recorded when they settle. The one rule for both changes that alter what the history
+    /// measures: a new spec and new operating hours. (A history kept across an hours change could hide an outage:
+    /// windows of an hour taken out while the feed is down are never opened, so never failures.)
+    pub fn start_stats_epoch(&mut self) -> Result<()> {
+        self.stats_epoch = self.stats_epoch.checked_add(1).ok_or(OracleError::Overflow)?;
+        self.clean_rounds = 0;
+        self.failures = 0;
+        self.histogram = [HourStats::default(); HOURS_PER_DAY];
+        Ok(())
+    }
+
+    /// Whether a round opened in stats epoch `round_epoch` is recorded in the feed's statistics when it settles: only
+    /// in the epoch it was opened in.
+    pub fn records_epoch(&self, round_epoch: u32) -> bool {
+        round_epoch == self.stats_epoch
+    }
+
+    /// Records a value finalized for the window at `window_start` in the current stats epoch.
     pub fn record_value(&mut self, window_start: i64, value: u64) -> core::result::Result<(), RecordError> {
         self.histogram[hour_of_day(window_start)].record(value)?;
         self.clean_rounds = self.clean_rounds.checked_add(1).ok_or(RecordError::Overflow)?;
         Ok(())
     }
 
-    /// Records a failed window at `window_start` under the current spec: a round that failed at finalize, or one
+    /// Records a failed window at `window_start` in the current stats epoch: a round that failed at finalize, or one
     /// created after its window had started (never opened).
     pub fn record_failure(&mut self, window_start: i64) -> core::result::Result<(), RecordError> {
         self.histogram[hour_of_day(window_start)].record_failure()?;
@@ -284,14 +309,14 @@ impl Feed {
         Ok(())
     }
 
-    /// Failed rounds per recorded round under the current spec (`failures / (clean_rounds + failures)`), in basis
+    /// Failed rounds per recorded round in the current stats epoch (`failures / (clean_rounds + failures)`), in basis
     /// points: a property of the feed (outages, rate limits), not of the hour. `None` before any round is recorded.
     pub fn failure_rate_bps(&self) -> Option<u16> {
         let rounds = self.clean_rounds as u128 + self.failures as u128;
         (rounds > 0).then(|| (self.failures as u128 * BPS as u128 / rounds) as u16)
     }
 
-    /// Rounds recorded under the current spec, finalized or failed.
+    /// Rounds recorded in the current stats epoch, finalized or failed.
     pub fn recorded_rounds(&self) -> u128 {
         self.clean_rounds as u128 + self.failures as u128
     }
@@ -536,6 +561,9 @@ pub struct Round {
     /// date with the feed by `sync_round_source` while the round is pending and its window has not started; fixed
     /// from the window start.
     pub source: SourceLocatorParts,
+    /// The feed's stats epoch at open (`Feed::stats_epoch`): the round is recorded in the feed's statistics only if it
+    /// is still the feed's epoch when the round settles.
+    pub stats_epoch: u32,
 }
 
 impl Round {
@@ -718,6 +746,7 @@ mod tests {
                 reward_per_agreeing: 0,
                 result: OutcomeRecord::default(),
                 source: SourceLocatorParts { platform: 0, id_len: 0, id: [0; SOURCE_ID_CAPACITY] },
+                stats_epoch: 0,
             }
         }
     }
@@ -748,15 +777,16 @@ mod tests {
             reward_per_agreeing: 0x1414_1414_1414_1414,
             result: OutcomeRecord { tag: 0x15, value: 0x1616_1616_1616_1616, evidence_root: [0x17; 32], reason: 0x18 },
             source: SourceLocatorParts { platform: 0x19, id_len: 0x1a, id: [0x1b; SOURCE_ID_CAPACITY] },
+            stats_epoch: 0x1c1c_1c1c,
         };
         let mut bytes = Vec::new();
         round.try_serialize(&mut bytes).unwrap();
         assert_eq!(bytes.len(), 8 + Round::INIT_SPACE);
-        assert_eq!(bytes.len(), 266);
+        assert_eq!(bytes.len(), 270);
         assert_eq!(bytes[..8], *Round::DISCRIMINATOR);
         // (offset, length, fill byte) for each field, in order; together they cover every byte after the
         // discriminator.
-        let fields: [(usize, usize, u8); 27] = [
+        let fields: [(usize, usize, u8); 28] = [
             (8, 32, 0x01),   // feed
             (40, 8, 0x02),   // window_start
             (48, 8, 0x03),   // next_window_start
@@ -784,6 +814,7 @@ mod tests {
             (232, 1, 0x19),  // source.platform
             (233, 1, 0x1a),  // source.id_len
             (234, 32, 0x1b), // source.id
+            (266, 4, 0x1c),  // stats_epoch
         ];
         let mut next = 8;
         for (offset, len, fill) in fields {
@@ -794,11 +825,11 @@ mod tests {
         assert_eq!(next, bytes.len());
     }
 
-    /// Feed keeps its fixed-size fields first and its strings last, so the source locator, its operator and the
-    /// operating hours sit at fixed offsets; the account's size is pinned.
+    /// Feed keeps its fixed-size fields first and its strings last, so the source locator, its operator, the
+    /// operating hours and the stats epoch sit at fixed offsets; the account's size is pinned.
     #[test]
-    fn feed_layout_puts_the_source_and_hours_before_the_strings() {
-        assert_eq!(8 + Feed::INIT_SPACE, 1253);
+    fn feed_layout_puts_the_source_hours_and_epoch_before_the_strings() {
+        assert_eq!(8 + Feed::INIT_SPACE, 1257);
         let feed = Feed {
             creator: Pubkey::default(),
             registered_at: 0,
@@ -822,6 +853,7 @@ mod tests {
             source_operator: Pubkey::new_from_array([0x34; 32]),
             source_operator_appointer: Pubkey::new_from_array([0x35; 32]),
             hours: 0x3639_3a3b,
+            stats_epoch: 0x3c3d_3e3f,
             name: "n".into(),
             spec_uri: "u".into(),
         };
@@ -833,7 +865,8 @@ mod tests {
         assert!(bytes[945..977].iter().all(|&b| b == 0x34)); // source_operator
         assert!(bytes[977..1009].iter().all(|&b| b == 0x35)); // source_operator_appointer
         assert_eq!(bytes[1009..1013], [0x3b, 0x3a, 0x39, 0x36]); // hours (u32 LE)
-        assert_eq!(bytes[1013..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
+        assert_eq!(bytes[1013..1017], [0x3f, 0x3e, 0x3d, 0x3c]); // stats_epoch (u32 LE)
+        assert_eq!(bytes[1017..], [1, 0, 0, 0, b'n', 1, 0, 0, 0, b'u']); // name, spec_uri
     }
 
     #[test]
@@ -907,6 +940,7 @@ mod tests {
             reward_per_agreeing: 0,
             result: OutcomeRecord::default(),
             source: SourceLocatorParts { platform: 0, id_len: 0, id: [0; SOURCE_ID_CAPACITY] },
+            stats_epoch: 1,
         };
         let keep = MIN_ROUND_RETENTION_SECS as i64;
         assert_eq!(round(0, 1_000_300).retained_until(), Some(1_000_300 + keep));
