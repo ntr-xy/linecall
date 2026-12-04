@@ -22,6 +22,12 @@ unset RUSTUP_TOOLCHAIN
 PROGRAM_DIR="$ROOT/programs/$1"
 [[ -f "$PROGRAM_DIR/Cargo.toml" ]] || { echo "build-sbf: no program at $PROGRAM_DIR" >&2; exit 2; }
 [[ -x "$ROOT/.tools/bin/cargo-build-sbf" ]] || { echo "build-sbf: run scripts/install-toolchain.sh first" >&2; exit 1; }
+# The target dir as an absolute path, exported, before any cargo or anchor command: a relative CARGO_TARGET_DIR is
+# relative to the caller, while the commands below run from the program's directory and from $ROOT.
+TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
+mkdir -p "$TARGET"
+TARGET="$(cd "$TARGET" && pwd)"
+export CARGO_TARGET_DIR="$TARGET"
 
 # The crate's library name (snake_case), which names the .so and the IDL.
 LIB="$(cd "$PROGRAM_DIR" && cargo metadata --no-deps --format-version 1 \
@@ -30,13 +36,16 @@ LIB="$(cd "$PROGRAM_DIR" && cargo metadata --no-deps --format-version 1 \
             if (!p) throw new Error("no package at " + process.argv[1]);
             console.log(p.targets.find((t) => t.kind.includes("cdylib")).name)' "$PROGRAM_DIR/Cargo.toml")"
 
-TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
 # Created before anchor runs: anchor-cli treats a target dir without deploy/ as an initial build and runs
 # `keys sync`, rewriting every program's declare_id! and Anchor.toml to freshly generated keys.
 mkdir -p "$TARGET/deploy" "$TARGET/idl" "$TARGET/types"
 
-MAIN_CHECKOUT="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
-KEYPAIR="${PARALLAX_KEYS_DIR:-$MAIN_CHECKOUT/.keys}/$1-keypair.json"
+if [[ -n "${PARALLAX_KEYS_DIR:-}" ]]; then
+  KEYS_DIR="$PARALLAX_KEYS_DIR"
+else
+  KEYS_DIR="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")/.keys"
+fi
+KEYPAIR="$KEYS_DIR/$1-keypair.json"
 if [[ -f "$KEYPAIR" ]]; then
   KEY_ID="$("$ROOT/.tools/bin/solana-keygen" pubkey "$KEYPAIR")"
   DECLARED_ID="$(sed -n 's/^declare_id!("\([1-9A-HJ-NP-Za-km-z]*\)");$/\1/p' "$PROGRAM_DIR/src/lib.rs")"

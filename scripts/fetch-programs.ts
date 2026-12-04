@@ -5,7 +5,7 @@
 //
 //   bun scripts/fetch-programs.ts
 
-import { mkdir, rename } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { admitToCache, cachePath, dumpLive, loadManifest, ROOT, sha256File } from "./lib/programs";
 
@@ -26,11 +26,13 @@ for (const [name, entry] of Object.entries(await loadManifest())) {
   if ((await sha256File(cachePath(entry.sha256))) !== entry.sha256) {
     console.log(`dumping  ${name} ${entry.programId} from ${entry.cluster} (not in ${cachePath(entry.sha256)})`);
     const dump = await dumpLive(entry);
-    if (dump.sha256 !== entry.sha256)
+    if (dump.sha256 !== entry.sha256) {
+      await rm(dump.path, { force: true });
       throw new Error(
         `${name}: live ${entry.cluster} bytes are ${dump.sha256}, pinned ${entry.sha256}; the pinned bytes are not ` +
           `cached on this machine (run bun run verify-programs)`,
       );
+    }
     await admitToCache(dump.path, entry.sha256);
   }
   await Bun.write(`${dest}.part`, Bun.file(cachePath(entry.sha256)));
