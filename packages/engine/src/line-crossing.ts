@@ -4,8 +4,14 @@
 // line. A vehicle counts once, when its known side flips while its anchor projects inside the line segment, so a
 // track must be seen on one side and then the other: tracks born on the line (ID switches, nested boxes) and jitter
 // inside the band never count. The crossing is timed at the interpolated zero crossing of the anchor's signed
-// distance, and counts iff that time falls in [start, end) of the window (architecture §3.3), so every vehicle
-// belongs to exactly one window.
+// distance, and counts iff that time falls in [start, end) of the window (architecture §3.3).
+//
+// What that guarantees: within one reading, a crossing is counted at most once and only if its time is inside the
+// window. It does not yet guarantee that adjacent windows split vehicles exactly: each reading samples every Nth
+// frame counted from its own first segment, so two windows can sample the same footage at different phases, see a
+// boundary vehicle at different instants, and time it on different sides of the boundary (counting it twice or not
+// at all). Anchoring sampling on the absolute frame number fixes this; until then the exactly-one-window property
+// holds only for crossings away from window boundaries.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
 // pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
