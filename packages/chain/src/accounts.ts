@@ -1,15 +1,16 @@
 // Account decoding. The layouts come from the IDLs through Anchor's coder (never re-spelled here); decoded values are
 // normalized for TypeScript: u64/i64/u128 → bigint, byte arrays → Uint8Array, unit enums → their camelCase variant
-// name. On top of that, the few semantics consumers need off-chain mirror the Rust they are named after: `outcome`
-// (Round::outcome), `phase` (Round::phase), `retainedUntil` (Round::retained_until), `feedTag` (Feed::tag),
-// `isAligned` (Feed), `hourMean` (HourStats::mean), and the round horizons `windowCreatable` / `missingRound`
-// (oracle::state); the schedule's are in schedule.ts.
+// name, stored source locators → @parallax/core's SourceLocator (source.ts). On top of that, the few semantics
+// consumers need off-chain mirror the Rust they are named after: `outcome` (Round::outcome), `phase` (Round::phase),
+// `retainedUntil` (Round::retained_until), `feedTag` (Feed::tag), `isAligned` (Feed), `hourMean` (HourStats::mean),
+// and the round horizons `windowCreatable` / `missingRound` (oracle::state); the schedule's are in schedule.ts.
 // test/vectors.json, written by the Rust code itself, pins every one of them.
 
 import { BN, type IdlAccounts, type IdlTypes } from "@anchor-lang/core";
 import { PublicKey, type AccountInfo } from "@solana/web3.js";
 import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram, type Oracle, type Pmamm } from "./programs";
 import { isOperating } from "./schedule";
+import { withSources, type WithSources } from "./source";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Normalization
@@ -35,7 +36,8 @@ export type Normalized<T> = T extends BN
             : { [K in keyof T]: Normalized<T[K]> }
           : T;
 
-function normalize(v: unknown): unknown {
+/** An Anchor-decoded value in its Normalized form. */
+export function normalize(v: unknown): unknown {
   if (v === null || typeof v !== "object") return v;
   if (BN.isBN(v)) return BigInt((v as BN).toString());
   if (v instanceof PublicKey) return v;
@@ -54,9 +56,11 @@ type PmammRaw = IdlAccounts<Pmamm>;
 
 export type Config = Normalized<OracleRaw["config"]>;
 export type RewardPool = Normalized<OracleRaw["rewardPool"]>;
-export type Feed = Normalized<OracleRaw["feed"]>;
+/** A Feed; `source` is the stream verifiers read (a valid locator: the program stores only those). */
+export type Feed = WithSources<Normalized<OracleRaw["feed"]>>;
 export type Verifier = Normalized<OracleRaw["verifier"]>;
-export type Round = Normalized<OracleRaw["round"]>;
+/** A Round; `source` is the stream its window is read from (the feed's at open, or since synced). */
+export type Round = WithSources<Normalized<OracleRaw["round"]>>;
 export type Commit = Normalized<OracleRaw["commit"]>;
 export type Market = Normalized<PmammRaw["market"]>;
 
@@ -90,22 +94,26 @@ function decodeWith<T>(
   owner: PublicKey,
   name: string,
   info: Pick<AccountInfo<Buffer>, "data" | "owner"> | { data: Uint8Array; owner: PublicKey },
+  finish: (decoded: unknown) => unknown,
 ): T {
   if (!info.owner.equals(owner))
     throw new AccountDecodeError(`${name}: owned by ${info.owner.toBase58()}, not ${owner.toBase58()}`);
   try {
-    return normalize(program.coder.accounts.decode(name, Buffer.from(info.data))) as T;
+    return finish(normalize(program.coder.accounts.decode(name, Buffer.from(info.data)))) as T;
   } catch (e) {
     throw new AccountDecodeError(`${name}: ${(e as Error).message}`);
   }
 }
 
-/** Decodes an oracle account; refuses data of another owner or another account type. */
+/**
+ * Decodes an oracle account; refuses data of another owner or another account type, and an account holding a source
+ * locator the program never stores (an invalid one).
+ */
 export function decodeOracle<K extends OracleAccountName>(
   name: K,
   info: { data: Uint8Array; owner: PublicKey },
 ): OracleAccounts[K] {
-  return decodeWith(oracleProgram, ORACLE_PROGRAM_ID, name, info);
+  return decodeWith(oracleProgram, ORACLE_PROGRAM_ID, name, info, (decoded) => withSources(name, decoded));
 }
 
 /** Decodes an adapter account; refuses data of another owner or another account type. */
@@ -113,7 +121,7 @@ export function decodePmamm<K extends PmammAccountName>(
   name: K,
   info: { data: Uint8Array; owner: PublicKey },
 ): PmammAccounts[K] {
-  return decodeWith(pmammProgram, PMAMM_PROGRAM_ID, name, info);
+  return decodeWith(pmammProgram, PMAMM_PROGRAM_ID, name, info, (decoded) => decoded);
 }
 
 /** The 8-byte Anchor discriminator of an oracle account type (for getProgramAccounts filters). */
