@@ -261,3 +261,21 @@ fn a_round_settled_before_its_window_is_kept_from_the_window_start() {
     assert_err(env.try_open_round(feed, w), OracleError::WindowExpired);
     assert_eq!(env.get::<Feed>(&feed).rounds_opened, 1);
 }
+
+#[test]
+fn only_the_config_authority_marks_a_feed_rewarded() {
+    let mut env = Env::new(PARAMS);
+    let creator = env.funded();
+    assert_ok(env.try_register_feed(&creator, "tokyo-yasukuni", "tokyo", tokyo_spec_hash(), CADENCE, 0));
+    let feed = feed_address("tokyo-yasukuni");
+    assert!(!env.get::<Feed>(&feed).rewarded);
+    // The creator owns the feed, but not its access to the reward pool.
+    assert_err(env.set_feed_rewarded(&creator, feed, true), OracleError::NotConfigAuthority);
+    assert!(!env.get::<Feed>(&feed).rewarded);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.set_feed_rewarded(&admin, feed, true));
+    assert!(env.get::<Feed>(&feed).rewarded);
+    assert_err(env.set_feed_rewarded(&creator, feed, false), OracleError::NotConfigAuthority);
+    assert_ok(env.set_feed_rewarded(&admin, feed, false));
+    assert!(!env.get::<Feed>(&feed).rewarded);
+}
