@@ -115,7 +115,10 @@ export class LineCrossing implements Metric {
     const ax = BigInt(d.box[0] + d.box[2]) * this.w - this.px;
     const ay = 2n * BigInt(d.box[3]) * this.h - this.py;
     const cross = this.dx * ay - this.dy * ax; // > 0: right of P→Q in image coordinates (below a left-to-right line)
-    if (t.prev && t.prev.cross !== 0n && cross !== 0n && t.prev.cross > 0n !== cross > 0n) {
+    // The anchor reached the line since the last observation: it changed side, or (integer coordinates make this
+    // possible) it lies exactly on the line, in which case the zero crossing is this frame. A start on the line was
+    // already recorded as the previous observation's zero.
+    if (t.prev && t.prev.cross !== 0n && (cross === 0n || t.prev.cross > 0n !== cross > 0n)) {
       // zero = prev.frame + (frame − prev.frame) · prev / (prev − cross)
       const den = t.prev.cross - cross;
       const num = BigInt(t.prev.frame) * den + BigInt(frame - t.prev.frame) * t.prev.cross;

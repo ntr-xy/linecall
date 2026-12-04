@@ -38,6 +38,15 @@ test("a vehicle driving down across the line counts once, timed at the interpola
   expect(r.metric.events).toEqual([{ tMs: 250, track: 1, dir: 1, cls: 2 }]);
 });
 
+test("an anchor exactly on the line is the zero crossing, at that frame", () => {
+  // Step 2 (frame 6) lands exactly on y = 7600; the next sign change (step 3, frame 9) must not re-time it.
+  const r = count(
+    [7350, 7450, 7600, 7700, 7800].map((b) => [car(b)]),
+    clock,
+  );
+  expect(r.metric.events).toEqual([{ tMs: 200, track: 1, dir: 1, cls: 2 }]);
+});
+
 test("upward crossings count with dir −1; jitter inside the band never counts", () => {
   const up = count(
     [7850, 7750, 7650, 7550, 7450].map((b) => [car(b)]),
