@@ -117,6 +117,8 @@ pub enum OracleError {
     UnknownOutcome,
     #[msg("too many of the hour's rounds failed for a market to open on it")]
     IneligibleFailureRate,
+    #[msg("only the feed's spec authority may change its spec: the creator, or the config authority once rewarded")]
+    NotSpecAuthority,
 }
 
 impl From<crate::pool::Overflow> for Error {

@@ -88,12 +88,13 @@ pub mod oracle {
         instructions::feed::handle_retire_feed(ctx)
     }
 
+    /// The creator, or only the config authority once the feed is rewarded (`Feed::spec_authority`).
     pub fn update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32], spec_uri: String) -> Result<()> {
         instructions::feed::handle_update_feed_spec(ctx, spec_hash, spec_uri)
     }
 
     /// Creator only. The spec's bytes are unchanged, so the version is too.
-    pub fn set_feed_spec_uri(ctx: Context<UpdateFeedSpec>, spec_uri: String) -> Result<()> {
+    pub fn set_feed_spec_uri(ctx: Context<SetFeedSpecUri>, spec_uri: String) -> Result<()> {
         instructions::feed::handle_set_feed_spec_uri(ctx, spec_uri)
     }
 

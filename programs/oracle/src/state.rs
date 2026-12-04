@@ -187,6 +187,18 @@ impl Feed {
         core::str::from_utf8(&self.tag[..len]).expect("register_feed stores ASCII tags only")
     }
 
+    /// Who may change the feed's spec: its creator until the config authority vets the feed for rewards, then only
+    /// the config authority. Markets open only on rewarded feeds, and a round under a new spec does not decide a
+    /// market opened under the old one (it counts as a failed window), so a creator alone must not be able to
+    /// change a rewarded feed's spec and push its open markets towards NO.
+    pub fn spec_authority(&self, config: &Config) -> Pubkey {
+        if self.rewarded {
+            config.authority
+        } else {
+            self.creator
+        }
+    }
+
     /// Whether `window_start` is on this feed's cadence.
     pub fn is_aligned(&self, window_start: i64) -> bool {
         (window_start - self.offset_secs as i64).rem_euclid(self.cadence_secs as i64) == 0

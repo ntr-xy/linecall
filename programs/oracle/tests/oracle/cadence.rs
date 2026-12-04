@@ -125,6 +125,21 @@ fn registration_validates_the_feed_and_its_tag() {
 }
 
 #[test]
+fn an_unrewarded_feed_s_spec_is_its_creator_s_to_change() {
+    let mut env = Env::new(PARAMS);
+    let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let admin = env.admin.insecure_clone();
+    assert_ok(env.set_feed_rewarded(&admin, feed, false));
+    assert_err(env.update_feed_spec(&admin, feed, [0x22; 32]), OracleError::NotSpecAuthority);
+    assert_ok(env.update_feed_spec(&creator, feed, [0x22; 32]));
+    // Rewarded again: the creator can no longer change it, the config authority can.
+    assert_ok(env.set_feed_rewarded(&admin, feed, true));
+    assert_err(env.update_feed_spec(&creator, feed, [0x33; 32]), OracleError::NotSpecAuthority);
+    assert_ok(env.update_feed_spec(&admin, feed, [0x33; 32]));
+    assert_eq!(env.get::<Feed>(&feed).spec_version, 3);
+}
+
+#[test]
 fn a_spec_version_has_its_own_history() {
     let mut env = Env::new(PARAMS);
     let (feed, creator) = env.feed("tokyo-yasukuni", CADENCE, 0);
@@ -142,9 +157,12 @@ fn a_spec_version_has_its_own_history() {
     // A round opened under v1 that settles after the switch to v2.
     let early = env.open_round(feed, T0 + 1_200);
     let stranger = env.funded();
-    assert_err(env.update_feed_spec(&stranger, feed, v2), OracleError::NotFeedCreator);
-    assert_err(env.update_feed_spec(&creator, feed, v1), OracleError::SpecUnchanged);
-    assert_ok(env.update_feed_spec(&creator, feed, v2));
+    // The feed is rewarded: only the config authority may change its spec, not even its creator.
+    let admin = env.admin.insecure_clone();
+    assert_err(env.update_feed_spec(&stranger, feed, v2), OracleError::NotSpecAuthority);
+    assert_err(env.update_feed_spec(&creator, feed, v2), OracleError::NotSpecAuthority);
+    assert_err(env.update_feed_spec(&admin, feed, v1), OracleError::SpecUnchanged);
+    assert_ok(env.update_feed_spec(&admin, feed, v2));
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.spec_hash, f.spec_version), (v2, 2));
     assert!(f.spec_uri.ends_with(&hex::encode(v2)));

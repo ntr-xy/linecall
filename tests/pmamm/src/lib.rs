@@ -321,10 +321,10 @@ impl Env {
         self.send(&[ix], &[&keeper]).unwrap();
     }
 
-    /// The oracle's `update_feed_spec` (the keeper created every feed here).
+    /// The oracle's `update_feed_spec`, by the keeper: the config authority, so the spec authority of any feed.
     pub fn update_feed_spec(&mut self, feed: Pubkey, spec_hash: [u8; 32]) {
         let keeper = self.keeper.insecure_clone();
-        let accounts = oracle::accounts::UpdateFeedSpec { creator: keeper.pubkey(), feed };
+        let accounts = oracle::accounts::UpdateFeedSpec { config: config_address(), feed, authority: keeper.pubkey() };
         let data =
             oracle::instruction::UpdateFeedSpec { spec_hash, spec_uri: "https://parallax.example/v1/specs/new".into() };
         self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
