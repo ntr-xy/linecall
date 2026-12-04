@@ -75,10 +75,12 @@ const NORMAL_TAIL_BPS: [u16; 41] = [
 
 /// `Q(z)` in basis points for `z = z_milli / 1000 ≥ 0`: linear interpolation in [`NORMAL_TAIL_BPS`], rounded down.
 fn normal_tail_bps(z_milli: u128) -> u16 {
-    let i = (z_milli / 100) as usize;
-    if i + 1 >= NORMAL_TAIL_BPS.len() {
+    // Compare at full width before narrowing: z can be astronomically large for a huge threshold.
+    let step = z_milli / 100;
+    if step + 1 >= NORMAL_TAIL_BPS.len() as u128 {
         return 0;
     }
+    let i = step as usize;
     let (hi, lo) = (NORMAL_TAIL_BPS[i] as u128, NORMAL_TAIL_BPS[i + 1] as u128);
     (hi - (hi - lo) * (z_milli % 100) / 100) as u16
 }
@@ -125,7 +127,7 @@ pub fn shrink_toward_half_bps(p_bps: u16, samples: u32, prior: NonZeroU32) -> u1
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn stats(values: &[u64]) -> HourStats {
@@ -182,9 +184,49 @@ mod tests {
         let flat = stats(&[49, 49, 49, 49]);
         assert_eq!(flat.exceed_probability_bps(48), Some(5_000 + 398 * 71 / 100)); // z = −4/56 → −0.071
         assert_eq!(stats(&[0, 0]).exceed_probability_bps(0), Some(0));
-        // Monotone in the threshold.
-        let p: Vec<u16> = (0..120).map(|k| stats(&[35, 57, 41, 47]).exceed_probability_bps(k).unwrap()).collect();
-        assert!(p.windows(2).all(|w| w[0] >= w[1]));
+        // Extreme thresholds are far in the tail, not wrapped back toward the middle.
+        assert_eq!(s.exceed_probability_bps(u64::MAX), Some(0));
+        assert_eq!(s.exceed_probability_bps(u64::MAX / 2), Some(0));
+        assert_eq!(stats(&[MAX_VALUE, MAX_VALUE - 1]).exceed_probability_bps(0), Some(10_000));
+        let crowded = HourStats { samples: u32::MAX, failures: 0, sum: 1, sum_sq: 1 };
+        assert_eq!(crowded.exceed_probability_bps(u64::MAX), Some(0));
+        for k in WRAP_THRESHOLDS {
+            assert_eq!(crowded.exceed_probability_bps(k), Some(0), "{k}");
+        }
+    }
+
+    /// For the `crowded` hour below, thresholds whose z step (≥ 2⁶⁴) has low 64 bits inside the normal table, so
+    /// narrowing it before the range check would read the table instead of the far tail.
+    const WRAP_THRESHOLDS: [u64; 3] = [9_222_274_301_195_721_117, 9_222_330_595_332_082_896, 9_222_386_889_468_444_675];
+
+    /// Thresholds across the whole u64 range: every small value, then a geometric sweep, plus the extremes and the
+    /// wrap points (with neighbours).
+    pub(crate) fn sampled_thresholds() -> Vec<u64> {
+        let mut ks: Vec<u64> = (0..2_000).collect();
+        let mut k = 2_000u64;
+        while let Some(next) = k.checked_add(k / 7 + 1) {
+            ks.extend([k - 1, k, k + 1]);
+            k = next;
+        }
+        ks.extend([u32::MAX as u64 - 1, u32::MAX as u64, u32::MAX as u64 + 1, u64::MAX / 2, u64::MAX - 1, u64::MAX]);
+        ks.extend(WRAP_THRESHOLDS.iter().flat_map(|&k| [k - 1, k, k + 1]));
+        ks.sort_unstable();
+        ks.dedup();
+        ks
+    }
+
+    #[test]
+    fn exceed_probability_is_monotone_over_the_whole_range() {
+        let ks = sampled_thresholds();
+        // u32::MAX samples, all 0 but one 1: σ is tiny relative to n, so z overflows 64 bits for huge thresholds.
+        let crowded = HourStats { samples: u32::MAX, failures: 0, sum: 1, sum_sq: 1 };
+        let hours = [stats(&[35, 57, 41, 47]), stats(&[0, 1]), stats(&[30, 60]), stats(&[MAX_VALUE, 0, 7]), crowded];
+        for hour in hours {
+            let p: Vec<u16> = ks.iter().map(|&k| hour.exceed_probability_bps(k).unwrap()).collect();
+            assert!(p.windows(2).all(|w| w[0] >= w[1]), "{hour:?}");
+            assert!(p.iter().all(|&x| x <= 10_000));
+            assert_eq!(*p.last().unwrap(), 0);
+        }
     }
 
     #[test]
