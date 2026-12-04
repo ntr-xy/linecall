@@ -530,47 +530,110 @@ def evidence_vectors(real_window):
 # --- Reading -----------------------------------------------------------------------------------------------------------
 
 READING_TAG = b"parallax/reading/v1\n"
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
-def reading_vectors(spec_hash: str):
-    segs = [(4612664 + i, label_bytes(f"reading payload {i}")) for i in range(3)]
-    base = {
-        "schema": 1,
-        "specHash": spec_hash,
-        "window": {"startMs": 1796341020000, "lengthMs": 60000},
-        "segments": [{"sq": sq, "pdtMs": 1796341015000 + 5000 * i, "payloadHash": h.hex()} for i, (sq, h) in enumerate(segs)],
-        "evidenceRoot": evidence_root(segs).hex(),
-        "engine": {"version": "0.1.0", "ort": "1.31.1", "ffmpeg": "9.0.2", "modelSha256": TOKYO_SPEC["detector"]["sha256"]},
-    }
-    ok = dict(base, status="ok", value=2, view={"kind": "none"}, metric={"kind": "line_crossing", "events": [
-        {"tMs": 412, "track": 7, "dir": 1, "cls": 2}, {"tMs": 59300, "track": 31, "dir": -1, "cls": 7}]})
-    mismatch = dict(base, status="view_mismatch", view={"kind": "sobel_orientation_v1", "score": 412, "threshold": 700})
-    empty_root = evidence_root([]).hex()
-    down = dict(base, status="feed_down", segments=[], evidenceRoot=empty_root)
+def base58(b: bytes) -> str:
+    n, out = int.from_bytes(b, "big"), ""
+    while n:
+        n, r = divmod(n, 58)
+        out = B58[r] + out
+    return "1" * (len(b) - len(b.lstrip(b"\0"))) + out
+
+
+def reading_vectors(specs):
+    tokyo, sobel = specs["tokyo-yasukuni v1"], specs["sobel view"]
+    start = 1796341020000  # a whole second
+    # 15 contiguous 5 s segments covering [start - 5 s, start + 65 s), first one starting 542 ms before the range.
+    segs = [(4612664 + i, start - 5542 + 5000 * i, label_bytes(f"reading payload {i}")) for i in range(15)]
+
+    def segments(chosen):
+        return [{"sq": sq, "pdtMs": pdt, "durMs": 5000, "payloadHash": h.hex()} for sq, pdt, h in chosen]
+
+    def root(chosen):
+        return evidence_root([(sq, h) for sq, _, h in chosen]).hex()
+
+    def reading(status, spec_hash, chosen, **extra):
+        return dict({
+            "schema": 1, "specHash": spec_hash, "window": {"startMs": start, "lengthMs": 60000},
+            "segments": segments(chosen), "evidenceRoot": root(chosen),
+            "engine": {"version": "0.1.0", "ort": "1.31.1", "ffmpeg": "9.0.2", "modelSha256": TOKYO_SPEC["detector"]["sha256"]},
+            "status": status,
+        }, **extra)
+
+    events = [{"tMs": 412, "track": 7, "dir": 1, "cls": 2}, {"tMs": 59300, "track": 31, "dir": -1, "cls": 7}]
+    line = {"kind": "line_crossing", "events": events}
+    ok = reading("ok", tokyo, segs, value=2, view={"kind": "none"}, metric=line)
+    mismatch = reading("view_mismatch", sobel, segs, view={"kind": "sobel_orientation_v1", "score": 412, "threshold": 700})
+    partial = segs[:7] + segs[9:]
+    missing = reading("missing_segments", tokyo, partial)
+    down = reading("feed_down", tokyo, [])
+
+    verifier = label_bytes("verifier account")
     valid = []
-    for name, r, value in [("ok", ok, 2), ("view mismatch", mismatch, 0), ("feed down", down, 0)]:
+    for name, r, value in [("ok", ok, 2), ("view mismatch", mismatch, 0), ("missing segments", missing, 0),
+                           ("feed down", down, 0)]:
         c = jcs(r).encode()
-        valid.append({"name": name, "reading": r, "canonical": c.decode(), "digest": sha256(READING_TAG, c).hex(),
+        valid.append({"name": name, "reading": r, "canonical": c.decode(), "verifier": base58(verifier),
+                      "digest": sha256(READING_TAG, verifier, c).hex(),
                       "reveal": {"value": str(value), "evidenceRoot": r["evidenceRoot"], "status": r["status"]}})
 
-    def bad(name, r):
-        return {"name": name, "reading": r}
+    def with_(r, **kv):
+        return dict(r, **kv)
 
-    ev = ok["metric"]["events"]
+    def first_segment(r, **kv):
+        return with_(r, segments=[dict(r["segments"][0], **kv)] + r["segments"][1:])
+
+    def lc(evs):
+        return {"kind": "line_crossing", "events": evs}
+
     invalid = [
-        bad("value disagrees with events", dict(ok, value=3)),
-        bad("failed reading with a value", dict(down, value=0)),
-        bad("failed reading with a metric", dict(down, metric=ok["metric"])),
-        bad("view mismatch without a sobel view", dict(mismatch, view={"kind": "none"})),
-        bad("evidence root does not match segments", dict(ok, evidenceRoot=empty_root)),
-        bad("segments not ascending", dict(ok, segments=list(reversed(ok["segments"])))),
-        bad("event outside the window", dict(ok, metric={"kind": "line_crossing", "events": [ev[0], dict(ev[1], tMs=60000)]})),
-        bad("events out of order", dict(ok, metric={"kind": "line_crossing", "events": [ev[1], ev[0]]})),
-        bad("unknown field", dict(ok, count=2)),
-        bad("schema 2", dict(ok, schema=2)),
-        bad("bad direction", dict(ok, metric={"kind": "line_crossing", "events": [ev[0], dict(ev[1], dir=0)]})),
+        ("value disagrees with events", with_(ok, value=3)),
+        ("failed reading with a value", with_(down, value=0)),
+        ("failed reading with a metric", with_(down, metric=line)),
+        ("feed down with segments", reading("feed_down", tokyo, segs[:1])),
+        ("ok with no segments", reading("ok", tokyo, [], value=0, view={"kind": "none"}, metric=lc([]))),
+        ("ok with a gap in its segments", reading("ok", tokyo, partial, value=2, view={"kind": "none"}, metric=line)),
+        ("ok with a view below its threshold", with_(ok, view={"kind": "sobel_orientation_v1", "score": 699, "threshold": 700})),
+        ("view mismatch whose view matches", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 700, "threshold": 700})),
+        ("view mismatch without a sobel view", with_(mismatch, view={"kind": "none"})),
+        ("evidence root does not match segments", with_(ok, evidenceRoot=evidence_root([]).hex())),
+        ("segments not ascending", with_(ok, segments=list(reversed(ok["segments"])))),
+        ("pdt not ascending", with_(missing, segments=[dict(x, pdtMs=start - x["sq"]) for x in missing["segments"]])),
+        ("zero duration", first_segment(ok, durMs=0)),
+        ("start not a whole second", with_(ok, window={"startMs": start + 1, "lengthMs": 60000})),
+        ("event outside the window", with_(ok, metric=lc([events[0], dict(events[1], tMs=60000)]))),
+        ("events out of order", with_(ok, metric=lc([events[1], events[0]]))),
+        ("bad direction", with_(ok, metric=lc([events[0], dict(events[1], dir=0)]))),
+        ("engine ort not a version", with_(ok, engine=dict(ok["engine"], ort="x"))),
+        ("unknown field", with_(ok, count=2)),
+        ("schema 2", with_(ok, schema=2)),
     ]
-    return {"tag": READING_TAG.decode(), "valid": valid, "invalid": invalid}
+
+    # Schema-valid readings checked against the spec they name: (name, reading, spec name, follows the spec?)
+    after_first = segs[1:]
+    against = [
+        ("ok follows tokyo", ok, "tokyo-yasukuni v1", True),
+        ("view mismatch follows the sobel spec", mismatch, "sobel view", True),
+        ("missing segments follows tokyo", missing, "tokyo-yasukuni v1", True),
+        ("feed down follows tokyo", down, "tokyo-yasukuni v1", True),
+        ("spec hash of another spec", ok, "sobel view", False),
+        ("model differs", with_(ok, engine=dict(ok["engine"], modelSha256=label_bytes("model").hex())), "tokyo-yasukuni v1", False),
+        ("ORT differs", with_(ok, engine=dict(ok["engine"], ort="1.31.2")), "tokyo-yasukuni v1", False),
+        ("ffmpeg series differs", with_(ok, engine=dict(ok["engine"], ffmpeg="9.1.0")), "tokyo-yasukuni v1", False),
+        ("window length differs", with_(ok, window={"startMs": start, "lengthMs": 30000}, metric=lc(events[:1]), value=1), "tokyo-yasukuni v1", False),
+        ("class not in the spec", with_(ok, metric=lc([dict(events[0], cls=3), events[1]])), "tokyo-yasukuni v1", False),
+        ("segments start after the preroll", reading("ok", tokyo, after_first, value=2, view={"kind": "none"}, metric=line), "tokyo-yasukuni v1", False),
+        ("segment outside the tracking range", reading("missing_segments", tokyo, segs + [(4612679, start + 75458, label_bytes("late"))]), "tokyo-yasukuni v1", False),
+        ("view kind differs from the spec", with_(ok, view={"kind": "sobel_orientation_v1", "score": 900, "threshold": 700}), "tokyo-yasukuni v1", False),
+        ("view threshold differs from the spec", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 412, "threshold": 600}), "sobel view", False),
+    ]
+    return {
+        "tag": READING_TAG.decode(),
+        "valid": valid,
+        "invalid": [{"name": n, "reading": r} for n, r in invalid],
+        "againstSpec": [{"name": n, "reading": r, "spec": sp, "follows": f} for n, r, sp, f in against],
+    }
 
 
 # --- Main ----------------------------------------------------------------------------------------------------------------
@@ -586,7 +649,7 @@ def main():
         "commitment.json": commitment_vectors(),
         "mpegts.json": mpegts_vectors(),
         "evidence.json": evidence_vectors(real_window),
-        "reading.json": reading_vectors(spec["valid"][0]["hash"]),
+        "reading.json": reading_vectors({v["name"]: v["hash"] for v in spec["valid"]}),
     }
     check = "--check" in sys.argv[1:]
     stale = []

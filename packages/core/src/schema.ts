@@ -1,5 +1,6 @@
 // Field types shared by the spec and reading schemas. Every number in a hashed document is a safe integer.
 
+import { base58 } from "@scure/base";
 import { z } from "zod";
 
 export const nat = z.int().min(0);
@@ -10,10 +11,19 @@ export const frameUnit = z.int().min(0).max(10_000);
 export const milli = z.int().min(0).max(1000);
 export const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "lowercase hex sha256");
 export const semver = z.string().regex(/^\d+\.\d+\.\d+$/, "major.minor.patch");
-const base58 = (min: number, max: number) =>
-  z.string().regex(new RegExp(`^[1-9A-HJ-NP-Za-km-z]{${min},${max}}$`), "base58");
-export const pubkey = base58(32, 44);
-export const signature = base58(64, 88);
+
+/** Base58 that decodes to exactly `length` bytes (canonical: re-encoding gives the same string). */
+const base58Bytes = (length: number, what: string) =>
+  z.string().refine((s) => {
+    try {
+      const b = base58.decode(s);
+      return b.length === length && base58.encode(b) === s;
+    } catch {
+      return false;
+    }
+  }, `base58 ${what} of ${length} bytes`);
+export const pubkey = base58Bytes(32, "public key");
+export const signature = base58Bytes(64, "signature");
 
 /** Strictly ascending numbers (also rules out duplicates). */
 export const ascending = (xs: readonly number[]) => xs.every((x, i) => i === 0 || x > xs[i - 1]!);

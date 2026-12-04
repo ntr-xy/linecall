@@ -124,12 +124,6 @@ export const SpecV1 = z.strictObject({
 export type Spec = z.infer<typeof SpecV1>;
 export type EncodedSpec = { spec: Spec; bytes: Uint8Array; hash: string };
 
-/** Hash of canonical JSON bytes under the spec tag. Throws JcsError unless the bytes are canonical. */
-export function specHash(bytes: Uint8Array): string {
-  parseCanonical(bytes);
-  return toHex(sha256(SPEC_TAG, bytes));
-}
-
 /** Validate a spec value and produce its stored bytes and hash. */
 export function encodeSpec(value: unknown): EncodedSpec {
   const spec = SpecV1.parse(value);
