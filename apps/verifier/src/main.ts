@@ -1,20 +1,30 @@
 #!/usr/bin/env bun
 // parallax-verifier: one process per verifier key.
 //
-//   parallax-verifier run      --key <keypair.json> --feed <name>[,<name>…] [--data <dir>] [--specs <dir>] [--lock <file>]
-//   parallax-verifier register --key <keypair.json> --stake <tokens> [--operator <pubkey>]
-//   parallax-verifier stake    --key <keypair.json> --amount <tokens>
-//   parallax-verifier status   --key <keypair.json> [--data <dir>]
+//   parallax-verifier run      --key <operator.json> [--authority <pubkey>] --feed <name>[,<name>…]
+//                              [--data <dir>] [--specs <dir>] [--lock <file>]
+//   parallax-verifier register --key <authority.json> --stake <tokens> [--operator <pubkey>]
+//   parallax-verifier stake    --key <authority.json> --amount <tokens>
+//   parallax-verifier withdraw --key <authority.json> --amount <tokens>
+//   parallax-verifier claim    --key <authority.json>
+//   parallax-verifier status   --key <key.json> [--authority <pubkey>] [--data <dir>]
 //
-// The key is the verifier's authority (the Verifier account is derived from it) and, unless `register --operator`
-// names another key, its operator, which signs commits and reveals. Token amounts are in whole tokens of the
-// config's mint (mock USDC on devnet). Approval is separate: the config authority runs
+// The Verifier account is derived from its authority. The authority owns the stake (register, stake, withdraw,
+// claim); the operator signs commits, reveals and closes (run). They are one key unless `register --operator` names
+// another: then `run` takes the operator's key and `--authority <the authority's public key>`, and refuses to start
+// unless the Verifier account's operator is that key. Token amounts are whole tokens of the config's mint (mock USDC
+// on devnet), to and from the authority's associated token account. Approval is separate: the config authority runs
 // `bun programs/oracle/scripts/devnet-setup.ts approve <verifier>`.
 //
-// Environment: SOLANA_RPC (comma-separated endpoints, failover in order; default public devnet), PARALLAX_ENGINE
-// (engine command line; default `bun packages/engine/src/cli.ts`).
+// Key files must be private (no group or other access). The data directory (salts and Readings) is kept 0700 with
+// 0600 files.
+//
+// Environment: SOLANA_RPC (comma-separated endpoints, failover in order; default public devnet), SOLANA_GENESIS (the
+// cluster every endpoint must serve; default devnet's), PARALLAX_ENGINE (engine command line; default
+// `bun packages/engine/src/cli.ts`).
 
 import {
+  DEVNET_GENESIS_HASH,
   endpointsFromEnv,
   explorerTx,
   fetchConfig,
@@ -26,13 +36,14 @@ import {
   type Chain,
 } from "@parallax/chain";
 import { getAssociatedTokenAddressSync, unpackMint } from "@solana/spl-token";
-import { Keypair, PublicKey } from "@solana/web3.js";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { PublicKey } from "@solana/web3.js";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "./agent";
 import { CliEngine, engineCommand } from "./engine";
+import { loadKey, privateDir } from "./files";
 import { MachineLock } from "./lock";
 import { lineLogger } from "./log";
 import { ACTIVE_STATES, Store } from "./store";
@@ -40,13 +51,12 @@ import { ACTIVE_STATES, Store } from "./store";
 const REPO = resolve(import.meta.dir, "../../..");
 const HOME = join(homedir(), ".parallax");
 
-const loadKey = (path: string) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))));
-
 function options(args: string[]) {
   return parseArgs({
     args,
     options: {
       key: { type: "string" },
+      authority: { type: "string" },
       feed: { type: "string" },
       data: { type: "string" },
       specs: { type: "string", default: join(REPO, "specs") },
@@ -70,6 +80,8 @@ async function baseUnits(chain: Chain, mint: PublicKey, tokens: string): Promise
 }
 
 async function main(argv: string[]): Promise<number> {
+  // Everything this process creates (store, archives) is its owner's alone.
+  process.umask(0o077);
   const [command, ...rest] = argv;
   const o = options(rest);
   if (!o.key) throw new Error("--key <keypair.json> is required");
@@ -77,47 +89,70 @@ async function main(argv: string[]): Promise<number> {
   const tag = basename(o.key).replace(/\.json$/, "");
   const log = lineLogger(tag);
   const chain = new RpcChain({ endpoints: endpointsFromEnv(), log: (l) => log.warn(l) });
-  const verifier = oraclePda.verifier(key.publicKey);
+  const authority = o.authority ? new PublicKey(o.authority) : key.publicKey;
+  const verifier = oraclePda.verifier(authority);
   const dataDir = o.data ?? join(HOME, "verifier", verifier.toBase58());
+  /** Commands that move the stake are signed by the authority. */
+  const asAuthority = () => {
+    if (!authority.equals(key.publicKey))
+      throw new Error(`${command} is signed by the verifier's authority: pass its key, not --authority`);
+    return key;
+  };
 
   switch (command) {
     case "register": {
       if (!o.stake) throw new Error("register needs --stake <tokens>");
+      const signer = asAuthority();
       const { mint } = await fetchConfig(chain);
       const ix = await oracleIx.registerVerifier({
-        authority: key.publicKey,
+        authority: signer.publicKey,
         mint,
-        authorityToken: getAssociatedTokenAddressSync(mint, key.publicKey),
-        operator: o.operator ? new PublicKey(o.operator) : key.publicKey,
+        authorityToken: getAssociatedTokenAddressSync(mint, signer.publicKey),
+        operator: o.operator ? new PublicKey(o.operator) : signer.publicKey,
         stake: await baseUnits(chain, mint, o.stake),
       });
-      const sig = await chain.send([ix], [key]);
+      const sig = await chain.send([ix], [signer]);
       console.log(`registered verifier ${verifier.toBase58()}: ${explorerTx(sig)}`);
       console.log(`approve with: bun programs/oracle/scripts/devnet-setup.ts approve ${verifier.toBase58()}`);
       return 0;
     }
-    case "stake": {
-      if (!o.amount) throw new Error("stake needs --amount <tokens>");
+    case "stake":
+    case "withdraw": {
+      if (!o.amount) throw new Error(`${command} needs --amount <tokens>`);
+      const signer = asAuthority();
       const { mint } = await fetchConfig(chain);
-      const ix = await oracleIx.addStake({
-        authority: key.publicKey,
+      const args = {
+        authority: signer.publicKey,
         mint,
-        authorityToken: getAssociatedTokenAddressSync(mint, key.publicKey),
+        authorityToken: getAssociatedTokenAddressSync(mint, signer.publicKey),
         amount: await baseUnits(chain, mint, o.amount),
+      };
+      const ix = command === "stake" ? await oracleIx.addStake(args) : await oracleIx.withdrawStake(args);
+      console.log(`${command} ${verifier.toBase58()}: ${explorerTx(await chain.send([ix], [signer]))}`);
+      return 0;
+    }
+    case "claim": {
+      const signer = asAuthority();
+      const { mint } = await fetchConfig(chain);
+      const ix = await oracleIx.claimRewards({
+        authority: signer.publicKey,
+        mint,
+        destination: getAssociatedTokenAddressSync(mint, signer.publicKey),
       });
-      console.log(`add_stake ${verifier.toBase58()}: ${explorerTx(await chain.send([ix], [key]))}`);
+      console.log(`claim_rewards ${verifier.toBase58()}: ${explorerTx(await chain.send([ix], [signer]))}`);
       return 0;
     }
     case "status": {
       const config = await fetchConfig(chain);
       const v = await fetchOracleAccount(chain, "verifier", verifier);
       const [sol] = await chain.accounts([key.publicKey]);
-      const tokens = await tokenBalance(chain, getAssociatedTokenAddressSync(config.mint, key.publicKey));
+      const tokens = await tokenBalance(chain, getAssociatedTokenAddressSync(config.mint, authority));
       const out: Record<string, unknown> = {
         verifier: verifier.toBase58(),
+        authority: authority.toBase58(),
         key: key.publicKey.toBase58(),
         sol: (sol?.lamports ?? 0) / 1e9,
-        tokens: tokens?.toString() ?? null,
+        authorityTokens: tokens?.toString() ?? null,
         onChain: v && {
           status: v.status,
           operator: v.operator.toBase58(),
@@ -132,14 +167,13 @@ async function main(argv: string[]): Promise<number> {
         },
       };
       const storePath = join(dataDir, "verifier.sqlite");
-      let store: Store | undefined;
+      if (!existsSync(storePath)) {
+        out.local = { data: dataDir, rounds: "no store yet (never run)" };
+        console.log(JSON.stringify(out, null, 2));
+        return 0;
+      }
+      const store = new Store(storePath);
       try {
-        if (!existsSync(storePath)) {
-          out.local = { data: dataDir, rounds: "no store yet (never run)" };
-          console.log(JSON.stringify(out, null, 2));
-          return 0;
-        }
-        store = new Store(storePath);
         const rows = store.all();
         const byState: Record<string, number> = {};
         for (const r of rows) byState[r.state] = (byState[r.state] ?? 0) + 1;
@@ -160,15 +194,25 @@ async function main(argv: string[]): Promise<number> {
           })),
         };
       } finally {
-        store?.close();
+        store.close();
       }
       console.log(JSON.stringify(out, null, 2));
       return 0;
     }
     case "run": {
       if (!o.feed) throw new Error("run needs --feed <name>[,<name>…]");
+      await chain.checkCluster(process.env.SOLANA_GENESIS ?? DEVNET_GENESIS_HASH);
+      const v = await fetchOracleAccount(chain, "verifier", verifier);
+      if (!v) throw new Error(`no Verifier account ${verifier.toBase58()} (authority ${authority.toBase58()})`);
+      if (!v.operator.equals(key.publicKey))
+        throw new Error(
+          `verifier ${verifier.toBase58()} is operated by ${v.operator.toBase58()}, not this key ` +
+            `${key.publicKey.toBase58()}`,
+        );
+      if (v.status !== "approved") log.error(`verifier ${verifier.toBase58()} is ${v.status}: it will abstain`);
+      privateDir(dataDir);
       const archiveDir = join(dataDir, "archive");
-      mkdirSync(archiveDir, { recursive: true });
+      privateDir(archiveDir);
       const store = new Store(join(dataDir, "verifier.sqlite"));
       const engine = new CliEngine(engineCommand());
       const agent = new Agent({
@@ -208,7 +252,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     default:
-      throw new Error(`unknown command ${command ?? "(none)"}: run | register | stake | status`);
+      throw new Error(`unknown command ${command ?? "(none)"}: run | register | stake | withdraw | claim | status`);
   }
 }
 
