@@ -496,6 +496,38 @@ impl Env {
         self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], authority, &[])
     }
 
+    pub fn set_feed_source_operator(&mut self, authority: &Keypair, feed: Pubkey, operator: Pubkey) -> TxResult {
+        let accounts =
+            oracle::accounts::SetFeedSourceOperator { config: config_address(), feed, authority: authority.pubkey() };
+        self.send(&[ix(accounts, oracle::instruction::SetFeedSourceOperator { operator })], authority, &[])
+    }
+
+    /// `set_feed_source` signed by `operator`, with `rounds` as the remaining accounts, as given.
+    pub fn try_set_feed_source_with(
+        &mut self,
+        operator: &Keypair,
+        feed: Pubkey,
+        source: SourceLocatorParts,
+        rounds: &[AccountMeta],
+    ) -> TxResult {
+        let accounts = oracle::accounts::SetFeedSource { feed, operator: operator.pubkey() };
+        let mut instruction = ix(accounts, oracle::instruction::SetFeedSource { source });
+        instruction.accounts.extend_from_slice(rounds);
+        self.send(&[instruction], operator, &[])
+    }
+
+    /// `set_feed_source` re-pointing `rounds` (writable).
+    pub fn try_set_feed_source(
+        &mut self,
+        operator: &Keypair,
+        feed: Pubkey,
+        source: SourceLocatorParts,
+        rounds: &[Pubkey],
+    ) -> TxResult {
+        let rounds: Vec<AccountMeta> = rounds.iter().map(|r| AccountMeta::new(*r, false)).collect();
+        self.try_set_feed_source_with(operator, feed, source, &rounds)
+    }
+
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {
         let accounts = oracle::accounts::SetFeedSpecUri { creator: creator.pubkey(), feed };
         let data = oracle::instruction::SetFeedSpecUri { spec_uri: spec_uri.to_string() };

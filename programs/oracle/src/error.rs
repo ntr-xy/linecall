@@ -125,6 +125,18 @@ pub enum OracleError {
     InvalidSource,
     #[msg("the source operator must not be the default public key")]
     InvalidSourceOperator,
+    #[msg("the new source equals the current one")]
+    SourceUnchanged,
+    #[msg("only the feed's source operator may do this")]
+    NotSourceOperator,
+    #[msg("a round to re-point must be a writable account of this program at its canonical Round address")]
+    RoundNotRepointable,
+    #[msg("the round is settled")]
+    RoundAlreadySettled,
+    #[msg("the round's window has started; its source is fixed")]
+    WindowStarted,
+    #[msg("the same round is listed twice")]
+    DuplicateRound,
 }
 
 impl From<crate::pool::Overflow> for Error {

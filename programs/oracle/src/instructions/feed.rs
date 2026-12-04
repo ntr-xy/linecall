@@ -1,4 +1,5 @@
-//! Feeds: anyone may register one by posting the bond; only its creator may change its spec or retire it.
+//! Feeds: anyone may register one by posting the bond; only its custodian (`Feed::custodian`) may change its spec,
+//! retire it or name its source operator, and only its source operator may change its source.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
@@ -6,8 +7,10 @@ use anchor_spl::token::{Token, TokenAccount};
 use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
-use crate::events::{FeedRegistered, FeedRetired, FeedSpecUpdated};
-use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats, SourceLocatorParts};
+use crate::events::{FeedRegistered, FeedRetired, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated};
+use crate::state::{
+    is_valid_tag, round_address, Config, Feed, FeedStatus, HourStats, Outcome, Round, SourceLocatorParts,
+};
 
 fn validate_source_operator(operator: &Pubkey) -> Result<()> {
     require!(*operator != Pubkey::default(), OracleError::InvalidSourceOperator);
@@ -186,5 +189,66 @@ pub fn handle_retire_feed(ctx: Context<RetireFeed>) -> Result<()> {
         )?;
     }
     emit!(FeedRetired { feed: ctx.accounts.feed.key(), bond_returned: bond });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct SetFeedSourceOperator<'info> {
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut)]
+    pub feed: Account<'info, Feed>,
+    /// `Feed::custodian`: the creator, or the config authority once the feed is rewarded.
+    #[account(address = feed.custodian(&config) @ OracleError::NotCustodian)]
+    pub authority: Signer<'info>,
+}
+
+/// Names the key that may change the feed's source (the custodian may name itself).
+pub fn handle_set_feed_source_operator(ctx: Context<SetFeedSourceOperator>, operator: Pubkey) -> Result<()> {
+    validate_source_operator(&operator)?;
+    let feed = &mut ctx.accounts.feed;
+    let previous = feed.source_operator;
+    feed.source_operator = operator;
+    emit!(FeedSourceOperatorSet { feed: feed.key(), previous, operator });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct SetFeedSource<'info> {
+    #[account(mut)]
+    pub feed: Account<'info, Feed>,
+    /// The feed's source operator only; its custodian controls it by naming the operator.
+    #[account(address = feed.source_operator @ OracleError::NotSourceOperator)]
+    pub operator: Signer<'info>,
+}
+
+/// Points an active feed at a new stream and re-points the rounds passed as remaining accounts. Each must be a round
+/// of this feed at its canonical address, writable, pending, with its window not yet started; anything else fails
+/// the instruction, and so does a round listed twice. Rounds not passed keep the source they snapshotted. A round
+/// whose window has started keeps its source: verifiers may already be reading it.
+pub fn handle_set_feed_source(ctx: Context<SetFeedSource>, source: SourceLocatorParts) -> Result<()> {
+    let source = source.checked()?;
+    let feed = &mut ctx.accounts.feed;
+    require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
+    require!(source != feed.source, OracleError::SourceUnchanged);
+    let previous = feed.source;
+    feed.source = source;
+
+    let feed_key = feed.key();
+    let now = Clock::get()?.unix_timestamp;
+    let rounds = ctx.remaining_accounts;
+    for (i, info) in rounds.iter().enumerate() {
+        require!(rounds[..i].iter().all(|seen| seen.key != info.key), OracleError::DuplicateRound);
+        require!(info.owner == &crate::ID && info.is_writable, OracleError::RoundNotRepointable);
+        let mut round = Round::try_deserialize(&mut &info.try_borrow_data()?[..])?;
+        require!(round.feed == feed_key, OracleError::WrongFeed);
+        require!(*info.key == round_address(&feed_key, round.window_start), OracleError::RoundNotRepointable);
+        require!(round.outcome()? == Outcome::Pending, OracleError::RoundAlreadySettled);
+        require!(now < round.window_start, OracleError::WindowStarted);
+        round.source = source;
+        round.try_serialize(&mut &mut info.try_borrow_mut_data()?[..])?;
+    }
+    let repointed = u16::try_from(rounds.len()).map_err(|_| OracleError::Overflow)?;
+    emit!(FeedSourceUpdated { feed: feed_key, previous, source, repointed });
     Ok(())
 }

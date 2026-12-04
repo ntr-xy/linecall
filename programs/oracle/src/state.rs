@@ -201,9 +201,11 @@ pub struct Feed {
     pub tag: [u8; MAX_FEED_TAG],
     pub tag_len: u8,
     pub bump: u8,
-    /// The stream verifiers read. Rounds snapshot it at open.
+    /// The stream verifiers read. Rounds snapshot it at open; `set_feed_source` changes it and re-points the rounds
+    /// whose window has not started.
     pub source: SourceLocatorParts,
-    /// The only key that may change the source, so an unattended source watcher never holds the custodian's key.
+    /// The only key that may call `set_feed_source`. Set by the custodian (`set_feed_source_operator`), so an
+    /// unattended source watcher never holds the custodian's key.
     pub source_operator: Pubkey,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,
@@ -225,7 +227,7 @@ impl Feed {
     }
 
     /// Who may change what the feed's markets will see (its spec, `update_feed_spec`; whether it keeps running,
-    /// `retire_feed`): its creator until the config authority vets the feed for rewards, then only the config
+    /// `retire_feed`; who may change its source, `set_feed_source_operator`): its creator until the config authority vets the feed for rewards, then only the config
     /// authority. Markets open only on rewarded feeds, and a new spec or a retirement turns their following windows
     /// into failed ones, so a creator alone must not be able to push a rewarded feed's open markets towards NO.
     /// `set_feed_rewarded(false)` (config authority only) hands custody back to the creator: the config authority is
@@ -511,7 +513,8 @@ pub struct Round {
     pub reward_per_agreeing: u64,
     /// The outcome; read it with [`Round::outcome`].
     pub result: OutcomeRecord,
-    /// The feed's source at open. Verifiers read this stream, taking it from the Round when they read.
+    /// The feed's source at open. Verifiers read this stream, taking it from the Round when they read. Re-pointed
+    /// by `set_feed_source` while the round is pending and its window has not started; fixed from the window start.
     pub source: SourceLocatorParts,
 }
 

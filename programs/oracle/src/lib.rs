@@ -66,7 +66,7 @@ pub mod oracle {
     }
 
     /// Config authority only: whether the feed's Final rounds are allocated rewards. Also who is the feed's custodian
-    /// (`Feed::custodian`): unrewarding a feed hands its spec and retirement back to its creator.
+    /// (`Feed::custodian`): unrewarding a feed hands its spec, retirement and source operator back to its creator.
     pub fn set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
         instructions::admin::handle_set_feed_rewarded(ctx, rewarded)
     }
@@ -96,6 +96,17 @@ pub mod oracle {
             source,
             source_operator,
         )
+    }
+
+    /// The feed's custodian (`Feed::custodian`): names the key that may change the feed's source.
+    pub fn set_feed_source_operator(ctx: Context<SetFeedSourceOperator>, operator: Pubkey) -> Result<()> {
+        instructions::feed::handle_set_feed_source_operator(ctx, operator)
+    }
+
+    /// The feed's source operator only; the feed must be active. Remaining accounts: rounds of this feed to re-point,
+    /// each pending, at its canonical address, writable and with its window not yet started (anything else fails).
+    pub fn set_feed_source(ctx: Context<SetFeedSource>, source: SourceLocatorParts) -> Result<()> {
+        instructions::feed::handle_set_feed_source(ctx, source)
     }
 
     /// The feed's custodian (`Feed::custodian`): no new rounds; the bond goes back to the creator.

@@ -155,3 +155,19 @@ pub struct TreasuryWithdrawn {
     pub destination: Pubkey,
     pub amount: u64,
 }
+
+#[event]
+pub struct FeedSourceOperatorSet {
+    pub feed: Pubkey,
+    pub previous: Pubkey,
+    pub operator: Pubkey,
+}
+
+#[event]
+pub struct FeedSourceUpdated {
+    pub feed: Pubkey,
+    pub previous: SourceLocatorParts,
+    pub source: SourceLocatorParts,
+    /// Rounds whose snapshot was rewritten (pending, window not started; passed by the caller).
+    pub repointed: u16,
+}
