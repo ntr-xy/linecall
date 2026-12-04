@@ -4,6 +4,8 @@
 #
 #   scripts/build-sbf.sh <name>    # programs/<name> -> target/deploy/<lib>.so, target/idl/<lib>.json, target/types/<lib>.ts
 #
+# Everything goes under the cargo target dir in effect ($CARGO_TARGET_DIR, default target/), as for cargo itself.
+#
 # Program keypairs live outside every checkout, in $PARALLAX_KEYS_DIR (default: .keys/ of the main checkout, which
 # worktrees share; gitignored). When <name>-keypair.json is there, it is installed as target/deploy/<lib>-keypair.json
 # after checking it matches the program's declare_id!, so a default `solana program deploy` uses the real program key
@@ -28,7 +30,10 @@ LIB="$(cd "$PROGRAM_DIR" && cargo metadata --no-deps --format-version 1 \
             if (!p) throw new Error("no package at " + process.argv[1]);
             console.log(p.targets.find((t) => t.kind.includes("cdylib")).name)' "$PROGRAM_DIR/Cargo.toml")"
 
-mkdir -p "$ROOT/target/deploy" "$ROOT/target/idl" "$ROOT/target/types"
+TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
+# Created before anchor runs: anchor-cli treats a target dir without deploy/ as an initial build and runs
+# `keys sync`, rewriting every program's declare_id! and Anchor.toml to freshly generated keys.
+mkdir -p "$TARGET/deploy" "$TARGET/idl" "$TARGET/types"
 
 MAIN_CHECKOUT="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
 KEYPAIR="${PARALLAX_KEYS_DIR:-$MAIN_CHECKOUT/.keys}/$1-keypair.json"
@@ -39,13 +44,20 @@ if [[ -f "$KEYPAIR" ]]; then
     echo "build-sbf: $KEYPAIR is $KEY_ID but programs/$1 declares ${DECLARED_ID:-no id}" >&2
     exit 1
   }
-  install -m 600 "$KEYPAIR" "$ROOT/target/deploy/$LIB-keypair.json"
+  install -m 600 "$KEYPAIR" "$TARGET/deploy/$LIB-keypair.json"
 fi
 "$ROOT/.tools/bin/cargo-build-sbf" \
   --manifest-path "$PROGRAM_DIR/Cargo.toml" \
   --arch "$SBF_ARCH" \
   --tools-version "$PLATFORM_TOOLS_VERSION" \
-  --sbf-out-dir "$ROOT/target/deploy"
+  --sbf-out-dir "$TARGET/deploy"
 
-(cd "$ROOT" && "$ROOT/.tools/bin/anchor" idl build -p "$LIB" --out "$ROOT/target/idl/$LIB.json" --out-ts "$ROOT/target/types/$LIB.ts")
-echo "build-sbf: target/deploy/$LIB.so target/idl/$LIB.json target/types/$LIB.ts"
+# Program ids are source, never build output: fail if anchor-cli touched any of them.
+ids() { cat "$ROOT/Anchor.toml" "$ROOT"/programs/*/src/lib.rs | shasum -a 256; }
+IDS_BEFORE="$(ids)"
+(cd "$ROOT" && "$ROOT/.tools/bin/anchor" idl build -p "$LIB" --out "$TARGET/idl/$LIB.json" --out-ts "$TARGET/types/$LIB.ts")
+[[ "$(ids)" == "$IDS_BEFORE" ]] || {
+  echo "build-sbf: anchor idl build rewrote Anchor.toml or a program's source (program ids?); restore them" >&2
+  exit 1
+}
+echo "build-sbf: $TARGET/deploy/$LIB.so $TARGET/idl/$LIB.json $TARGET/types/$LIB.ts"
