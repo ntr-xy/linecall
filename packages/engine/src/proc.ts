@@ -30,7 +30,6 @@ export async function runTool(
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
-  if (proc.signalCode === "SIGKILL" && proc.killed)
-    throw new ToolFailure(`${cmd[0]} did not finish within ${opts.timeoutMs} ms`);
+  if (proc.signalCode === "SIGKILL") throw new ToolFailure(`${cmd[0]} did not finish within ${opts.timeoutMs} ms`);
   return { code, stdout, stderr };
 }

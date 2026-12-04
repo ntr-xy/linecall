@@ -99,7 +99,8 @@ export class FfmpegDecoder implements Decoder {
       }
       const code = await proc.exited;
       finished = true;
-      if (proc.killed) throw new Error(`ffmpeg decode did not finish within ${DECODE_TIMEOUT_MS} ms`);
+      // Bun sets `killed` on any exit; only the signal says the deadline (or someone) killed ffmpeg.
+      if (proc.signalCode === "SIGKILL") throw new Error(`ffmpeg decode was killed (deadline ${DECODE_TIMEOUT_MS} ms)`);
       if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${(await stderr).trim()}`);
       if (filled !== 0) throw new Error(`ffmpeg output ends with a partial frame (${filled} of ${frameBytes} bytes)`);
     } finally {
