@@ -131,23 +131,28 @@ export const oracleIx = {
       })
       .instruction(),
 
-  retireFeed: (a: { creator: PublicKey; mint: PublicKey; feed: PublicKey; destination: PublicKey }) =>
+  /**
+   * Retires the feed. `authority` is its custodian (`Feed::custodian`): the creator, or the config authority once the
+   * feed is rewarded. `destination` is a token account of the feed's creator (the bond goes back to the creator).
+   */
+  retireFeed: (a: { authority: PublicKey; mint: PublicKey; feed: PublicKey; destination: PublicKey }) =>
     m
       .retireFeed()
       .accountsStrict({
-        creator: a.creator,
         config: config(),
         feed: a.feed,
         destination: a.destination,
         stakeVault: oraclePda.stakeVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
+        authority: a.authority,
       })
       .instruction(),
 
-  updateFeedSpec: (a: { creator: PublicKey; feed: PublicKey; specHash: Uint8Array; specUri: string }) =>
+  /** A new spec version. `authority` is the feed's custodian (see `retireFeed`). */
+  updateFeedSpec: (a: { authority: PublicKey; feed: PublicKey; specHash: Uint8Array; specUri: string }) =>
     m
       .updateFeedSpec(bytes32(a.specHash, "spec hash"), a.specUri)
-      .accountsStrict({ creator: a.creator, feed: a.feed })
+      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority })
       .instruction(),
 
   setFeedSpecUri: (a: { creator: PublicKey; feed: PublicKey; specUri: string }) =>
@@ -339,26 +344,21 @@ const pm = pmammProgram.methods;
 
 export const pmammIx = {
   /**
-   * Opens a pm-AMM market on an oracle round, with the adapter PDA as its authority. `marketId` is pm-AMM's market
-   * seed (caller-chosen); the pm-AMM market, its mints, vault and metadata are derived from it.
+   * Opens a pm-AMM market with threshold K on `round` of `feed`, with the adapter PDA as its authority (the adapter
+   * reads the window, spec and opening price from the Round and Feed accounts). `marketId` is pm-AMM's market seed
+   * (caller-chosen); the pm-AMM market, its mints, vault and metadata are derived from it.
    */
-  openMarket: (a: {
-    payer: PublicKey;
-    marketId: bigint;
-    round: PublicKey;
-    feed: PublicKey;
-    windowStart: bigint;
-    threshold: bigint;
-    initialPriceBps: number;
-  }) => {
+  openMarket: (a: { payer: PublicKey; marketId: bigint; feed: PublicKey; round: PublicKey; threshold: bigint }) => {
     const market = pmAmmPda.market(a.marketId);
     const yesMint = pmAmmPda.yesMint(market);
     const noMint = pmAmmPda.noMint(market);
     return pm
-      .openMarket(arg(a.marketId), a.round, a.feed, arg(a.windowStart), arg(a.threshold), a.initialPriceBps)
+      .openMarket(arg(a.marketId), arg(a.threshold))
       .accountsStrict({
         payer: a.payer,
         authority: pmammPda.authority(),
+        feed: a.feed,
+        round: a.round,
         market: pmammPda.market(market),
         pmAmmMarket: market,
         collateralMint: COLLATERAL_MINT,
@@ -376,14 +376,31 @@ export const pmammIx = {
       .instruction();
   },
 
-  /** Moves every creator fee in `feeAccount` (a collateral account the adapter PDA owns) to `destination`. */
-  sweepFees: (a: { feeAccount: PublicKey; destination: PublicKey }) =>
+  /**
+   * Resolves an adapter market from the round it follows (or rolls it to the feed's next window). Takes the Market
+   * account's own fields: `market.feed`, `market.windowStart` (the followed round) and `market.pmAmmMarket`.
+   */
+  resolve: (a: { market: PublicKey; feed: PublicKey; windowStart: bigint; pmAmmMarket: PublicKey }) =>
+    pm
+      .resolve()
+      .accountsStrict({
+        market: a.market,
+        feed: a.feed,
+        round: oraclePda.round(a.feed, a.windowStart),
+        authority: pmammPda.authority(),
+        pmAmmMarket: a.pmAmmMarket,
+        pmAmmProgram: PM_AMM_PROGRAM_ID,
+      })
+      .instruction(),
+
+  /** Moves every creator fee in `feeAccount` (a collateral account the adapter PDA owns) to the oracle's reward vault. */
+  sweepFees: (a: { feeAccount: PublicKey }) =>
     pm
       .sweepFees()
       .accountsStrict({
         authority: pmammPda.authority(),
         feeAccount: a.feeAccount,
-        destination: a.destination,
+        destination: oraclePda.rewardVault(COLLATERAL_MINT),
         tokenProgram: TOKEN_PROGRAM_ID,
       })
       .instruction(),

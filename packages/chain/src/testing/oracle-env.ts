@@ -14,7 +14,7 @@ import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { address, lamports } from "@solana/kit";
 import { LiteSVM } from "litesvm";
 import { join } from "node:path";
-import type { ConfigParams } from "../accounts";
+import { MIN_ROUND_RETENTION_SECS, type ConfigParams } from "../accounts";
 import { oracleIx } from "../instructions";
 import { oraclePda } from "../pda";
 import { ORACLE_PROGRAM_ID } from "../programs";
@@ -33,7 +33,7 @@ export const TEST_PARAMS: ConfigParams = {
   quorum: 2,
   tolerance: { abs: 2, bps: 300 },
   phases: { observeSecs: 90, commitSecs: 480, revealSecs: 120 },
-  roundRetentionSecs: 6 * 3600,
+  roundRetentionSecs: MIN_ROUND_RETENTION_SECS,
   maxOpenLeadSecs: 2 * 3600,
   allocationBps: 1000,
 };

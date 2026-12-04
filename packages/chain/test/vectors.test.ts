@@ -19,6 +19,10 @@ import {
   pmammPda,
   retainedUntil,
   UnknownOutcome,
+  absenceMeansNeverOpened,
+  MIN_ROUND_RETENTION_SECS,
+  OPEN_HORIZON_SECS,
+  windowCreatable,
   type Feed,
   type Round,
 } from "../src";
@@ -118,5 +122,17 @@ describe("Feed semantics", () => {
 
   test.each(vectors.hourOfDay.map((x) => [x.t, x] as const))("hour of day at %s", (_, x) => {
     expect(hourOfDay(BigInt(x.t))).toBe(x.hour);
+  });
+});
+
+describe("round horizons", () => {
+  test("constants equal the program's", () => {
+    expect(OPEN_HORIZON_SECS).toBe(vectors.constants.openHorizonSecs);
+    expect(MIN_ROUND_RETENTION_SECS).toBe(vectors.constants.minRoundRetentionSecs);
+  });
+
+  test.each(vectors.horizons.map((x) => [x.now, x] as const))("at %s", (_, x) => {
+    expect(windowCreatable(BigInt(x.windowStart), BigInt(x.now))).toBe(x.creatable);
+    expect(absenceMeansNeverOpened(BigInt(x.windowStart), BigInt(x.now))).toBe(x.neverOpened);
   });
 });

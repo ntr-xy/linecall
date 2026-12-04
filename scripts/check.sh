@@ -13,11 +13,7 @@ step "program fixtures"; bun scripts/fetch-programs.ts
 # Every program must build for SBPFv3 and yield its IDL (LiteSVM harnesses also rebuild what they load).
 step "sbf builds";  for p in programs/*/; do scripts/build-sbf.sh "$(basename "$p")"; done
 # @parallax/chain's client is generated from these builds: its IDL copies must be exactly what they emit.
-step "chain IDLs match the builds"
-for p in oracle pmamm; do
-  cmp target/idl/$p.json packages/chain/idl/$p.json
-  cmp target/types/$p.ts packages/chain/idl/$p.ts
-done
+step "chain IDLs match the builds"; scripts/sync-chain-idl.sh --check
 step "rust tests";  cargo test --workspace
 step "ts format";   bunx prettier --check .
 step "ts types";    bun run --filter '*' typecheck

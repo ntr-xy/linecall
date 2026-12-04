@@ -1242,7 +1242,7 @@ export type Oracle = {
     {
       "name": "retireFeed",
       "docs": [
-        "Creator only: no new rounds; the bond goes back to the creator."
+        "The feed's custodian (`Feed::custodian`): no new rounds; the bond goes back to the creator."
       ],
       "discriminator": [
         35,
@@ -1255,13 +1255,6 @@ export type Oracle = {
         117
       ],
       "accounts": [
-        {
-          "name": "creator",
-          "signer": true,
-          "relations": [
-            "feed"
-          ]
-        },
         {
           "name": "config",
           "pda": {
@@ -1286,6 +1279,9 @@ export type Oracle = {
         },
         {
           "name": "destination",
+          "docs": [
+            "A token account of the feed's creator: the bond goes back to the creator whoever retires the feed."
+          ],
           "writable": true
         },
         {
@@ -1320,6 +1316,13 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
+          ],
+          "signer": true
         }
       ],
       "args": []
@@ -1456,7 +1459,8 @@ export type Oracle = {
     {
       "name": "setFeedRewarded",
       "docs": [
-        "Config authority only: whether the feed's Final rounds are allocated rewards."
+        "Config authority only: whether the feed's Final rounds are allocated rewards. Also who is the feed's custodian",
+        "(`Feed::custodian`): unrewarding a feed hands its spec and retirement back to its creator."
       ],
       "discriminator": [
         221,
@@ -1629,6 +1633,9 @@ export type Oracle = {
     },
     {
       "name": "updateFeedSpec",
+      "docs": [
+        "The feed's custodian: the creator, or only the config authority once the feed is rewarded (`Feed::custodian`)."
+      ],
       "discriminator": [
         96,
         182,
@@ -1641,15 +1648,33 @@ export type Oracle = {
       ],
       "accounts": [
         {
-          "name": "creator",
-          "signer": true,
-          "relations": [
-            "feed"
-          ]
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
         },
         {
           "name": "feed",
           "writable": true
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
+          ],
+          "signer": true
         }
       ],
       "args": [
@@ -2501,12 +2526,27 @@ export type Oracle = {
     {
       "code": 6053,
       "name": "windowExpired",
-      "msg": "the window started MIN_ROUND_RETENTION_SECS ago or more; its round can no longer be created"
+      "msg": "the window started OPEN_HORIZON_SECS ago or more; its round can no longer be created"
     },
     {
       "code": 6054,
       "name": "unknownOutcome",
       "msg": "the round's stored outcome is not one this program writes"
+    },
+    {
+      "code": 6055,
+      "name": "ineligibleFailureRate",
+      "msg": "too many of the hour's rounds failed for a market to open on it"
+    },
+    {
+      "code": 6056,
+      "name": "notCustodian",
+      "msg": "only the feed's custodian may do this: its creator, or the config authority once it is rewarded"
+    },
+    {
+      "code": 6057,
+      "name": "statusNotCommittable",
+      "msg": "only footage-derived statuses (ok, view_mismatch) may be revealed"
     }
   ],
   "types": [
@@ -3438,10 +3478,11 @@ export type Oracle = {
         "`next_window_start`.",
         "",
         "**One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than",
-        "`MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is",
-        "created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing",
-        "account means the window expired or was never opened (or its round was closed, which also happens only after the",
-        "horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.",
+        "`OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a",
+        "retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,",
+        "at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,",
+        "not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,",
+        "unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.",
         "",
         "Fixed-width: every field is at a fixed offset (see the layout test)."
       ],
