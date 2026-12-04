@@ -70,7 +70,7 @@ pub const ORACLE_PARAMS: ConfigParams = ConfigParams {
     quorum: 2,
     tolerance: Tolerance { abs: 2, bps: 0 },
     phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
-    round_retention_secs: 21_600,
+    round_retention_secs: 43_200,
     max_open_lead_secs: 7_200,
     allocation_bps: 10_000,
 };
@@ -82,6 +82,8 @@ pub const CADENCE: u32 = 600;
 pub const HISTORY: [u64; 4] = [35, 57, 41, 47];
 /// A threshold the default feed is eligible for.
 pub const K: u64 = 45;
+/// The spec every feed here registers with.
+pub const SPEC_HASH: [u8; 32] = [7; 32];
 
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
@@ -269,10 +271,11 @@ impl Env {
         self.send(&[ix], &[&keeper]).unwrap();
     }
 
-    /// Registers a feed (no bond) and gives it `history` as the final values of every hour of the day, as if that many
-    /// days of rounds had settled: eligible for thresholds inside the history's spread.
+    /// Registers a feed (no bond), marks it rewarded and gives it `history` as the final values of every hour of the
+    /// day, as if that many days of rounds had settled: eligible for thresholds inside the history's spread.
     pub fn feed_with_history(&mut self, name: &str, tag: &str, cadence: u32, offset: u32, history: &[u64]) -> Pubkey {
         let feed = self.register_feed(name, tag, cadence, offset);
+        self.set_feed_rewarded(feed, true);
         let mut state: Feed = self.account(&feed);
         for hour in state.histogram.iter_mut() {
             for &value in history {
@@ -300,13 +303,53 @@ impl Env {
         let data = oracle::instruction::RegisterFeed {
             name: name.into(),
             tag: tag.into(),
-            spec_hash: [7; 32],
+            spec_hash: SPEC_HASH,
             spec_uri: "https://parallax.example/v1/specs/0707".into(),
             cadence_secs: cadence,
             offset_secs: offset,
         };
         self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
         feed_address(name)
+    }
+
+    /// The oracle's `set_feed_rewarded` (the keeper is the config authority here).
+    pub fn set_feed_rewarded(&mut self, feed: Pubkey, rewarded: bool) {
+        let keeper = self.keeper.insecure_clone();
+        let accounts =
+            oracle::accounts::FeedByConfigAuthority { authority: keeper.pubkey(), config: config_address(), feed };
+        let ix = oracle_ix(accounts, oracle::instruction::SetFeedRewarded { rewarded });
+        self.send(&[ix], &[&keeper]).unwrap();
+    }
+
+    /// The oracle's `update_feed_spec` (the keeper created every feed here).
+    pub fn update_feed_spec(&mut self, feed: Pubkey, spec_hash: [u8; 32]) {
+        let keeper = self.keeper.insecure_clone();
+        let accounts = oracle::accounts::UpdateFeedSpec { creator: keeper.pubkey(), feed };
+        let data =
+            oracle::instruction::UpdateFeedSpec { spec_hash, spec_uri: "https://parallax.example/v1/specs/new".into() };
+        self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
+    }
+
+    /// The oracle's `retire_feed`.
+    pub fn retire_feed(&mut self, feed: Pubkey) {
+        let keeper = self.keeper.insecure_clone();
+        let destination = self.ata(&keeper.pubkey(), &COLLATERAL_MINT);
+        let accounts = oracle::accounts::RetireFeed {
+            creator: keeper.pubkey(),
+            config: config_address(),
+            feed,
+            destination,
+            stake_vault: stake_vault_address(&COLLATERAL_MINT),
+            token_program: TOKEN_PROGRAM,
+        };
+        self.send(&[oracle_ix(accounts, oracle::instruction::RetireFeed {})], &[&keeper]).unwrap();
+    }
+
+    /// The oracle's `close_round` (permissionless; the rent goes to the round's payer, the keeper here).
+    pub fn try_close_round(&mut self, round: Pubkey) -> TransactionResult {
+        let keeper = self.keeper.insecure_clone();
+        let accounts = oracle::accounts::CloseRound { round, payer: keeper.pubkey() };
+        self.send(&[oracle_ix(accounts, oracle::instruction::CloseRound {})], &[&keeper])
     }
 
     /// The oracle's `open_round` (permissionless). A window that has already started gets a round that is

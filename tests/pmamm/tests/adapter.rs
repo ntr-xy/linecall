@@ -8,7 +8,7 @@ use oracle::state::{reward_vault_address, treasury_address, FailReason, Feed, Ou
 use pm_amm::error::PmAmmError;
 use pmamm::cost::open_cost_bound;
 use pmamm::name::MAX_THRESHOLD;
-use pmamm::{AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, MARKET_SEED};
+use pmamm::{max_attempts, AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, MARKET_SEED};
 use pmamm_tests::*;
 use solana_account::Account;
 use solana_signer::Signer;
@@ -49,6 +49,7 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
         Market {
             pm_amm_market: pm.market,
             feed: args.feed,
+            spec_hash: SPEC_HASH,
             threshold: K,
             window_start: WINDOW_START,
             attempts: 1,
@@ -185,6 +186,35 @@ fn open_market_rejects_a_threshold_whose_name_lead_would_not_survive_the_token_n
     let round = env.open_round(busy, WINDOW_START);
     let args = OpenArgs { feed: busy, round, threshold: MAX_THRESHOLD + 1, ..env.open_args() };
     assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::ThresholdTooLarge.into());
+}
+
+#[test]
+fn open_market_requires_a_rewarded_feed() {
+    let mut env = Env::default();
+    let feed = env.feed;
+    env.set_feed_rewarded(feed, false);
+    assert_fails(env.open_market(&env.open_args()), &pmamm::ID, AdapterError::FeedNotRewarded.into());
+}
+
+#[test]
+fn open_market_requires_a_cadence_of_six_to_thirty_six_windows_in_the_outage_horizon() {
+    let mut env = Env::default();
+    // (cadence, max_attempts, accepted): 3 h of windows must number MIN_ATTEMPTS..=MAX_ATTEMPTS.
+    let cases = [(299, 37, false), (300, 36, true), (1_800, 6, true), (2_161, 5, false), (4 * 3_600, 1, false)];
+    for (i, (cadence, attempts, accepted)) in cases.into_iter().enumerate() {
+        assert_eq!(max_attempts(cadence), attempts);
+        let name = format!("cadence-{cadence}");
+        let offset = WINDOW_START.rem_euclid(cadence as i64) as u32;
+        let feed = env.feed_with_history(&name, "CAD", cadence, offset, &HISTORY);
+        let round = env.open_round(feed, WINDOW_START);
+        let args = OpenArgs { market_id: 100 + i as u64, feed, round, ..env.open_args() };
+        if accepted {
+            env.open_market(&args).unwrap();
+            assert_eq!(env.market(args.market_id).max_attempts, attempts);
+        } else {
+            assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::CadenceOutOfRange.into());
+        }
+    }
 }
 
 #[test]

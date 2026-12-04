@@ -9,6 +9,9 @@ pub struct Market {
     pub pm_amm_market: Pubkey,
     /// The oracle feed whose rounds decide the market.
     pub feed: Pubkey,
+    /// The spec the market's question is measured under: its first round's `spec_hash`. A round under another spec
+    /// is a failed window for this market.
+    pub spec_hash: [u8; 32],
     /// K: the market resolves YES iff the verifiers' final value is more than K.
     pub threshold: u64,
     /// Window start (unix seconds) of the round the market follows now: `oracle::state::round_address(feed,
