@@ -10,7 +10,7 @@ step "golden vectors match the reference implementation"; python3 -I vectors/ref
 step "rust fmt";    cargo fmt --all --check
 step "rust clippy"; cargo clippy --workspace --all-targets -- -D warnings
 step "program fixtures"; bun scripts/fetch-programs.ts
-# LiteSVM tests load each program's SBF build, so build them all first (never test a stale .so).
+# Every program must build for SBPFv3 and yield its IDL (LiteSVM harnesses also rebuild what they load).
 step "sbf builds";  for p in programs/*/; do scripts/build-sbf.sh "$(basename "$p")"; done
 # @parallax/chain's client is generated from these builds: its IDL copies must be exactly what they emit.
 step "chain IDLs match the builds"

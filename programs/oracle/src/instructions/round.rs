@@ -12,8 +12,8 @@ use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{CommitRevealed, CommitSettled, Committed, RoundClosed, RoundFinalized, RoundOpened};
 use crate::state::{
-    Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase, Revealed, RewardPool, Round, Verifier,
-    VerifierStatus,
+    window_creatable, Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase, Revealed,
+    RewardPool, Round, Verifier, VerifierStatus,
 };
 
 fn now() -> Result<i64> {
@@ -47,14 +47,9 @@ pub struct OpenRound<'info> {
 }
 
 /// Creates the round for one window on the feed's cadence: not before the feed was registered, at most
-/// `max_open_lead_secs` ahead, and less than `MIN_ROUND_RETENTION_SECS` after the window started. Snapshots the spec
-/// hash, quorum, tolerance, penalty, retention and phase deadlines.
-///
-/// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
-/// `MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is
-/// created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing
-/// account means the window expired or was never opened (or its round was closed, which also happens only after the
-/// horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.
+/// `max_open_lead_secs` ahead, and while the window is creatable (less than `OPEN_HORIZON_SECS` after it started).
+/// Snapshots the spec hash, quorum, tolerance, penalty, retention and phase deadlines. See `Round` for what a missing
+/// round means at each point in time.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
@@ -62,7 +57,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
     require!(window_start >= feed.registered_at, OracleError::WindowBeforeFeed);
     let now = now()?;
     require!(window_start - now <= params.max_open_lead_secs as i64, OracleError::WindowTooFar);
-    require!(now - window_start < MIN_ROUND_RETENTION_SECS as i64, OracleError::WindowExpired);
+    require!(window_creatable(window_start, now), OracleError::WindowExpired);
 
     let phases = params.phases;
     let commit_start = checked(window_start.checked_add(phases.observe_secs as i64))?;
@@ -198,6 +193,9 @@ pub fn handle_reveal(
 
     let status = ReadingStatus::try_from(status).map_err(|_| error!(OracleError::UnknownStatus))?;
     let opened = Reveal::new(value, evidence_root, status).map_err(|_| error!(OracleError::ValueWithoutOk))?;
+    // Only statuses computed from the window's own footage count; a verifier that could not fetch it abstains (and
+    // one that committed such a status anyway is left unrevealed, like silence).
+    require!(status.is_footage_derived(), OracleError::StatusNotCommittable);
     let expected = commitment(&round.key().to_bytes(), &ctx.accounts.verifier.key().to_bytes(), &opened, &salt);
     require!(expected == commit.commitment, OracleError::CommitmentMismatch);
 

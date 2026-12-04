@@ -32,7 +32,7 @@ pub const PARAMS: ConfigParams = ConfigParams {
     quorum: 2,
     tolerance: Tolerance { abs: 2, bps: 0 },
     phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
-    round_retention_secs: 21_600,
+    round_retention_secs: 43_200,
     max_open_lead_secs: 7_200,
     allocation_bps: 10_000,
 };
@@ -407,13 +407,14 @@ impl Env {
         (feed_address(name), creator)
     }
 
-    pub fn update_feed_spec(&mut self, creator: &Keypair, feed: Pubkey, spec_hash: [u8; 32]) -> TxResult {
-        let accounts = oracle::accounts::UpdateFeedSpec { creator: creator.pubkey(), feed };
+    pub fn update_feed_spec(&mut self, authority: &Keypair, feed: Pubkey, spec_hash: [u8; 32]) -> TxResult {
+        let accounts =
+            oracle::accounts::UpdateFeedSpec { config: config_address(), feed, authority: authority.pubkey() };
         let data = oracle::instruction::UpdateFeedSpec {
             spec_hash,
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
         };
-        self.send(&[ix(accounts, data)], creator, &[])
+        self.send(&[ix(accounts, data)], authority, &[])
     }
 
     pub fn retire_feed(&mut self, creator: &Keypair, feed: Pubkey, destination: Pubkey) -> TxResult {
@@ -429,7 +430,7 @@ impl Env {
     }
 
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {
-        let accounts = oracle::accounts::UpdateFeedSpec { creator: creator.pubkey(), feed };
+        let accounts = oracle::accounts::SetFeedSpecUri { creator: creator.pubkey(), feed };
         let data = oracle::instruction::SetFeedSpecUri { spec_uri: spec_uri.to_string() };
         self.send(&[ix(accounts, data)], creator, &[])
     }
