@@ -33,9 +33,9 @@ pub struct InitConfig<'info> {
     #[account(init, payer = authority, space = 8 + RewardPool::INIT_SPACE, seeds = [POOL_SEED], bump)]
     pub pool: Account<'info, RewardPool>,
     pub mint: Account<'info, Mint>,
-    #[account(init, payer = authority, seeds = [STAKE_VAULT_SEED], bump, token::mint = mint, token::authority = config)]
+    #[account(init, payer = authority, seeds = [STAKE_VAULT_SEED, mint.key().as_ref()], bump, token::mint = mint, token::authority = config)]
     pub stake_vault: Account<'info, TokenAccount>,
-    #[account(init, payer = authority, seeds = [REWARD_VAULT_SEED], bump, token::mint = mint, token::authority = config)]
+    #[account(init, payer = authority, seeds = [REWARD_VAULT_SEED, mint.key().as_ref()], bump, token::mint = mint, token::authority = config)]
     pub reward_vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,

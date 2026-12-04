@@ -28,7 +28,7 @@ pub struct RegisterVerifier<'info> {
     pub verifier: Account<'info, Verifier>,
     #[account(mut, token::mint = config.mint, token::authority = authority)]
     pub authority_token: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [STAKE_VAULT_SEED], bump = config.stake_vault_bump)]
+    #[account(mut, seeds = [STAKE_VAULT_SEED, config.mint.as_ref()], bump = config.stake_vault_bump)]
     pub stake_vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
@@ -69,7 +69,7 @@ pub struct ChangeStake<'info> {
     pub verifier: Account<'info, Verifier>,
     #[account(mut, token::mint = config.mint)]
     pub authority_token: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [STAKE_VAULT_SEED], bump = config.stake_vault_bump)]
+    #[account(mut, seeds = [STAKE_VAULT_SEED, config.mint.as_ref()], bump = config.stake_vault_bump)]
     pub stake_vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }

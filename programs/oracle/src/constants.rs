@@ -4,8 +4,8 @@
 //! |---|---|
 //! | Config | `["config"]` |
 //! | RewardPool | `["pool"]` |
-//! | stake vault (token account: stakes and feed bonds) | `["stake_vault"]` |
-//! | reward vault (token account: the pool's tokens) | `["reward_vault"]` |
+//! | stake vault (token account: stakes and feed bonds) | `["stake_vault", mint]` |
+//! | reward vault (token account: the pool's tokens) | `["reward_vault", mint]` |
 //! | Feed | `["feed", name]` |
 //! | Verifier | `["verifier", authority]` |
 //! | Round | `["round", feed, window_start: i64 LE]` |

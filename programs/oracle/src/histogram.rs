@@ -67,6 +67,48 @@ impl HourStats {
     }
 }
 
+/// Upper tail of the standard normal, `Q(z) = 1 − Φ(z)`, in basis points at z = 0.0, 0.1, …, 4.0 (rounded).
+const NORMAL_TAIL_BPS: [u16; 41] = [
+    5000, 4602, 4207, 3821, 3446, 3085, 2743, 2420, 2119, 1841, 1587, 1357, 1151, 968, 808, 668, 548, 446, 359, 287,
+    228, 179, 139, 107, 82, 62, 47, 35, 26, 19, 13, 10, 7, 5, 3, 2, 2, 1, 1, 0, 0,
+];
+
+/// `Q(z)` in basis points for `z = z_milli / 1000 ≥ 0`: linear interpolation in [`NORMAL_TAIL_BPS`], rounded down.
+fn normal_tail_bps(z_milli: u128) -> u16 {
+    let i = (z_milli / 100) as usize;
+    if i + 1 >= NORMAL_TAIL_BPS.len() {
+        return 0;
+    }
+    let (hi, lo) = (NORMAL_TAIL_BPS[i] as u128, NORMAL_TAIL_BPS[i + 1] as u128);
+    (hi - (hi - lo) * (z_milli % 100) / 100) as u16
+}
+
+impl HourStats {
+    /// `P(value > threshold)` in basis points, from this hour's samples. `None` without samples.
+    ///
+    /// Normal approximation with a continuity correction, `Q((threshold + ½ − mean) / σ)`, where the variance is
+    /// at least the mean (counts are at least as dispersed as a Poisson process; this also keeps σ > 0 unless every
+    /// sample is 0). In integers, with n samples, S = Σx, T = Σx²:
+    /// `z = ((2·threshold + 1)·n − 2S) / (2·√max(n·T − S², n·S))`, truncated to thousandths, and `Q` interpolated
+    /// from a table at steps of 0.1.
+    pub fn exceed_probability_bps(&self, threshold: u64) -> Option<u16> {
+        if self.samples == 0 {
+            return None;
+        }
+        let n = self.samples as u128;
+        let sum = self.sum as u128;
+        let spread = (n * self.sum_sq - sum * sum).max(n * sum);
+        let num = (2 * threshold as i128 + 1) * n as i128 - 2 * sum as i128;
+        let den = 2 * spread.isqrt();
+        if den == 0 {
+            // Every sample is 0: the value never exceeds a threshold ≥ 0.
+            return Some(0);
+        }
+        let tail = normal_tail_bps(num.unsigned_abs() * 1000 / den);
+        Some(if num >= 0 { tail } else { BPS as u16 - tail })
+    }
+}
+
 /// Weight of history after `samples` samples, in basis points: `samples / (samples + prior)`, rounded down.
 pub fn shrink_weight_bps(samples: u32, prior: NonZeroU32) -> u16 {
     let samples = samples as u64;
@@ -124,6 +166,25 @@ mod tests {
         let mut s = stats(&[10, 20, 30]);
         s.record_failure().unwrap();
         assert_eq!(s.failure_rate_bps(), Some(2_500));
+    }
+
+    #[test]
+    fn exceed_probability() {
+        assert_eq!(HourStats::default().exceed_probability_bps(10), None);
+        // n = 2, S = 90, T = 4500: n·T − S² = 900 ≥ n·S = 180, so 2·√ = 60.
+        let s = stats(&[30, 60]);
+        assert_eq!(s.exceed_probability_bps(45), Some(4_869)); // z = 2/60 → 0.033
+        assert_eq!(s.exceed_probability_bps(44), Some(5_131)); // z = −0.033
+        assert_eq!(s.exceed_probability_bps(60), Some(1_512)); // z = 62/60 → 1.033
+        assert_eq!(s.exceed_probability_bps(1_000), Some(0));
+        assert_eq!(s.exceed_probability_bps(0), Some(9_984)); // z = −178/60 → −2.966: 10000 − (19 − 6·0.66)
+                                                              // The variance floor: identical samples still spread like a Poisson count (σ² = mean = 49).
+        let flat = stats(&[49, 49, 49, 49]);
+        assert_eq!(flat.exceed_probability_bps(48), Some(5_000 + 398 * 71 / 100)); // z = −4/56 → −0.071
+        assert_eq!(stats(&[0, 0]).exceed_probability_bps(0), Some(0));
+        // Monotone in the threshold.
+        let p: Vec<u16> = (0..120).map(|k| stats(&[35, 57, 41, 47]).exceed_probability_bps(k).unwrap()).collect();
+        assert!(p.windows(2).all(|w| w[0] >= w[1]));
     }
 
     #[test]

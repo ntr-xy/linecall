@@ -83,6 +83,14 @@ pub enum OracleError {
     StakeBelowMinimum,
     #[msg("value exceeds MAX_VALUE")]
     ValueOutOfRange,
+    #[msg("ineligible: the feed has too few clean rounds")]
+    IneligibleFeedHistory,
+    #[msg("ineligible: too few samples for this hour of day")]
+    IneligibleHourHistory,
+    #[msg("ineligible: the expected value for this hour of day is below the floor")]
+    IneligibleExpectedValue,
+    #[msg("ineligible: the threshold makes the outcome near-certain")]
+    IneligibleThreshold,
 }
 
 impl From<RecordError> for Error {

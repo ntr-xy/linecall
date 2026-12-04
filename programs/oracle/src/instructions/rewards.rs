@@ -16,7 +16,7 @@ pub struct DepositRewards<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, token::mint = config.mint, token::authority = depositor)]
     pub depositor_token: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [REWARD_VAULT_SEED], bump = config.reward_vault_bump)]
+    #[account(mut, seeds = [REWARD_VAULT_SEED, config.mint.as_ref()], bump = config.reward_vault_bump)]
     pub reward_vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
@@ -44,7 +44,7 @@ pub struct ClaimRewards<'info> {
     pub pool: Account<'info, RewardPool>,
     #[account(mut, has_one = authority @ OracleError::NotVerifierAuthority)]
     pub verifier: Account<'info, Verifier>,
-    #[account(mut, seeds = [REWARD_VAULT_SEED], bump = config.reward_vault_bump)]
+    #[account(mut, seeds = [REWARD_VAULT_SEED, config.mint.as_ref()], bump = config.reward_vault_bump)]
     pub reward_vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = config.mint)]
     pub destination: Account<'info, TokenAccount>,

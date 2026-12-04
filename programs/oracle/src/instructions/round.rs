@@ -74,6 +74,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         payer: ctx.accounts.payer.key(),
         bump: ctx.bumps.round,
         outcome: Outcome::Pending,
+        settled_at: 0,
     });
     feed.rounds_opened = feed.rounds_opened.checked_add(1).ok_or(OracleError::Overflow)?;
     emit!(RoundOpened {
@@ -189,8 +190,9 @@ pub struct Finalize<'info> {
 /// Settles the round from all of its reveals, passed as remaining accounts (every revealed commit of the round, in
 /// strictly ascending address order). Updates the feed's statistics and hour-of-day histogram.
 pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
+    let now = now()?;
     let round = &mut ctx.accounts.round;
-    require!(round.phase(now()?) == Phase::Settling, OracleError::NotSettlingPhase);
+    require!(round.phase(now) == Phase::Settling, OracleError::NotSettlingPhase);
     let commits = ctx.remaining_accounts;
     require!(commits.len() == round.reveal_count as usize, OracleError::RevealCountMismatch);
 
@@ -218,6 +220,7 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         Outcome::Pending => unreachable!("tally always decides"),
     }
     round.outcome = outcome;
+    round.settled_at = now;
     emit!(RoundFinalized {
         round: round.key(),
         feed: feed.key(),
@@ -245,9 +248,9 @@ pub struct CloseCommit<'info> {
     /// CHECK: receives the commit's rent; must be the commit's payer (`has_one` above).
     #[account(mut)]
     pub payer: UncheckedAccount<'info>,
-    #[account(mut, seeds = [STAKE_VAULT_SEED], bump = config.stake_vault_bump)]
+    #[account(mut, seeds = [STAKE_VAULT_SEED, config.mint.as_ref()], bump = config.stake_vault_bump)]
     pub stake_vault: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [REWARD_VAULT_SEED], bump = config.reward_vault_bump)]
+    #[account(mut, seeds = [REWARD_VAULT_SEED, config.mint.as_ref()], bump = config.reward_vault_bump)]
     pub reward_vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
@@ -313,12 +316,13 @@ pub struct CloseRound<'info> {
     pub payer: UncheckedAccount<'info>,
 }
 
-/// Closes a settled round once all of its commits are closed and the retention period has passed.
+/// Closes a settled round once all of its commits are closed and `round_retention_secs` have passed since it
+/// settled.
 pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     let round = &ctx.accounts.round;
     require!(round.is_settled(), OracleError::RoundNotSettled);
     require!(round.settled_count == round.commit_count, OracleError::CommitsOpen);
-    let retained_until = checked(round.reveal_end.checked_add(ctx.accounts.config.params.retention_secs as i64))?;
+    let retained_until = checked(round.settled_at.checked_add(ctx.accounts.config.params.round_retention_secs as i64))?;
     require!(now()? >= retained_until, OracleError::RetentionNotOver);
     emit!(RoundClosed { round: round.key() });
     Ok(())

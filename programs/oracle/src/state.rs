@@ -59,20 +59,21 @@ pub struct ConfigParams {
     pub tolerance: Tolerance,
     /// Phase timing for new rounds.
     pub phases: PhaseDurations,
-    /// A settled round can be closed only this long after its reveal phase ends, so consumers (market programs)
-    /// have time to read it.
-    pub retention_secs: u32,
+    /// A settled round can be closed only this long after it settled (`Round::settled_at`). This is the window
+    /// in which consumers (market programs, which resolve permissionlessly) must read it.
+    pub round_retention_secs: u32,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Config and reward pool
 
-/// `["config"]`. Signs for both vaults.
+/// `["config"]`. Owns both vaults.
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct Config {
     pub authority: Pubkey,
-    /// The stake mint: verifier stakes, feed bonds and the reward pool are all in this mint.
+    /// The one mint of the protocol: verifier stakes, feed bonds and the reward pool. On devnet it is the pm-AMM
+    /// collateral mint, so market creator fees fund the pool directly.
     pub mint: Pubkey,
     pub params: ConfigParams,
     pub bump: u8,
@@ -82,7 +83,7 @@ pub struct Config {
 
 /// `["pool"]`. Verifier rewards: every agreeing reveal earns its verifier one share; a claim redeems all of a
 /// verifier's shares for `vault_balance · shares / total_shares` of the reward vault at claim time. Fees and slashed
-/// stake arrive in the reward vault (`["reward_vault"]`), by `deposit_rewards` or a plain token transfer.
+/// stake arrive in the reward vault ([`reward_vault_address`]), by `deposit_rewards` or a plain token transfer.
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct RewardPool {
@@ -150,10 +151,6 @@ pub struct Feed {
 }
 
 impl Feed {
-    pub fn address(name: &str) -> Pubkey {
-        Pubkey::find_program_address(&[FEED_SEED, name.as_bytes()], &crate::ID).0
-    }
-
     /// Whether `window_start` is on this feed's cadence.
     pub fn is_aligned(&self, window_start: i64) -> bool {
         (window_start - self.offset_secs as i64).rem_euclid(self.cadence_secs as i64) == 0
@@ -206,10 +203,6 @@ pub struct Verifier {
 }
 
 impl Verifier {
-    pub fn address(authority: &Pubkey) -> Pubkey {
-        Pubkey::find_program_address(&[VERIFIER_SEED, authority.as_ref()], &crate::ID).0
-    }
-
     /// A verifier may commit while its stake meets the minimum.
     pub fn is_active(&self, config: &Config) -> bool {
         self.stake >= config.params.min_stake
@@ -288,13 +281,11 @@ pub struct Round {
     pub payer: Pubkey,
     pub bump: u8,
     pub outcome: Outcome,
+    /// When finalize ran (unix seconds); meaningful once the outcome is settled. Starts the retention period.
+    pub settled_at: i64,
 }
 
 impl Round {
-    pub fn address(feed: &Pubkey, window_start: i64) -> Pubkey {
-        Pubkey::find_program_address(&[ROUND_SEED, feed.as_ref(), &window_start.to_le_bytes()], &crate::ID).0
-    }
-
     pub fn phase(&self, now: i64) -> Phase {
         match self.outcome {
             Outcome::Final { .. } => Phase::Final,
@@ -346,8 +337,40 @@ pub struct Commit {
     pub reveal: Option<Revealed>,
 }
 
-impl Commit {
-    pub fn address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
-        Pubkey::find_program_address(&[COMMIT_SEED, round.as_ref(), verifier.as_ref()], &crate::ID).0
-    }
+// ---------------------------------------------------------------------------------------------------------------------
+// Addresses (seeds in `crate::constants`)
+
+pub fn config_address() -> Pubkey {
+    Pubkey::find_program_address(&[CONFIG_SEED], &crate::ID).0
+}
+
+pub fn pool_address() -> Pubkey {
+    Pubkey::find_program_address(&[POOL_SEED], &crate::ID).0
+}
+
+/// Token account holding stakes and feed bonds in `mint` (the config's mint).
+pub fn stake_vault_address(mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[STAKE_VAULT_SEED, mint.as_ref()], &crate::ID).0
+}
+
+/// Token account of the reward pool in `mint` (the config's mint). Anyone may transfer `mint` tokens into it.
+pub fn reward_vault_address(mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[REWARD_VAULT_SEED, mint.as_ref()], &crate::ID).0
+}
+
+pub fn feed_address(name: &str) -> Pubkey {
+    Pubkey::find_program_address(&[FEED_SEED, name.as_bytes()], &crate::ID).0
+}
+
+pub fn verifier_address(authority: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[VERIFIER_SEED, authority.as_ref()], &crate::ID).0
+}
+
+/// The round for `window_start` on `feed`, whether or not it has been opened yet.
+pub fn round_address(feed: &Pubkey, window_start: i64) -> Pubkey {
+    Pubkey::find_program_address(&[ROUND_SEED, feed.as_ref(), &window_start.to_le_bytes()], &crate::ID).0
+}
+
+pub fn commit_address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[COMMIT_SEED, round.as_ref(), verifier.as_ref()], &crate::ID).0
 }

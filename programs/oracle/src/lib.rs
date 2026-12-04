@@ -2,7 +2,8 @@
 //! one commit-reveal round per feed window, an hour-of-day histogram per feed, and a reward pool.
 //!
 //! Consumers (market programs) depend on this crate with `features = ["no-entrypoint"]` and read `state::Round` and
-//! `state::Feed` directly; `consensus` and `histogram` are pure and usable off-chain too.
+//! `state::Feed` directly (`state::round_address` and the other address helpers derive PDAs); `odds` holds the
+//! opening-price and eligibility rules for markets. `consensus`, `histogram` and `odds` are pure.
 
 use anchor_lang::prelude::*;
 
@@ -12,6 +13,7 @@ pub mod error;
 pub mod events;
 pub mod histogram;
 pub mod instructions;
+pub mod odds;
 pub mod state;
 
 pub use instructions::*;
