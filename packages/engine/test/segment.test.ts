@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { fromHex } from "@parallax/core";
 import { join } from "node:path";
-import { SegmentDefect } from "../src/errors";
-import { validateSegment } from "../src/segment";
+import { SegmentDefect, WrongRung } from "../src/errors";
+import { validateSegment, validateStream } from "../src/segment";
 import { firstSliceType, SpsError, streamFormat } from "../src/sps";
 import { withoutIdr } from "./support/nal-edit";
 
@@ -48,4 +48,17 @@ test("a segment must start with an IDR slice", () => {
   expect(firstSliceType(es(9, 7, 8, 5, 1))).toBe(5);
   expect(firstSliceType(es(9, 7, 8, 1, 5))).toBe(1);
   expect(firstSliceType(es(9, 7, 8, 6))).toBe(null);
+});
+
+test("validateStream: the checks that need no index, owned once and shared by validateSegment", () => {
+  const evidence = validateStream(SEGMENT, RUNG);
+  expect(evidence.accessUnits).toBe(60);
+  expect(evidence.payloadHash).toEqual(validateSegment(SEGMENT, INFO, RUNG));
+  expect(() => validateStream(new Uint8Array(), RUNG)).toThrow(SegmentDefect);
+  expect(() => validateStream(SEGMENT, { ...RUNG, width: 1920, height: 1080 })).toThrow(WrongRung);
+  expect(() => validateStream(withoutIdr(SEGMENT), RUNG)).toThrow(
+    new SegmentDefect("the first coded slice is NAL type 1, not an IDR (5)"),
+  );
+  // The frame count is validateSegment's alone: the same bytes under a 4 s index are refused.
+  expect(() => validateSegment(SEGMENT, { ...INFO, durMs: 4000 }, RUNG)).toThrow(/60 access units/);
 });

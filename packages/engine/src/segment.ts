@@ -23,8 +23,16 @@ export function framesIn(durMs: number, fps: number): number {
   return (durMs * fps) / 1000;
 }
 
-/** The segment's video payload hash, or SegmentDefect if the bytes are not one whole segment of `info` at `rung`. */
-export function validateSegment(bytes: Uint8Array, info: SegmentInfo, rung: Rung): Uint8Array {
+/** What a stream's bytes are as evidence: the video payload hash and the access units it holds. */
+export type StreamEvidence = { payloadHash: Uint8Array; accessUnits: number };
+
+/**
+ * The checks a segment's bytes pass whatever their place in time: the strict demuxer accepts them, their SPS is the
+ * rung's encode and their first coded slice is an IDR slice. SegmentDefect or WrongRung otherwise. The single owner of
+ * these checks: validateSegment adds the frame count its index implies, and a file without an index (calibration's
+ * loose segments) is checked by this alone.
+ */
+export function validateStream(bytes: Uint8Array, rung: Rung): StreamEvidence {
   let evidence;
   let format;
   let slice;
@@ -47,10 +55,14 @@ export function validateSegment(bytes: Uint8Array, info: SegmentInfo, rung: Rung
     throw new SegmentDefect(
       slice === null ? "no coded slice in the segment" : `the first coded slice is NAL type ${slice}, not an IDR (5)`,
     );
+  return { payloadHash: evidence.payloadHash, accessUnits: evidence.accessUnits };
+}
+
+/** The segment's video payload hash, or SegmentDefect if the bytes are not one whole segment of `info` at `rung`. */
+export function validateSegment(bytes: Uint8Array, info: SegmentInfo, rung: Rung): Uint8Array {
+  const { payloadHash, accessUnits } = validateStream(bytes, rung);
   const frames = framesIn(info.durMs, rung.fps);
-  if (evidence.accessUnits !== frames)
-    throw new SegmentDefect(
-      `${evidence.accessUnits} access units, ${info.durMs} ms at ${rung.fps} fps needs ${frames}`,
-    );
-  return evidence.payloadHash;
+  if (accessUnits !== frames)
+    throw new SegmentDefect(`${accessUnits} access units, ${info.durMs} ms at ${rung.fps} fps needs ${frames}`);
+  return payloadHash;
 }
