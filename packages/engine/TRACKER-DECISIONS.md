@@ -691,3 +691,33 @@ Tests pin it: a moved scene against two maps (the scene and another, in either o
   decodes are shared).
 - A window at an appearance no map covers (dusk, if no twilight window was calibrated) is measured against the
   nearest map's edges or not at all: unmeasured, which fails.
+
+### Probe of the appearance references (dev captures only)
+
+Run once after 306f995 (declaration) and 4f7abbd (code), niced, on the same six Tokyo windows; no `heldout` path
+(refused by name); nothing was changed afterwards. Grouping as declared, at 35.694 N, 139.703 E; no window within 0.5°
+of a boundary:
+
+| window (midpoint) | sun | group |
+|---|---|---|
+| 3 Dec 20:30:30Z | −12.82° | night |
+| 3 Dec 22:44:30Z | +11.18° | day |
+| 3 Dec 23:37:30Z | +19.09° | day |
+| 4 Dec 13:30:30Z, 14:30:30Z, 15:30:30Z | −71.01°, −76.46°, −71.37° | night |
+
+No twilight window was captured, so the group is omitted and K = 2 (day, night).
+
+- **Leave one window out**, reference grouped from the other five: every window measured (0, 0, 0, 0) with 5/5
+  frames; the night windows chose the night map (5 frames measured against it, 0 against day), the day windows the
+  day map (5 against it, 0 against night); 7–10 valid regions per frame, all in consensus. **The day windows' day map
+  rests on a single sibling window** (five frames of the other day window): weak evidence, reported as such.
+- **Transforms on real frames** (each window against its leave-one-out grouped reference): shifts of 16, 32 and 64 px
+  in all four directions exact in all six windows (5/5 frames, the window's own appearance map chosen every time);
+  zoom 1.1× → 100 ‰ in all six; zoom 1.25× unmeasured in all six; roll 2° → 32–40 ‰, −2° → −34 to −39, all six;
+  roll 5° → unmeasured in four, 97 and 95 ‰ in two night windows; roll −5° unmeasured in all six. The same figures as
+  against same-lighting references in the probe above: the selection picked the map of the window's own lighting.
+- **Other cameras** against the grouped reference of all six: NYC 20:40Z, NYC 22:48Z `C@95` (read as its 12 segments
+  overlapping the span, partial: the capture starts 1.3 s late; the earlier probe script mishandled that) and Jackson
+  North Cache 16:43Z → unmeasured, 0 frames measured against either map, 0 valid regions.
+- **CPU:** 419–533 ms per window with K = 2 (five edge maps once, ten frame measurements), user + system, load
+  average about 10; roughly twice the single-map 215–358 ms, as declared.
