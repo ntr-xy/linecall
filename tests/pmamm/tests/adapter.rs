@@ -5,6 +5,7 @@ use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::{system_program, InstructionData, Space, ToAccountMetas};
 use pm_amm::error::PmAmmError;
 use pmamm::cost::open_cost_bound;
+use pmamm::name::MAX_THRESHOLD;
 use pmamm::{AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, MARKET_SEED, MAX_ATTEMPTS};
 use pmamm_tests::*;
 use solana_account::Account;
@@ -26,11 +27,16 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
     assert_eq!(market.collateral_mint, COLLATERAL_MINT);
     assert_eq!(market.end_ts, WINDOW_START);
     assert_eq!(market.initial_price_bps, args.initial_price_bps);
-    let name = b"More than 35 cars, buses, trucks at 14:20 UTC";
+    let name = b"SHJ1 >35 at 14:20Z: cars, buses, trucks (or next window)";
     assert_eq!(&market.name[..name.len()], name);
     assert!(market.name[name.len()..].iter().all(|&b| b == 0));
-    for metadata in [pm.yes_metadata, pm.no_metadata] {
-        assert_eq!(env.svm.get_account(&metadata).unwrap().owner, METADATA_PROGRAM);
+    // Wallets show the outcome tokens' Metaplex names, cut to 32 bytes; the feed tag, K and window start survive.
+    let token_names =
+        [(pm.yes_metadata, "YES - SHJ1 >35 at 14:20Z: cars, "), (pm.no_metadata, "NO - SHJ1 >35 at 14:20Z: cars, b")];
+    for (metadata, token_name) in token_names {
+        let account = env.svm.get_account(&metadata).unwrap();
+        assert_eq!(account.owner, METADATA_PROGRAM);
+        assert!(account.data.windows(32).any(|w| w == token_name.as_bytes()), "{token_name:?} not in {metadata}");
     }
 
     let adapter_address = adapter_market(&pm.market);
@@ -142,6 +148,15 @@ fn open_market_rejects_an_opening_price_pm_amm_does_not_accept() {
     let mut env = Env::default();
     let args = OpenArgs { initial_price_bps: 99, ..OpenArgs::default() };
     assert_fails(env.open_market(&args), &pm_amm::ID, PmAmmError::InvalidPrice.into());
+}
+
+#[test]
+fn open_market_rejects_a_name_whose_lead_would_not_survive_the_token_name_cut() {
+    let mut env = Env::default();
+    let long_tag = OpenArgs { feed_tag: "ABCDEFGHI".into(), ..OpenArgs::default() };
+    assert_fails(env.open_market(&long_tag), &pmamm::ID, AdapterError::InvalidFeedTag.into());
+    let big_k = OpenArgs { threshold: MAX_THRESHOLD + 1, ..OpenArgs::default() };
+    assert_fails(env.open_market(&big_k), &pmamm::ID, AdapterError::ThresholdTooLarge.into());
 }
 
 #[test]

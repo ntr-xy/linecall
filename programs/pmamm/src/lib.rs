@@ -47,18 +47,21 @@ pub mod pmamm {
     /// id costs only a retry). pm-AMM's `end_ts` is the round's window start, so trading stops when counting starts;
     /// pm-AMM requires it to be more than 300 s away.
     ///
-    /// The round's identity (`round`, `feed`, `window_start`) and `initial_price_bps` are arguments until the oracle's
-    /// Round and Feed layouts land; then they are read from those accounts and the price comes from the feed's
-    /// hour-of-day histogram.
+    /// The round's identity (`round`, `feed`, `feed_tag`, `window_start`) and `initial_price_bps` are arguments until
+    /// the oracle's Round and Feed layouts land; then they are read from those accounts and the price comes from the
+    /// feed's hour-of-day histogram.
+    #[allow(clippy::too_many_arguments)]
     pub fn open_market(
         ctx: Context<OpenMarket>,
         market_id: u64,
         round: Pubkey,
         feed: Pubkey,
+        feed_tag: String,
         window_start: i64,
         threshold: u64,
         initial_price_bps: u16,
     ) -> Result<()> {
+        let name = name::market_name(&feed_tag, threshold, window_start)?;
         let a = &ctx.accounts;
         let authority_seeds: &[&[&[u8]]] = &[&[AUTHORITY_SEED, &[ctx.bumps.authority]]];
         let baseline = a.authority.lamports();
@@ -91,7 +94,7 @@ pub mod pmamm {
             ),
             market_id,
             window_start,
-            name::market_name(threshold, window_start),
+            name,
             initial_price_bps,
         )?;
 
@@ -167,7 +170,13 @@ pub struct OpenMarket<'info> {
     pub payer: Signer<'info>,
     #[account(mut, seeds = [AUTHORITY_SEED], bump)]
     pub authority: SystemAccount<'info>,
-    #[account(init, payer = payer, space = 8 + Market::INIT_SPACE, seeds = [MARKET_SEED, pm_amm_market.key().as_ref()], bump)]
+    #[account(
+        init,
+        payer = payer,
+        space = 8 + Market::INIT_SPACE,
+        seeds = [MARKET_SEED, pm_amm_market.key().as_ref()],
+        bump
+    )]
     pub market: Account<'info, Market>,
     /// CHECK: created by pm-AMM, which checks it is its market PDA for `market_id`.
     #[account(mut)]
@@ -241,4 +250,8 @@ pub struct FeesSwept {
 pub enum AdapterError {
     #[msg("the fee account holds no creator fees")]
     NothingToSweep,
+    #[msg("a feed tag is 1 to 8 ASCII letters, digits or '-'")]
+    InvalidFeedTag,
+    #[msg("the threshold is above name::MAX_THRESHOLD")]
+    ThresholdTooLarge,
 }
