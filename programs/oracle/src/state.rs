@@ -1,6 +1,7 @@
 //! Account layouts. Other programs (the pm-AMM adapter, buckets) deserialize `Round` and read `Feed` directly through
 //! this crate (`features = ["no-entrypoint"]`), so the layouts are **append-only at the end**: new fields go after
-//! the last field of an account and existing fields never move or change type.
+//! the last field of an account and existing fields never move or change type. The rule binds from the deployment at
+//! `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH` (4 Dec 2026) on; earlier layouts were never upgraded in place.
 //!
 //! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
 //! a test. Other accounts put their fixed-size fields first and strings last.
@@ -388,8 +389,16 @@ pub enum Phase {
     Failed,
 }
 
-/// `["round", feed, window_start: i64 LE]`. One round per feed window; never re-keyed or retried. A consumer whose
-/// round fails follows `next_window_start`. Fixed-width: every field is at a fixed offset (see the layout test).
+/// `["round", feed, window_start: i64 LE]`. Never re-keyed or retried; a consumer whose round fails follows
+/// `next_window_start`.
+///
+/// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
+/// `MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is
+/// created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing
+/// account means the window expired or was never opened (or its round was closed, which also happens only after the
+/// horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.
+///
+/// Fixed-width: every field is at a fixed offset (see the layout test).
 #[account]
 #[derive(InitSpace, Debug)]
 pub struct Round {

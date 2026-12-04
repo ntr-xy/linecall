@@ -50,10 +50,11 @@ pub struct OpenRound<'info> {
 /// `max_open_lead_secs` ahead, and less than `MIN_ROUND_RETENTION_SECS` after the window started. Snapshots the spec
 /// hash, quorum, tolerance, penalty, retention and phase deadlines.
 ///
-/// A window that has already started, or any window of a retired feed, gets its round settled at once as
-/// `Failed { NotOpened }`, so a consumer following a feed's rounds always finds one canonical round per window. A
-/// round is closed at least `MIN_ROUND_RETENTION_SECS` after its window started, so a closed window cannot be
-/// created again.
+/// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
+/// `MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is
+/// created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing
+/// account means the window expired or was never opened (or its round was closed, which also happens only after the
+/// horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
