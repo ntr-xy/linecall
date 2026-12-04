@@ -721,3 +721,29 @@ No twilight window was captured, so the group is omitted and K = 2 (day, night).
   North Cache 16:43Z → unmeasured, 0 frames measured against either map, 0 valid regions.
 - **CPU:** 419–533 ms per window with K = 2 (five edge maps once, ten frame measurements), user + system, load
   average about 10; roughly twice the single-map 215–358 ms, as declared.
+
+## 2026-12-04 — amendment to edge_alignment_v1 (re-review of 0242227..e9b2898: PASS WITH FIXES), before the code
+
+Three code fixes from the re-review, written and committed before the code. The name stays `edge_alignment_v1`
+(still unregistered, no spec uses it); the blob is unchanged (`reference/v3`), and so is K = 1..3 with its map choice.
+The re-review's other findings are calibration rules (slice 3a'), not changes to the kind.
+
+- **Window: all frames but one must be measured (4 of 5), replacing "a strict majority (3 of 5)".** Every other window
+  rule (one map, pairwise agreement, the extreme of each component, the tolerances) is unchanged. Why: under the strict
+  majority, three aligned frames and two unmeasured ones measured as aligned (the limit accepted above). A camera that
+  jumps mid-window by more than the search (a PTZ preset change, 160 px say) leaves exactly its later frames
+  unmeasured, not disagreeing, so the jump hid in two unmeasured frames and the window passed. With at most one
+  unmeasured frame, a move must hide in a single sampled frame (one segment of five) to go unseen. The rule is stated
+  from the window's frame count, not as a literal 4; the measured frames must also still be a strict majority, which
+  "all but one" implies for any window of three or more frames and which keeps a window of one or two frames from
+  being measured from nothing or from half of it. The cost is availability: one more unmeasured frame (a dark or
+  occluded segment) now makes the window unmeasured, which fails; calibration measures that cost. The "Known limits"
+  entry above ("a moved frame that is unmeasured ... is not seen") narrows to one frame.
+- **The inlier radius is pinned by a test.** INLIER = 1 is unchanged; no test failed when it was 2, so a region 2 grid
+  pixels off the fitted model must now be shown not to count, and one 1 pixel off to count.
+- **checkAim refuses a reference map with more than 2 × EDGE_BUDGET = 3476 edges** (configuration refusal, exit 78,
+  like the other `checkAim` refusals). Why: the measurement's cost is linear in the reference edges (each one counts
+  matches over the whole 81 × 61 rival reach at every scale step), and the edge count was uncapped: a 13 904-edge map
+  costs about 6 s per window at K = 3. A map the reference rule builds stays within the bound: each of its edges is an
+  edge in a strict majority of its group's frames, and a frame keeps about EDGE_BUDGET edges, so a group's map holds
+  fewer than twice a frame's edges. A larger map was not built by that rule.
