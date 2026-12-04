@@ -135,8 +135,14 @@ describe("commitment", () => {
       expect(() => Reveal.of(BigInt(c.value), new Uint8Array(32), c.status)).toThrow());
 });
 
-type Seg = { sq: string; payloadHash: string };
-const segs = (list: Seg[]) => list.map((s) => ({ sq: Number(s.sq), payloadHash: fromHex(s.payloadHash) }));
+type Seg = { sq: string; pdtMs: string; durMs: string; payloadHash: string };
+const segs = (list: Seg[]) =>
+  list.map((s) => ({
+    sq: Number(s.sq),
+    pdtMs: Number(s.pdtMs),
+    durMs: Number(s.durMs),
+    payloadHash: fromHex(s.payloadHash),
+  }));
 
 describe("evidence", () => {
   const v = V.evidence;

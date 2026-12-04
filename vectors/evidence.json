@@ -1,102 +1,232 @@
 {
-  "tag": "parallax/evidence/v1\n",
+  "tag": "parallax/evidence/v2\n",
   "valid": [
     {
       "name": "empty window",
       "segments": [],
-      "root": "6ef86f77c87052423727ae2e82e99f7227628f89b7c409bc96ade6cf1b630ec2"
+      "root": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f"
     },
     {
       "name": "one segment",
       "segments": [
         {
           "sq": "4612030",
+          "pdtMs": "1796341015000",
+          "durMs": "5000",
           "payloadHash": "ec7da2e1697c3e03d7123755dc978b154eff1f47ee1c94e7e5710a9a94288c1c"
         }
       ],
-      "root": "934e5700c5b4a8955922e564ad333bdccb2b0677ee735806c8fd084b39e1bbe4"
+      "root": "78950c40e7d14c0876a228dc4c3a299f3d20cffc9ada75a15441789955a707d3"
     },
     {
-      "name": "three segments",
+      "name": "three segments, a gap",
       "segments": [
         {
           "sq": "10",
+          "pdtMs": "1796341015000",
+          "durMs": "5000",
           "payloadHash": "9787e4a9553fa9b62291c25bdf81164a6f03c6c7c1af73fef9e4fcb145b2c219"
         },
         {
           "sq": "11",
+          "pdtMs": "1796341020000",
+          "durMs": "5000",
           "payloadHash": "fc495d83beecc80a9e8570d7763fff30be8b844f272c0da034236c36a35c4937"
         },
         {
           "sq": "13",
+          "pdtMs": "1796341030000",
+          "durMs": "5000",
           "payloadHash": "b13594d0462380c2e6d36f706e4712cc674339eeb66af934b7991c14ff038b66"
         }
       ],
-      "root": "6d19d59ef6a0a84dbb61ab0376e5ac66136531cf4e11cf35238869ccd7ad304a"
+      "root": "b215b24de0bcc9f6fba822cc21a299234093d30748ede7b19facf28dcd95d9bf"
     },
     {
-      "name": "largest sq a JSON reading can carry (2^53 - 1)",
+      "name": "2 s segments",
+      "segments": [
+        {
+          "sq": "4849210",
+          "pdtMs": "1796341015000",
+          "durMs": "2000",
+          "payloadHash": "67e379fa63974af5b62e4a12354144b16d2ab0dde917df28343bebbc7f55c09f"
+        },
+        {
+          "sq": "4849211",
+          "pdtMs": "1796341017000",
+          "durMs": "2000",
+          "payloadHash": "b3c09e5cff3e82ab87c24629802248e66c0901e3d824696ef20c6cfdc352e9f4"
+        }
+      ],
+      "root": "88538ddb57980f5b2db4dab755088e2b5097a69aafc1ed15198dba9f06fb4ee2"
+    },
+    {
+      "name": "largest values a JSON reading can carry",
       "segments": [
         {
           "sq": "9007199254740991",
+          "pdtMs": "9007199254740991",
+          "durMs": "4294967295",
           "payloadHash": "9f8c211eafdc745b09d091bcc42d17066dbed1401719b6fb298c0293dd0e065f"
         }
       ],
-      "root": "efa3ed22b9c63b61be6f9c86ee34b0bc91306394a29e402e23843a6b7fcd9ffc"
+      "root": "0042d0397e9aadc4046b546b9bb6a28ead22f1e349dbbffc94a1a1e2a863fb05"
     },
     {
       "name": "tokyo 2026-12-03T22:44:00Z (S1 sessions A, B, C)",
       "segments": [
         {
           "sq": "4612030",
+          "pdtMs": "1796337844433",
+          "durMs": "5000",
           "payloadHash": "fee18abc7b37ab7cfa238f3f335a7735c3b0c357cb2714f5afdd6c7e5a15cfea"
         },
         {
           "sq": "4612031",
+          "pdtMs": "1796337849433",
+          "durMs": "5000",
           "payloadHash": "5be2d7a0abe0f1992bcc169622b261c231e4cddd4d27511ff88ec4b236186a8f"
         },
         {
           "sq": "4612032",
+          "pdtMs": "1796337854433",
+          "durMs": "5000",
           "payloadHash": "e50bb78fb1959e8bcd2514a98f543c51a3d61a1837be6f1be808b00f17a154b1"
         },
         {
           "sq": "4612033",
+          "pdtMs": "1796337859433",
+          "durMs": "5000",
           "payloadHash": "37a7452970184164e3f282ecf0bff5d6496acca3bc278887d9dbeb87240eca6b"
         },
         {
           "sq": "4612034",
+          "pdtMs": "1796337864433",
+          "durMs": "5000",
           "payloadHash": "b6c9d918e7a56a2edff6c758d16a2d9ed9e1694072409e0973d587b67bf1cf4b"
         },
         {
           "sq": "4612035",
+          "pdtMs": "1796337869433",
+          "durMs": "5000",
           "payloadHash": "d9c748c12ee5090a5b95627e2ac04324bed7762bd5607daa986a69e1800d0931"
         },
         {
           "sq": "4612036",
+          "pdtMs": "1796337874433",
+          "durMs": "5000",
           "payloadHash": "6dae8c4c118fbc5139d39d0107f007c7c33620f1bbb75cb5eb5620cf3c1bb8f8"
         },
         {
           "sq": "4612037",
+          "pdtMs": "1796337879433",
+          "durMs": "5000",
           "payloadHash": "6f40e0c2e76929b8aa7864ef8426936fd9a11e408b1c16b09e33f5321953ff83"
         },
         {
           "sq": "4612038",
+          "pdtMs": "1796337884433",
+          "durMs": "5000",
           "payloadHash": "e7649a7540db690bc1463cb00ffdd09518eee5452fe85db3b476de6efc6f0203"
         },
         {
           "sq": "4612039",
+          "pdtMs": "1796337889433",
+          "durMs": "5000",
           "payloadHash": "accbef8a8818f4a85e7f3f6c1b6ed3254e91743c409a673a31ddd6b0ea08ac9b"
         },
         {
           "sq": "4612040",
+          "pdtMs": "1796337894433",
+          "durMs": "5000",
           "payloadHash": "aa76480b166fca1aec1de05660e0f7d10f8c5f14c26e56457a4e3e13f2ed53af"
         },
         {
           "sq": "4612041",
+          "pdtMs": "1796337899433",
+          "durMs": "5000",
           "payloadHash": "43cadc26365b5daba42d358a91cfde8eb4b019cc43cbcb891e9c7a478c568567"
         }
       ],
-      "root": "0c5e83f1ee2a1152aa163b11a4714e7cc432355c04cc0c6261d26f505f83a148"
+      "root": "3dfe27861679bba72c2f7556e4ea140112bef5489c1b65951a7eb48570f744bd"
+    },
+    {
+      "name": "same bytes, 1 ms later",
+      "segments": [
+        {
+          "sq": "4612030",
+          "pdtMs": "1796337844434",
+          "durMs": "5000",
+          "payloadHash": "fee18abc7b37ab7cfa238f3f335a7735c3b0c357cb2714f5afdd6c7e5a15cfea"
+        },
+        {
+          "sq": "4612031",
+          "pdtMs": "1796337849434",
+          "durMs": "5000",
+          "payloadHash": "5be2d7a0abe0f1992bcc169622b261c231e4cddd4d27511ff88ec4b236186a8f"
+        },
+        {
+          "sq": "4612032",
+          "pdtMs": "1796337854434",
+          "durMs": "5000",
+          "payloadHash": "e50bb78fb1959e8bcd2514a98f543c51a3d61a1837be6f1be808b00f17a154b1"
+        },
+        {
+          "sq": "4612033",
+          "pdtMs": "1796337859434",
+          "durMs": "5000",
+          "payloadHash": "37a7452970184164e3f282ecf0bff5d6496acca3bc278887d9dbeb87240eca6b"
+        },
+        {
+          "sq": "4612034",
+          "pdtMs": "1796337864434",
+          "durMs": "5000",
+          "payloadHash": "b6c9d918e7a56a2edff6c758d16a2d9ed9e1694072409e0973d587b67bf1cf4b"
+        },
+        {
+          "sq": "4612035",
+          "pdtMs": "1796337869434",
+          "durMs": "5000",
+          "payloadHash": "d9c748c12ee5090a5b95627e2ac04324bed7762bd5607daa986a69e1800d0931"
+        },
+        {
+          "sq": "4612036",
+          "pdtMs": "1796337874434",
+          "durMs": "5000",
+          "payloadHash": "6dae8c4c118fbc5139d39d0107f007c7c33620f1bbb75cb5eb5620cf3c1bb8f8"
+        },
+        {
+          "sq": "4612037",
+          "pdtMs": "1796337879434",
+          "durMs": "5000",
+          "payloadHash": "6f40e0c2e76929b8aa7864ef8426936fd9a11e408b1c16b09e33f5321953ff83"
+        },
+        {
+          "sq": "4612038",
+          "pdtMs": "1796337884434",
+          "durMs": "5000",
+          "payloadHash": "e7649a7540db690bc1463cb00ffdd09518eee5452fe85db3b476de6efc6f0203"
+        },
+        {
+          "sq": "4612039",
+          "pdtMs": "1796337889434",
+          "durMs": "5000",
+          "payloadHash": "accbef8a8818f4a85e7f3f6c1b6ed3254e91743c409a673a31ddd6b0ea08ac9b"
+        },
+        {
+          "sq": "4612040",
+          "pdtMs": "1796337894434",
+          "durMs": "5000",
+          "payloadHash": "aa76480b166fca1aec1de05660e0f7d10f8c5f14c26e56457a4e3e13f2ed53af"
+        },
+        {
+          "sq": "4612041",
+          "pdtMs": "1796337899434",
+          "durMs": "5000",
+          "payloadHash": "43cadc26365b5daba42d358a91cfde8eb4b019cc43cbcb891e9c7a478c568567"
+        }
+      ],
+      "root": "7412a485ce32d2a2bacaa6be21a4ef4eb4c7ae1b026775e45ac717ee323ca180"
     }
   ],
   "reject": [
@@ -105,10 +235,14 @@
       "segments": [
         {
           "sq": "11",
+          "pdtMs": "1796341015000",
+          "durMs": "5000",
           "payloadHash": "448c34c35f2f626984d627de5abb36c41262faa4d738ecae42a559b85804a112"
         },
         {
           "sq": "10",
+          "pdtMs": "1796341020000",
+          "durMs": "5000",
           "payloadHash": "a981b858e38358e32d3becef5723dd08821849354cee17d234d9c5712865cddc"
         }
       ]
@@ -118,10 +252,14 @@
       "segments": [
         {
           "sq": "10",
+          "pdtMs": "1796341015000",
+          "durMs": "5000",
           "payloadHash": "448c34c35f2f626984d627de5abb36c41262faa4d738ecae42a559b85804a112"
         },
         {
           "sq": "10",
+          "pdtMs": "1796341015000",
+          "durMs": "5000",
           "payloadHash": "448c34c35f2f626984d627de5abb36c41262faa4d738ecae42a559b85804a112"
         }
       ]

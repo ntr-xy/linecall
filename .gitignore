@@ -7,7 +7,7 @@ CLAUDE.local.md
 # toolchains and dependencies
 node_modules/
 target/
-.tools/
+.tools
 .anchor/
 test-ledger/
 
@@ -26,6 +26,7 @@ id.json
 
 # large or generated data
 models/*.onnx
+models/*.onnx.part
 out/
 *.log
 .DS_Store
