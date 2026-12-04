@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
 import { FfmpegDecoder, toolVersion } from "../src/decode";
-import { ReadTimedOut } from "../src/errors";
+import { EngineRefusal, ReadTimedOut } from "../src/errors";
 import { runTool, ToolFailure } from "../src/proc";
 import { validateSegment } from "../src/segment";
 import { withoutPicture } from "./support/nal-edit";
@@ -29,6 +29,12 @@ const plan = {
 
 test("ffmpeg's version is reported as major.minor.patch", async () => {
   expect(await toolVersion("ffmpeg")).toMatch(/^9\.0\.\d+$/);
+});
+
+test("this ffmpeg passes every decode self-test; a wrong segment is refused", async () => {
+  const decoder = await FfmpegDecoder.create(spec.decode);
+  await decoder.selfTest(bytes);
+  await expect(decoder.selfTest(bytes.subarray(1))).rejects.toThrow(EngineRefusal);
 });
 
 test("a decode runs to completion: every 3rd of 60 frames, each the padded plan size", async () => {

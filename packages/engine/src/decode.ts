@@ -13,8 +13,8 @@
 //   two windows that share a segment sample the same frames of it. A sampled frame's number is its position in the
 //   decode, so every decoded frame is counted (a second ffmpeg output, one framecrc line per decoded frame, on stderr)
 //   and must equal the access units fed in: a dropped or invented frame would shift every number after it.
-// - Engine.create runs a decode self-test against a pinned hash, so a build of ffmpeg that decodes or converts
-//   differently is refused before any read.
+// - Engine.create runs the decode self-tests (DECODE_SELF_TESTS) against pinned hashes, so a build of ffmpeg, or a
+//   change to this file, that decodes, converts, crops, scales or samples differently is refused before any read.
 // The engine refuses to run unless ffmpeg's major.minor equals the spec's. The decoder is paced by its consumer (the
 // detector), so its deadline is generous; it is killed as soon as the consumer stops early or throws.
 
@@ -65,26 +65,70 @@ export function convertFlags(c: Spec["decode"]["convert"]): string {
   return [c.chroma, "accurate_rnd", ...(c.fullChromaInterpolation ? ["full_chroma_int"] : [])].join("+");
 }
 
-/** The decode self-test: a fixed recipe over a pinned segment, with the hash every correct build must give. */
-export const DECODE_SELF_TEST = {
-  /** vectors/mpegts/boston-4849211-itag95-whole.mpegts: 2 s of 720p30 H.264. */
-  segmentSha256: "b0c187316c9822861fbf1068ea4070274cabd0766e66197ae777ae0e5150922a",
-  plan: {
-    firstSampled: 0,
-    sampleEvery: 1,
-    crop: { x: 0, y: 0, w: 1280, h: 720 },
-    scale: { w: 320, h: 180 },
-    pad: { w: 320, h: 192, gray: 114 },
-    pixelFormat: "bgr24",
-  } satisfies FramePlan,
-  recipe: {
-    convert: { rounding: "accurate", chroma: "bilinear", fullChromaInterpolation: false, matrix: "bt709", range: "tv" },
-    resize: { scaler: "bilinear" },
-  } satisfies Recipe,
+/** The decode self-test segment: vectors/mpegts/boston-4849211-itag95-whole.mpegts, 2 s of 720p30 H.264 tagged bt709/tv. */
+export const SELF_TEST_SEGMENT = {
+  sha256: "b0c187316c9822861fbf1068ea4070274cabd0766e66197ae777ae0e5150922a",
   frames: 60,
-  /** sha256 of all 60 output frames, ffmpeg 9.0.2 (darwin arm64, C path). */
-  sha256: "4eee9a0e6f21827109003e486de14a94c8697b2efe7749d1dfa8204ae717d21d",
 };
+
+const ACCURATE = { rounding: "accurate", chroma: "bilinear", fullChromaInterpolation: false } as const;
+const FULL_FRAME = {
+  crop: { x: 0, y: 0, w: 1280, h: 720 },
+  scale: { w: 320, h: 180 },
+  pad: { w: 320, h: 192, gray: 114 },
+};
+/** The frozen 640x320 spec's geometry (ROI [2300, 5000, 8200, 9800] of 1280x720, letterboxed into 640x320). */
+const SPEC_GEOMETRY = {
+  crop: { x: 294, y: 360, w: 755, h: 346 },
+  scale: { w: 640, h: 293 },
+  pad: { w: 640, h: 320, gray: 114 },
+};
+
+/**
+ * The decode self-tests: fixed recipes over the pinned segment, each with the sha256 of all its output frames that
+ * every correct build gives (ffmpeg 9.0.2, darwin arm64, C path). Each pins what the others cannot see; the hash a
+ * plausible mistake gives instead is noted (measured on that build).
+ */
+export const DECODE_SELF_TESTS: readonly { name: string; plan: FramePlan; recipe: Recipe; sha256: string }[] = [
+  {
+    // The accurate conversion at full frame: chroma filter, accurate_rnd. (fast flags: ae087a52…)
+    name: "accurate conversion",
+    plan: { firstSampled: 0, sampleEvery: 1, ...FULL_FRAME, pixelFormat: "bgr24" },
+    recipe: { convert: { ...ACCURATE, matrix: "bt709", range: "tv" }, resize: { scaler: "bilinear" } },
+    sha256: "4eee9a0e6f21827109003e486de14a94c8697b2efe7749d1dfa8204ae717d21d",
+  },
+  {
+    // The spec's matrix and range override the stream's tags (bt709/tv): taking the tagged matrix gives 81a5df7f…,
+    // the tagged range 3ca5e8a6…, both 4eee9a0e….
+    name: "matrix and range unlike the stream's tags",
+    plan: { firstSampled: 0, sampleEvery: 1, ...FULL_FRAME, pixelFormat: "bgr24" },
+    recipe: { convert: { ...ACCURATE, matrix: "bt601", range: "pc" }, resize: { scaler: "bilinear" } },
+    sha256: "1a1329610645f94838b215c366f18463903c39572239b8a045498d3b35dbc85d",
+  },
+  {
+    // Fast rounding (flags "bilinear", no accurate_rnd: accurate gives 4eee9a0e…). Also the SIMD-off pin: on this
+    // build SIMD changes only the fast path's pixels (SIMD on: dec6d00c…), so this case refuses a decoder without
+    // -cpuflags 0.
+    name: "fast rounding, SIMD off",
+    plan: { firstSampled: 0, sampleEvery: 1, ...FULL_FRAME, pixelFormat: "bgr24" },
+    recipe: { convert: { rounding: "fast", matrix: "bt709", range: "tv" }, resize: { scaler: "bilinear" } },
+    sha256: "ae087a523199b9a4d67fcf21fecc34b857a9f598fcebc12ad5c8db6b13b3f922",
+  },
+  {
+    // The frozen spec's crop, resize and letterbox (a crop one pixel to the right: bc80bf04…).
+    name: "spec geometry",
+    plan: { firstSampled: 0, sampleEvery: 3, ...SPEC_GEOMETRY, pixelFormat: "bgr24" },
+    recipe: { convert: { ...ACCURATE, matrix: "bt709", range: "tv" }, resize: { scaler: "bilinear" } },
+    sha256: "6e48b556ff5189736ec4c52231a12512994409a61bdb344c97a2ee755ea9bf90",
+  },
+  {
+    // A select phase other than 0: frames 2, 5, …, 59 (phase 0: 6e48b556…; phase 1: eebb7475…).
+    name: "select phase",
+    plan: { firstSampled: 2, sampleEvery: 3, ...SPEC_GEOMETRY, pixelFormat: "bgr24" },
+    recipe: { convert: { ...ACCURATE, matrix: "bt709", range: "tv" }, resize: { scaler: "bilinear" } },
+    sha256: "dcd86d69a8aa43f4365d758e2869e9c7e1b55198e46413db54bb4644994b1ba8",
+  },
+];
 
 export class FfmpegDecoder implements Decoder {
   private constructor(
@@ -108,26 +152,38 @@ export class FfmpegDecoder implements Decoder {
     return new FfmpegDecoder(version, decode, bin, opts.deadlineMs ?? DECODE_DEADLINE_MS);
   }
 
-  /** Refuses (EngineRefusal) unless this ffmpeg decodes the pinned self-test segment to the pinned pixels. */
+  /**
+   * Refuses (EngineRefusal) unless this ffmpeg decodes the pinned self-test segment to the pinned pixels and frame
+   * numbers under every self-test recipe (run concurrently: each decode is single-threaded).
+   */
   async selfTest(segmentBytes: Uint8Array): Promise<void> {
-    const t = DECODE_SELF_TEST;
     const sha = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
-    if (sha(segmentBytes) !== t.segmentSha256) throw new EngineRefusal("decode self-test segment has the wrong sha256");
-    const self = new FfmpegDecoder(this.version, t.recipe, this.bin, 60_000);
-    const h = new Bun.CryptoHasher("sha256");
-    let n = 0;
-    for await (const f of self.frames(
-      [{ sq: 0, pdtMs: 0, durMs: 2000, bytes: segmentBytes, payloadHash: new Uint8Array(32) }],
-      t.plan,
-    )) {
-      h.update(f.pixels);
-      n++;
-    }
-    const got = h.digest("hex");
-    if (n !== t.frames || got !== t.sha256)
-      throw new EngineRefusal(
-        `ffmpeg ${this.version} decodes the self-test segment to ${n} frames with sha256 ${got}; the engine pins ${t.frames} frames, ${t.sha256}`,
-      );
+    if (sha(segmentBytes) !== SELF_TEST_SEGMENT.sha256)
+      throw new EngineRefusal("decode self-test segment has the wrong sha256");
+    const segment = { sq: 0, pdtMs: 0, durMs: 2000, bytes: segmentBytes, payloadHash: new Uint8Array(32) };
+    const failures = await Promise.all(
+      DECODE_SELF_TESTS.map(async (t) => {
+        const self = new FfmpegDecoder(this.version, t.recipe, this.bin, 60_000);
+        const h = new Bun.CryptoHasher("sha256");
+        const indices: number[] = [];
+        for await (const f of self.frames([segment], t.plan)) {
+          h.update(f.pixels);
+          indices.push(f.index);
+        }
+        const { firstSampled: first, sampleEvery: every } = t.plan;
+        const want = Array.from(
+          { length: sampledCount(SELF_TEST_SEGMENT.frames, first, every) },
+          (_, k) => first + k * every,
+        );
+        const got = h.digest("hex");
+        if (got !== t.sha256 || indices.join() !== want.join())
+          return `${t.name}: frames [${indices.join(",")}] sha256 ${got}; pinned [${want.join(",")}] ${t.sha256}`;
+        return null;
+      }),
+    );
+    const failed = failures.filter((f) => f !== null);
+    if (failed.length)
+      throw new EngineRefusal(`ffmpeg ${this.version} fails the decode self-test: ${failed.join("; ")}`);
   }
 
   async *frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncGenerator<Frame> {
