@@ -1,0 +1,10 @@
+docs/
+spikes/
+.claude/
+.tools/
+target/
+models/
+vectors/
+specs/
+*.md
+bun.lock

@@ -1,0 +1,18 @@
+{
+  "name": "@parallax/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax shared contracts (TypeScript mirror of crates/parallax-core): spec and reading schemas, JCS, spec hash, evidence root, MPEG-TS video payload, commitment, status codes",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "parallax",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "check": "scripts/check.sh",
+    "format": "prettier --write . && cargo fmt --all",
+    "fetch-models": "bun scripts/fetch-models.ts",
+    "check:deps": "bun scripts/check-deps.ts"
+  },
+  "dependencies": {
+    "@parallax/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2",
+    "prettier": "^3"
+  },
+  "overrides": {
+    "@solana/web3.js": "^1.98.4",
+    "@solana/spl-token": "^0.4.13"
+  }
+}
