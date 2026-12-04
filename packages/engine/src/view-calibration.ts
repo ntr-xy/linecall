@@ -11,6 +11,7 @@ import {
   CELLS_X,
   CELLS_Y,
   frameScore,
+  lowerMedian,
   median,
   MIN_MASK_CELLS,
   VIEW_FRAMES,
@@ -37,12 +38,6 @@ export function refuseHeldOut(path: string): void {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Statistics
-
-/** The lower median: element floor((n - 1) / 2) of the ascending order (the median for an odd count). */
-export function lowerMedian(xs: readonly number[]): number {
-  if (xs.length === 0) throw new Error("an empty list has no median");
-  return [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)]!;
-}
 
 const hasEdges = (h: CellHistograms, c: number) => {
   for (let b = 0; b < BINS; b++) if (h[c * BINS + b] !== 0) return true;

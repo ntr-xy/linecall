@@ -202,6 +202,12 @@ export function median(scores: readonly number[]): number {
   return [...scores].sort((a, b) => a - b)[(scores.length - 1) / 2]!;
 }
 
+/** The lower median: element floor((n - 1) / 2) of the ascending order (the median for an odd count). */
+export function lowerMedian(xs: readonly number[]): number {
+  if (xs.length === 0) throw new Error("an empty list has no median");
+  return [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)]!;
+}
+
 /** The positions of the sampled segments among a window's `n` segments (n ≥ 1). */
 export function sampledSegments(n: number): number[] {
   if (!Number.isInteger(n) || n < 1) throw new Error(`a window of ${n} segments has nothing to sample`);

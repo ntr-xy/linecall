@@ -6,7 +6,16 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BINS, CELLS, features, frameScore, MIN_MASK_CELLS, Q, type CellHistograms } from "../src/sobel-orientation";
+import {
+  BINS,
+  CELLS,
+  features,
+  frameScore,
+  lowerMedian,
+  MIN_MASK_CELLS,
+  Q,
+  type CellHistograms,
+} from "../src/sobel-orientation";
 import {
   blockTexture,
   calibrate,
@@ -14,7 +23,6 @@ import {
   checkerboard,
   HeldOutRefusal,
   leaveOneOut,
-  lowerMedian,
   maskCells,
   maskPicture,
   maskRule,
