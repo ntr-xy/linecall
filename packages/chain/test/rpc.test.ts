@@ -345,6 +345,28 @@ describe("deadlines inside a send", () => {
     expect(blockhashCalls).toBe(1);
   });
 
+  test("an RPC call failing past the deadline after a broadcast reports the deadline with the signature", async () => {
+    let local = 1_000_000;
+    const a = fake((method) => {
+      if (method === "getAccountInfo") return clockAt(5_000n);
+      if (method === "getLatestBlockhash") return blockhash;
+      if (method === "simulateTransaction")
+        return { ...ctx, value: { err: null, logs: [], accounts: null, unitsConsumed: 1, returnData: null } };
+      if (method === "sendTransaction") return "sig";
+      if (method === "getSignatureStatuses") {
+        local += 20_000; // the status poll fails, and the deadline passes meanwhile
+        throw new Error("down");
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    const chain = new RpcChain({ endpoints: [a.url], ...options, clock: () => local });
+    const err = await chain.send([ix], [payer], { deadline: 5_010 }).catch((e) => e);
+    expect(err).toBeInstanceOf(DeadlineReached);
+    expect(typeof err.signature).toBe("string");
+    expect(err.signature.length).toBeGreaterThan(80);
+    expect(a.calls).toContain("sendTransaction");
+  });
+
   test("signatureLanded searches the history and accepts only a confirmed success", async () => {
     const statuses: Record<string, unknown> = {
       ok: { slot: 1, confirmations: null, err: null, confirmationStatus: "finalized" },
