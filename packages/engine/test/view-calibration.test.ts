@@ -1,13 +1,10 @@
-// The view calibration protocol's rules (TRACKER-DECISIONS.md, "view calibration protocol" and its amendment "identity
-// and aim, after the split") on synthetic features and small pictures: the held-out refusal (also through the tool,
-// by name and by resolved path), the manifest's declared negatives, the overlay cells, identity's mask rule, leave-one-
-// window-out and threshold rule, the sun's elevation and the appearance groups, aim's references, evaluations, tolerance
-// and pass rule, both policies, every transform's output and the synthetic pictures. No capture is decoded here.
+// The view calibration protocol's rules (TRACKER-DECISIONS.md, "view calibration protocol" and its amendments) on
+// synthetic features and small pictures: the held-out refusal by name, the overlay cells, identity's mask rule, leave-
+// one-window-out and threshold rule, the sun's elevation and the appearance groups, aim's references, evaluations,
+// tolerance and pass rule, every transform's output and the synthetic pictures. No capture is decoded here. The
+// protocol's data, the manifest and the tool's refusals are view-calibration-protocol.test.ts.
 
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   BINS,
   CELLS,
@@ -42,22 +39,16 @@ import {
 } from "../src/view-calibration";
 import { buildReference } from "../src/sobel-orientation";
 import {
-  AIM_POLICY,
   AIM_TOLERANCE,
   aimMask,
   aimReference,
   aimRule,
   APPEARANCES,
   appearanceOf,
-  checkDeclared,
-  DECLARED_OTHER_CAMERAS,
   DIRECTIONS,
   evaluateAim,
-  IDENTITY_POLICY,
-  ManifestRefusal,
   midpoint,
   nearBoundary,
-  OTHER_CAMERAS,
   overlayCells,
   pasteOverlays,
   REAIM_FROM,
@@ -67,7 +58,6 @@ import {
   sunElevation,
   TRANSFORMS,
   type AimEvaluation,
-  type Manifest,
 } from "../src/view-calibration";
 import {
   AGREE_PERMILLE,
@@ -95,52 +85,6 @@ const range = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from 
 const cellsIn = (cells: number[], bin: number) => frame(Object.fromEntries(cells.map((c) => [c, bin])));
 /** No overlay cells. */
 const NONE: boolean[] = new Array(CELLS).fill(false);
-const ROOT = join(import.meta.dir, "../../..");
-const SPEC = join(ROOT, "specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json");
-const TOOL = join(import.meta.dir, "../scripts/calibrate-view.ts");
-
-/** A manifest of the declared target cameras and every declared other-camera negative, under `dir`. */
-const manifestIn = (dir: string, status: "provisional" | "final" = "provisional"): Manifest => ({
-  status,
-  spec: SPEC,
-  cameras: [
-    {
-      name: "Tokyo",
-      video: "ErHJBXTmm2Q",
-      zone: "JST",
-      utcOffsetMinutes: 540,
-      location: { lat: 35.694, lon: 139.703 },
-      overlays: [{ x: 0, y: 0, w: 24, h: 20, what: "weather panel" }],
-      positives: [join(dir, "t1/C@95+night"), join(dir, "t2/C@95+night")],
-    },
-    {
-      name: "Jackson",
-      video: "3MUS7A8OTXo",
-      zone: "MST",
-      utcOffsetMinutes: -420,
-      location: { lat: 43.4799, lon: -110.7624 },
-      overlays: [{ x: 0, y: 0, w: 160, h: 5, what: "title bar" }],
-      positives: [join(dir, "j1/C@95+dev"), join(dir, "j2/C@95+calib")],
-    },
-  ],
-  otherCameras: DECLARED_OTHER_CAMERAS.map((d) => ({
-    path: d.capture ? join(dir, d.video, d.capture) : join(dir, "westframes", `${d.video}.ts`),
-    note: "",
-    ...(d.sameCameraAs ? { sameCameraAs: d.sameCameraAs } : {}),
-  })),
-});
-
-/** Runs the tool on a manifest; its exit code and stderr. */
-async function runTool(manifest: unknown, dir: string, ...args: string[]) {
-  const path = join(dir, "manifest.json");
-  await Bun.write(path, JSON.stringify(manifest));
-  const proc = Bun.spawn(["bun", TOOL, "--manifest", path, "--out", join(dir, "r"), ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
-  return { code, stderr, wrote: await Bun.file(join(dir, "r.json")).exists() };
-}
 
 describe("held-out data", () => {
   const sealed = "/x/spikes/s1-segments/out/ErHJBXTmm2Q/2026-12-04T10:59:55.000Z/C@95+heldout";
@@ -150,96 +94,6 @@ describe("held-out data", () => {
       expect(() => refuseHeldOut(p)).toThrow(HeldOutRefusal);
     for (const p of ["/x/out/ErHJBXTmm2Q/2026-12-04T13:29:55.000Z/C@95+night", "/x/westframes/dMufmNEwXRc.ts"])
       expect(() => refuseHeldOut(p)).not.toThrow();
-  });
-
-  test("the tool refuses a manifest naming a held-out capture before reading anything", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "parallax-calib-"));
-    const manifest = manifestIn(dir);
-    // The paths do not exist: a refusal can only come from the name, never from the contents.
-    manifest.cameras[0]!.positives[1] = join(dir, "b/C@95+heldout");
-    const { code, stderr, wrote } = await runTool(manifest, dir);
-    expect(code).not.toBe(0);
-    expect(stderr).toContain("HeldOutRefusal");
-    expect(stderr).toContain("b/C@95+heldout is a held-out capture");
-    expect(wrote).toBe(false);
-  });
-
-  test("the tool refuses a symlink to a held-out capture by its resolved path, before reading it (F1)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "parallax-calib-"));
-    await mkdir(join(dir, "sealed/C@95+heldout"), { recursive: true });
-    await mkdir(join(dir, "t1"), { recursive: true });
-    await symlink(join(dir, "sealed/C@95+heldout"), join(dir, "t1/C@95+night"));
-    // Nothing inside the target: a refusal can only come from the resolved path.
-    const { code, stderr, wrote } = await runTool(manifestIn(dir), dir);
-    expect(code).not.toBe(0);
-    expect(stderr).toContain("HeldOutRefusal");
-    expect(stderr).toContain("sealed/C@95+heldout is a held-out capture");
-    expect(wrote).toBe(false);
-  });
-
-  test("the tool refuses --write-blobs unless the manifest is final (F3)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "parallax-calib-"));
-    const { code, stderr, wrote } = await runTool(manifestIn(dir), dir, "--write-blobs", join(dir, "blobs"));
-    expect(code).toBe(64);
-    expect(stderr).toContain("--write-blobs needs a final manifest; this one is provisional");
-    expect(wrote).toBe(false);
-  });
-
-  test("the tool refuses a manifest without a declared negative (F2)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "parallax-calib-"));
-    const manifest = manifestIn(dir);
-    manifest.otherCameras = manifest.otherCameras.filter(
-      (o) => !o.path.endsWith("exkU6Rjn0vM/2026-12-03T22:48:00.000Z/C@95"),
-    );
-    const { code, stderr, wrote } = await runTool(manifest, dir);
-    expect(code).not.toBe(0);
-    expect(stderr).toContain("ManifestRefusal");
-    expect(stderr).toContain("the declared negative exkU6Rjn0vM 2026-12-03T22:48:00.000Z/C@95 is not in the manifest");
-    expect(wrote).toBe(false);
-  });
-});
-
-describe("the manifest's declared negatives (F2)", () => {
-  const dir = "/x/spikes";
-
-  test("a manifest of the declared cameras and negatives is accepted, with extra negatives", () => {
-    const m = manifestIn(dir);
-    expect(() => checkDeclared(m)).not.toThrow();
-    m.otherCameras.push({ path: "/x/other/C@95", note: "an extra camera" });
-    expect(() => checkDeclared(m)).not.toThrow();
-  });
-
-  test("every declared negative must be listed", () => {
-    for (let i = 0; i < DECLARED_OTHER_CAMERAS.length; i++) {
-      const m = manifestIn(dir);
-      m.otherCameras.splice(i, 1);
-      expect(() => checkDeclared(m)).toThrow(ManifestRefusal);
-    }
-  });
-
-  test("a declared negative's camera attribution cannot change", () => {
-    const m = manifestIn(dir);
-    const doU = m.otherCameras.find((o) => o.path.endsWith("DoUOrTJbIu4.ts"))!;
-    delete doU.sameCameraAs;
-    expect(() => checkDeclared(m)).toThrow(/DoUOrTJbIu4\.ts is the camera 3MUS7A8OTXo, not another camera/);
-    const n = manifestIn(dir);
-    n.otherCameras[0]!.sameCameraAs = "ErHJBXTmm2Q";
-    expect(() => checkDeclared(n)).toThrow(/is another camera, not the camera ErHJBXTmm2Q/);
-  });
-
-  test("the target cameras are exactly the declared two", () => {
-    const one = manifestIn(dir);
-    one.cameras.pop();
-    expect(() => checkDeclared(one)).toThrow(/the target cameras are ErHJBXTmm2Q, 3MUS7A8OTXo/);
-    const three = manifestIn(dir);
-    three.cameras.push({ ...three.cameras[0]!, video: "ZxCeWQ3Lcig" });
-    expect(() => checkDeclared(three)).toThrow(ManifestRefusal);
-  });
-
-  test("an extra entry may not claim to be a camera that is not a target", () => {
-    const m = manifestIn(dir);
-    m.otherCameras.push({ path: "/x/other/C@95", note: "", sameCameraAs: "ZxCeWQ3Lcig" });
-    expect(() => checkDeclared(m)).toThrow(/claims to be ZxCeWQ3Lcig/);
   });
 });
 
@@ -531,19 +385,20 @@ describe("every transform's output", () => {
     expect(() => byName("re-aim mid-window 64 px right").apply(window([dot(1, 1)]))).toThrow(/has 5 pictures, not 1/);
   });
 
-  test("the overlay-preserving shift moves the picture and keeps the overlay where it was (M2)", () => {
+  test("the overlay-mask shift moves the picture and keeps the overlay where it was (M2)", () => {
     // Overlay (0, 0, 24, 20) grid pixels = pixels x < 96, y < 80 at b = 4.
     const overlays = [{ x: 0, y: 0, w: 24, h: 20, what: "panel" }];
     const p = pixelNoise(w, h, 9);
     for (const [dir, dx, dy] of moves(64)) {
-      const [out] = byName(`overlay-preserving shift 64 px ${dir}`).apply(window([p], overlays));
+      const [out] = byName(`overlay-mask shift 64 px ${dir}`).apply(window([p], overlays));
       const moved = translate({ luma: p, width: w, height: h }, dx, dy);
       const expected = Uint8Array.from(moved, (v, i) => (i % w < 96 && Math.floor(i / w) < 80 ? p[i]! : v));
       expect(out).toEqual(expected);
       // And the scene outside the overlay did move: a dot there goes the declared way.
-      expect(
-        where(byName(`overlay-preserving shift 64 px ${dir}`).apply(window([dot(300, 170)], overlays))[0]!),
-      ).toEqual([300 + dx, 170 + dy]);
+      expect(where(byName(`overlay-mask shift 64 px ${dir}`).apply(window([dot(300, 170)], overlays))[0]!)).toEqual([
+        300 + dx,
+        170 + dy,
+      ]);
     }
   });
 
@@ -571,7 +426,7 @@ describe("every transform's output", () => {
       "roll -5 deg",
       "mirror",
       ...[64, 160].flatMap((d) => dirs.map((dir) => `re-aim mid-window ${d} px ${dir}`)),
-      ...dirs.map((dir) => `overlay-preserving shift 64 px ${dir}`),
+      ...dirs.map((dir) => `overlay-mask shift 64 px ${dir}`),
     ]);
   });
 });
@@ -782,59 +637,5 @@ describe("aim's references, evaluations and pass rule", () => {
     ]);
     expect(v.availability).toEqual({ windows: 2, of: 3, frames: 9, ofFrames: 15 });
     expect(() => aimRule(null, [], [])).toThrow();
-  });
-});
-
-describe("each check's policy (F5)", () => {
-  const known = new Set([OTHER_CAMERAS, ...TRANSFORMS.map((t) => t.name), ...SYNTHETICS.map((s) => s.name)]);
-  const dirs = ["right", "left", "down", "up"];
-
-  test("identity requires other cameras, the mirror and the synthetics; it reports shifts, zooms and rolls", () => {
-    expect(IDENTITY_POLICY.kind).toBe("sobel_orientation_v1");
-    expect(IDENTITY_POLICY.required).toEqual([
-      OTHER_CAMERAS,
-      "mirror",
-      "uniform grey 128",
-      "black",
-      "pixel noise",
-      "8 px blocks",
-      "16 px blocks",
-      "16 px checkerboard",
-    ]);
-    expect(IDENTITY_POLICY.reported).toEqual([
-      ...[16, 32, 48, 64].flatMap((d) => dirs.map((dir) => `shift ${d} px ${dir}`)),
-      "zoom 1.1x",
-      "zoom 1.25x",
-      "roll +2 deg",
-      "roll -2 deg",
-      "roll +5 deg",
-      "roll -5 deg",
-    ]);
-  });
-
-  test("aim requires other cameras, 64 px shifts, zoom 1.25x, rolls of 5 degrees, mid-window re-aims and M2", () => {
-    expect(AIM_POLICY.kind).toBe("edge_alignment_v1");
-    expect(AIM_POLICY.required).toEqual([
-      OTHER_CAMERAS,
-      ...dirs.map((dir) => `shift 64 px ${dir}`),
-      "zoom 1.25x",
-      "roll +5 deg",
-      "roll -5 deg",
-      ...[64, 160].flatMap((d) => dirs.map((dir) => `re-aim mid-window ${d} px ${dir}`)),
-      ...dirs.map((dir) => `overlay-preserving shift 64 px ${dir}`),
-    ]);
-    expect(AIM_POLICY.reported).toEqual([
-      ...[16, 32, 48].flatMap((d) => dirs.map((dir) => `shift ${d} px ${dir}`)),
-      "zoom 1.1x",
-      "roll +2 deg",
-      "roll -2 deg",
-    ]);
-  });
-
-  test("every name is a declared negative, and none is both required and reported", () => {
-    for (const p of [IDENTITY_POLICY, AIM_POLICY]) {
-      for (const n of [...p.required, ...p.reported]) expect(known.has(n)).toBe(true);
-      expect(p.required.filter((n) => p.reported.includes(n))).toEqual([]);
-    }
   });
 });

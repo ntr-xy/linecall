@@ -1,10 +1,10 @@
 // The calibration rules of the view check's two kinds (packages/engine/TRACKER-DECISIONS.md, "view calibration
-// protocol" and its amendment "identity and aim, after the split", each declared before any score under it): the
-// held-out refusal by name, the manifest and its declared negatives, overlay rectangles, identity's mask rule,
-// leave-one-window-out scoring and threshold rule (sobel_orientation_v1), aim's appearance groups by sun elevation, its
-// leave-one-out references, tolerances and pass rule (edge_alignment_v1), each check's policy of required and reported
-// negatives, and the negatives' picture transforms and synthetic pictures. Pure: reading captures is
-// view-calibration-input.ts, the report view-calibration-report.ts, the run scripts/calibrate-view.ts. The kinds
+// protocol" and its amendments, each declared before any score under it): the held-out refusal by name, overlay
+// rectangles, identity's mask rule, leave-one-window-out scoring and threshold rule (sobel_orientation_v1), aim's
+// appearance groups by sun elevation, its leave-one-out references, tolerances and pass rule (edge_alignment_v1), and
+// the negatives' picture transforms and synthetic pictures. Pure: the protocol's data and the manifest are
+// view-calibration-protocol.ts, reading captures view-calibration-input.ts, one camera's calibration
+// view-calibration-camera.ts, the report view-calibration-report.ts, the run scripts/calibrate-view.ts. The kinds
 // themselves (sobel-orientation.ts, edge-alignment.ts) are only called here. Integer arithmetic wherever a result feeds
 // a kind; the sun's elevation (IEEE doubles) only decides how frames are grouped.
 
@@ -353,17 +353,23 @@ const reaims = (d: number): Transform[] =>
     },
   }));
 
-/** Each picture translated by d px, then the camera's overlay rectangles copied back unshifted (M2). */
-const overlayShifts = (d: number): Transform[] =>
+/**
+ * Each picture translated by d px, then the camera's overlay rectangles copied back unshifted (M2): a moved camera
+ * whose burned-in overlays stay put. It must fail, which shows that the declared overlay mask removes them.
+ */
+const overlayMaskShifts = (d: number): Transform[] =>
   DIRECTIONS.map(([dir, ux, uy]) => ({
-    name: `overlay-preserving shift ${d} px ${dir}`,
+    name: `overlay-mask shift ${d} px ${dir}`,
     apply: eachPicture((p, overlays) => pasteOverlays(p, translate(p, ux * d, uy * d), overlays)),
   }));
 
 const rolls = (deg: number): Transform[] =>
   [deg, -deg].map((d) => ({ name: `roll ${d > 0 ? "+" : ""}${d} deg`, apply: eachPicture((p) => roll(p, d)) }));
 
-/** Every declared transform; a check's policy (below) says which it requires to fail and which it reports. */
+/**
+ * Every declared transform; a check's policy (the protocol file's, view-calibration-protocol.ts) says which it requires
+ * to fail and which it reports.
+ */
 export const TRANSFORMS: readonly Transform[] = [
   ...shifts(16),
   ...shifts(32),
@@ -376,7 +382,7 @@ export const TRANSFORMS: readonly Transform[] = [
   { name: "mirror", apply: eachPicture(mirror) },
   ...reaims(64),
   ...reaims(160),
-  ...overlayShifts(64),
+  ...overlayMaskShifts(64),
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -590,133 +596,3 @@ export function aimRule(
 /** A fit as "(tx, ty, scale ‰, roll ‰)". */
 export const fitText = (f: AimFit | null) =>
   f ? `(${f.tx}, ${f.ty}, ${f.scalePermille}, ${f.rollPermille})` : "unmeasured";
-
-// ---------------------------------------------------------------------------------------------------------------
-// Each check's policy (F5)
-
-/** The negatives of the other cameras: every listed one, and each other target camera's positives. */
-export const OTHER_CAMERAS = "other cameras";
-
-export type CheckPolicy = {
-  check: "identity" | "aim";
-  kind: "sobel_orientation_v1" | "edge_alignment_v1";
-  /** Negatives by name: OTHER_CAMERAS, a TRANSFORMS name or a SYNTHETICS name. */
-  required: readonly string[];
-  reported: readonly string[];
-  rule: string;
-};
-
-const names = (ts: readonly { name: string }[], test: (n: string) => boolean) => ts.map((t) => t.name).filter(test);
-
-export const IDENTITY_POLICY: CheckPolicy = {
-  check: "identity",
-  kind: "sobel_orientation_v1",
-  required: [OTHER_CAMERAS, "mirror", ...SYNTHETICS.map((s) => s.name)],
-  reported: names(TRANSFORMS, (n) => /^(shift|zoom|roll) /.test(n)),
-  rule:
-    "P = the least leave-one-window-out score over all positives, N = the greatest required-negative window score; " +
-    `pass iff P - N >= ${MIN_MARGIN} and the final mask (overlay cells removed) has >= ${MIN_MASK_CELLS} cells; ` +
-    "threshold = floor((P + N) / 2).",
-};
-
-export const AIM_POLICY: CheckPolicy = {
-  check: "aim",
-  kind: "edge_alignment_v1",
-  required: [
-    OTHER_CAMERAS,
-    ...names(TRANSFORMS, (n) => /^(shift 64 px|zoom 1\.25x|roll [+-]5 |re-aim mid-window|overlay-preserving)/.test(n)),
-  ],
-  reported: names(TRANSFORMS, (n) => /^(shift (16|32|48) px|zoom 1\.1x|roll [+-]2 )/.test(n)),
-  rule:
-    `tolerance maxShift ${AIM_TOLERANCE.maxShift}, maxScale ${AIM_TOLERANCE.maxScale}, maxRoll ` +
-    `${AIM_TOLERANCE.maxRoll}; pass iff the final reference passes checkAim, every required negative is unmeasured ` +
-    "or outside the tolerance against every map alone and under the kind's map selection, and every positive window " +
-    "(leave one out: its group's map rebuilt without it) is measured within the tolerance.",
-};
-
-// ---------------------------------------------------------------------------------------------------------------
-// The manifest and the declared negatives (F2)
-
-export const Manifest = z.strictObject({
-  status: z.enum(["provisional", "final"]),
-  /** The spec whose decode recipe and rung the windows are read with. */
-  spec: z.string().min(1),
-  cameras: z
-    .array(
-      z.strictObject({
-        name: z.string().min(1),
-        video: z.string().min(1),
-        zone: z.string().min(1),
-        utcOffsetMinutes: z.int(),
-        location: z.strictObject({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }),
-        overlays: z.array(OverlayJson),
-        positives: z.array(z.string().min(1)).min(2),
-      }),
-    )
-    .min(1),
-  otherCameras: z.array(
-    z.strictObject({
-      path: z.string().min(1),
-      note: z.string(),
-      /** The video id of the target camera this capture shows under another id: reported for it, required for others. */
-      sameCameraAs: z.string().min(1).optional(),
-    }),
-  ),
-});
-export type Manifest = z.infer<typeof Manifest>;
-
-/** A manifest the declared protocol does not allow. */
-export class ManifestRefusal extends Error {
-  override name = "ManifestRefusal";
-}
-
-/** The target cameras, by video id. */
-export const DECLARED_TARGETS = ["ErHJBXTmm2Q", "3MUS7A8OTXo"] as const;
-
-/** The declared other-camera negatives: a capture `<video>/<window start>/<label>` or a loose `<video>.ts`. */
-export const DECLARED_OTHER_CAMERAS: readonly { video: string; capture?: string; sameCameraAs?: string }[] = [
-  { video: "ZxCeWQ3Lcig", capture: "2026-12-03T20:39:55.000Z/C@95+roll2" },
-  { video: "ZxCeWQ3Lcig", capture: "2026-12-03T22:48:00.000Z/C@95" },
-  { video: "ZxCeWQ3Lcig", capture: "2026-12-03T23:37:00.000Z/A@232" },
-  { video: "exkU6Rjn0vM", capture: "2026-12-03T22:48:00.000Z/C@95" },
-  { video: "YALaT1P39xs", capture: "2026-12-04T16:43:00.000Z/C@95+probe" },
-  { video: "B_waF26In9o", capture: "2026-12-04T16:43:00.000Z/C@95+probe" },
-  ...["1EiC9bvVGnk", "AQMaw6OAeHY", "CXYr04BWvmc", "GYEdeLtxz6c", "YALaT1P39xs", "dMufmNEwXRc", "eSWxGOZLgCU"].map(
-    (video) => ({ video }),
-  ),
-  { video: "DoUOrTJbIu4", sameCameraAs: "3MUS7A8OTXo" },
-  { video: "sTF-6_xinUU" },
-];
-
-const parts = (path: string) => path.split(/[\\/]/).filter(Boolean);
-
-/** Does a manifest path name the declared negative? */
-export function namesDeclared(path: string, d: (typeof DECLARED_OTHER_CAMERAS)[number]): boolean {
-  const p = parts(path);
-  return d.capture === undefined ? p.at(-1) === `${d.video}.ts` : p.slice(-3).join("/") === `${d.video}/${d.capture}`;
-}
-
-/**
- * Refuses (ManifestRefusal) a manifest whose target cameras are not exactly the declared ones, which leaves out a
- * declared other-camera negative or attributes one otherwise than declared, or whose entry claims to be a target
- * camera that is not in the manifest.
- */
-export function checkDeclared(manifest: Manifest): void {
-  const videos = manifest.cameras.map((c) => c.video);
-  if (videos.length !== DECLARED_TARGETS.length || DECLARED_TARGETS.some((v) => !videos.includes(v)))
-    throw new ManifestRefusal(`the target cameras are ${DECLARED_TARGETS.join(", ")}, not ${videos.join(", ")}`);
-  for (const d of DECLARED_OTHER_CAMERAS) {
-    const entries = manifest.otherCameras.filter((o) => namesDeclared(o.path, d));
-    const what = d.capture ? `${d.video} ${d.capture}` : `${d.video}.ts`;
-    if (entries.length === 0) throw new ManifestRefusal(`the declared negative ${what} is not in the manifest`);
-    for (const e of entries)
-      if (e.sameCameraAs !== d.sameCameraAs)
-        throw new ManifestRefusal(
-          `the declared negative ${what} is ${d.sameCameraAs ? `the camera ${d.sameCameraAs}` : "another camera"}, ` +
-            `not ${e.sameCameraAs ? `the camera ${e.sameCameraAs}` : "another camera"}`,
-        );
-  }
-  for (const o of manifest.otherCameras)
-    if (o.sameCameraAs !== undefined && !videos.includes(o.sameCameraAs))
-      throw new ManifestRefusal(`${o.path} claims to be ${o.sameCameraAs}, which is not a target camera here`);
-}

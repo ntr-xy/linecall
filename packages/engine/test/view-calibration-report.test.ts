@@ -1,11 +1,12 @@
-// The view calibration report (F2, F5, F6): it embeds the manifest's bytes and sha256 and both policies, and its
-// Markdown shows every verdict, failure and flag the rules produce. Built here from hand-made results.
+// The view calibration report (F2, F5, F6): it embeds the protocol file's and the manifest's bytes and sha256 and both
+// policies, and its Markdown shows every verdict, failure and flag the rules produce. Built here from hand-made results.
 
 import { describe, expect, test } from "bun:test";
 import type { AimFit, AimResult } from "../src/edge-alignment";
-import { AIM_POLICY, AIM_TOLERANCE, IDENTITY_POLICY, type AimEvaluation } from "../src/view-calibration";
+import { AIM_TOLERANCE, type AimEvaluation } from "../src/view-calibration";
+import { checkPolicies, parseProtocol, PROTOCOL_FILE } from "../src/view-calibration-protocol";
 import {
-  manifestRecord,
+  fileRecord,
   nearestAimNegative,
   reportMarkdown,
   toleranceRatio,
@@ -30,6 +31,8 @@ const ev = (against: string, f: AimFit | null, matches = false): AimEvaluation =
 });
 
 const MANIFEST = new TextEncoder().encode('{"status":"provisional"}\n');
+const PROTOCOL = parseProtocol(await Bun.file(PROTOCOL_FILE).bytes());
+const { identity: IDENTITY_POLICY, aim: AIM_POLICY } = checkPolicies(PROTOCOL.protocol.policies);
 const camera = (aimNegatives: AimNegative[]): CameraReport => ({
   name: "Tokyo",
   video: "ErHJBXTmm2Q",
@@ -72,12 +75,12 @@ const camera = (aimNegatives: AimNegative[]): CameraReport => ({
 });
 
 describe("the report", () => {
-  test("the manifest record is its bytes as text and their sha256", () => {
-    expect(manifestRecord(MANIFEST)).toEqual({
+  test("a file's record is its bytes as text and their sha256", () => {
+    expect(fileRecord(MANIFEST)).toEqual({
       sha256: new Bun.CryptoHasher("sha256").update(MANIFEST).digest("hex"),
       text: '{"status":"provisional"}\n',
     });
-    expect(() => manifestRecord(Uint8Array.of(0xff))).toThrow();
+    expect(() => fileRecord(Uint8Array.of(0xff))).toThrow();
   });
 
   test("how near a measured fit comes to the tolerance; unmeasured is never near", () => {
@@ -110,17 +113,18 @@ describe("the report", () => {
     ).toBeNull();
   });
 
-  test("the Markdown shows the manifest's sha256, both policies, every verdict, failure and flag", () => {
+  test("the Markdown shows the protocol's and the manifest's sha256, both policies, every verdict, failure and flag", () => {
     const report: CalibrationReport = {
       status: "provisional",
-      manifest: manifestRecord(MANIFEST),
+      protocol: PROTOCOL.record,
+      manifest: fileRecord(MANIFEST),
       spec: { rung: { width: 1280, height: 720, fps: 30, codec: "avc1.4d401f" }, ffmpeg: "9.0.2" },
       policies: { identity: IDENTITY_POLICY, aim: AIM_POLICY },
       tolerance: AIM_TOLERANCE,
       cameras: [
         camera([
           {
-            name: "overlay-preserving shift 64 px up: w",
+            name: "overlay-mask shift 64 px up: w",
             required: true,
             kind: "transform",
             note: "",
@@ -131,7 +135,9 @@ describe("the report", () => {
     };
     const md = reportMarkdown(report);
     expect(md).toStartWith("# View calibration — PROVISIONAL");
-    expect(md).toContain(`Manifest sha256 \`${report.manifest.sha256}\``);
+    expect(md).toContain(
+      `Protocol sha256 \`${report.protocol.sha256}\`, manifest sha256 \`${report.manifest.sha256}\` (both embedded`,
+    );
     expect(md).toContain(`- **identity** (\`sobel_orientation_v1\`): ${IDENTITY_POLICY.rule}`);
     expect(md).toContain(`  - required: ${AIM_POLICY.required.join("; ")}`);
     expect(md).toContain(

@@ -1,23 +1,18 @@
 // The view calibration report (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity and aim, after
-// the split"): its JSON shape and its Markdown rendering. The report embeds the manifest's bytes and their sha256 and
-// each check's policy (F2, F5), so what was required is part of what was reported. Rendering only: every figure in it
+// the split" and "the protocol as committed data"): its JSON shape and its Markdown rendering. The report embeds the
+// protocol file's and the manifest's bytes and their sha256 and each check's policy (F2, F5), so what was declared
+// and required is part of what was reported. Rendering only: every figure in it
 // is computed by the rules of view-calibration.ts.
 
 import type { AimFit, AimResult, AimTolerance } from "./edge-alignment";
 import type { Verdict } from "./view-calibration";
-import {
-  fitText,
-  type AimEvaluation,
-  type AimVerdict,
-  type Appearance,
-  type CheckPolicy,
-  type Overlay,
-} from "./view-calibration";
+import { fitText, type AimEvaluation, type AimVerdict, type Appearance, type Overlay } from "./view-calibration";
+import type { CheckPolicy } from "./view-calibration-protocol";
 
-/** The manifest as read: its text (UTF-8) and the sha256 of its bytes. */
-export type ManifestRecord = { sha256: string; text: string };
+/** A file as read (the manifest, the protocol file): its text (UTF-8) and the sha256 of its bytes. */
+export type FileRecord = { sha256: string; text: string };
 
-export const manifestRecord = (bytes: Uint8Array): ManifestRecord => ({
+export const fileRecord = (bytes: Uint8Array): FileRecord => ({
   sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
   text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
 });
@@ -79,7 +74,8 @@ export type CameraReport = {
 
 export type CalibrationReport = {
   status: "provisional" | "final";
-  manifest: ManifestRecord;
+  protocol: FileRecord;
+  manifest: FileRecord;
   spec: { rung: { width: number; height: number; fps: number; codec: string }; ffmpeg: string };
   policies: { identity: CheckPolicy; aim: CheckPolicy };
   tolerance: AimTolerance;
@@ -129,7 +125,9 @@ export function reportMarkdown(r: CalibrationReport): string {
   line(`# View calibration — ${r.status.toUpperCase()}`);
   line();
   line(`Rung ${rung.width}x${rung.height} ${rung.codec} ${rung.fps} fps; ffmpeg ${r.spec.ffmpeg} (self-test passed).`);
-  line(`Manifest sha256 \`${r.manifest.sha256}\` (embedded in the JSON report).`);
+  line(
+    `Protocol sha256 \`${r.protocol.sha256}\`, manifest sha256 \`${r.manifest.sha256}\` (both embedded in the JSON report).`,
+  );
   line();
   line("## Policies");
   line();
