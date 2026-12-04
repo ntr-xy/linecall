@@ -14,6 +14,8 @@ import {
   fetchOracleAccount,
   fetchPmammAccount,
   isProgramError,
+  lpPositionsOf,
+  unresolvedMarkets,
   oracleIx,
   outcomeTokenAccounts,
   pmAmmIx,
@@ -67,6 +69,10 @@ describe("a market, end to end", async () => {
     expect([m.threshold, m.windowStart, m.status]).toEqual([45n, BigInt(windowStart), "unresolved"]);
     const [lp] = await chain.accounts([pmAmmPda.lpPosition(pmAmmMarket, admin.publicKey)]);
     expect(decodeLpPosition(lp!).shares > 0n).toBe(true);
+    expect((await lpPositionsOf(chain, admin.publicKey)).map((p) => p.position.market.toBase58())).toEqual([
+      pmAmmMarket.toBase58(),
+    ]);
+    expect((await unresolvedMarkets(chain)).map((x) => x.address.toBase58())).toEqual([market.toBase58()]);
     expect(await tokenBalance(chain, collateral)).toBe(50n * USDC);
   });
 
@@ -84,7 +90,17 @@ describe("a market, end to end", async () => {
       [admin],
     );
     expect((await chain.accounts([position]))[0]).toBeNull();
-    expect((await tokenBalance(chain, userYes))! + (await tokenBalance(chain, userNo))! > 0n).toBe(true);
+    expect(await lpPositionsOf(chain, admin.publicKey)).toEqual([]);
+    // Equal YES and NO go back to collateral before resolution, leaving one side: what resolution decides.
+    const [yes, no] = [(await tokenBalance(chain, userYes))!, (await tokenBalance(chain, userNo))!];
+    const pair = yes < no ? yes : no;
+    expect(pair > 0n).toBe(true);
+    await chain.send([await pmAmmIx.redeemPair({ signer: admin.publicKey, pmAmmMarket, amount: pair })], [admin]);
+    expect([(await tokenBalance(chain, userYes))!, (await tokenBalance(chain, userNo))!]).toEqual([
+      yes - pair,
+      no - pair,
+    ]);
+    expect(await tokenBalance(chain, collateral)).toBe(50n * USDC + pair);
   });
 
   test("resolve waits for the round, then settles from its final value", async () => {

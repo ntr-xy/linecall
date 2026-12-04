@@ -2,14 +2,18 @@
 // idls/pm_amm.json): what a market maker needs around an adapter market. Encoding, account order and layouts come from
 // the IDL through Anchor's coder; the types below only name the decoded fields this package's users read.
 //
-// A liquidity provider's cycle: `depositLiquidity` (shares), and after resolution `withdrawLiquidity` (the shares'
-// YES and NO tokens), `claimLpResiduals` (tokens the time-decaying liquidity released to the position), then
-// `claimWinnings` (the winning side's tokens for collateral).
+// A liquidity provider's cycle: `depositLiquidity` (shares); once trading has ended and before resolution,
+// `withdrawLiquidity` (the shares' YES and NO tokens, residuals included; it closes a fully withdrawn position, and
+// pm-AMM refuses it once the market is resolved), then `redeemPair` (equal YES and NO back to collateral, at any
+// time) and, after resolution, `claimWinnings` (the winning side's tokens for collateral). A position still holding
+// shares at resolution can only `claimLpResiduals` (its tokens; the position account then stays open).
 
 import { BN } from "@anchor-lang/core";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
 import { AccountDecodeError } from "./accounts";
+import type { Chain } from "./chain";
+import { accountFilter } from "./filters";
 import { pmAmmPda } from "./pda";
 import { COLLATERAL_MINT, PM_AMM_PROGRAM_ID, pmAmmProgram } from "./programs";
 
@@ -81,6 +85,15 @@ export function decodeLpPosition(info: { data: Uint8Array; owner: PublicKey }): 
   };
 }
 
+/** Every liquidity position `owner` holds in any pm-AMM market, with its address. */
+export async function lpPositionsOf(
+  chain: Chain,
+  owner: PublicKey,
+): Promise<{ address: PublicKey; position: LpPosition }[]> {
+  const found = await chain.programAccounts(PM_AMM_PROGRAM_ID, accountFilter("pmAmm", "lpPosition", { owner }));
+  return found.map(({ address, account }) => ({ address, position: decodeLpPosition(account) }));
+}
+
 const m = pmAmmProgram.methods;
 
 /** `owner`'s associated token accounts for the market's YES and NO mints (what pm-AMM's own SDK uses). */
@@ -145,6 +158,25 @@ export const pmAmmIx = {
         lpPosition: pmAmmPda.lpPosition(a.pmAmmMarket, a.signer),
         userYes: t.userYes,
         userNo: t.userNo,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction();
+  },
+
+  /** Burns `amount` YES and `amount` NO of `signer`'s for `amount` collateral; allowed resolved or not. */
+  redeemPair: (a: { signer: PublicKey; pmAmmMarket: PublicKey; amount: bigint }) => {
+    const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
+    return m.redeemPair!(new BN(a.amount.toString()))
+      .accountsStrict({
+        signer: a.signer,
+        market: a.pmAmmMarket,
+        collateralMint: COLLATERAL_MINT,
+        yesMint: t.yesMint,
+        noMint: t.noMint,
+        vault: pmAmmPda.vault(a.pmAmmMarket),
+        userYes: t.userYes,
+        userNo: t.userNo,
+        userCollateral: getAssociatedTokenAddressSync(COLLATERAL_MINT, a.signer),
         tokenProgram: TOKEN_PROGRAM_ID,
       })
       .instruction();
