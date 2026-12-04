@@ -499,30 +499,41 @@ def mpegts_vectors():
 
 # --- Evidence root -----------------------------------------------------------------------------------------------------
 
-EVIDENCE_TAG = b"parallax/evidence/v1\n"
+EVIDENCE_TAG = b"parallax/evidence/v2\n"
 
 
 def evidence_root(segments) -> bytes:
-    sqs = [s for s, _ in segments]
+    """segments: (sq, pdt_ms, dur_ms, payload_sha256) in strictly ascending sq."""
+    sqs = [s[0] for s in segments]
     assert all(x < y for x, y in zip(sqs, sqs[1:]))
-    return sha256(EVIDENCE_TAG, *(struct.pack("<Q", sq) + h for sq, h in segments))
+    return sha256(EVIDENCE_TAG, *(struct.pack("<QQI", sq, pdt, dur) + h for sq, pdt, dur, h in segments))
 
 
 def evidence_vectors(real_window):
+    base = 1796341015000
     synthetic = [
         ("empty window", []),
-        ("one segment", [(4612030, label_bytes("payload 0"))]),
-        ("three segments", [(10, label_bytes("payload a")), (11, label_bytes("payload b")), (13, label_bytes("payload c"))]),
-        ("largest sq a JSON reading can carry (2^53 - 1)", [(2**53 - 1, label_bytes("payload big"))]),
+        ("one segment", [(4612030, base, 5000, label_bytes("payload 0"))]),
+        ("three segments, a gap", [(10, base, 5000, label_bytes("payload a")), (11, base + 5000, 5000, label_bytes("payload b")),
+                                   (13, base + 15000, 5000, label_bytes("payload c"))]),
+        ("2 s segments", [(4849210, base, 2000, label_bytes("payload d")), (4849211, base + 2000, 2000, label_bytes("payload e"))]),
+        ("largest values a JSON reading can carry", [(2**53 - 1, 2**53 - 1, 2**32 - 1, label_bytes("payload big"))]),
     ]
-    valid = [{"name": n, "segments": [{"sq": str(sq), "payloadHash": h.hex()} for sq, h in segs],
-              "root": evidence_root(segs).hex()} for n, segs in synthetic]
-    valid.append({"name": "tokyo 2026-12-03T22:44:00Z (S1 sessions A, B, C)",
-                  "segments": [{"sq": str(sq), "payloadHash": h} for sq, h in real_window["segments"]],
-                  "root": evidence_root([(sq, bytes.fromhex(h)) for sq, h in real_window["segments"]]).hex()})
+
+    def enc(segs):
+        return [{"sq": str(sq), "pdtMs": str(pdt), "durMs": str(dur), "payloadHash": h.hex()} for sq, pdt, dur, h in segs]
+
+    valid = [{"name": n, "segments": enc(segs), "root": evidence_root(segs).hex()} for n, segs in synthetic]
+    real = [(sq, pdt, dur, bytes.fromhex(h)) for sq, pdt, dur, h in real_window["segments"]]
+    valid.append({"name": "tokyo 2026-12-03T22:44:00Z (S1 sessions A, B, C)", "segments": enc(real), "root": evidence_root(real).hex()})
+    # The same bytes at another time are different evidence.
+    shifted = [(sq, pdt + 1, dur, h) for sq, pdt, dur, h in real]
+    assert evidence_root(shifted) != evidence_root(real)
+    valid.append({"name": "same bytes, 1 ms later", "segments": enc(shifted), "root": evidence_root(shifted).hex()})
+    x, y = label_bytes("x"), label_bytes("y")
     reject = [
-        {"name": "descending", "segments": [{"sq": "11", "payloadHash": label_bytes("x").hex()}, {"sq": "10", "payloadHash": label_bytes("y").hex()}]},
-        {"name": "duplicate sq", "segments": [{"sq": "10", "payloadHash": label_bytes("x").hex()}, {"sq": "10", "payloadHash": label_bytes("x").hex()}]},
+        {"name": "descending", "segments": enc([(11, base, 5000, x), (10, base + 5000, 5000, y)])},
+        {"name": "duplicate sq", "segments": enc([(10, base, 5000, x), (10, base, 5000, x)])},
     ]
     return {"tag": EVIDENCE_TAG.decode(), "valid": valid, "reject": reject}
 
@@ -551,7 +562,7 @@ def reading_vectors(specs):
         return [{"sq": sq, "pdtMs": pdt, "durMs": 5000, "payloadHash": h.hex()} for sq, pdt, h in chosen]
 
     def root(chosen):
-        return evidence_root([(sq, h) for sq, _, h in chosen]).hex()
+        return evidence_root([(sq, pdt, 5000, h) for sq, pdt, h in chosen]).hex()
 
     def reading(status, spec_hash, chosen, **extra):
         return dict({
@@ -598,6 +609,7 @@ def reading_vectors(specs):
         ("view mismatch whose view matches", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 700, "threshold": 700})),
         ("view mismatch without a sobel view", with_(mismatch, view={"kind": "none"})),
         ("evidence root does not match segments", with_(ok, evidenceRoot=evidence_root([]).hex())),
+        ("evidence root over shifted times", with_(ok, evidenceRoot=evidence_root([(sq, pdt + 1, 5000, h) for sq, pdt, h in segs]).hex())),
         ("segments not ascending", with_(ok, segments=list(reversed(ok["segments"])))),
         ("pdt not ascending", with_(missing, segments=[dict(x, pdtMs=start - x["sq"]) for x in missing["segments"]])),
         ("zero duration", first_segment(ok, durMs=0)),
