@@ -565,3 +565,20 @@ region's rival equals its peak). About 80 ms of CPU per frame, at load.
 - The rank budget is per frame, not per region: at night the budget goes to lit structure, so a dark region may hold
   too few edges to be valid; that costs availability (unmeasured), not correctness.
 - A periodic scene, or one whose static structure repeats within a region's size, is unmeasured by construction.
+
+### Addendum, written while implementing and still before any real-capture probe
+
+Two additions to the definition above, both found by unit tests on synthetic pictures, and the synthetic figures they
+move:
+
+- **A ridge needs an interior pixel on both sides along each of its steps.** A border pixel has no gradient (its
+  magnitude is 0), so without this a smooth gradient running into the border (a sky, a ramp) left a line of ridges
+  along the first interior row or column: edges anchored to the frame, not to the scene, which would vote "unmoved".
+- **A model whose scale 1 + σ/1000 + α is not positive is unmeasured** (it folds the picture onto a point or through
+  it; no camera shows that). The fitted roll divides by that scale, so it must be positive; with shifts bounded by the
+  search this does not arise from pictures, but the fit does not rely on that.
+- Synthetic figures after these: the scene's reference has 1738 edges (97–188 per region; same-picture rivals 20–56);
+  zoom 1.25× → 257 ‰ (step 300, 10 valid regions, all in consensus); roll 1°, 2°, 3°, 5° → 16, 34, 50, 76 ‰, −2° →
+  −34, −5° → −79; every other figure above is unchanged. Mutations of the consensus rule, the rank floor, NMS (off,
+  plateau, border, odd bins), the alias guard, the agreement rule, the window's extreme, the step tie-break, the
+  rounding, the cross terms, the scale guard, maxRoll and the blob tag each fail at least one test.
