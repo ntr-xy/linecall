@@ -2,3 +2,4 @@
 specs/** -text
 vectors/** -text
 vectors/mpegts/*.mpegts binary
+idls/** -text

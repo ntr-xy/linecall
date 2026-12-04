@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The repo's full gate: vectors, Rust (fmt, clippy, tests), TypeScript (types, tests), dependency pins.
+# The repo's full gate: vectors, Rust (fmt, clippy, SBF builds, LiteSVM and unit tests), TypeScript (types, tests),
+# dependency pins.
 # Every workstream runs this before asking for review.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -8,6 +9,9 @@ step() { echo; echo "== $*"; }
 step "golden vectors match the reference implementation"; python3 -I vectors/reference.py --check
 step "rust fmt";    cargo fmt --all --check
 step "rust clippy"; cargo clippy --workspace --all-targets -- -D warnings
+step "program fixtures"; bun scripts/fetch-programs.ts
+# LiteSVM tests load each program's SBF build, so build them all first (never test a stale .so).
+step "sbf builds";  for p in programs/*/; do scripts/build-sbf.sh "$(basename "$p")"; done
 step "rust tests";  cargo test --workspace
 step "ts format";   bunx prettier --check .
 step "ts types";    bun run --filter '*' typecheck

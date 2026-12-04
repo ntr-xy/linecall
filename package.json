@@ -11,6 +11,7 @@
     "check": "scripts/check.sh",
     "format": "prettier --write . && cargo fmt --all",
     "fetch-models": "bun scripts/fetch-models.ts",
+    "fetch-programs": "bun scripts/fetch-programs.ts",
     "check:deps": "bun scripts/check-deps.ts"
   },
   "dependencies": {
