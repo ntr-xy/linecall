@@ -1,6 +1,7 @@
 //! Parallax pm-AMM adapter (architecture §5.2). Opens pm-AMM markets on oracle rounds with a program PDA as the
-//! market authority, and moves the creator fees that third-party trades pay into that PDA on to the verifier reward
-//! pool.
+//! market authority, resolves them from the oracle's Round accounts (read directly, never CPI'd; a failed window rolls
+//! the market to the feed's next one), and moves the creator fees that third-party trades pay into that PDA on to the
+//! oracle's reward vault.
 //!
 //! The authority PDA is system-owned and data-less: pm-AMM's `initialize_market` makes its `authority` signer also the
 //! payer of every account it creates, so the PDA must pay while it signs by `invoke_signed`. It holds no standing
