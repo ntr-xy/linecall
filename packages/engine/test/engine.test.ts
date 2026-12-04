@@ -5,6 +5,7 @@ import { decodeSpec, encodeSpec, ReadingV1, type Spec } from "@parallax/core";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Deadline } from "../src/deadline";
 import { Engine } from "../src/engine";
 import {
   CaptureIncomplete,
@@ -152,6 +153,34 @@ describe("assembled engines", () => {
       expect(() => Engine.assemble(tokyo, { decoder: decoder(0), detector, viewCheck: noView, identity: bad })).toThrow(
         EngineRefusal,
       );
+  });
+
+  test("one deadline bounds the whole read: a stage that never returns ends it with ReadTimedOut", async () => {
+    const never = new Promise<never>(() => {});
+    const hung: Decoder = {
+      async *frames() {
+        yield await never;
+      },
+    };
+    const hungSource: SegmentSource = { ...fake({}), fetch: () => never };
+    const hungView: ViewCheck = { check: () => never };
+    const cases = [
+      [{ decoder: hung, detector, viewCheck: noView }, fake({}), /the detection decode did not finish/],
+      [
+        { decoder: decoder(720), detector: { geometry, detect: () => never }, viewCheck: noView },
+        fake({}),
+        /detection/,
+      ],
+      [{ decoder: decoder(720), detector, viewCheck: hungView }, fake({}), /the view check did not finish/],
+      [{ decoder: decoder(720), detector, viewCheck: noView }, hungSource, /fetching sq 502 did not finish/],
+    ] as const;
+    for (const [parts, source, why] of cases) {
+      const read = Engine.assemble(tokyo, { ...parts, identity }).read(START, source, Deadline.after(1000));
+      // A read that ignores its deadline must fail this test, not hang it.
+      const ended = await Promise.race([read.then(String, (e: unknown) => e), Bun.sleep(5000).then(() => "hung")]);
+      expect(ended).toBeInstanceOf(ReadTimedOut);
+      expect((ended as Error).message).toMatch(why);
+    }
   });
 
   test("a decode that yields fewer or more frames than the segments hold is an error, not a reading", async () => {

@@ -6,6 +6,7 @@
 // checks are new implementations plus a new spec, never changes here.
 
 import type { Reading, TrackingRange } from "@parallax/core";
+import type { Deadline } from "./deadline";
 import type { Box } from "./geometry";
 import type { FetchedSegment } from "./segment";
 import type { SegmentInfo } from "./window";
@@ -52,7 +53,8 @@ export type FramePlan = FrameGeometry & { sampleEvery: number; firstSampled: num
 export type Frame = { index: number; pixels: Uint8Array };
 
 export interface Decoder {
-  frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncIterable<Frame>;
+  /** Ends with ReadTimedOut if `deadline` passes first (deadline.ts). */
+  frames(segments: readonly FetchedSegment[], plan: FramePlan, deadline: Deadline): AsyncIterable<Frame>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -65,8 +67,11 @@ export type ViewOutcome =
   { matches: true; view: OkReading["view"] } | { matches: false; view: MismatchReading["view"] };
 
 export interface ViewCheck {
-  /** Whether the window shows the spec's reference view. May decode the segments itself, at any plan it needs. */
-  check(segments: readonly FetchedSegment[], decoder: Decoder): Promise<ViewOutcome>;
+  /**
+   * Whether the window shows the spec's reference view. May decode the segments itself, at any plan it needs, within
+   * the read's deadline.
+   */
+  check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

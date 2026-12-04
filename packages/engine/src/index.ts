@@ -1,3 +1,4 @@
+export * from "./deadline";
 export * from "./decode";
 export * from "./directory-source";
 export * from "./engine";

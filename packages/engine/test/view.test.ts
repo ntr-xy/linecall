@@ -7,6 +7,7 @@ import { decodeSpec, encodeSpec, ReadingV1, type Spec } from "@parallax/core";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Deadline } from "../src/deadline";
 import { FfmpegDecoder } from "../src/decode";
 import { Engine } from "../src/engine";
 import { EngineRefusal } from "../src/errors";
@@ -57,13 +58,14 @@ const edgedCells = (h: CellHistograms) =>
   Array.from({ length: CELLS }, (_, c) => h.subarray(c * BINS, (c + 1) * BINS).some((v) => v > 0));
 
 const decoder = await FfmpegDecoder.create(tokyo.spec.decode);
+const soon = () => Deadline.after(60_000);
 /** The pinned decoder, recording every call; detection plans get `detectionFrames` stub frames instead. */
 const recording = (inner: Decoder, detectionFrames = 0) => {
   const calls: { sqs: number[]; plan: FramePlan }[] = [];
   const d: Decoder = {
-    async *frames(segments, plan) {
+    async *frames(segments, plan, deadline) {
       calls.push({ sqs: segments.map((s) => s.sq), plan });
-      if (plan.pixelFormat === "luma") yield* inner.frames(segments, plan);
+      if (plan.pixelFormat === "luma") yield* inner.frames(segments, plan, deadline);
       else for (let k = 0; k < detectionFrames; k++) yield { index: 3 * k, pixels: new Uint8Array(1) };
     },
   };
@@ -73,14 +75,18 @@ const recording = (inner: Decoder, detectionFrames = 0) => {
 // The Boston segment's first frame, and a reference of another view (one vertical edge).
 let boston!: CellHistograms;
 let bostonLuma!: Uint8Array;
-for await (const f of decoder.frames([fetched(INDEX[0]!)], {
-  firstSampled: 0,
-  sampleEvery: 60,
-  crop: { x: 0, y: 0, w: 1280, h: 720 },
-  scale: { w: 1280, h: 720 },
-  pad: { w: 1280, h: 720, gray: 0 },
-  pixelFormat: "luma",
-})) {
+for await (const f of decoder.frames(
+  [fetched(INDEX[0]!)],
+  {
+    firstSampled: 0,
+    sampleEvery: 60,
+    crop: { x: 0, y: 0, w: 1280, h: 720 },
+    scale: { w: 1280, h: 720 },
+    pad: { w: 1280, h: 720, gray: 0 },
+    pixelFormat: "luma",
+  },
+  soon(),
+)) {
   // The decoded Y plane of frame 0, as `-pix_fmt yuv420p` gives it.
   expect(sha(f.pixels)).toBe("f9984a387a05d0bbe612288af537a40afab83bf8850a246a5d9d07023f47d184");
   bostonLuma = f.pixels;
@@ -121,7 +127,7 @@ describe("the check", () => {
   test("decodes five evenly spaced segments, each alone, to their first frame's luma", async () => {
     const check = await SobelOrientationV1.load(await sobel(boston), rung, blobs);
     const { decoder: d, calls } = recording(decoder);
-    expect(await check.check(segments, d)).toEqual({
+    expect(await check.check(segments, d, soon())).toEqual({
       matches: true,
       view: { kind: "sobel_orientation_v1", score: 1000, threshold: 700 },
     });
@@ -142,14 +148,17 @@ describe("the check", () => {
     });
     const window = INDEX.slice(0, 5).map((s, i) => ({ ...fetched(s), durMs: i === 2 ? 5000 : 2000 }));
     const check = await SobelOrientationV1.load(await sobel(boston), rung, blobs);
-    expect((await check.check(window, frames([500, 503]))).view).toMatchObject({ score: 1000 });
-    expect(await check.check(window, frames([500, 502, 503]))).toMatchObject({ matches: false, view: { score: 0 } });
+    expect((await check.check(window, frames([500, 503]), soon())).view).toMatchObject({ score: 1000 });
+    expect(await check.check(window, frames([500, 502, 503]), soon())).toMatchObject({
+      matches: false,
+      view: { score: 0 },
+    });
     expect(plans.slice(0, 5)).toEqual([60, 60, 150, 60, 60]);
   });
 
   test("another view scores low and does not match", async () => {
     const check = await SobelOrientationV1.load(await sobel(elsewhere), rung, blobs);
-    const outcome = await check.check(segments, decoder);
+    const outcome = await check.check(segments, decoder, soon());
     const score = frameScore(boston, elsewhere, edgedCells(elsewhere));
     expect(score).toBeLessThan(700);
     expect(outcome).toEqual({ matches: false, view: { kind: "sobel_orientation_v1", score, threshold: 700 } });

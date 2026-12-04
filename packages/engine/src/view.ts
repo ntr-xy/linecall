@@ -6,6 +6,7 @@
 
 import { viewMatches, type Spec } from "@parallax/core";
 import { join } from "node:path";
+import type { Deadline } from "./deadline";
 import { EngineRefusal } from "./errors";
 import type { Decoder, FramePlan, ViewCheck, ViewOutcome } from "./pipeline";
 import { framesIn, type FetchedSegment } from "./segment";
@@ -75,10 +76,10 @@ export class SobelOrientationV1 implements ViewCheck {
   }
 
   /** Decodes only the sampled segments, each on its own (each starts with an IDR picture, segment.ts). */
-  async check(segments: readonly FetchedSegment[], decoder: Decoder): Promise<ViewOutcome> {
+  async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome> {
     const picks = sampledSegments(segments.length);
     const scores = new Map<number, number>();
-    for (const i of new Set(picks)) scores.set(i, await this.score(segments[i]!, decoder));
+    for (const i of new Set(picks)) scores.set(i, await this.score(segments[i]!, decoder, deadline));
     const view = {
       kind: "sobel_orientation_v1" as const,
       score: median(picks.map((i) => scores.get(i)!)),
@@ -88,7 +89,7 @@ export class SobelOrientationV1 implements ViewCheck {
   }
 
   /** The score of a segment's first frame. */
-  private async score(segment: FetchedSegment, decoder: Decoder): Promise<number> {
+  private async score(segment: FetchedSegment, decoder: Decoder, deadline: Deadline): Promise<number> {
     const { width: w, height: h, fps } = this.rung;
     const plan: FramePlan = {
       firstSampled: 0,
@@ -100,7 +101,7 @@ export class SobelOrientationV1 implements ViewCheck {
       pixelFormat: "luma",
     };
     const frames = [];
-    for await (const f of decoder.frames([segment], plan)) frames.push(f);
+    for await (const f of decoder.frames([segment], plan, deadline)) frames.push(f);
     if (frames.length !== 1 || frames[0]!.index !== 0)
       throw new Error(`decoded frames [${frames.map((f) => f.index).join(",")}] of sq ${segment.sq}, not [0]`);
     return frameScore(features(frames[0]!.pixels, w, h), this.reference, this.mask);

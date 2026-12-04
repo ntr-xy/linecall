@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
+import { Deadline } from "../src/deadline";
 import { FfmpegDecoder, firstSampled, sampledCount, toolVersion } from "../src/decode";
 import { EngineRefusal, ReadTimedOut } from "../src/errors";
 import { ORPHAN_GRACE_MS, runTool, ToolFailure } from "../src/proc";
@@ -61,7 +62,7 @@ test("this ffmpeg passes every decode self-test; a wrong segment is refused", as
 test("a decode runs to completion: every 3rd of 60 frames, each the padded plan size", async () => {
   const decoder = await FfmpegDecoder.create(spec.decode);
   const frames = [];
-  for await (const f of decoder.frames([segment], plan)) frames.push(f);
+  for await (const f of decoder.frames([segment], plan, Deadline.after(60_000))) frames.push(f);
   expect(frames.map((f) => f.index)).toEqual(Array.from({ length: 20 }, (_, k) => 3 * k));
   expect(frames.every((f) => f.pixels.length === 32 * 32 * 3)).toBe(true);
   // The padding is the plan's gray.
@@ -74,7 +75,7 @@ test("every decoded frame is counted: fewer frames than access units is an error
   const decoder = await FfmpegDecoder.create(spec.decode);
   const broken = { ...segment, bytes: withoutPicture(bytes, 30) };
   const consume = async () => {
-    for await (const _ of decoder.frames([broken], plan));
+    for await (const _ of decoder.frames([broken], plan, Deadline.after(60_000)));
   };
   await expect(consume()).rejects.toThrow("ffmpeg decoded 59 frames from 60 access units");
 });
@@ -82,7 +83,7 @@ test("every decoded frame is counted: fewer frames than access units is an error
 test("a consumer that stops early leaves no ffmpeg running", async () => {
   const decoder = await FfmpegDecoder.create(spec.decode);
   const before = await ffmpegCount();
-  for await (const _ of decoder.frames([segment, segment, segment], plan)) break;
+  for await (const _ of decoder.frames([segment, segment, segment], plan, Deadline.after(60_000))) break;
   await Bun.sleep(200);
   expect(await ffmpegCount()).toBeLessThanOrEqual(before);
 });
@@ -139,9 +140,9 @@ test("the deadline kills every process the tool forked, and returns on time", as
 });
 
 test("a decode past its deadline is a retryable timeout, not a failure", async () => {
-  const decoder = await FfmpegDecoder.create(spec.decode, { deadlineMs: 1 });
+  const decoder = await FfmpegDecoder.create(spec.decode);
   const run = async () => {
-    for await (const _ of decoder.frames([segment, segment, segment], plan)) await Bun.sleep(50);
+    for await (const _ of decoder.frames([segment, segment, segment], plan, Deadline.after(200))) await Bun.sleep(50);
   };
   await expect(run()).rejects.toThrow(ReadTimedOut);
 });

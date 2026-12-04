@@ -43,7 +43,7 @@ export class WindowNotReady extends Error {
   }
 }
 
-/** This machine took longer than the engine allows for a step (decoding under load). Retryable; not a reading. */
+/** This machine did not finish the read by its deadline (deadline.ts; decoding under load). Retryable; not a reading. */
 export class ReadTimedOut extends Error {
   override name = "ReadTimedOut";
 }

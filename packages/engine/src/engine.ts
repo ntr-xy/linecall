@@ -23,6 +23,7 @@ import {
 } from "@parallax/core";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { Deadline, READ_BUDGET_MS } from "./deadline";
 import { FfmpegDecoder, firstSampled, sampledCount } from "./decode";
 import { EngineRefusal, FeedDown, FootageMissing } from "./errors";
 import { viewport } from "./geometry";
@@ -125,15 +126,18 @@ export class Engine {
     return this.parts.identity;
   }
 
-  /** Read the window starting at `startMs` (epoch ms, a whole second) from `source`. */
-  async read(startMs: number, source: SegmentSource): Promise<Reading> {
+  /**
+   * Read the window starting at `startMs` (epoch ms, a whole second) from `source`, within `deadline` (deadline.ts);
+   * a read that reaches it throws ReadTimedOut, whichever stage it is in.
+   */
+  async read(startMs: number, source: SegmentSource, deadline = Deadline.after(READ_BUDGET_MS)): Promise<Reading> {
     const spec = this.spec.spec;
     const lengthMs = spec.window.lengthS * 1000;
     const fetched: FetchedSegment[] = [];
     this.log(`window ${iso(startMs)} +${lengthMs} ms from ${source.description}`);
     try {
-      const planned = await source.plan(trackingRange(spec, startMs));
-      for (const seg of planned) fetched.push(await source.fetch(seg));
+      const planned = await deadline.race(source.plan(trackingRange(spec, startMs)), "planning the window");
+      for (const seg of planned) fetched.push(await deadline.race(source.fetch(seg), `fetching sq ${seg.sq}`));
     } catch (e) {
       if (e instanceof FeedDown) {
         this.log(`feed_down: ${e.message}`);
@@ -148,7 +152,7 @@ export class Engine {
     this.log(`fetched sq ${fetched[0]!.sq}..${fetched.at(-1)!.sq} (${fetched.length} segments)`);
 
     const { decoder, detector, viewCheck } = this.parts;
-    const view = await viewCheck.check(fetched, decoder);
+    const view = await deadline.race(viewCheck.check(fetched, decoder, deadline), "the view check");
     if (!view.matches) {
       this.log(`view_mismatch: score ${view.view.score} below ${view.view.threshold}`);
       return this.reading({ status: "view_mismatch", view: view.view }, startMs, fetched);
@@ -164,8 +168,12 @@ export class Engine {
     };
     const t0 = performance.now();
     let step = 0;
-    for await (const f of decoder.frames(fetched, plan))
-      metric.observe({ step: step++, frame: f.index, detections: await detector.detect(f.pixels) });
+    for await (const f of deadline.each(decoder.frames(fetched, plan, deadline), "the detection decode"))
+      metric.observe({
+        step: step++,
+        frame: f.index,
+        detections: await deadline.race(detector.detect(f.pixels), "detection"),
+      });
     // Frame times assume every frame of every segment was decoded (sources check each segment's access units).
     const frames = fetched.reduce((n, s) => n + framesIn(s.durMs, clock.fps), 0);
     const sampled = sampledCount(frames, plan.firstSampled, every);

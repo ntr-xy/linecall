@@ -11,8 +11,8 @@
 //   64  usage
 //   65  the feed contradicts itself (FeedInconsistent); no Reading
 //   66  a local capture lacks the window or is not its segments (CaptureIncomplete); no Reading
-//   75  try again later: the window has not finished, this machine could not reach the feed, or a step timed
-//       out; no Reading
+//   75  try again later: the window has not finished, this machine could not reach the feed, or the read did not
+//       finish by its deadline (deadline.ts); no Reading
 //   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, a view blob missing, not the pinned bytes or
 //       malformed, unsupported kind, or not the pinned yt-dlp and deno from scripts/toolchain.env), or the spec is
 //       superseded (written for an earlier spec schema); no Reading
@@ -22,6 +22,7 @@ import { canonicalize, decodeSpec, encodeSpec, SupersededSpec } from "@parallax/
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { Deadline, READ_BUDGET_MS } from "./deadline";
 import { DirectorySource, writeCapture } from "./directory-source";
 import { Engine } from "./engine";
 import {
@@ -34,7 +35,7 @@ import {
 } from "./errors";
 import type { SegmentSource } from "./pipeline";
 import type { FetchedSegment } from "./segment";
-import { exitOnSignals } from "./proc";
+import { exitOnSignals, killChildren } from "./proc";
 import { parseRfc3339Ms } from "./time";
 import { pinnedSourceTools } from "./toolchain";
 import { cliTransport, YouTubeSource } from "./youtube";
@@ -73,6 +74,7 @@ async function read(args: string[]): Promise<number> {
       ip: { type: "string", default: "4" },
     },
   });
+  const deadline = Deadline.after(READ_BUDGET_MS);
   if (!values.spec || !values.start) throw new UsageError("read needs --spec and --start");
   if (values.ip !== "4" && values.ip !== "6") throw new UsageError("--ip must be 4 or 6");
   const startMs = parseStart(values.start);
@@ -92,7 +94,13 @@ async function read(args: string[]): Promise<number> {
   const saved: FetchedSegment[] = [];
   if (values.save) source = recording(source, saved);
 
-  const reading = await engine.read(startMs, source);
+  let reading;
+  try {
+    reading = await engine.read(startMs, source, deadline);
+  } finally {
+    // Nothing the read started outlives it (a stage abandoned at the deadline may still have a tool running).
+    killChildren();
+  }
   if (values.save) {
     await writeCapture(values.save, spec.spec.source.video, saved);
     log(`saved ${saved.length} segments to ${values.save}`);

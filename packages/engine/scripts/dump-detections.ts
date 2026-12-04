@@ -51,8 +51,8 @@ const recording: Detector = {
   },
 };
 const decoding: Decoder = {
-  async *frames(segments, plan) {
-    for await (const f of decoder.frames(segments, plan)) {
+  async *frames(segments, plan, deadline) {
+    for await (const f of decoder.frames(segments, plan, deadline)) {
       frame = f.index;
       yield f;
     }

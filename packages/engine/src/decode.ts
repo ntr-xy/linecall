@@ -17,16 +17,17 @@
 // - Engine.create runs the decode self-tests (DECODE_SELF_TESTS) against pinned hashes, so a build of ffmpeg, or a
 //   change to this file, that decodes, converts, crops, scales or samples differently is refused before any read.
 // The engine refuses to run unless ffmpeg's major.minor equals the spec's. The decoder is paced by its consumer (the
-// detector), so its deadline is generous; it is killed as soon as the consumer stops early or throws.
+// detector); it is killed at the read's deadline (deadline.ts), or as soon as the consumer stops early or throws.
 
 import { segmentEvidence, videoPayload, type Spec } from "@parallax/core";
+import { Deadline } from "./deadline";
 import { EngineRefusal, ReadTimedOut } from "./errors";
 import type { Decoder, Frame, FramePlan } from "./pipeline";
 import { runTool, ToolFailure, trackChild } from "./proc";
 import type { FetchedSegment } from "./segment";
 
-/** Default bound on one window's decode, consumer time included (detection of a window takes minutes under load). */
-export const DECODE_DEADLINE_MS = 30 * 60_000;
+/** The bound on the decode self-tests (at engine creation, not part of a read). */
+const SELF_TEST_BUDGET_MS = 60_000;
 
 /** The version of the ffmpeg-suite binary `bin`, as major.minor.patch ("9.0" is reported as "9.0.0"). */
 export async function toolVersion(bin: string): Promise<string> {
@@ -151,21 +152,17 @@ export class FfmpegDecoder implements Decoder {
     readonly version: string,
     private readonly recipe: Recipe,
     private readonly bin: string,
-    private readonly deadlineMs: number,
   ) {}
 
   /**
    * Refuses (EngineRefusal) unless ffmpeg's major.minor is the spec's.
    */
-  static async create(
-    decode: Spec["decode"],
-    opts: { bin?: string; deadlineMs?: number } = {},
-  ): Promise<FfmpegDecoder> {
+  static async create(decode: Spec["decode"], opts: { bin?: string } = {}): Promise<FfmpegDecoder> {
     const bin = opts.bin ?? "ffmpeg";
     const version = await toolVersion(bin);
     if (majorMinor(version) !== decode.ffmpeg)
       throw new EngineRefusal(`ffmpeg ${version} does not match the spec's ffmpeg ${decode.ffmpeg}`);
-    return new FfmpegDecoder(version, decode, bin, opts.deadlineMs ?? DECODE_DEADLINE_MS);
+    return new FfmpegDecoder(version, decode, bin);
   }
 
   /**
@@ -177,12 +174,13 @@ export class FfmpegDecoder implements Decoder {
     if (sha(segmentBytes) !== SELF_TEST_SEGMENT.sha256)
       throw new EngineRefusal("decode self-test segment has the wrong sha256");
     const segment = { sq: 0, pdtMs: 0, durMs: 2000, bytes: segmentBytes, payloadHash: new Uint8Array(32) };
+    const deadline = Deadline.after(SELF_TEST_BUDGET_MS);
     const failures = await Promise.all(
       DECODE_SELF_TESTS.map(async (t) => {
-        const self = new FfmpegDecoder(this.version, t.recipe, this.bin, 60_000);
+        const self = new FfmpegDecoder(this.version, t.recipe, this.bin);
         const h = new Bun.CryptoHasher("sha256");
         const indices: number[] = [];
-        for await (const f of self.frames([segment], t.plan)) {
+        for await (const f of self.frames([segment], t.plan, deadline)) {
           h.update(f.pixels);
           indices.push(f.index);
         }
@@ -202,7 +200,7 @@ export class FfmpegDecoder implements Decoder {
       throw new EngineRefusal(`ffmpeg ${this.version} fails the decode self-test: ${failed.join("; ")}`);
   }
 
-  async *frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncGenerator<Frame> {
+  async *frames(segments: readonly FetchedSegment[], plan: FramePlan, deadline: Deadline): AsyncGenerator<Frame> {
     const { crop, scale, pad } = plan;
     const { convert, resize } = this.recipe;
     const gray = pad.gray.toString(16).padStart(2, "0");
@@ -244,7 +242,7 @@ export class FfmpegDecoder implements Decoder {
         stdin: new Blob(segments.map((s) => videoPayload(s.bytes).payload)),
         stdout: "pipe",
         stderr: "pipe",
-        timeout: this.deadlineMs,
+        timeout: deadline.remainingMs("ffmpeg decode"),
         killSignal: "SIGKILL",
       },
     );
@@ -274,7 +272,7 @@ export class FfmpegDecoder implements Decoder {
       finished = true;
       // Bun sets `killed` on any exit; only the signal says the deadline (or someone) killed ffmpeg.
       if (proc.signalCode === "SIGKILL")
-        throw new ReadTimedOut(`ffmpeg decode was killed (deadline ${this.deadlineMs} ms)`);
+        throw new ReadTimedOut(`ffmpeg decode was killed (deadline ${new Date(deadline.atMs).toISOString()})`);
       // stderr: framecrc's header (#…) and one line per decoded frame ("0, dts, pts, duration, size, crc"), and
       // ffmpeg's own messages.
       const lines = (await stderr).split("\n").filter((l) => l !== "" && !l.startsWith("#"));
