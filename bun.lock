@@ -15,6 +15,19 @@
         "typescript": "^7.0.2",
       },
     },
+    "apps/verifier": {
+      "name": "@parallax/verifier",
+      "version": "0.1.0",
+      "bin": {
+        "parallax-verifier": "./src/main.ts",
+      },
+      "dependencies": {
+        "@parallax/chain": "workspace:*",
+        "@parallax/core": "workspace:*",
+        "@solana/spl-token": "^0.4.13",
+        "@solana/web3.js": "^1.98.4",
+      },
+    },
     "packages/chain": {
       "name": "@parallax/chain",
       "version": "0.1.0",
@@ -63,6 +76,8 @@
     "@parallax/chain": ["@parallax/chain@workspace:packages/chain"],
 
     "@parallax/core": ["@parallax/core@workspace:packages/core"],
+
+    "@parallax/verifier": ["@parallax/verifier@workspace:apps/verifier"],
 
     "@scure/base": ["@scure/base@2.4.0", "", {}, "sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg=="],
 
