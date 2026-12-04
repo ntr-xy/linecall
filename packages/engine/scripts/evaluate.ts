@@ -14,7 +14,7 @@ import { decodeSpec, type Spec } from "@parallax/core";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { JoinCandidate, TrackerExperiment } from "../src/line-crossing";
-import { compareToTruth, loadDump, replay, type ReplayConfig, type ScoreError } from "../src/replay";
+import { compareToTruth, loadDump, matchMsOf, replay, type ReplayConfig, type ScoreError } from "../src/replay";
 import { dumpFile, loadGolden, specFile } from "../test/fixtures";
 
 const { values } = parseArgs({
@@ -61,7 +61,7 @@ for (const model of models)
         c.experiment,
       );
       results.set(c.name, r);
-      const errors = compareToTruth(r.metric.events, t.events);
+      const errors = compareToTruth(r.metric.events, t.events, matchMsOf(spec));
       const down = r.metric.events.filter((e) => e.dir === 1).length;
       const key = `${model} ${c.name}`;
       const p = pooled.get(key) ?? { vehicles: 0, errors: [] };

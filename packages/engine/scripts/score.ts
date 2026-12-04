@@ -1,74 +1,101 @@
-// Score a configuration on detection dumps against hand counts, in seconds (no inference).
+// Score the frozen configuration on held-out windows: their detection dumps against their hand counts (replay only,
+// no inference), and print the pass verdict of the primary and of the comparator, and the outcome.
 //
 //   bun packages/engine/scripts/score.ts --spec specs/<hash>.json --dump <file.jsonl.gz> --truth <truth.json> \
-//       [--dump ... --truth ...] [--tracker greedy_iou_v1|greedy_iou_v2] [--iou-min N] [--max-age N] \
-//       [--track-contain N] [--nms N] [--contain N] [--joins]
+//       [--dump ... --truth ...] [--joins]
 //
 // Each --dump pairs with the --truth at the same position: a JSON file {"events": [{"tMs", "dir"}]} (dir +1 down
-// toward the camera, −1 up), the hand count of that window. The spec gives the geometry and the defaults; the flags
-// override NMS (nms, contain) and tracker parameters, so any (pixels and model: the dump; NMS; tracker) is scored the
-// same way. Held-out windows are scored from their dumps (scripts/dump-detections.ts) and blind counts.
+// toward the camera, −1 up), the blind hand count of that window. Nothing is configurable here: the primary is the
+// spec's own configuration, the comparator greedy_iou_v1 with the spec's iouMin and maxAgeSamples, the tolerance
+// matchMsOf(spec) and the pass rule verdictOf (src/replay.ts), all pre-declared in TRACKER-DECISIONS.md. Candidate
+// rules are explored on dev windows with scripts/evaluate.ts.
 
 import { decodeSpec } from "@parallax/core";
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { compareToTruth, configOf, loadDump, replay, type ReplayConfig } from "../src/replay";
+import {
+  compareToTruth,
+  configOf,
+  loadDump,
+  matchMsOf,
+  replay,
+  verdictOf,
+  type ReplayConfig,
+  type TruthEvent,
+  type WindowScore,
+} from "../src/replay";
 
 const { values } = parseArgs({
   options: {
     spec: { type: "string" },
     dump: { type: "string", multiple: true },
     truth: { type: "string", multiple: true },
-    tracker: { type: "string" },
-    "iou-min": { type: "string" },
-    "max-age": { type: "string" },
-    "track-contain": { type: "string" },
-    nms: { type: "string" },
-    contain: { type: "string" },
     joins: { type: "boolean" },
   },
 });
 const dumps = values.dump ?? [];
 if (!values.spec || !dumps.length || dumps.length !== values.truth?.length) {
-  console.error("usage: score.ts --spec <file> (--dump <file.jsonl.gz> --truth <file.json>)... [overrides]");
+  console.error("usage: score.ts --spec <file> (--dump <file.jsonl.gz> --truth <file.json>)... [--joins]");
   process.exit(64);
 }
-const spec = decodeSpec(await Bun.file(values.spec).bytes()).spec;
-const base = configOf(spec);
-const num = (v: string | undefined, d: number) => (v === undefined ? d : Number(v));
-const iouMin = num(values["iou-min"], base.tracker.iouMin);
-const maxAgeSamples = num(values["max-age"], base.tracker.maxAgeSamples);
-const kind = values.tracker ?? base.tracker.kind;
-const tracker: ReplayConfig["tracker"] =
-  kind === "greedy_iou_v1"
-    ? { kind, iouMin, maxAgeSamples }
-    : kind === "greedy_iou_v2"
-      ? {
-          kind,
-          iouMin,
-          maxAgeSamples,
-          contain: num(values["track-contain"], base.tracker.kind === "greedy_iou_v2" ? base.tracker.contain : 800),
-        }
-      : (() => {
-          throw new Error(`unknown tracker ${kind}`);
-        })();
-const config: ReplayConfig = { nms: num(values.nms, base.nms), contain: num(values.contain, base.contain), tracker };
-console.log(`config ${JSON.stringify(config)}`);
+const spec = decodeSpec(await Bun.file(values.spec).bytes());
+const primary = configOf(spec.spec);
+const configs: { name: string; config: ReplayConfig }[] = [
+  { name: `primary (${primary.tracker.kind})`, config: primary },
+  {
+    name: "comparator (greedy_iou_v1)",
+    config: {
+      ...primary,
+      tracker: { kind: "greedy_iou_v1", iouMin: primary.tracker.iouMin, maxAgeSamples: primary.tracker.maxAgeSamples },
+    },
+  },
+];
+const matchMs = matchMsOf(spec.spec);
+console.log(`spec ${spec.hash}; tolerance ${matchMs} ms`);
 
-let vehicles = 0;
-let wrong = 0;
-for (const [i, file] of dumps.entries()) {
-  const dump = await loadDump(file);
-  const truth = (await Bun.file(values.truth![i]!).json()).events as { tMs: number; dir: 1 | -1 }[];
-  const { value, metric, joins } = replay(dump, spec, config);
-  const errors = compareToTruth(metric.events, truth);
-  const down = metric.events.filter((e) => e.dir === 1).length;
-  const tDown = truth.filter((e) => e.dir === 1).length;
-  vehicles += truth.length;
-  wrong += errors.filter((e) => e.kind !== "wrong_direction").length;
-  console.log(`${file}: ${value} (${down}/${value - down}) vs hand ${truth.length} (${tDown}/${truth.length - tDown})`);
-  for (const e of errors) console.log(`  ${e.kind} ${(e.tMs / 1000).toFixed(2)} s ${e.dir > 0 ? "down" : "up"}`);
-  if (values.joins) for (const j of joins) console.log(`  ${j}`);
+const windows = await Promise.all(
+  dumps.map(async (file, i) => ({
+    name: basename(file).replace(/\.jsonl\.gz$/, ""),
+    dump: await loadDump(file),
+    truth: ((await Bun.file(values.truth![i]!).json()) as { events: TruthEvent[] }).events,
+  })),
+);
+const fmt = (e: { tMs: number; dir: number }) => `${(e.tMs / 1000).toFixed(2)} s ${e.dir > 0 ? "down" : "up"}`;
+const passed = new Map<string, boolean>();
+for (const { name, config } of configs) {
+  console.log(`\n${name}`);
+  const scores: WindowScore[] = [];
+  for (const w of windows) {
+    const { value, metric, joins } = replay(w.dump, spec.spec, config);
+    const errors = compareToTruth(metric.events, w.truth, matchMs);
+    const down = metric.events.filter((e) => e.dir === 1).length;
+    const tDown = w.truth.filter((e) => e.dir === 1).length;
+    scores.push({ window: w.name, value, hand: w.truth.length, errors });
+    console.log(
+      `  ${w.name}: ${value} (${down}/${value - down}) vs hand ${w.truth.length} (${tDown}/${w.truth.length - tDown})`,
+    );
+    for (const e of errors) console.log(`    ${e.kind} ${fmt(e)}`);
+    if (values.joins) for (const j of joins) console.log(`    ${j}`);
+  }
+  const v = verdictOf(scores);
+  for (const w of v.windows)
+    console.log(
+      `  ${w.pass ? "ok  " : "FAIL"} ${w.window}: ${w.value} vs ${w.hand} (${w.value - w.hand >= 0 ? "+" : ""}${w.value - w.hand})`,
+    );
+  const pct = v.pooled.vehicles ? ((100 * v.pooled.errors) / v.pooled.vehicles).toFixed(2) : "n/a";
+  console.log(
+    `  ${v.pooled.pass ? "ok  " : "FAIL"} pooled: ${v.pooled.errors} misses/extras over ${v.pooled.vehicles} hand-counted vehicles (${pct}%, limit 2%); wrong directions ${v.wrongDirections} (not gating)`,
+  );
+  console.log(`  verdict: ${v.pass ? "PASS" : "FAIL"}`);
+  passed.set(name, v.pass);
 }
+const [p, c] = configs.map((x) => passed.get(x.name)!);
 console.log(
-  `pooled: ${wrong} misses/extras over ${vehicles} hand-counted vehicles (${((100 * wrong) / vehicles).toFixed(2)}%)`,
+  `\noutcome: ${
+    p
+      ? "the primary passes: ship it"
+      : c
+        ? 'the primary fails and the comparator passes: ship greedy_iou_v1, "selected on held-out, unconfirmed"'
+        : "both fail: no accuracy claim"
+  }`,
 );

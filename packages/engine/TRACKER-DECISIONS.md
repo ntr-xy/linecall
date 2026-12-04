@@ -144,3 +144,31 @@ never counted. greedy_iou_v1 counts it. Pinned in test/tracker-v2.test.ts (revie
 there are two opposite_side joins, the w1 box truck at 40.43 s (a true duplicate) and one in w2's post-roll at
 61.73 s; none swallowed a hand-counted vehicle (w2 is 52 under both trackers, event for event), so the frequency of
 this undercount is unknown from dev: **the held-out comparison of the primary against greedy_iou_v1 arbitrates it.**
+
+## 2026-12-04 — the scorer, declared before any held-out truth is unsealed (review of 1c47a20, H1)
+
+Supersedes the freeze bundle's **Scorer** item. The earlier scorer paired each counted event with the nearest unpaired
+hand crossing within 350 ms, in event order; that is not a maximum matching (two down events at 1.00 s and 1.10 s
+against crossings at 0.70 s and 1.05 s gave a miss and an extra instead of two pairs).
+
+- **Matching** (`src/replay.ts compareToTruth`): per direction, a maximum-cardinality matching in time: events in
+  time order, each taking the earliest unpaired hand crossing within the tolerance (optimal because every event's
+  window has the same width). Leftover events are then matched the same way against leftover crossings of the other
+  direction (`wrong_direction`); what remains is `extra` (events) and `miss` (crossings).
+- **Tolerance** (`matchMsOf(spec)`), derived from the tracker, not fitted: the worst-case timing error of a count the
+  tracker times without interpolation. A join-timed count (an `opposite_side` join, or a `band` join whose track never
+  crosses the line itself) is timed at the sample that counts it. The vehicle was last seen on its old side by the
+  parent track, which may have been lost for up to maxAgeSamples samples before the birth; the joining track counts at
+  the birth (`opposite_side`) or, for a vehicle that clears the band within a sample, at the next sample (`band`). So
+  the true crossing is at most (maxAgeSamples + 1) sample intervals before the count; the hand count's resolution adds
+  one source frame. For the frozen spec: ceil(((4 + 1) × 3 + 1) × 1000 / 30) = **534 ms**. An interpolated count of a
+  track lost for up to maxAgeSamples is within the same bound. Not covered: a vehicle that dwells inside the band
+  (±0.6% of frame height) for more than a sample is counted late by the dwell. For reference, the one join-timed count
+  among the dev hand-counted vehicles (the w1 flatbed, band join) is 250 ms early.
+- **Pass rule** (`verdictOf`): every scored window's count within ±1 of its hand count, and pooled misses + extras
+  (doubles and false positives) ≤ 2% of the hand-counted vehicles; wrong directions reported, not gating.
+  `scripts/score.ts` prints the verdict of the primary and of the comparator (greedy_iou_v1, same iouMin and
+  maxAgeSamples) and the outcome under the outcome rule; it takes no configuration overrides.
+- **Dev under the new scorer** (in-sample): unchanged from the old one, error for error. Primary: w1 +1 (extra at
+  37.82 s), w2 0, night 0, pooled 1/95 = 1.05%: PASS. Comparator: w1 +1 (miss 1.68 s, extras 37.82 s and 40.61 s),
+  pooled 3/95 = 3.16%: FAIL.

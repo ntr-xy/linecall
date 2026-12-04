@@ -92,41 +92,120 @@ export function replay(
 export type TruthEvent = { tMs: number; dir: 1 | -1 };
 export type ScoreError = { kind: "miss" | "extra" | "wrong_direction"; tMs: number; dir: 1 | -1 };
 
-/** Events within this many ms of a hand-counted crossing are taken to be it (one 10 fps sample is 100 ms). */
-export const MATCH_MS = 350;
+/**
+ * How far (ms) a counted event may be from the hand-counted crossing it is taken to be, for a spec: the worst-case
+ * timing error of a count the tracker times without interpolation, plus the hand count's resolution.
+ *
+ * A count is timed at the interpolated zero crossing of the counting track's anchor when the track itself crossed the
+ * line; a join-timed count (an opposite_side join, or a band join whose track never crosses the line itself) is timed
+ * at the sample that counts it. The vehicle was last seen on its old side by the parent track, which may have been
+ * lost for up to maxAgeSamples samples before the birth; the joining track then counts at the birth (opposite_side)
+ * or, for a vehicle that clears the band within one sample, at the next sample (band). So the true crossing lies at
+ * most (maxAgeSamples + 1) sample intervals before the count. The hand count times a crossing at a source frame: one
+ * more frame. With the primary spec (maxAgeSamples 4, sampleEvery 3, 30 fps):
+ * ceil(((4 + 1) · 3 + 1) · 1000 / 30) = ceil(533.3) = 534 ms. A vehicle that dwells inside the band for more than a
+ * sample is not covered: its count is late by the dwell.
+ */
+export function matchMsOf(spec: Spec): number {
+  if (spec.metric.kind !== "line_crossing") throw new Error("replay scores line_crossing specs");
+  const { maxAgeSamples } = spec.metric.tracker;
+  const frames = (maxAgeSamples + 1) * spec.decode.sampleEvery + 1;
+  return Math.ceil((frames * 1000) / spec.source.rung.fps);
+}
 
 /**
- * The differences between counted events and the hand count: each event is matched to the nearest unmatched hand
- * event in the same direction within MATCH_MS (an `extra` otherwise, or a `wrong_direction` if an unmatched hand
- * event of the other direction is within MATCH_MS); unmatched hand events are `miss`es. Ordered by time.
+ * Pair events with hand-counted crossings within matchMs, as many as possible, in time order: each event, earliest
+ * first, takes the earliest unpaired crossing within matchMs. With one tolerance for every event this is a maximum
+ * matching (the events' windows are ordered by both ends, so taking the earliest reachable crossing never blocks a
+ * later event that a different choice would have served). Returns the paired indices of each list.
+ */
+function matchInTime(
+  events: readonly { tMs: number; i: number }[],
+  truth: readonly { tMs: number; i: number }[],
+  matchMs: number,
+): { e: Set<number>; t: Set<number> } {
+  const byTime = <T extends { tMs: number; i: number }>(xs: readonly T[]) =>
+    [...xs].sort((a, b) => a.tMs - b.tMs || a.i - b.i);
+  const es = byTime(events);
+  const ts = byTime(truth);
+  const paired = { e: new Set<number>(), t: new Set<number>() };
+  let j = 0;
+  for (const e of es) {
+    while (j < ts.length && ts[j]!.tMs < e.tMs - matchMs) j++; // too early for this event and every later one
+    if (j < ts.length && ts[j]!.tMs <= e.tMs + matchMs) {
+      paired.e.add(e.i);
+      paired.t.add(ts[j]!.i);
+      j++;
+    }
+  }
+  return paired;
+}
+
+/**
+ * The differences between counted events and the hand count. Per direction, events and hand-counted crossings are
+ * paired by a maximum matching within matchMs (matchInTime). Unpaired events are then matched the same way against
+ * the unpaired crossings of the other direction: such a pair is a `wrong_direction` (at the event's time and
+ * direction). Remaining events are `extra`s and remaining crossings `miss`es. Ordered by time, then direction.
  */
 export function compareToTruth(
   events: readonly { tMs: number; dir: 1 | -1 }[],
   truth: readonly TruthEvent[],
+  matchMs: number,
 ): ScoreError[] {
-  const used = new Set<number>();
-  const errors: ScoreError[] = [];
-  const nearest = (e: { tMs: number }, ok: (t: TruthEvent) => boolean) => {
-    let best = -1;
-    truth.forEach((t, i) => {
-      if (used.has(i) || !ok(t) || Math.abs(t.tMs - e.tMs) > MATCH_MS) return;
-      if (best < 0 || Math.abs(t.tMs - e.tMs) < Math.abs(truth[best]!.tMs - e.tMs)) best = i;
-    });
-    return best;
-  };
-  const unmatched: { tMs: number; dir: 1 | -1 }[] = [];
-  for (const e of events) {
-    const i = nearest(e, (t) => t.dir === e.dir);
-    if (i >= 0) used.add(i);
-    else unmatched.push(e);
-  }
-  for (const e of unmatched) {
-    const i = nearest(e, (t) => t.dir !== e.dir);
-    if (i >= 0) used.add(i);
-    errors.push({ kind: i >= 0 ? "wrong_direction" : "extra", tMs: e.tMs, dir: e.dir });
-  }
-  truth.forEach((t, i) => {
-    if (!used.has(i)) errors.push({ kind: "miss", tMs: t.tMs, dir: t.dir });
-  });
+  const ev = events.map((e, i) => ({ tMs: e.tMs, dir: e.dir, i }));
+  const tr = truth.map((t, i) => ({ tMs: t.tMs, dir: t.dir, i }));
+  const pairedE = new Set<number>();
+  const pairedT = new Set<number>();
+  const wrong = new Set<number>();
+  for (const cross of [false, true])
+    for (const dir of [1, -1] as const) {
+      const p = matchInTime(
+        ev.filter((e) => e.dir === dir && !pairedE.has(e.i)),
+        tr.filter((t) => (cross ? t.dir !== dir : t.dir === dir) && !pairedT.has(t.i)),
+        matchMs,
+      );
+      for (const i of p.e) {
+        pairedE.add(i);
+        if (cross) wrong.add(i);
+      }
+      for (const i of p.t) pairedT.add(i);
+    }
+  const errors: ScoreError[] = [
+    ...ev
+      .filter((e) => wrong.has(e.i) || !pairedE.has(e.i))
+      .map((e) => ({
+        kind: wrong.has(e.i) ? ("wrong_direction" as const) : ("extra" as const),
+        tMs: e.tMs,
+        dir: e.dir,
+      })),
+    ...tr.filter((t) => !pairedT.has(t.i)).map((t) => ({ kind: "miss" as const, tMs: t.tMs, dir: t.dir })),
+  ];
   return errors.sort((a, b) => a.tMs - b.tMs || a.dir - b.dir);
+}
+
+/** One scored window: the engine's count, the hand count, and their differences (compareToTruth). */
+export type WindowScore = { window: string; value: number; hand: number; errors: ScoreError[] };
+
+/**
+ * The pass rule (architecture §12, pre-declared before held-out truth is unsealed): every window's count is within
+ * ±1 of its hand count, and the pooled misses and extras (doubles and false positives) are at most 2% of the
+ * hand-counted vehicles over all scored windows. Wrong directions are reported and do not gate.
+ */
+export function verdictOf(windows: readonly WindowScore[]): {
+  pass: boolean;
+  windows: { window: string; value: number; hand: number; pass: boolean }[];
+  pooled: { errors: number; vehicles: number; pass: boolean };
+  wrongDirections: number;
+} {
+  const ws = windows.map(({ window, value, hand }) => ({ window, value, hand, pass: Math.abs(value - hand) <= 1 }));
+  const all = windows.flatMap((w) => w.errors);
+  const errors = all.filter((e) => e.kind !== "wrong_direction").length;
+  const vehicles = windows.reduce((n, w) => n + w.hand, 0);
+  const pooled = { errors, vehicles, pass: vehicles > 0 && 100 * errors <= 2 * vehicles };
+  return {
+    pass: pooled.pass && ws.every((w) => w.pass),
+    windows: ws,
+    pooled,
+    wrongDirections: all.length - errors,
+  };
 }

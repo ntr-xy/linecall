@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { decodeSpec, type Spec } from "@parallax/core";
-import { compareToTruth, loadDump, replay, type ReplayConfig } from "../src/replay";
+import { compareToTruth, loadDump, matchMsOf, replay, type ReplayConfig } from "../src/replay";
 import { dumpFile, loadGolden, specFile, type Run } from "./fixtures";
 
 const golden = await loadGolden();
@@ -37,7 +37,7 @@ for (const run of golden.runs)
     expect(metric.events).toEqual(run.events);
     expect(value).toBe(run.value);
     const w = golden.windows.find((x) => x.name === run.window)!;
-    expect(compareToTruth(metric.events, w.handTruth.events)).toEqual(run.errors);
+    expect(compareToTruth(metric.events, w.handTruth.events, matchMsOf(specOfDump(run.dump)))).toEqual(run.errors);
   });
 
 test("count census: on every dump, every count is by a track that itself left its previous side", async () => {

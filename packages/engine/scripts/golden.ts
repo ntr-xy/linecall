@@ -8,7 +8,7 @@
 // causes; an error without one is listed as UNEXPLAINED, which the tests refuse until it is explained.
 
 import { decodeSpec, type Spec } from "@parallax/core";
-import { compareToTruth, loadDump, replay, type ReplayConfig } from "../src/replay";
+import { compareToTruth, loadDump, matchMsOf, replay, type ReplayConfig } from "../src/replay";
 import { dumpFile, GOLDEN_FILE, loadGolden, specFile, type Golden, type Run } from "../test/fixtures";
 
 const golden = await loadGolden();
@@ -34,7 +34,7 @@ for (const w of golden.windows)
     for (const [kind, tracker] of Object.entries(trackers) as [Run["tracker"], ReplayConfig["tracker"]][]) {
       const { value, metric } = replay(dump, spec, { nms: spec.detector.nms, contain: spec.detector.contain, tracker });
       const down = metric.events.filter((e) => e.dir === 1).length;
-      const errors = compareToTruth(metric.events, w.handTruth.events);
+      const errors = compareToTruth(metric.events, w.handTruth.events, matchMsOf(spec));
       runs.push({
         window: w.name,
         dump: file,
