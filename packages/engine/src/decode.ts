@@ -19,7 +19,7 @@
 import { videoPayload, type Spec } from "@parallax/core";
 import { EngineRefusal, ReadTimedOut } from "./errors";
 import type { Decoder, Frame, FramePlan } from "./pipeline";
-import { runTool, ToolFailure } from "./proc";
+import { runTool, ToolFailure, trackChild } from "./proc";
 import type { FetchedSegment } from "./segment";
 
 /** Default bound on one window's decode, consumer time included (detection of a window takes minutes under load). */
@@ -151,6 +151,7 @@ export class FfmpegDecoder implements Decoder {
         killSignal: "SIGKILL",
       },
     );
+    trackChild(proc.pid, false, proc.exited);
     let finished = false;
     try {
       const stderr = new Response(proc.stderr).text();

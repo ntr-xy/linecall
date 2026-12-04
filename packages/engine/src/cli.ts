@@ -32,6 +32,7 @@ import {
 } from "./errors";
 import type { SegmentSource } from "./pipeline";
 import type { FetchedSegment } from "./segment";
+import { exitOnSignals } from "./proc";
 import { parseRfc3339Ms } from "./time";
 import { pinnedSourceTools } from "./toolchain";
 import { cliTransport, YouTubeSource } from "./youtube";
@@ -168,4 +169,7 @@ export async function main(argv: string[]): Promise<number> {
 }
 
 // Set the exit code and let the process end on its own, so stdout is drained, never cut off.
-if (import.meta.main) process.exitCode = await main(Bun.argv.slice(2));
+if (import.meta.main) {
+  exitOnSignals();
+  process.exitCode = await main(Bun.argv.slice(2));
+}

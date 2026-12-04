@@ -54,6 +54,22 @@ test("a tool past its deadline is killed and reported", async () => {
   expect((await runTool(["sh", "-c", "exit 3"], { timeoutMs: 5000 })).code).toBe(3);
 });
 
+for (const signal of ["SIGTERM", "SIGINT"] as const)
+  test(`${signal} to the engine kills the tool groups it started`, async () => {
+    // The verifier signals the engine's own group; tools live in groups of their own, so the engine must kill them.
+    const marker = `${40 + Math.random()}`.slice(0, 8);
+    const engine = Bun.spawn(["bun", join(import.meta.dir, "support/forking-engine.ts"), marker], { stdout: "pipe" });
+    const reader = engine.stdout.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("started\n");
+    const running = async () =>
+      new TextDecoder().decode((await runTool(["pgrep", "-f", `sleep ${marker}`], { timeoutMs: 5000 })).stdout).trim();
+    expect(await running()).not.toBe(""); // the tool and the child it forked
+    engine.kill(signal);
+    expect(await engine.exited).toBe(128 + (signal === "SIGTERM" ? 15 : 2));
+    await Bun.sleep(100);
+    expect(await running()).toBe("");
+  });
+
 test("the deadline kills every process the tool forked, and returns on time", async () => {
   // Like the PyInstaller yt-dlp: a parent that forks a long-lived child holding the same stdout.
   const marker = `${30 + Math.random()}`.slice(0, 8);
