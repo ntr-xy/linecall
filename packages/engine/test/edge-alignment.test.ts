@@ -843,6 +843,25 @@ describe("what a spec may pin", () => {
     );
     expect(() => checkAim([], tol)).toThrow(ViewBlobError);
   });
+
+  test("a reference map holds at most twice the edge budget, 3476 edges", () => {
+    // The first n interior pixels in row order: every region of the top row is full long before n = 3476.
+    const first = (n: number) => {
+      const m = new Uint8Array(GRID_W * GRID_H);
+      for (let k = 0; k < n; k++) m[(1 + Math.floor(k / (GRID_W - 2))) * GRID_W + 1 + (k % (GRID_W - 2))] = 1;
+      return m;
+    };
+    const tol = { maxShift: 2, maxScale: 50, maxRoll: 10 };
+    expect(2 * EDGE_BUDGET).toBe(3476);
+    checkAim([first(3476)], tol);
+    checkAim([REF, first(3476)], tol);
+    for (const reference of [[first(3477)], [REF, first(3477)]]) {
+      expect(() => checkAim(reference, tol)).toThrow(ViewBlobError);
+      expect(() => checkAim(reference, tol)).toThrow(
+        new RegExp(`map ${reference.length - 1} has 3477 edges, edge_alignment_v1 allows at most 3476`),
+      );
+    }
+  });
 });
 
 describe("blob", () => {

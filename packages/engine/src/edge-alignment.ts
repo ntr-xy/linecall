@@ -103,7 +103,10 @@
 // What a spec may pin (checkAim(); the engine refuses anything else, exit 78): maxShift 0..6 grid pixels (SEARCH / 2),
 // maxScale 0..150 permille (half the scale steps' reach) and maxRoll 0..40 permille (below half the largest roll
 // measured on synthetic scenes, 5°, 87 permille), and a reference whose every map has at least MIN_VALID_REGIONS regions
-// holding at least MIN_PEAK reference edges each (otherwise no frame could be measured against it).
+// holding at least MIN_PEAK reference edges each (otherwise no frame could be measured against it) and at most
+// MAX_REFERENCE_EDGES = 2 × EDGE_BUDGET = 3476 edges in all: a map the reference rule builds stays below it (each of its
+// edges is an edge in a strict majority of its group's frames, each frame about EDGE_BUDGET), and the measurement's
+// cost grows with every reference edge (each counts matches over the whole rival reach at every scale step).
 //
 // Blob (one encoder, one decoder; its sha256 pins it in the spec):
 //   reference  "parallax/view/edge_alignment_v1/reference/v3\n", u8 width (160), u8 height (90), u8 bins (8), u8 K
@@ -168,6 +171,8 @@ export const INLIER = 1;
 /** Measured frames agree iff tx and ty are within AGREE_SHIFT, scale and roll within AGREE_PERMILLE of each other. */
 export const AGREE_SHIFT = 1;
 export const AGREE_PERMILLE = 17;
+/** The most edges a reference map may hold: twice a frame's budget (see the file header). */
+export const MAX_REFERENCE_EDGES = 2 * EDGE_BUDGET;
 /** The largest tolerances a spec may pin. */
 export const MAX_SHIFT_TOLERANCE = SEARCH / 2;
 export const MAX_SCALE_TOLERANCE = 150;
@@ -618,7 +623,8 @@ const checkTolerance = (name: string, value: number, max: number) => {
 
 /**
  * Refuses what a spec may not pin (see the file header): a tolerance out of range (EngineRefusal), or a reference with
- * a map of fewer than MIN_VALID_REGIONS regions of at least MIN_PEAK edges (ViewBlobError).
+ * a map of fewer than MIN_VALID_REGIONS regions of at least MIN_PEAK edges or of more than MAX_REFERENCE_EDGES edges
+ * (ViewBlobError).
  */
 export function checkAim(reference: AimReference, { maxShift, maxScale, maxRoll }: AimTolerance): void {
   checkTolerance("maxShift", maxShift, MAX_SHIFT_TOLERANCE);
@@ -626,7 +632,13 @@ export function checkAim(reference: AimReference, { maxShift, maxScale, maxRoll 
   checkTolerance("maxRoll", maxRoll, MAX_ROLL_TOLERANCE);
   checkAppearances(reference.length, (m) => new ViewBlobError(m));
   reference.forEach((map, i) => {
-    const usable = regionEdges(map).filter((n) => n >= MIN_PEAK).length;
+    const edges = regionEdges(map);
+    const total = edges.reduce((t, n) => t + n, 0);
+    if (total > MAX_REFERENCE_EDGES)
+      throw new ViewBlobError(
+        `reference map ${i} has ${total} edges, edge_alignment_v1 allows at most ${MAX_REFERENCE_EDGES}`,
+      );
+    const usable = edges.filter((n) => n >= MIN_PEAK).length;
     if (usable < MIN_VALID_REGIONS)
       throw new ViewBlobError(
         `reference map ${i} has ${usable} regions of at least ${MIN_PEAK} edges, edge_alignment_v1 needs ` +
