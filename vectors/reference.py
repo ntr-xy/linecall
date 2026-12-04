@@ -148,7 +148,7 @@ TOKYO_SPEC = {
         "rung": {"width": 1280, "height": 720, "fps": 30, "codec": "avc1.4d401f"},
     },
     "window": {"lengthS": 60, "prerollS": 5, "postrollS": 5},
-    "decode": {"ffmpeg": "9.0", "swsFlags": "bilinear+bitexact+accurate_rnd", "sampleEvery": 3},
+    "decode": {"ffmpeg": "9.0", "scaler": "bilinear", "scalerFlags": ["accurate_rnd", "bitexact"], "sampleEvery": 3},
     "detector": {
         "kind": "yolox",
         "sha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f",
@@ -199,6 +199,10 @@ def spec_vectors():
     invalid = [
         ("unknown top-level field", dict(TOKYO_SPEC, consensus={"quorum": 2})),
         ("unknown nested field", with_change(["decode", "cpuflags"], "0")),
+        ("raw filter text instead of a scaler", with_change(["decode", "scaler"], "bilinear,metadata=mode=print")),
+        ("unknown scaler flag", with_change(["decode", "scalerFlags"], ["accurate_rnd", "print_info"])),
+        ("scaler flags not sorted", with_change(["decode", "scalerFlags"], ["bitexact", "accurate_rnd"])),
+        ("duplicate scaler flag", with_change(["decode", "scalerFlags"], ["bitexact", "bitexact"])),
         ("missing view", with_change(["view"], None)),
         ("schema 2", with_change(["schema"], 2)),
         ("classes not ascending", with_change(["detector", "classes"], [7, 2, 5])),

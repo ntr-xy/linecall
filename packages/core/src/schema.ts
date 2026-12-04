@@ -17,3 +17,5 @@ export const signature = base58(64, 88);
 
 /** Strictly ascending numbers (also rules out duplicates). */
 export const ascending = (xs: readonly number[]) => xs.every((x, i) => i === 0 || x > xs[i - 1]!);
+/** Strictly ascending strings by UTF-16 code units (sorted, no duplicates). */
+export const sortedUnique = (xs: readonly string[]) => xs.every((x, i) => i === 0 || x > xs[i - 1]!);
