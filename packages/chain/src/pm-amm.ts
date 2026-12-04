@@ -19,6 +19,9 @@ export type PmAmmMarket = {
   marketId: bigint;
   endTs: bigint;
   totalLpShares: bigint;
+  /** Q64.64 accumulators of the outcome tokens released per LP share. */
+  cumYesPerShare: bigint;
+  cumNoPerShare: bigint;
   resolved: boolean;
   winningSide: number;
 };
@@ -29,6 +32,12 @@ export type LpPosition = {
   market: PublicKey;
   shares: bigint;
   collateralDeposited: bigint;
+  /** The accumulators at its last claim: residuals are pending while they differ from the market's. */
+  yesPerShareCheckpoint: bigint;
+  noPerShareCheckpoint: bigint;
+  /** Entry-side surplus owed to the position. */
+  excessYes: bigint;
+  excessNo: bigint;
 };
 
 type Decoded = Record<string, unknown>;
@@ -51,6 +60,8 @@ export function decodePmAmmMarket(info: { data: Uint8Array; owner: PublicKey }):
     marketId: big(m.marketId),
     endTs: big(m.endTs),
     totalLpShares: big(m.totalLpShares),
+    cumYesPerShare: big(m.cumYesPerShare),
+    cumNoPerShare: big(m.cumNoPerShare),
     resolved: m.resolved as boolean,
     winningSide: m.winningSide as number,
   };
@@ -63,6 +74,10 @@ export function decodeLpPosition(info: { data: Uint8Array; owner: PublicKey }): 
     market: p.market as PublicKey,
     shares: big(p.shares),
     collateralDeposited: big(p.collateralDeposited),
+    yesPerShareCheckpoint: big(p.yesPerShareCheckpoint),
+    noPerShareCheckpoint: big(p.noPerShareCheckpoint),
+    excessYes: big(p.excessYes),
+    excessNo: big(p.excessNo),
   };
 }
 
