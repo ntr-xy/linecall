@@ -1,5 +1,5 @@
 {
-  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6 and 'the protocol as committed data'). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
+  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6, 'the protocol as committed data' and 'loose files pinned by content'). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
   "spec": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
   "targets": [
     {
@@ -200,46 +200,55 @@
     {
       "video": "1EiC9bvVGnk",
       "loose": true,
+      "sha256": "fb9deaf60e6fbaf9592f5217b15d1bf8c660e9f46358a6f25872913c2a222f4a",
       "note": "westframes"
     },
     {
       "video": "AQMaw6OAeHY",
       "loose": true,
+      "sha256": "d85b592be779f5e074b320b24aecebb4b9f29994eadc61482c8b154637007a41",
       "note": "westframes"
     },
     {
       "video": "CXYr04BWvmc",
       "loose": true,
+      "sha256": "00541cfa9785f4ca04484a87f06af487f8ff6eb1d9327e70a380c903870f9cd1",
       "note": "westframes"
     },
     {
       "video": "GYEdeLtxz6c",
       "loose": true,
+      "sha256": "c902550db28f8bbb898bbb24b6361b13198ae08f0ab2e52ae4d655e4298b4357",
       "note": "westframes"
     },
     {
       "video": "YALaT1P39xs",
       "loose": true,
+      "sha256": "8091140751a359d54437bed6f40b4b4c7276c83add0c354729c06103fb0910a4",
       "note": "westframes"
     },
     {
       "video": "dMufmNEwXRc",
       "loose": true,
+      "sha256": "0eb32f020322a00e24a061eac49daf1e351b432e9beb6117bf691c9cca4880f0",
       "note": "westframes"
     },
     {
       "video": "eSWxGOZLgCU",
       "loose": true,
+      "sha256": "700d04f139a39024b8fc2bb965e59ab74c5825000545d3d9dbf2da872cbc0ce3",
       "note": "westframes"
     },
     {
       "video": "sTF-6_xinUU",
       "loose": true,
+      "sha256": "796ac30ae1928defa6afe0fe1f08cd70b1ff88e6605129ab7a0b2560a072f62f",
       "note": "westframes"
     },
     {
       "video": "DoUOrTJbIu4",
       "loose": true,
+      "sha256": "4042814c4ec8e280fa4355d4ec276712ef6c8a85e4d2b5dfcef66ec13dae885b",
       "note": "westframes: Jackson Town Square under its previous id",
       "sameCameraAs": "3MUS7A8OTXo"
     }

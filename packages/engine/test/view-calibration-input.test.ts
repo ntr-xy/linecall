@@ -159,6 +159,7 @@ describe("a loose segment file", () => {
     const w = await readWindow(join(dir, "dMufmNEwXRc.ts"), false, rung, decoder);
     expect(w.video).toBe("dMufmNEwXRc");
     expect(w.span).toBeNull();
+    expect(w.sha256).toBe(new Bun.CryptoHasher("sha256").update(BOSTON).digest("hex"));
     expect(w.sampled).toEqual([0, 0, 0, 0, 0]);
     expect(w.label).toBe("dMufmNEwXRc (loose dMufmNEwXRc.ts)");
     const b = await picture(BOSTON, 60);

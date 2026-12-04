@@ -176,12 +176,15 @@ describe("the protocol file's own refusals", () => {
     refused((p) => p.otherCameras.push(p.otherCameras[0]!), /the window ZxCeWQ3Lcig .* is declared twice/);
   });
 
-  test("a spec that is not a 64-hex hash", () => {
+  test("a spec that is not a 64-hex hash, a loose file without its sha256", () => {
     refused(
       (p) => (p.spec = "specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json"),
       /not a protocol/,
     );
     refused((p) => (p.spec = p.spec.toUpperCase()), /not a protocol/);
+    const loose = (p: Protocol) => p.otherCameras.find((o) => "loose" in o)! as { sha256?: string };
+    refused((p) => delete loose(p).sha256, /not a protocol/);
+    refused((p) => (loose(p).sha256 = "0".repeat(63)), /not a protocol/);
   });
 
   test("an other camera that is a target camera, or claims a camera that is not a target", () => {
@@ -274,6 +277,7 @@ describe("a window checked against its declaration", () => {
     real: "",
     video: TOKYO,
     span: { startMs: Date.parse(T), endMs: Date.parse(T) + 70_000 },
+    sha256: null,
     sqs: [],
     sampled: [],
     partial: null,
@@ -294,11 +298,17 @@ describe("a window checked against its declaration", () => {
     expect(() => checkWindow(declared, w({ span: null }))).toThrow(/not a capture window/);
   });
 
-  test("a loose file's name is its video, and it has no span", () => {
-    const loose = { video: "dMufmNEwXRc" };
-    expect(() => checkWindow(loose, w({ video: "dMufmNEwXRc", span: null }))).not.toThrow();
-    expect(() => checkWindow(loose, w({ video: "eSWxGOZLgCU", span: null }))).toThrow(/a capture of eSWxGOZLgCU/);
-    expect(() => checkWindow(loose, w({ video: "dMufmNEwXRc" }))).toThrow(/not a loose segment file/);
+  test("a loose file's name is its video, it has no span, and its bytes are the declared sha256", () => {
+    const [h, other] = ["d".repeat(64), "e".repeat(64)];
+    const loose = { video: "dMufmNEwXRc", sha256: h };
+    expect(() => checkWindow(loose, w({ video: "dMufmNEwXRc", span: null, sha256: h }))).not.toThrow();
+    expect(() => checkWindow(loose, w({ video: "eSWxGOZLgCU", span: null, sha256: h }))).toThrow(
+      /a capture of eSWxGOZLgCU/,
+    );
+    expect(() => checkWindow(loose, w({ video: "dMufmNEwXRc", sha256: h }))).toThrow(/not a loose segment file/);
+    expect(() => checkWindow(loose, w({ video: "dMufmNEwXRc", span: null, sha256: other }))).toThrow(
+      new RegExp(`of sha256 ${other}, not ${h}`),
+    );
   });
 });
 

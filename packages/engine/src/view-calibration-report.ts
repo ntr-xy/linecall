@@ -1,5 +1,5 @@
 // The view calibration report (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity and aim, after
-// the split" and "the protocol as committed data"): its JSON shape and its Markdown
+// the split", "the protocol as committed data" and "loose files pinned by content"): its JSON shape and its Markdown
 // rendering. The report embeds the protocol file's and the manifest's bytes and their sha256, every sha256 of the
 // protocol file the decisions log records, and each check's policy (F2, F5), so what was declared and required is
 // part of what was reported. Rendering only: every figure in it is computed by the rules of view-calibration.ts.

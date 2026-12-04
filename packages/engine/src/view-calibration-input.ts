@@ -49,6 +49,8 @@ export type CalibrationWindow = {
   video: string;
   /** The capture's window span, or null for a loose segment file. */
   span: { startMs: number; endMs: number } | null;
+  /** A loose segment file's sha256 (of its bytes), which the protocol pins; null for a capture directory. */
+  sha256: string | null;
   /** The window's segments (sq), and the sampled positions' sq. */
   sqs: number[];
   sampled: number[];
@@ -105,6 +107,7 @@ export async function captureWindow(
     real,
     video: report.video,
     span,
+    sha256: null,
     sqs: segments.map((s) => s.sq),
     sampled,
     partial: sel.ok ? null : `partial: ${sel.reason}`,
@@ -131,6 +134,7 @@ export async function looseWindow(file: string, rung: Rung, decoder: Decoder): P
     real,
     video,
     span: null,
+    sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
     sqs: [0],
     sampled: picks,
     partial: null,

@@ -1,10 +1,10 @@
 // The view calibration protocol as committed data (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity
 // and aim, after the split" and "the protocol as committed data"): calibration/view-protocol.json declares the spec,
 // the target cameras (video id, name, location, overlay rectangles, every positive window), the other-camera negatives
-// with their camera attribution, and each check's required and reported negatives. Its sha256 is recorded in the
-// amendment, and a run's manifest names it too: the tool refuses unless all three agree. The manifest only says where
-// each declared window is on this machine, and whether the run is provisional or final. Pure but for the two fixed
-// paths: reading them is the tool's.
+// with their camera attribution (a loose file also by its sha256, amendment "loose files pinned by content"), and
+// each check's required and reported negatives. Its sha256 is recorded in the amendment, and a run's manifest names it
+// too: the tool refuses unless all three agree. The manifest only says where each declared window is on this machine,
+// and whether the run is provisional or final. Pure but for the two fixed paths: reading them is the tool's.
 
 import { basename, join } from "node:path";
 import { z } from "zod";
@@ -118,7 +118,14 @@ const OtherCamera = z.union([
     /** The target camera this capture shows under another video id: reported for it, required for the others. */
     sameCameraAs: Video.optional(),
   }),
-  z.strictObject({ video: Video, loose: z.literal(true), note: z.string(), sameCameraAs: Video.optional() }),
+  z.strictObject({
+    video: Video,
+    loose: z.literal(true),
+    /** The loose file's sha256: nothing in its bytes says which camera it is, so its content is pinned here. */
+    sha256: Hex64,
+    note: z.string(),
+    sameCameraAs: Video.optional(),
+  }),
 ]);
 
 export const Protocol = z.strictObject({
@@ -134,8 +141,8 @@ export type Target = z.infer<typeof Target>;
 export type Positive = z.infer<typeof Positive>;
 export type OtherCamera = z.infer<typeof OtherCamera>;
 
-/** A declared window: a capture (its start and label) or a loose segment file. */
-type Declared = { video: string; start?: string; capture?: string };
+/** A declared window: a capture (its start and label) or a loose segment file (its sha256). */
+type Declared = { video: string; start?: string; capture?: string; sha256?: string };
 
 /** A declared window's id, the manifest's key for it: `<video> <start> <capture>`, or `<video>.ts` for a loose file. */
 export const windowId = (d: Declared) =>
@@ -282,8 +289,8 @@ export async function readPlan<T, U>(plan: Plan<T>, f: (input: T, positive: bool
 
 /**
  * Refuses (ManifestRefusal) a window read for a declaration that it is not: its report.json's video (a loose file's
- * name) must be the declared video, and a declared capture must be a capture directory of the declared label whose
- * window starts at the declared start.
+ * name) must be the declared video, a declared loose file must be a loose file of the declared sha256, and a declared
+ * capture must be a capture directory of the declared label whose window starts at the declared start.
  */
 export function checkWindow(declared: Declared, w: CalibrationWindow): void {
   const id = windowId(declared);
@@ -291,6 +298,8 @@ export function checkWindow(declared: Declared, w: CalibrationWindow): void {
     throw new ManifestRefusal(`the manifest's ${id} is ${w.path}, a capture of ${w.video}, not ${declared.video}`);
   if (declared.start === undefined) {
     if (w.span !== null) throw new ManifestRefusal(`the manifest's ${id} is ${w.path}, not a loose segment file`);
+    if (w.sha256 !== declared.sha256)
+      throw new ManifestRefusal(`the manifest's ${id} is ${w.path}, of sha256 ${w.sha256}, not ${declared.sha256}`);
   } else if (w.span === null) throw new ManifestRefusal(`the manifest's ${id} is ${w.path}, not a capture window`);
   else if (basename(w.path) !== declared.capture)
     throw new ManifestRefusal(`the manifest's ${id} is ${w.path}, not a ${declared.capture} capture`);

@@ -59,6 +59,7 @@ const positive = (video: string, start: string, pictures: Uint8Array[]) => {
     real: `/x/${video}/${start}/C@95+calib`,
     video,
     span: { startMs, endMs: startMs + 20_000 },
+    sha256: null,
     sqs: [1, 2, 3, 4],
     sampled: [1, 1, 2, 3, 4],
     partial: null,
@@ -67,13 +68,15 @@ const positive = (video: string, start: string, pictures: Uint8Array[]) => {
   return { declared, input };
 };
 const loose = (video: string, pictures: Uint8Array[], sameCameraAs?: string) => {
-  const declared: OtherCamera = { video, loose: true, note: "", ...(sameCameraAs ? { sameCameraAs } : {}) };
+  const sha256 = "f".repeat(64);
+  const declared: OtherCamera = { video, loose: true, sha256, note: "", ...(sameCameraAs ? { sameCameraAs } : {}) };
   const input: CalibrationWindow = {
     label: `${video} (loose)`,
     path: `/x/${video}.ts`,
     real: `/x/${video}.ts`,
     video,
     span: null,
+    sha256,
     sqs: [0],
     sampled: [0, 0, 0, 0, 0],
     partial: null,

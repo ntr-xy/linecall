@@ -936,3 +936,24 @@ panel that grows downwards by more than that (another line of text, another layo
 masks keep, and the overlay-mask shift does not see it, since it pastes back the declared rectangle only.
 
 Recorded: `packages/engine/calibration/view-protocol.json` sha256 `9ef57c4f3b1666aa3d71b42300873e3adff431865ee5ef73651ad860ee05769e`.
+
+## 2026-12-04 — view calibration protocol, amended: loose files pinned by content, before any further score
+
+The re-review of the committed protocol (ab141fb..0cec0b1, PASS WITH FIXES) found that a loose negative
+(`spikes/scratch/westframes/<video>.ts`) was identified only by its file name: nothing in a single segment's bytes says
+which camera it shows, so another file of the same name would have been scored as the declared camera. This amendment
+pins each loose file's content. Everything of "the protocol as committed data" stands unless changed here; the
+provisional run under it (0cec0b1) is not re-judged: re-run under this amendment it must give the same scores.
+
+- **Each loose negative declares its sha256** (of its bytes, as in spikes/scratch/westframes/ on 2026-12-04), and the
+  tool refuses a loose file whose bytes have another. This is the only change to the protocol's data; its `about`
+  names this amendment.
+- **Capture directories are not pinned in the protocol.** A capture is self-describing: its `report.json`, written when
+  it was fetched, names its video, label and window, and the tool already refuses a capture whose record is not its
+  declaration. And the `final` positives are declared here before they are captured, so a pin of their segments could
+  only be recorded by a further amendment after capture and before the final run; pinning only the captures that
+  exist would be a second, partial mechanism beside the loose files' one.
+- **The report lists every recorded sha256** of the protocol file, in this log's order (the last one binds), so a
+  re-recorded protocol is visible in every report written under it.
+
+Recorded: `packages/engine/calibration/view-protocol.json` sha256 `aa35d06c9dde0f71d1517aa3e30cedfa338044a96093e72bfeb079d218c601d6`.
