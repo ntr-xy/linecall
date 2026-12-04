@@ -8,7 +8,7 @@ use anchor_lang::prelude::*;
 
 use crate::constants::MAX_VALUE;
 use crate::error::OracleError;
-use crate::histogram::shrink_toward_half_bps;
+use crate::histogram::{shrink_toward_half_bps, PooledVariance, VariancePrior};
 use crate::state::{Feed, FeedStatus};
 
 /// Samples at which an hour's history weighs half in the opening price (two days at a 10-minute cadence).
@@ -16,6 +16,28 @@ pub const OPENING_PRIOR_SAMPLES: NonZeroU32 = match NonZeroU32::new(12) {
     Some(n) => n,
     None => unreachable!(),
 };
+/// Samples at which an hour's own variance and the feed's pooled within-hour variance weigh equally in the variance
+/// the opening price uses (`k` in `(n·var_h + k·pool) / (n + k)`).
+///
+/// Equal to [`OPENING_PRIOR_SAMPLES`], so an hour's own history counts half, in its spread as in its mean, at the
+/// same sample count. A smaller value would not be justified: a variance estimate is noisier than a mean from the
+/// same samples (for normal data its relative standard error is `√(2/(n − 1))`, 100% at the eligibility minimum of
+/// 3 samples), and at 3 samples k = 12 already takes 80% of the variance from the pool. A larger one would keep an
+/// hour that is genuinely more (or less) variable than the feed priced as the feed long after its own estimate has
+/// settled.
+pub const VARIANCE_PRIOR_SAMPLES: NonZeroU32 = OPENING_PRIOR_SAMPLES;
+
+/// `P(value > threshold)` for the window at `window_start`, in basis points, from the feed's history: the window's
+/// hour of day, with its variance shrunk toward the feed's pooled within-hour variance with weight
+/// [`VARIANCE_PRIOR_SAMPLES`] ([`HourStats::exceed_probability_bps`](crate::state::HourStats::exceed_probability_bps)).
+/// Without any hour of two samples there is no pool and the hour's own variance stands (still floored at its mean).
+/// `None` without samples in the hour. The one probability that both [`opening_price_bps`] and [`check_eligible`]
+/// use.
+pub fn history_probability_bps(feed: &Feed, window_start: i64, threshold: u64) -> Option<u16> {
+    let prior =
+        PooledVariance::of(&feed.histogram).map(|pooled| VariancePrior { pooled, samples: VARIANCE_PRIOR_SAMPLES });
+    feed.hour_stats(window_start).exceed_probability_bps(threshold, prior.as_ref())
+}
 /// pm-AMM's price bounds.
 pub const MIN_PRICE_BPS: u16 = 100;
 pub const MAX_PRICE_BPS: u16 = 9_900;
@@ -36,12 +58,12 @@ pub const MAX_FAILURE_RATE_BPS: u16 = 1_000;
 /// to count. With one round per 15 minutes, six hours.
 pub const MIN_FAILURE_SAMPLES: u32 = 24;
 
-/// Opening price of "value > `threshold`" for the window at `window_start`, in basis points: the hour of day's
-/// [`exceed_probability_bps`](crate::state::HourStats::exceed_probability_bps), shrunk toward 50% with
-/// [`OPENING_PRIOR_SAMPLES`], clamped to `MIN_PRICE_BPS..=MAX_PRICE_BPS`. An hour without samples opens at 50%.
+/// Opening price of "value > `threshold`" for the window at `window_start`, in basis points:
+/// [`history_probability_bps`], shrunk toward 50% with [`OPENING_PRIOR_SAMPLES`] for the uncertainty in the hour's
+/// mean, clamped to `MIN_PRICE_BPS..=MAX_PRICE_BPS`. An hour without samples opens at 50%.
 pub fn opening_price_bps(feed: &Feed, window_start: i64, threshold: u64) -> u16 {
     let stats = feed.hour_stats(window_start);
-    let shrunk = match stats.exceed_probability_bps(threshold) {
+    let shrunk = match history_probability_bps(feed, window_start, threshold) {
         Some(p) => shrink_toward_half_bps(p, stats.samples, OPENING_PRIOR_SAMPLES),
         None => (crate::constants::BPS / 2) as u16, // zero samples: zero weight on history
     };
@@ -52,8 +74,9 @@ pub fn opening_price_bps(feed: &Feed, window_start: i64, threshold: u64) -> u16 
 /// `MAX_VALUE` (a final value never exceeds it), the feed is active, has [`MIN_CLEAN_ROUNDS`] clean rounds and
 /// [`MIN_HOUR_SAMPLES`] samples in the window's hour of day under its current spec, that hour's mean is at least
 /// [`MIN_EXPECTED_VALUE`], the feed has recorded at least [`MIN_FAILURE_SAMPLES`] rounds under its current spec of
-/// which at most [`MAX_FAILURE_RATE_BPS`] failed, and history does not already decide the market (the unshrunk
-/// probability is within the price bounds, so [`opening_price_bps`] is not clamped).
+/// which at most [`MAX_FAILURE_RATE_BPS`] failed, and history does not already decide the market
+/// ([`history_probability_bps`], before the shrink toward 50%, is within the price bounds, so [`opening_price_bps`]
+/// is not clamped).
 pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64) -> Result<()> {
     require!(threshold < MAX_VALUE, OracleError::IneligibleThreshold);
     require!(feed.status == FeedStatus::Active, OracleError::FeedNotActive);
@@ -65,7 +88,7 @@ pub fn check_eligible(feed: &Feed, window_start: i64, threshold: u64) -> Result<
     require!(feed.recorded_rounds() >= MIN_FAILURE_SAMPLES as u128, OracleError::IneligibleFeedHistory);
     let failure_rate = feed.failure_rate_bps().ok_or(OracleError::IneligibleFeedHistory)?;
     require!(failure_rate <= MAX_FAILURE_RATE_BPS, OracleError::IneligibleFailureRate);
-    let p = stats.exceed_probability_bps(threshold).ok_or(OracleError::IneligibleHourHistory)?;
+    let p = history_probability_bps(feed, window_start, threshold).ok_or(OracleError::IneligibleHourHistory)?;
     require!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p), OracleError::IneligibleThreshold);
     Ok(())
 }
@@ -122,10 +145,12 @@ mod tests {
     fn opening_price_shrinks_and_clamps() {
         // No history this hour: 50%.
         assert_eq!(opening_price_bps(&feed(0, &[]), NINE_AM, 40), 5_000);
-        // [30, 60]: P(> 60) = 1512 unshrunk; 2 samples weigh 2/14 → 1428 bps; 5000 − 3488·0.1428 = 4502.
-        assert_eq!(opening_price_bps(&feed(2, &[30, 60]), NINE_AM, 60), 4_502);
-        // 1200 samples of the same spread: still P(> 60) = 1512 unshrunk, now weighing 1200/1212 → 9900 bps:
-        // 5000 − 3488·0.99 = 1547. Clamped at the bounds.
+        // [30, 60] alone: its variance 225 is shrunk toward the pool of its own sample variance 450:
+        // n²·V = 900 + ⌊12·(1800 − 900)/14⌋ = 1671, so z = 62 / (2·⌊√1671⌋) = 62/80 → 0.775: P(> 60) = 2420 − 301·0.75
+        // = 2195 unshrunk; 2 samples weigh 2/14 → 1428 bps; 5000 − 2805·0.1428 = 4600.
+        assert_eq!(opening_price_bps(&feed(2, &[30, 60]), NINE_AM, 60), 4_600);
+        // 1200 samples of the same spread: the pool (225.19) barely moves the variance (⌊√n²V⌋ = 18000 as unshrunk),
+        // so P(> 60) = 1512, now weighing 1200/1212 → 9900 bps: 5000 − 3488·0.99 = 1547. Clamped at the bounds.
         let many: Vec<u64> = [30, 60].repeat(600);
         assert_eq!(opening_price_bps(&feed(1200, &many), NINE_AM, 60), 1_547);
         assert_eq!(opening_price_bps(&feed(1200, &many), NINE_AM, 0), MAX_PRICE_BPS);
@@ -181,17 +206,63 @@ mod tests {
         // exceed MAX_VALUE, so the market would be decided.
         let near_max = [MAX_VALUE - 6, MAX_VALUE - 2, MAX_VALUE, MAX_VALUE - 4];
         let f = feed(24, &near_max);
-        let p = f.hour_stats(NINE_AM).exceed_probability_bps(MAX_VALUE).unwrap();
+        let p = history_probability_bps(&f, NINE_AM, MAX_VALUE).unwrap();
         assert!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p), "{p}");
         assert!(check_eligible(&f, NINE_AM, MAX_VALUE - 1).is_ok());
         let err = code(check_eligible(&f, NINE_AM, MAX_VALUE).unwrap_err());
         assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleThreshold as u32);
     }
 
+    /// Hour 9 [0, 100, 200] (variance 6666.7 from 3 samples) on a feed whose other 23 hours are [95, 100, 105].
+    fn wild_hour_feed() -> Feed {
+        let mut f = feed(24, &[0, 100, 200]);
+        for hour in (0..HOURS_PER_DAY).filter(|&h| h != 9) {
+            for v in [95, 100, 105] {
+                f.histogram[hour].record(v).unwrap();
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn price_and_eligibility_use_the_variance_shrunk_toward_the_pool() {
+        let f = wild_hour_feed();
+        let hour = f.hour_stats(NINE_AM);
+        // By hand in `histogram::tests`: P(> 150) is 1095 bps with the pooled variance, 2679 with the hour's own.
+        assert_eq!(history_probability_bps(&f, NINE_AM, 150), Some(1_095));
+        assert_eq!(hour.exceed_probability_bps(150, None), Some(2_679));
+        // 3 samples weigh 3/15 → 2000 bps: 5000 − 3905·0.2 = 4219.
+        assert_eq!(opening_price_bps(&f, NINE_AM, 150), 4_219);
+        // P(> 200): z = 603/246 → 2.451, 82 − 20·0.51 = 72 bps: history decides it (with the hour's own variance it
+        // would be z = 603/488 → 1.235, 1151 − 183·0.35 = 1087 bps, and eligible).
+        assert_eq!(history_probability_bps(&f, NINE_AM, 200), Some(72));
+        assert_eq!(hour.exceed_probability_bps(200, None), Some(1_087));
+        let err = code(check_eligible(&f, NINE_AM, 200).unwrap_err());
+        assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleThreshold as u32);
+        assert!(check_eligible(&f, NINE_AM, 150).is_ok());
+    }
+
+    #[test]
+    fn without_a_pool_the_hour_s_own_variance_prices() {
+        // One sample per hour: no within-hour variance anywhere, so the hour's own (0, floored at the mean) stands.
+        let mut f = feed(24, &[]);
+        for hour in 0..HOURS_PER_DAY {
+            f.histogram[hour].record(40 + hour as u64).unwrap();
+        }
+        assert_eq!(PooledVariance::of(&f.histogram), None);
+        for k in crate::histogram::tests::sampled_thresholds() {
+            let own = f.hour_stats(NINE_AM).exceed_probability_bps(k, None);
+            assert_eq!(history_probability_bps(&f, NINE_AM, k), own, "{k}");
+        }
+        // 49 > 48 with σ² = mean = 49: z = (97 − 98)/(2·7) → −0.071, 5000 + 398·0.71 = 5282.
+        assert_eq!(history_probability_bps(&f, NINE_AM, 48), Some(5_282));
+    }
+
     #[test]
     fn price_and_eligibility_agree_over_the_whole_range() {
         let f = feed(24, &[35, 57, 41, 47, 52, 38]);
         let stats = f.hour_stats(NINE_AM);
+        assert!(PooledVariance::of(&f.histogram).is_some());
         let mut eligible = 0;
         let mut last_price = u16::MAX;
         for k in crate::histogram::tests::sampled_thresholds() {
@@ -199,7 +270,7 @@ mod tests {
             assert!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&price));
             assert!(price <= last_price, "price rises at {k}");
             last_price = price;
-            let p = stats.exceed_probability_bps(k).unwrap();
+            let p = history_probability_bps(&f, NINE_AM, k).unwrap();
             let shrunk = shrink_toward_half_bps(p, stats.samples, OPENING_PRIOR_SAMPLES);
             if check_eligible(&f, NINE_AM, k).is_ok() {
                 // An eligible market opens at its unclamped, shrunk probability.

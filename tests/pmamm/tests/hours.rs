@@ -1,12 +1,15 @@
-//! Operating hours: markets roll over failed windows to the feed's next operating window, and a change of hours
-//! cannot strand a market or keep it open past `max_attempts`.
+//! Operating hours and the opening price: markets roll over failed windows to the feed's next operating window, a
+//! change of hours cannot strand a market or keep it open past `max_attempts`, and the opening price uses the hour's
+//! variance shrunk toward the feed's pooled within-hour variance.
 
 use anchor_lang::prelude::Pubkey;
 use oracle::constants::OPEN_HORIZON_SECS;
 use oracle::error::OracleError;
+use oracle::histogram::shrink_toward_half_bps;
+use oracle::odds::OPENING_PRIOR_SAMPLES;
 use oracle::schedule::ALL_HOURS;
-use oracle::state::{hour_of_day, FailReason, Outcome, Round};
-use pmamm::{MarketResolved, MarketRolled, MarketStatus, WindowFailure};
+use oracle::state::{hour_of_day, FailReason, Feed, Outcome, Round};
+use pmamm::{MarketOpened, MarketResolved, MarketRolled, MarketStatus, WindowFailure};
 use pmamm_tests::*;
 
 const H: i64 = 3_600;
@@ -149,4 +152,34 @@ fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
         assert_eq!(r.window_start, market.window_start - market.window_start.rem_euclid(H) + H);
     }
     assert_eq!(env.pm_amm_outcome(args.market_id), MarketStatus::No);
+}
+
+#[test]
+fn open_market_prices_with_the_hour_s_variance_shrunk_toward_the_pool() {
+    // Hour 14 has three wild samples [0, 100, 200]; the other 23 hours are calm, [95, 100, 105].
+    let mut env = Env::default();
+    let feed = env.register_feed("wild", "WILD", CADENCE, 0);
+    env.set_feed_rewarded(feed, true);
+    for hour in (0..24).filter(|&h| h != 14) {
+        env.record_hour(feed, hour, &[95, 100, 105]);
+    }
+    env.record_hour(feed, 14, &[0, 100, 200]);
+    let round = env.open_round(feed, WINDOW_START);
+
+    // By hand (oracle::histogram and oracle::odds tests): P(> 150) is 1095 bps with the variance shrunk toward the
+    // pool (1685.8 instead of the hour's own 6666.7), 2679 with the hour's own; 3 samples weigh 3/15, so the market
+    // opens at 5000 − 3905·0.2 = 4219 bps, not 4536.
+    let state: Feed = env.account(&feed);
+    let own = state.hour_stats(WINDOW_START).exceed_probability_bps(150, None).unwrap();
+    assert_eq!(shrink_toward_half_bps(own, 3, OPENING_PRIOR_SAMPLES), 4_536);
+    let meta = env.open_market(&OpenArgs { market_id: 21, threshold: 150, feed, round }).unwrap();
+    let [opened] = events::<MarketOpened>(&meta).try_into().unwrap();
+    assert_eq!(opened.initial_price_bps, 4_219);
+    let market: pm_amm::accounts::Market = env.account(&PmAccounts::new(21).market);
+    assert_eq!(market.initial_price_bps, 4_219);
+
+    // P(> 200) is 72 bps with the shrunk variance: history decides it, so no market (with the hour's own variance it
+    // would have been 1087 bps).
+    let refused = env.open_market(&OpenArgs { market_id: 22, threshold: 200, feed, round });
+    assert_fails(refused, &pmamm::ID, OracleError::IneligibleThreshold.into());
 }
