@@ -230,10 +230,12 @@ def spec_vectors():
 
 STATUS = [("ok", 0), ("view_mismatch", 1), ("missing_segments", 2), ("feed_down", 3)]
 STATUS_CODE = dict(STATUS)
+# The statuses a verifier may commit: computed from the window's own footage. The oracle refuses the others.
+FOOTAGE_DERIVED = {"ok", "view_mismatch"}
 
 
 def status_vectors():
-    return {"statuses": [{"name": n, "code": c} for n, c in STATUS]}
+    return {"statuses": [{"name": n, "code": c, "footageDerived": n in FOOTAGE_DERIVED} for n, c in STATUS]}
 
 
 # --- Commitment ------------------------------------------------------------------------------------------------------
@@ -608,6 +610,8 @@ def reading_vectors(specs):
         ("ok with a view below its threshold", with_(ok, view={"kind": "sobel_orientation_v1", "score": 699, "threshold": 700})),
         ("view mismatch whose view matches", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 700, "threshold": 700})),
         ("view mismatch without a sobel view", with_(mismatch, view={"kind": "none"})),
+        ("view mismatch with a gap in its segments", reading("view_mismatch", sobel, partial, view=mismatch["view"])),
+        ("view mismatch with no segments", reading("view_mismatch", sobel, [], view=mismatch["view"])),
         ("evidence root does not match segments", with_(ok, evidenceRoot=evidence_root([]).hex())),
         ("evidence root over shifted times", with_(ok, evidenceRoot=evidence_root([(sq, pdt + 1, 5000, h) for sq, pdt, h in segs]).hex())),
         ("segments not ascending", with_(ok, segments=list(reversed(ok["segments"])))),
@@ -636,6 +640,7 @@ def reading_vectors(specs):
         ("window length differs", with_(ok, window={"startMs": start, "lengthMs": 30000}, metric=lc(events[:1]), value=1), "tokyo-yasukuni v1", False),
         ("class not in the spec", with_(ok, metric=lc([dict(events[0], cls=3), events[1]])), "tokyo-yasukuni v1", False),
         ("segments start after the preroll", reading("ok", tokyo, after_first, value=2, view={"kind": "none"}, metric=line), "tokyo-yasukuni v1", False),
+        ("view mismatch that does not cover the range", reading("view_mismatch", sobel, after_first, view=mismatch["view"]), "sobel view", False),
         ("segment outside the tracking range", reading("missing_segments", tokyo, segs + [(4612679, start + 75458, label_bytes("late"))]), "tokyo-yasukuni v1", False),
         ("view kind differs from the spec", with_(ok, view={"kind": "sobel_orientation_v1", "score": 900, "threshold": 700}), "tokyo-yasukuni v1", False),
         ("view threshold differs from the spec", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 412, "threshold": 600}), "sobel view", False),

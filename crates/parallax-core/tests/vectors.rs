@@ -44,6 +44,7 @@ fn status_table() {
         let st = ReadingStatus::try_from(code).unwrap();
         assert_eq!(st.name(), s(&entry["name"]));
         assert_eq!(st.code(), code);
+        assert_eq!(st.is_footage_derived(), entry["footageDerived"].as_bool().unwrap());
     }
     assert!(ReadingStatus::try_from(table.len() as u8).is_err());
 }

@@ -22,6 +22,13 @@ impl ReadingStatus {
         self as u8
     }
 
+    /// Whether a verifier may commit this status: it is computed from the window's own footage (re-runnable by
+    /// anyone over the committed evidence), not from the verifier's view of the network. Verifiers abstain on the
+    /// others, and the oracle refuses to reveal them (consensus must not rest on unfalsifiable "I couldn't fetch").
+    pub const fn is_footage_derived(self) -> bool {
+        matches!(self, Self::Ok | Self::ViewMismatch)
+    }
+
     /// The Reading JSON name.
     pub const fn name(self) -> &'static str {
         match self {
