@@ -1,0 +1,181 @@
+//! Every way a round fails, and finalize refusing an incomplete or forged set of reveals.
+
+use oracle::error::OracleError;
+use oracle::state::*;
+use parallax_core::status::ReadingStatus;
+
+use crate::common::*;
+
+fn setup(n: usize) -> (Env, anchor_lang::prelude::Pubkey, Vec<TestVerifier>) {
+    let mut env = Env::new(PARAMS);
+    let (feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
+    let vs = env.verifiers(n);
+    (env, feed, vs)
+}
+
+/// Runs one round and checks the outcome, the feed's failure statistics, and that no reveal of a failed round is
+/// rewarded or penalized while a missing reveal is penalized.
+fn assert_fails(readings: &[Option<Reading>], reason: FailReason) {
+    let (mut env, feed, vs) = setup(readings.len());
+    let all: Vec<&TestVerifier> = vs.iter().collect();
+    let (round, outcome) = env.run_round(feed, T0 + 600, &all, readings);
+    assert_eq!(outcome, Outcome::Failed { reason });
+    assert_eq!(env.get::<Round>(&round).phase(env.now()), Phase::Failed);
+    let f = env.get::<Feed>(&feed);
+    assert_eq!((f.clean_rounds, f.failures), (0, 1));
+    assert_eq!(f.histogram[9], HourStats { samples: 0, failures: 1, sum: 0, sum_sq: 0 });
+
+    for (v, reading) in vs.iter().zip(readings) {
+        assert_ok(env.try_close_commit(round, v.address));
+        let verifier = env.get::<Verifier>(&v.address);
+        assert_eq!(verifier.shares, 0);
+        assert_eq!(verifier.slashes, reading.is_none() as u64, "{reason:?}");
+    }
+    assert_eq!(env.get::<RewardPool>(&pool_address()).total_shares, 0);
+}
+
+#[test]
+fn no_quorum() {
+    // One reveal against a quorum of 2; the silent verifier is penalized.
+    assert_fails(&[Some(Reading::ok(35, ROOT_A)), None], FailReason::NoQuorum);
+    assert_fails(&[None, None], FailReason::NoQuorum);
+}
+
+#[test]
+fn majority_not_ok_whatever_the_roots() {
+    // Verifiers that could not read the window fetched different segments, so their roots differ; that does not
+    // make this a root disagreement.
+    assert_fails(
+        &[
+            Some(Reading::ok(35, ROOT_A)),
+            Some(Reading::failed(ReadingStatus::MissingSegments, ROOT_B)),
+            Some(Reading::failed(ReadingStatus::FeedDown, ROOT_C)),
+        ],
+        FailReason::MajorityNotOk,
+    );
+    // Half is not a majority.
+    assert_fails(
+        &[Some(Reading::ok(35, ROOT_A)), Some(Reading::failed(ReadingStatus::ViewMismatch, ROOT_A))],
+        FailReason::MajorityNotOk,
+    );
+}
+
+#[test]
+fn evidence_root_disagreement() {
+    assert_fails(
+        &[Some(Reading::ok(35, ROOT_A)), Some(Reading::ok(35, ROOT_B)), Some(Reading::ok(35, ROOT_C))],
+        FailReason::EvidenceDisagreement,
+    );
+    assert_fails(&[Some(Reading::ok(35, ROOT_A)), Some(Reading::ok(35, ROOT_B))], FailReason::EvidenceDisagreement);
+}
+
+#[test]
+fn spread_beyond_tolerance() {
+    // Same footage, values 35, 40, 50 with tolerance ±2: only the median agrees with itself.
+    assert_fails(
+        &[Some(Reading::ok(35, ROOT_A)), Some(Reading::ok(40, ROOT_A)), Some(Reading::ok(50, ROOT_A))],
+        FailReason::ValueSpread,
+    );
+}
+
+#[test]
+fn finalize_needs_exactly_the_revealed_commits_in_order() {
+    let (mut env, feed, vs) = setup(3);
+    let round = env.open_round(feed, T0 + 600);
+    let other = env.open_round(feed, T0 + 1_200);
+    let deadlines = env.get::<Round>(&round);
+    env.warp_to(deadlines.commit_start);
+    let reading = Reading::ok(35, ROOT_A);
+    for v in &vs {
+        assert_ok(env.try_commit(v, round, &reading));
+    }
+    env.warp_to(deadlines.commit_end);
+    for v in &vs[..2] {
+        assert_ok(env.try_reveal(v, round, &reading));
+    }
+    env.warp_to(deadlines.reveal_end);
+
+    let mut revealed: Vec<_> = vs[..2].iter().map(|v| commit_address(&round, &v.address)).collect();
+    revealed.sort();
+    let unrevealed = commit_address(&round, &vs[2].address);
+
+    // Leaving out a reveal (it could move the median) or adding the unrevealed commit.
+    assert_err(env.try_finalize_with(round, &revealed[..1]), OracleError::RevealCountMismatch);
+    assert_err(env.try_finalize_with(round, &[revealed[0], revealed[1], unrevealed]), OracleError::RevealCountMismatch);
+    // Out of order, or one commit twice.
+    assert_err(env.try_finalize_with(round, &[revealed[1], revealed[0]]), OracleError::CommitsNotAscending);
+    assert_err(env.try_finalize_with(round, &[revealed[0], revealed[0]]), OracleError::CommitsNotAscending);
+    // An unrevealed commit in place of a revealed one.
+    let mut swapped = vec![revealed[0], unrevealed];
+    swapped.sort();
+    assert_err(env.try_finalize_with(round, &swapped), OracleError::NotARevealedCommit);
+    // A non-commit account (the other round) in place of a commit.
+    let mut forged = vec![revealed[0], other];
+    forged.sort();
+    assert!(env.try_finalize_with(round, &forged).is_err());
+
+    assert_ok(env.try_finalize_with(round, &revealed));
+    assert_eq!(env.get::<Round>(&round).outcome, Outcome::Final { value: 35, evidence_root: ROOT_A });
+}
+
+#[test]
+fn finalize_refuses_commits_of_another_round() {
+    let (mut env, feed, vs) = setup(2);
+    let all: Vec<&TestVerifier> = vs.iter().collect();
+    let reading = Reading::ok(35, ROOT_A);
+    let (settled, _) = env.run_round(feed, T0 + 600, &all, &[Some(reading), Some(reading)]);
+    // A second round with the same verifiers, finalized with the first round's (still open) commits.
+    let round = env.open_round(feed, T0 + 1_200);
+    let deadlines = env.get::<Round>(&round);
+    env.warp_to(deadlines.commit_start);
+    for v in &vs {
+        assert_ok(env.try_commit(v, round, &reading));
+    }
+    env.warp_to(deadlines.commit_end);
+    for v in &vs {
+        assert_ok(env.try_reveal(v, round, &reading));
+    }
+    env.warp_to(deadlines.reveal_end);
+    let mut foreign: Vec<_> = vs.iter().map(|v| commit_address(&settled, &v.address)).collect();
+    foreign.sort();
+    assert_err(env.try_finalize_with(round, &foreign), OracleError::NotARevealedCommit);
+}
+
+#[test]
+fn reveal_is_checked_against_the_commitment() {
+    let (mut env, feed, vs) = setup(1);
+    let v = &vs[0];
+    let round = env.open_round(feed, T0 + 600);
+    let deadlines = env.get::<Round>(&round);
+    env.warp_to(deadlines.commit_start);
+    let reading = Reading::failed(ReadingStatus::FeedDown, ROOT_B);
+    assert_ok(env.try_commit(v, round, &reading));
+    env.warp_to(deadlines.commit_end);
+
+    let op = v.operator.insecure_clone();
+    let exact = reading.raw();
+    let tampered = [
+        (RawReveal { value: 1, ..exact }, OracleError::ValueWithoutOk), // a non-ok status carries value 0
+        (RawReveal { status: 9, ..exact }, OracleError::UnknownStatus),
+        (RawReveal { salt: [0x5a; 32], ..exact }, OracleError::CommitmentMismatch),
+        (RawReveal { status: ReadingStatus::MissingSegments.code(), ..exact }, OracleError::CommitmentMismatch),
+        (RawReveal { root: ROOT_A, ..exact }, OracleError::CommitmentMismatch),
+    ];
+    for (raw, error) in tampered {
+        assert_err(env.try_reveal_raw(&op, v.address, round, raw), error);
+    }
+    assert_ok(env.try_reveal_raw(&op, v.address, round, exact));
+}
+
+#[test]
+fn a_round_holds_at_most_max_commits() {
+    let n = oracle::constants::MAX_COMMITS as usize;
+    let (mut env, feed, vs) = setup(n + 1);
+    let round = env.open_round(feed, T0 + 600);
+    env.warp_to(env.get::<Round>(&round).commit_start);
+    let reading = Reading::ok(35, ROOT_A);
+    for v in &vs[..n] {
+        assert_ok(env.try_commit(v, round, &reading));
+    }
+    assert_err(env.try_commit(&vs[n], round, &reading), OracleError::RoundFull);
+}
