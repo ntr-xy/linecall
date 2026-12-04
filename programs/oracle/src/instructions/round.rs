@@ -10,10 +10,12 @@ use super::vault;
 use crate::consensus::{self, Settlement};
 use crate::constants::*;
 use crate::error::OracleError;
-use crate::events::{CommitRevealed, CommitSettled, Committed, RoundClosed, RoundFinalized, RoundOpened};
+use crate::events::{
+    CommitRevealed, CommitSettled, Committed, RoundClosed, RoundFinalized, RoundOpened, RoundSourceSynced,
+};
 use crate::state::{
-    window_creatable, Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase, Revealed,
-    RewardPool, Round, Verifier, VerifierStatus,
+    round_address, window_creatable, Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase,
+    Revealed, RewardPool, Round, Verifier, VerifierStatus,
 };
 
 fn now() -> Result<i64> {
@@ -120,6 +122,33 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
             recorded,
         });
     }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Accounts)]
+pub struct SyncRoundSource<'info> {
+    #[account(address = round.feed @ OracleError::WrongFeed)]
+    pub feed: Account<'info, Feed>,
+    #[account(mut, address = round_address(&feed.key(), round.window_start) @ OracleError::NotCanonicalRound)]
+    pub round: Account<'info, Round>,
+}
+
+/// Copies the feed's current source onto a round opened before the feed's source last changed. Permissionless: the
+/// round must still be pending with its window not started (from the window start verifiers may be reading it), of
+/// the feed's current spec (a source is chosen for a spec's view), and out of sync (an in-sync round is an error, so
+/// a crank sees it has nothing to do).
+pub fn handle_sync_round_source(ctx: Context<SyncRoundSource>) -> Result<()> {
+    let feed = &ctx.accounts.feed;
+    let round = &mut ctx.accounts.round;
+    require!(round.outcome()? == Outcome::Pending, OracleError::RoundAlreadySettled);
+    require!(now()? < round.window_start, OracleError::WindowStarted);
+    require!(round.spec_hash == feed.spec_hash, OracleError::RoundSpecOutdated);
+    require!(round.source != feed.source, OracleError::RoundSourceInSync);
+    let previous = round.source;
+    round.source = feed.source;
+    emit!(RoundSourceSynced { round: round.key(), feed: feed.key(), previous, source: feed.source });
     Ok(())
 }
 

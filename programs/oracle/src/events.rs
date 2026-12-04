@@ -170,6 +170,12 @@ pub struct FeedSourceUpdated {
     pub feed: Pubkey,
     pub previous: SourceLocatorParts,
     pub source: SourceLocatorParts,
-    /// Rounds whose snapshot was rewritten (pending, window not started; passed by the caller).
-    pub repointed: u16,
+}
+
+#[event]
+pub struct RoundSourceSynced {
+    pub round: Pubkey,
+    pub feed: Pubkey,
+    pub previous: SourceLocatorParts,
+    pub source: SourceLocatorParts,
 }

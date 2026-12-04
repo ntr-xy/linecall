@@ -8,9 +8,7 @@ use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{FeedRegistered, FeedRetired, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated};
-use crate::state::{
-    is_valid_tag, round_address, Config, Feed, FeedStatus, HourStats, Outcome, Round, SourceLocatorParts,
-};
+use crate::state::{is_valid_tag, Config, Feed, FeedStatus, HourStats, SourceLocatorParts};
 
 fn validate_source_operator(operator: &Pubkey) -> Result<()> {
     require!(*operator != Pubkey::default(), OracleError::InvalidSourceOperator);
@@ -231,10 +229,9 @@ pub struct SetFeedSource<'info> {
     pub operator: Signer<'info>,
 }
 
-/// Points an active feed at a new stream and re-points the rounds passed as remaining accounts. Each must be a round
-/// of this feed at its canonical address, writable, pending, with its window not yet started; anything else fails
-/// the instruction, and so does a round listed twice. Rounds not passed keep the source they snapshotted. A round
-/// whose window has started keeps its source: verifiers may already be reading it.
+/// Points an active feed at a new stream. Rounds opened from now on snapshot it; a round opened before, still pending
+/// and with its window not started, takes it through the permissionless `sync_round_source`. A round whose window
+/// has started keeps its source: verifiers may already be reading it.
 pub fn handle_set_feed_source(ctx: Context<SetFeedSource>, source: SourceLocatorParts) -> Result<()> {
     let source = source.checked()?;
     let feed = &mut ctx.accounts.feed;
@@ -242,22 +239,6 @@ pub fn handle_set_feed_source(ctx: Context<SetFeedSource>, source: SourceLocator
     require!(source != feed.source, OracleError::SourceUnchanged);
     let previous = feed.source;
     feed.source = source;
-
-    let feed_key = feed.key();
-    let now = Clock::get()?.unix_timestamp;
-    let rounds = ctx.remaining_accounts;
-    for (i, info) in rounds.iter().enumerate() {
-        require!(rounds[..i].iter().all(|seen| seen.key != info.key), OracleError::DuplicateRound);
-        require!(info.owner == &crate::ID && info.is_writable, OracleError::RoundNotRepointable);
-        let mut round = Round::try_deserialize(&mut &info.try_borrow_data()?[..])?;
-        require!(round.feed == feed_key, OracleError::WrongFeed);
-        require!(*info.key == round_address(&feed_key, round.window_start), OracleError::RoundNotRepointable);
-        require!(round.outcome()? == Outcome::Pending, OracleError::RoundAlreadySettled);
-        require!(now < round.window_start, OracleError::WindowStarted);
-        round.source = source;
-        round.try_serialize(&mut &mut info.try_borrow_mut_data()?[..])?;
-    }
-    let repointed = u16::try_from(rounds.len()).map_err(|_| OracleError::Overflow)?;
-    emit!(FeedSourceUpdated { feed: feed_key, previous, source, repointed });
+    emit!(FeedSourceUpdated { feed: feed.key(), previous, source });
     Ok(())
 }

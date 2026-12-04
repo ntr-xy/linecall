@@ -131,14 +131,16 @@ pub enum OracleError {
     NotSourceOperator,
     #[msg("the source operator was appointed by someone who is no longer the feed's custodian")]
     StaleSourceOperator,
-    #[msg("a round to re-point must be a writable account of this program at its canonical Round address")]
-    RoundNotRepointable,
+    #[msg("the account is not the Round address of its feed and window")]
+    NotCanonicalRound,
     #[msg("the round is settled")]
     RoundAlreadySettled,
     #[msg("the round's window has started; its source is fixed")]
     WindowStarted,
-    #[msg("the same round is listed twice")]
-    DuplicateRound,
+    #[msg("the round was opened under another spec than the feed's current one")]
+    RoundSpecOutdated,
+    #[msg("the round's source already equals the feed's")]
+    RoundSourceInSync,
 }
 
 impl From<crate::pool::Overflow> for Error {

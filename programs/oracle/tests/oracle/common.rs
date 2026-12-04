@@ -502,30 +502,21 @@ impl Env {
         self.send(&[ix(accounts, oracle::instruction::SetFeedSourceOperator { operator })], authority, &[])
     }
 
-    /// `set_feed_source` signed by `operator`, with `rounds` as the remaining accounts, as given.
-    pub fn try_set_feed_source_with(
-        &mut self,
-        operator: &Keypair,
-        feed: Pubkey,
-        source: SourceLocatorParts,
-        rounds: &[AccountMeta],
-    ) -> TxResult {
+    pub fn try_set_feed_source(&mut self, operator: &Keypair, feed: Pubkey, source: SourceLocatorParts) -> TxResult {
         let accounts = oracle::accounts::SetFeedSource { config: config_address(), feed, operator: operator.pubkey() };
-        let mut instruction = ix(accounts, oracle::instruction::SetFeedSource { source });
-        instruction.accounts.extend_from_slice(rounds);
-        self.send(&[instruction], operator, &[])
+        self.send(&[ix(accounts, oracle::instruction::SetFeedSource { source })], operator, &[])
     }
 
-    /// `set_feed_source` re-pointing `rounds` (writable).
-    pub fn try_set_feed_source(
-        &mut self,
-        operator: &Keypair,
-        feed: Pubkey,
-        source: SourceLocatorParts,
-        rounds: &[Pubkey],
-    ) -> TxResult {
-        let rounds: Vec<AccountMeta> = rounds.iter().map(|r| AccountMeta::new(*r, false)).collect();
-        self.try_set_feed_source_with(operator, feed, source, &rounds)
+    /// `sync_round_source` for `round` with `feed` as given, cranked by a fresh key.
+    pub fn try_sync_round_source_with(&mut self, feed: Pubkey, round: Pubkey) -> TxResult {
+        let accounts = oracle::accounts::SyncRoundSource { feed, round };
+        let cranker = self.funded();
+        self.send(&[ix(accounts, oracle::instruction::SyncRoundSource {})], &cranker, &[])
+    }
+
+    pub fn try_sync_round_source(&mut self, round: Pubkey) -> TxResult {
+        let feed = self.get::<Round>(&round).feed;
+        self.try_sync_round_source_with(feed, round)
     }
 
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {

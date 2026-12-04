@@ -201,8 +201,8 @@ pub struct Feed {
     pub tag: [u8; MAX_FEED_TAG],
     pub tag_len: u8,
     pub bump: u8,
-    /// The stream verifiers read. Rounds snapshot it at open; `set_feed_source` changes it and re-points the rounds
-    /// whose window has not started.
+    /// The stream verifiers read. Rounds snapshot it at open; `set_feed_source` changes it, and `sync_round_source`
+    /// brings an earlier round whose window has not started up to date.
     pub source: SourceLocatorParts,
     /// The only key that may call `set_feed_source`, and only while its appointer is the feed's custodian. Set by
     /// the custodian (`set_feed_source_operator`), so an unattended source watcher never holds the custodian's key.
@@ -517,8 +517,9 @@ pub struct Round {
     pub reward_per_agreeing: u64,
     /// The outcome; read it with [`Round::outcome`].
     pub result: OutcomeRecord,
-    /// The feed's source at open. Verifiers read this stream, taking it from the Round when they read. Re-pointed
-    /// by `set_feed_source` while the round is pending and its window has not started; fixed from the window start.
+    /// The feed's source at open. Verifiers read this stream, taking it from the Round when they read. Brought up to
+    /// date with the feed by `sync_round_source` while the round is pending and its window has not started; fixed
+    /// from the window start.
     pub source: SourceLocatorParts,
 }
 
