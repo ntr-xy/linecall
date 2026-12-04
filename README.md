@@ -23,7 +23,7 @@ agreed count. Anyone can rerun a reading with one command.
 ```sh
 scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
 bun install
-bun run fetch-models           # models listed in models/manifest.json, sha256-verified
+bun run fetch-models           # models in models/manifest.json, sha256-verified; exported ones need uv, git, network
 bun run fetch-programs         # devnet program binaries listed in fixtures/programs.json, sha256-verified
 scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
 ```

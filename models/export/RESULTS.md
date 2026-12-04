@@ -1,5 +1,7 @@
 # YOLOX-m at a rectangular input: export, validation, speed
 
+> References to "the plan" and "FINDINGS" point to the project's private working notes (docs/, spikes/), which are not in this repository; every number this document relies on is quoted inline. Validation scratch code (rectangular counter, slit-scan tool, benchmark, tracker replay) also lived outside the repo; the auditable record is the tables and the images in `slitscan/`. Reproduction of the export is verified on macOS arm64 only (Linux x86_64 pulls CUDA wheels from PyPI and is untested).
+
 Workstream C, 3–4 Dec 2026. The question (plan §3.4, fix 1): can YOLOX-m run on a rectangular input instead of
 640×640, so the Tokyo ROI (755×346 px) is not ~54% grey padding, and does it count exactly as well?
 
