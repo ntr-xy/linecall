@@ -1,18 +1,19 @@
 // The windows view calibration reads (TRACKER-DECISIONS.md, "view calibration protocol" rules 0 and 1, its amendment
-// on partial negatives, and the amendment "identity and aim, after the split", F1): every input refused by name and
-// again by its resolved path before its bytes are read; a capture directory read as the engine reads a window; a loose
+// on partial negatives, and the amendments "identity and aim, after the split", F1, and "the protocol as committed
+// data"): every input refused by name, again by its resolved path, and if it is a file with more than one hard link,
+// before its bytes are read; a capture directory read as the engine reads a window; a loose
 // segment file as a window of one segment. A capture's segments are read by sq from its own report.json: no directory
 // is ever listed.
 
 import { contiguous, overlaps, type Spec } from "@parallax/core";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { Deadline, READ_BUDGET_MS } from "./deadline";
 import type { Decoder } from "./pipeline";
 import { validateSegment, validateStream, type FetchedSegment } from "./segment";
 import { sampledSegments } from "./sobel-orientation";
-import { refuseHeldOut } from "./view-calibration";
+import { HeldOutRefusal, refuseHeldOut } from "./view-calibration";
 import { firstPicture, viewPictures } from "./view";
 import { selectWindow } from "./window";
 
@@ -20,12 +21,17 @@ type Rung = Spec["source"]["rung"];
 
 /**
  * The path, refused (HeldOutRefusal) if it names a held-out capture, then resolved (symlinks followed) and refused
- * again if the resolved path does. Returns the resolved path, the one to read.
+ * again if the resolved path does, or if it is a file with more than one hard link: another of its names may be in a
+ * held-out capture, and no path says which. (A directory cannot be hard-linked.) Returns the resolved path, the one to
+ * read.
  */
 export async function resolveInput(path: string): Promise<string> {
   refuseHeldOut(path);
   const real = await realpath(path);
   refuseHeldOut(real);
+  const s = await stat(real);
+  if (s.isFile() && s.nlink > 1)
+    throw new HeldOutRefusal(`${path} has ${s.nlink} hard links: one may be a held-out capture's, so it is never read`);
   return real;
 }
 

@@ -1,11 +1,11 @@
-// The windows view calibration reads, through the pinned decoder (F1, F4, F6): every input refused by name and by its
-// resolved path, a capture directory read as the engine reads a window (whole, or partial for a negative), a loose
+// The windows view calibration reads, through the pinned decoder (F1, F4, F6): every input refused by name, by its
+// resolved path and if it is a file with another hard link, a capture directory read as the engine reads a window (whole, or partial for a negative), a loose
 // segment file as a window of one segment. The captures here are built from the Boston vector segment (the only whole
 // segment among the vectors), so a capture's pictures are all alike and its sampled sq say which segments were decoded.
 
 import { describe, expect, test } from "bun:test";
 import { decodeSpec } from "@parallax/core";
-import { mkdir, mkdtemp, realpath, symlink, unlink } from "node:fs/promises";
+import { link, mkdir, mkdtemp, realpath, symlink, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Deadline } from "../src/deadline";
@@ -74,6 +74,22 @@ describe("held-out refusal by resolved path (F1)", () => {
     await Bun.write(join(dir, "plain.ts"), "y");
     expect(await resolveInput(join(dir, "plain.ts"))).toBe(await realpath(join(dir, "plain.ts")));
     expect(new TextDecoder().decode(await readInput(join(dir, "plain.ts")))).toBe("y");
+  });
+
+  test("a file with another hard link is refused before it is read: the other name may be a held-out capture's", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "parallax-calib-in-"));
+    await mkdir(join(dir, "sealed/C@95+heldout"), { recursive: true });
+    await Bun.write(join(dir, "sealed/C@95+heldout/102.ts"), BOSTON);
+    await link(join(dir, "sealed/C@95+heldout/102.ts"), join(dir, "innocent.ts"));
+    await expect(resolveInput(join(dir, "innocent.ts"))).rejects.toThrow(HeldOutRefusal);
+    await expect(readInput(join(dir, "innocent.ts"))).rejects.toThrow(/innocent\.ts has 2 hard links/);
+    // In a capture: refused when that segment is read.
+    const cap = await capture(join(dir, "c/C@95+night"));
+    await unlink(join(cap, "102.ts"));
+    await link(join(dir, "sealed/C@95+heldout/102.ts"), join(cap, "102.ts"));
+    await expect(captureWindow(cap, true, rung, decoder)).rejects.toThrow(/102\.ts has 3 hard links/);
+    // A directory's link count is its entries': it is not refused for it.
+    expect(await resolveInput(join(dir, "c"))).toBe(await realpath(join(dir, "c")));
   });
 
   test("a capture whose segment is a symlink into a held-out capture is refused when that segment is read", async () => {
