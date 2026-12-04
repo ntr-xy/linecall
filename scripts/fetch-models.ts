@@ -70,6 +70,10 @@ for (const [sha256, entry] of Object.entries(manifest)) {
       await putVerified(tmp, dest, sha256, "exported");
       break;
     }
+    default: {
+      const unhandled: never = entry.source;
+      throw new Error(`${entry.file}: no handler for source ${JSON.stringify(unhandled)}`);
+    }
   }
   console.log(`ok       ${entry.file}`);
 }

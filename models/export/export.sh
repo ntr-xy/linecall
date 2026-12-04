@@ -13,8 +13,10 @@ YOLOX_REPO=https://github.com/Megvii-BaseDetection/YOLOX
 YOLOX_COMMIT=6ddff4824372906469a7fae2dc3206c7aa4bbaee # main, 2025-06-08 (version 0.3.0 plus fixes)
 
 [[ $# -eq 3 ]] || { echo "usage: $0 <exp.py> <weights.pth> <out.onnx>" >&2; exit 2; }
-abs() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
-exp=$(abs "$1") weights=$(abs "$2") out=$(abs "$3")
+abs() { local dir; dir=$(cd "$(dirname "$1")" && pwd) || { echo "export.sh: no directory for $1" >&2; exit 2; }; echo "$dir/$(basename "$1")"; }
+exp=$(abs "$1") || exit 2
+weights=$(abs "$2") || exit 2
+out=$(abs "$3") || exit 2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # YOLOX source at the pinned commit; git checks the commit hash, so the cache is trusted once its HEAD matches.
@@ -30,5 +32,8 @@ if [[ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$YOLOX_COMMIT" ]]; then
 fi
 
 cd "$here"
-PYTHONPATH="$src" uv run --frozen --project "$here" python "$src/tools/export_onnx.py" \
+# The uv that resolved uv.lock; another version may pick a different python-build-standalone or resolution.
+source "$here/../../scripts/toolchain.env"
+[[ "$(uv --version | cut -d' ' -f2)" == "$UV_VERSION" ]] || { echo "export.sh: needs uv $UV_VERSION, have $(uv --version)" >&2; exit 1; }
+PYTHONPATH="$src" uv run --locked --project "$here" python "$src/tools/export_onnx.py" \
   -f "$exp" -c "$weights" --output-name "$out"
