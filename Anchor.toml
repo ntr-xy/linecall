@@ -1,0 +1,16 @@
+# Anchor workspace, used only for IDL generation (`anchor idl build`, via scripts/build-sbf.sh).
+# Programs are built with the pinned cargo-build-sbf, never `anchor build`.
+
+[toolchain]
+package_manager = "bun"
+
+[features]
+resolution = true
+skip-lint = false
+
+# Each program adds its address here when it is first deployed.
+[programs.devnet]
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

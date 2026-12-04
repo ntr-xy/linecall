@@ -1,0 +1,5 @@
+# Host toolchain (tests, IDL generation, anchor-cli). SBF builds use the platform tools pinned in scripts/toolchain.env.
+[toolchain]
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

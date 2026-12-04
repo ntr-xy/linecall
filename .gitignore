@@ -1,0 +1,32 @@
+# private working material
+docs/
+spikes/
+.claude/
+CLAUDE.local.md
+
+# toolchains and dependencies
+node_modules/
+target/
+.tools/
+.anchor/
+test-ledger/
+
+# build output
+dist/
+*.so
+*.tsbuildinfo
+
+# secrets and keys
+.env
+.env.*
+!.env.example
+*-keypair.json
+**/.keys/
+id.json
+
+# large or generated data
+models/*.onnx
+out/
+*.log
+.DS_Store
+__pycache__/

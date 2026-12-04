@@ -1,0 +1,4 @@
+# Content-addressed and hashed bytes: never let git rewrite line endings.
+specs/** -text
+vectors/** -text
+vectors/mpegts/*.mpegts binary
