@@ -1,0 +1,95 @@
+// The keeper's configuration file and its pause list.
+//
+// The configuration names the feeds the keeper serves (it pays rent for their rounds, so it never adopts feeds on its
+// own: anyone can register a feed with any cadence) and its market and alert policy. The pause list is a separate file,
+// re-read every tick, so an operator can stop new markets on a feed before a planned spec change without a restart
+// (architecture §12: a rewarded feed's spec changes only after its markets are paused and the open ones resolved).
+
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+
+const usdc = z
+  .string()
+  .regex(/^\d+(\.\d{1,6})?$/, "whole tokens with at most 6 decimals")
+  .transform((s) => {
+    const [whole, frac = ""] = s.split(".");
+    return BigInt(whole!) * 1_000_000n + BigInt(frac.padEnd(6, "0"));
+  });
+const sol = z
+  .number()
+  .nonnegative()
+  .transform((x) => BigInt(Math.round(x * 1e9)));
+
+export const KeeperConfigSchema = z.strictObject({
+  /** Names of the oracle feeds whose rounds the keeper opens and cranks. */
+  feeds: z.array(z.string().min(1)).min(1),
+  /** Open each round this long before its window, capped at the oracle's `max_open_lead_secs`. Default: that cap. */
+  roundLeadSecs: z.number().int().positive().optional(),
+  /** Seconds between ticks. */
+  tickSecs: z.number().int().positive().default(20),
+  /**
+   * A settled round's commits are closed by their verifiers (who get the rent back); the keeper closes whatever is left
+   * this long after settlement, so unrevealed commits are penalized and exposure is released even if a verifier is
+   * gone.
+   */
+  commitCloseGraceSecs: z.number().int().nonnegative().default(600),
+  /** Where the status JSON is written after every tick (atomically). */
+  statusPath: z.string().min(1),
+  /** JSON file `{ "paused": ["<feed name>", …] }`; a missing file pauses nothing. */
+  pauseListPath: z.string().min(1),
+  markets: z
+    .strictObject({
+      /** Collateral the keeper deposits as liquidity into each market it opens (whole mUSDC). */
+      seedUsdc: usdc.refine((v) => v > 0n, "pm-AMM refuses an empty deposit").prefault("50"),
+      /**
+       * Markets open on the first window of each period of this many seconds (UTC-aligned), not on every window:
+       * each market locks ~0.0278 SOL that pm-AMM never returns (its market, mints and vault, two Metaplex metadata
+       * accounts holding Metaplex's 0.01 SOL fee each, and the adapter's Market).
+       */
+      windowEverySecs: z
+        .number()
+        .int()
+        .positive()
+        .default(12 * 3600),
+      /**
+       * Open a market only on a window at least this far ahead: time to trade, and pm-AMM refuses an end_ts less
+       * than 300 s away.
+       */
+      minLeadSecs: z.number().int().min(360).default(1800),
+      /** Open no market unless the keeper keeps at least this much SOL afterwards. */
+      reserveSol: sol.prefault(0.4),
+    })
+    .prefault({}),
+  alerts: z
+    .strictObject({
+      /** Alert below these wallet balances. */
+      lowSol: sol.prefault(0.3),
+      lowUsdc: usdc.prefault("100"),
+      /** Alert on an unresolved market whose followed window started longer ago than this. */
+      unresolvedSecs: z.number().int().positive().default(3600),
+    })
+    .prefault({}),
+});
+
+export type KeeperConfig = z.output<typeof KeeperConfigSchema>;
+
+export function loadConfig(path: string): KeeperConfig {
+  return KeeperConfigSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+}
+
+const PauseListSchema = z.strictObject({ paused: z.array(z.string()) });
+
+/**
+ * The feed names paused for new markets. A missing file pauses nothing; an unreadable or malformed one throws, so a
+ * typo can never silently un-pause a feed.
+ */
+export function readPauseList(path: string): Set<string> {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+    throw e;
+  }
+  return new Set(PauseListSchema.parse(JSON.parse(text)).paused);
+}

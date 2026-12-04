@@ -1,0 +1,1168 @@
+{
+  "address": "7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi",
+  "metadata": {
+    "name": "pmamm",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Parallax pm-AMM adapter: opens pm-AMM markets on oracle rounds and resolves them from the Round account"
+  },
+  "instructions": [
+    {
+      "name": "open_market",
+      "docs": [
+        "Open the market \"value > `threshold`\" on an oracle round. Permissionless.",
+        "",
+        "The round must be accepting markets: still `Phase::Open` (pending, before its window starts), and opened under",
+        "the feed's current spec, whose history prices it. The feed must be rewarded (vetted by the oracle's config",
+        "authority), have a cadence giving `MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at",
+        "that window; the market opens at the feed's opening price",
+        "(`oracle::odds::{check_eligible, opening_price_bps}`). The market records the round's spec hash: only rounds of",
+        "that spec decide it. pm-AMM's `end_ts` is the window start, so trading stops when counting starts; pm-AMM",
+        "requires it to be more than 300 s away. `market_id` is pm-AMM's market PDA seed",
+        "(caller-chosen, so a squatted id costs only a retry)."
+      ],
+      "discriminator": [
+        116,
+        19,
+        123,
+        75,
+        217,
+        244,
+        69,
+        44
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the adapter Market's rent and, through the authority PDA, everything pm-AMM's `initialize_market` takes."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "docs": [
+            "The oracle feed (owner checked by `Account`)."
+          ]
+        },
+        {
+          "name": "round",
+          "docs": [
+            "The feed's round the market opens on (owner checked by `Account`)."
+          ]
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pm_amm_market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pm_amm_market",
+          "writable": true
+        },
+        {
+          "name": "collateral_mint",
+          "address": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ"
+        },
+        {
+          "name": "yes_mint",
+          "writable": true
+        },
+        {
+          "name": "no_mint",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "yes_metadata",
+          "writable": true
+        },
+        {
+          "name": "no_metadata",
+          "writable": true
+        },
+        {
+          "name": "token_metadata_program",
+          "address": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+        },
+        {
+          "name": "pm_amm_program",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": "u64"
+        },
+        {
+          "name": "threshold",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "resolve",
+      "docs": [
+        "Settle the market from the round it follows, or move it to the feed's next window. Permissionless.",
+        "",
+        "- Final: YES iff the value is more than K; the pm-AMM market resolves with the PDA signing.",
+        "- A failed window (see [`WindowFailure`]): after `max_attempts` of them the market resolves NO; before that it",
+        "follows the feed's next window.",
+        "- Pending, or no round yet while one can still be opened: nothing to do yet (an error).",
+        "- No round and too late to know why (`RoundExpired`): never resolved by this instruction."
+      ],
+      "discriminator": [
+        246,
+        150,
+        236,
+        206,
+        108,
+        63,
+        58,
+        10
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "docs": [
+            "The market's feed (owner checked by `Account`): its cadence places the next window when a round never existed."
+          ],
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "round"
+        },
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pm_amm_market",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "pm_amm_program",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "sweep_fees",
+      "docs": [
+        "Move every creator fee held in one of the authority PDA's collateral token accounts to the oracle's reward",
+        "vault, which funds verifier rewards. Permissionless: the destination is fixed."
+      ],
+      "discriminator": [
+        175,
+        225,
+        98,
+        71,
+        118,
+        66,
+        34,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "fee_account",
+          "docs": [
+            "Where swaps paid the creator fee: any collateral token account the PDA owns (pm-AMM accepts any)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "destination",
+          "docs": [
+            "The oracle's reward vault for the collateral mint (`[\"reward_vault\", mint]` under the oracle)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Market",
+      "discriminator": [
+        219,
+        190,
+        213,
+        55,
+        0,
+        227,
+        198,
+        154
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "FeesSwept",
+      "discriminator": [
+        96,
+        218,
+        115,
+        136,
+        74,
+        170,
+        202,
+        172
+      ]
+    },
+    {
+      "name": "MarketOpened",
+      "discriminator": [
+        98,
+        146,
+        98,
+        81,
+        117,
+        211,
+        121,
+        211
+      ]
+    },
+    {
+      "name": "MarketResolved",
+      "discriminator": [
+        89,
+        67,
+        230,
+        95,
+        143,
+        106,
+        199,
+        202
+      ]
+    },
+    {
+      "name": "MarketRolled",
+      "discriminator": [
+        193,
+        133,
+        223,
+        181,
+        141,
+        247,
+        64,
+        62
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 7000,
+      "name": "NothingToSweep",
+      "msg": "the fee account holds no creator fees"
+    },
+    {
+      "code": 7001,
+      "name": "ThresholdTooLarge",
+      "msg": "the threshold is above name::MAX_THRESHOLD"
+    },
+    {
+      "code": 7002,
+      "name": "RoundNotAcceptingMarkets",
+      "msg": "the round is not accepting markets: it is no longer pending before its window"
+    },
+    {
+      "code": 7003,
+      "name": "WrongFeed",
+      "msg": "the feed is not at its oracle address"
+    },
+    {
+      "code": 7004,
+      "name": "WrongRound",
+      "msg": "the round is not the market's round on this feed"
+    },
+    {
+      "code": 7005,
+      "name": "InvalidRoundCadence",
+      "msg": "the round's next window is not after its own"
+    },
+    {
+      "code": 7006,
+      "name": "NotRewardVault",
+      "msg": "fees go to the oracle's reward vault for the collateral mint"
+    },
+    {
+      "code": 7007,
+      "name": "MarketResolved",
+      "msg": "the market is already resolved"
+    },
+    {
+      "code": 7008,
+      "name": "RoundPending",
+      "msg": "the followed round has not settled yet"
+    },
+    {
+      "code": 7009,
+      "name": "RoundNotOpenedYet",
+      "msg": "the followed window has no round yet; open it with the oracle's open_round"
+    },
+    {
+      "code": 7010,
+      "name": "RoundExpired",
+      "msg": "the followed window has no round and is past the oracle's retention horizon: its round may have been closed"
+    },
+    {
+      "code": 7011,
+      "name": "CadenceOutOfRange",
+      "msg": "the feed's cadence gives a number of windows outside MIN_ATTEMPTS..=MAX_ATTEMPTS"
+    },
+    {
+      "code": 7012,
+      "name": "FeedNotRewarded",
+      "msg": "markets open only on feeds the oracle rewards"
+    },
+    {
+      "code": 7013,
+      "name": "OpenCostAboveBound",
+      "msg": "pm-AMM's initialize_market took more than open_cost_bound"
+    },
+    {
+      "code": 7014,
+      "name": "AuthorityCredited",
+      "msg": "the authority PDA gained lamports during initialize_market"
+    },
+    {
+      "code": 7015,
+      "name": "RoundSpecNotCurrent",
+      "msg": "the round was opened under an older spec than the feed's: its history does not price it"
+    }
+  ],
+  "types": [
+    {
+      "name": "FailReason",
+      "docs": [
+        "Why a round failed. Stored as one byte, its [`code`](FailReason::code) (append-only; codes never change).",
+        "Borsh writes the variant position, which must equal the code: checked at compile time below, since",
+        "Anchor's IDL rejects explicit discriminants."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "NoQuorum"
+          },
+          {
+            "name": "MajorityNotOk"
+          },
+          {
+            "name": "EvidenceDisagreement"
+          },
+          {
+            "name": "ValueSpread"
+          },
+          {
+            "name": "ValueOutOfRange"
+          },
+          {
+            "name": "NotOpened"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Feed",
+      "docs": [
+        "`[\"feed\", name]`. A camera with a spec, a round cadence and its history under the current spec."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "registered_at",
+            "docs": [
+              "When the feed was registered (unix seconds). No round exists for an earlier window."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bond",
+            "docs": [
+              "Bond held in the stake vault (0 once retired)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "FeedStatus"
+              }
+            }
+          },
+          {
+            "name": "rewarded",
+            "docs": [
+              "Whether its Final rounds are allocated rewards. Set by the config authority only, so a feed nobody vetted",
+              "(say, a one-second cadence run by colluding verifiers) cannot drain the pool."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "spec_hash",
+            "docs": [
+              "Current spec. Rounds snapshot it at open."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "spec_version",
+            "docs": [
+              "1 at registration, +1 per spec change."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "cadence_secs",
+            "docs": [
+              "Windows start at `offset_secs + k · cadence_secs` (unix seconds)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "offset_secs",
+            "type": "u32"
+          },
+          {
+            "name": "quorum",
+            "docs": [
+              "Snapshotted into each round."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "tolerance",
+            "type": {
+              "defined": {
+                "name": "Tolerance"
+              }
+            }
+          },
+          {
+            "name": "rounds_opened",
+            "docs": [
+              "Rounds opened, ever."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "clean_rounds",
+            "docs": [
+              "Under the current spec version: rounds finalized with a value, rounds failed, and the hour-of-day",
+              "histogram. A new spec version resets them; rounds of an older version still settle but are not recorded."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "failures",
+            "type": "u64"
+          },
+          {
+            "name": "histogram",
+            "docs": [
+              "Indexed by UTC hour of the window start."
+            ],
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "HourStats"
+                  }
+                },
+                24
+              ]
+            }
+          },
+          {
+            "name": "tag",
+            "docs": [
+              "Short display tag (market names): the first `tag_len` bytes, ASCII letters, digits or '-'. See [`Feed::tag`]."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "tag_len",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "spec_uri",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeedStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Retired"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeesSwept",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "fee_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "destination",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HourStats",
+      "docs": [
+        "One hour-of-day bin (UTC hour of the window start). Integer statistics of the finalized values in that hour,",
+        "plus the failures. See `crate::histogram` for the derived quantities."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "samples",
+            "docs": [
+              "Final rounds in this hour."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "failures",
+            "docs": [
+              "Failed rounds in this hour."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "sum",
+            "docs": [
+              "Σ value over the samples (each value ≤ MAX_VALUE, so this cannot overflow for u32 samples)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "sum_sq",
+            "docs": [
+              "Σ value² over the samples."
+            ],
+            "type": "u128"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Market",
+      "docs": [
+        "One adapter market: a pm-AMM market whose authority is the adapter PDA, decided by the oracle round it follows.",
+        "PDA `[MARKET_SEED, pm_amm_market]`, so the trading side (which knows the pm-AMM market) finds it directly."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pm_amm_market",
+            "docs": [
+              "The pm-AMM market this account controls; its `authority` is the adapter PDA."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "feed",
+            "docs": [
+              "The oracle feed whose rounds decide the market."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "spec_hash",
+            "docs": [
+              "The spec the market's question is measured under: its first round's `spec_hash`. A round under another spec",
+              "is a failed window for this market."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "threshold",
+            "docs": [
+              "K: the market resolves YES iff the verifiers' final value is more than K."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "window_start",
+            "docs": [
+              "Window start (unix seconds) of the round the market follows now: `oracle::state::round_address(feed,",
+              "window_start)`. Starts at the round it opened on (the pm-AMM market's `end_ts`) and moves to the feed's next",
+              "window each time the followed round fails."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "attempts",
+            "docs": [
+              "Windows followed so far, counting the current one (1 at open)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_attempts",
+            "docs": [
+              "After this many failed windows the market resolves NO."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "MarketStatus"
+              }
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketOpened",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "pm_amm_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "market_id",
+            "type": "u64"
+          },
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "round",
+            "docs": [
+              "The round it opened on, and its window start (the pm-AMM `end_ts`)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "window_start",
+            "type": "i64"
+          },
+          {
+            "name": "threshold",
+            "type": "u64"
+          },
+          {
+            "name": "max_attempts",
+            "type": "u16"
+          },
+          {
+            "name": "initial_price_bps",
+            "docs": [
+              "From the feed's hour-of-day histogram (`oracle::odds::opening_price_bps`)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "rent_paid",
+            "docs": [
+              "Lamports pm-AMM's `initialize_market` took, paid by the opener through the authority PDA."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "pm_amm_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "window_start",
+            "docs": [
+              "The window that decided it, and the windows followed counting it."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "attempts",
+            "type": "u16"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "MarketStatus"
+              }
+            }
+          },
+          {
+            "name": "value",
+            "docs": [
+              "The final value, when a round finalized; `None` after `max_attempts` failed windows."
+            ],
+            "type": {
+              "option": "u64"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketRolled",
+      "docs": [
+        "A followed window failed and the market moved on to the next."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "failed_window_start",
+            "type": "i64"
+          },
+          {
+            "name": "failure",
+            "type": {
+              "defined": {
+                "name": "WindowFailure"
+              }
+            }
+          },
+          {
+            "name": "window_start",
+            "docs": [
+              "The window followed now, and the windows followed so far counting it."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "attempts",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Unresolved"
+          },
+          {
+            "name": "Yes"
+          },
+          {
+            "name": "No"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OutcomeRecord",
+      "docs": [
+        "Fixed-width storage of an [`Outcome`] (42 bytes): `tag` 0 Pending, 1 Final (`value`, `evidence_root`), 2 Failed",
+        "(`reason`, a `FailReason` code); unused fields are zero."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tag",
+            "type": "u8"
+          },
+          {
+            "name": "value",
+            "type": "u64"
+          },
+          {
+            "name": "evidence_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "reason",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Round",
+      "docs": [
+        "`[\"round\", feed, window_start: i64 LE]`. Never re-keyed or retried; a consumer whose round fails follows",
+        "`next_window_start`.",
+        "",
+        "**One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than",
+        "`OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a",
+        "retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,",
+        "at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,",
+        "not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,",
+        "unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.",
+        "",
+        "Fixed-width: every field is at a fixed offset (see the layout test)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "window_start",
+            "docs": [
+              "Unix seconds. A Reading's `window.startMs` is this × 1000."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "next_window_start",
+            "docs": [
+              "The feed's next window on the cadence."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "spec_hash",
+            "docs": [
+              "Snapshotted at open; never change."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "spec_version",
+            "type": "u32"
+          },
+          {
+            "name": "quorum",
+            "type": "u8"
+          },
+          {
+            "name": "tolerance",
+            "type": {
+              "defined": {
+                "name": "Tolerance"
+              }
+            }
+          },
+          {
+            "name": "slash_amount",
+            "type": "u64"
+          },
+          {
+            "name": "round_retention_secs",
+            "type": "u32"
+          },
+          {
+            "name": "commit_start",
+            "docs": [
+              "Commits are accepted in `[commit_start, commit_end)`, reveals in `[commit_end, reveal_end)`, finalize from",
+              "`reveal_end`."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "commit_end",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_end",
+            "type": "i64"
+          },
+          {
+            "name": "commit_count",
+            "type": "u16"
+          },
+          {
+            "name": "reveal_count",
+            "type": "u16"
+          },
+          {
+            "name": "settled_count",
+            "docs": [
+              "Commits settled (rewarded or penalized) and closed after the outcome."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "payer",
+            "docs": [
+              "Opened the round; gets the rent back at close."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "settled_at",
+            "docs": [
+              "When the round settled (unix seconds); meaningful once the outcome is settled. Starts the retention period."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "reward_per_agreeing",
+            "docs": [
+              "Reward allocated to each agreeing reveal at finalize (0 unless Final)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "result",
+            "docs": [
+              "The outcome; read it with [`Round::outcome`]."
+            ],
+            "type": {
+              "defined": {
+                "name": "OutcomeRecord"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tolerance",
+      "docs": [
+        "How far a reveal may sit from the median and still agree: `|value − median| ≤ max(abs, median · bps / 10000)`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "abs",
+            "type": "u32"
+          },
+          {
+            "name": "bps",
+            "docs": [
+              "At most 10000."
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WindowFailure",
+      "docs": [
+        "Why a followed window counts as failed."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Round",
+            "fields": [
+              {
+                "name": "reason",
+                "type": {
+                  "defined": {
+                    "name": "FailReason"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "NeverOpened"
+          },
+          {
+            "name": "SpecChanged"
+          }
+        ]
+      }
+    }
+  ]
+}
