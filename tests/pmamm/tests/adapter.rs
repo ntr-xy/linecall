@@ -4,6 +4,7 @@ use anchor_lang::prelude::Pubkey;
 use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::{system_program, InstructionData, Space, ToAccountMetas};
 use pm_amm::error::PmAmmError;
+use pmamm::cost::open_cost_bound;
 use pmamm::{AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, MARKET_SEED, MAX_ATTEMPTS};
 use pmamm_tests::*;
 use solana_account::Account;
@@ -49,11 +50,12 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
         }
     );
 
-    // The PDA paid every account pm-AMM created and was reimbursed to the lamport by the opener.
+    // The PDA paid for every account pm-AMM created, within the fronted bound, entirely with the opener's lamports.
     let [opened] = events::<MarketOpened>(&meta).try_into().unwrap();
     let created = [pm.market, pm.yes_mint, pm.no_mint, pm.vault, pm.yes_metadata, pm.no_metadata];
     assert_eq!(opened.rent_paid, created.iter().map(|a| env.lamports(a)).sum::<u64>());
-    assert_eq!(env.lamports(&authority()), AUTHORITY_FLOAT);
+    assert!(opened.rent_paid <= open_cost_bound(&env.rent()));
+    assert_eq!(env.lamports(&authority()), 0);
     let adapter_rent = env.svm.minimum_balance_for_rent_exemption(8 + Market::INIT_SPACE);
     assert_eq!(keeper_before - env.lamports(&env.keeper.pubkey()), opened.rent_paid + adapter_rent + meta.fee);
     assert_eq!(
@@ -155,9 +157,7 @@ fn open_market_rejects_another_collateral_mint() {
 fn open_market_rejects_an_authority_that_is_not_the_pda() {
     let mut env = Env::default();
     let mut ix = env.open_market_ix(&OpenArgs::default());
-    let impostor = Pubkey::new_unique();
-    env.svm.airdrop(&impostor, AUTHORITY_FLOAT).unwrap();
-    ix.accounts[1].pubkey = impostor;
+    ix.accounts[1].pubkey = Pubkey::new_unique();
     let keeper = env.keeper.insecure_clone();
     assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, ErrorCode::ConstraintSeeds.into());
 }
@@ -183,10 +183,25 @@ fn open_market_rejects_a_market_id_already_used() {
 }
 
 #[test]
-fn open_market_fails_while_the_authority_float_cannot_front_the_rent() {
+fn open_market_needs_no_standing_float_and_leaves_any_pda_balance_as_it_was() {
     let mut env = Env::default();
-    env.svm.set_account(authority(), Account::default()).unwrap();
-    // System program: insufficient lamports, when pm-AMM creates its first account with the PDA paying.
+    assert!(env.svm.get_account(&authority()).is_none());
+    env.open_market(&OpenArgs::default()).unwrap();
+    assert_eq!(env.lamports(&authority()), 0);
+
+    // Lamports someone sent the PDA are neither spent nor taken by the next open.
+    env.svm.airdrop(&authority(), 2_000_000_000).unwrap();
+    env.open_market(&OpenArgs { market_id: 8, ..OpenArgs::default() }).unwrap();
+    assert_eq!(env.lamports(&authority()), 2_000_000_000);
+}
+
+#[test]
+fn open_market_fails_when_the_opener_cannot_front_the_cost_bound() {
+    let mut env = Env::default();
+    let bound = open_cost_bound(&env.rent());
+    let keeper = env.keeper.pubkey();
+    env.svm.set_account(keeper, Account { lamports: bound / 2, ..Account::default() }).unwrap();
+    // System program: insufficient lamports, on the transfer that fronts the bound to the PDA.
     assert_fails(env.open_market(&OpenArgs::default()), &system_program::ID, 1);
 }
 

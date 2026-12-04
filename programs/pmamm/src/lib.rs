@@ -3,14 +3,15 @@
 //! pool.
 //!
 //! The authority PDA is system-owned and data-less: pm-AMM's `initialize_market` makes its `authority` signer also the
-//! payer of every account it creates, so the PDA holds a SOL float and signs by `invoke_signed`. Opening is
-//! permissionless, so the opener reimburses exactly what the CPI took from the float in the same instruction: the
-//! float is never spent down by opens.
+//! payer of every account it creates, so the PDA must pay while it signs by `invoke_signed`. It holds no standing
+//! float: within `open_market` the opener fronts it an upper bound of the cost and the PDA refunds the excess, so the
+//! PDA ends every instruction with the balance it started with (normally none) and opening stays permissionless.
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 use anchor_spl::token::{self, Token, TokenAccount};
 
+pub mod cost;
 pub mod name;
 pub mod state;
 
@@ -57,7 +58,16 @@ pub mod pmamm {
         initial_price_bps: u16,
     ) -> Result<()> {
         let a = &ctx.accounts;
-        let float_before = a.authority.lamports();
+        let authority_seeds: &[&[&[u8]]] = &[&[AUTHORITY_SEED, &[ctx.bumps.authority]]];
+        let baseline = a.authority.lamports();
+        let fronted = cost::open_cost_bound(&a.rent);
+        system_program::transfer(
+            CpiContext::new(
+                a.system_program.key(),
+                system_program::Transfer { from: a.payer.to_account_info(), to: a.authority.to_account_info() },
+            ),
+            fronted,
+        )?;
         pm_amm::cpi::initialize_market(
             CpiContext::new_with_signer(
                 a.pm_amm_program.key(),
@@ -75,7 +85,7 @@ pub mod pmamm {
                     token_program: a.token_program.to_account_info(),
                     rent: a.rent.to_account_info(),
                 },
-                &[&[AUTHORITY_SEED, &[ctx.bumps.authority]]],
+                authority_seeds,
             ),
             market_id,
             window_start,
@@ -83,14 +93,16 @@ pub mod pmamm {
             initial_price_bps,
         )?;
 
-        // pm-AMM only debits its payer, so the float can only have gone down.
-        let rent_paid = float_before - a.authority.lamports();
+        // pm-AMM only debits its payer, and never more than it holds: baseline <= left <= baseline + fronted.
+        let left = a.authority.lamports();
+        let rent_paid = baseline + fronted - left;
         system_program::transfer(
-            CpiContext::new(
+            CpiContext::new_with_signer(
                 a.system_program.key(),
-                system_program::Transfer { from: a.payer.to_account_info(), to: a.authority.to_account_info() },
+                system_program::Transfer { from: a.authority.to_account_info(), to: a.payer.to_account_info() },
+                authority_seeds,
             ),
-            rent_paid,
+            left - baseline,
         )?;
 
         let pm_amm_market = a.pm_amm_market.key();
@@ -148,7 +160,7 @@ pub mod pmamm {
 
 #[derive(Accounts)]
 pub struct OpenMarket<'info> {
-    /// Pays the adapter Market's rent and reimburses the authority float for pm-AMM's.
+    /// Pays the adapter Market's rent and, through the authority PDA, everything pm-AMM's `initialize_market` takes.
     #[account(mut)]
     pub payer: Signer<'info>,
     #[account(mut, seeds = [AUTHORITY_SEED], bump)]
@@ -210,7 +222,7 @@ pub struct MarketOpened {
     pub threshold: u64,
     pub max_attempts: u16,
     pub initial_price_bps: u16,
-    /// Lamports pm-AMM took from the authority float, reimbursed by the opener.
+    /// Lamports pm-AMM's `initialize_market` took, paid by the opener through the authority PDA.
     pub rent_paid: u64,
 }
 

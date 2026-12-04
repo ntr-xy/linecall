@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Once;
 
-use anchor_lang::prelude::{Clock, Pubkey};
+use anchor_lang::prelude::{AccountInfo, Clock, Pubkey, Rent, Sysvar};
 use anchor_lang::solana_program::instruction::Instruction;
+use anchor_lang::solana_program::sysvar::SysvarId;
 use anchor_lang::AnchorDeserialize;
 use anchor_lang::{system_program, AccountDeserialize, Discriminator, InstructionData, ToAccountMetas};
 use base64::Engine;
@@ -48,7 +49,6 @@ pub const PROTOCOL_DAO: Pubkey = anchor_lang::pubkey!("4qXyczAr5DuBVaHUwmZT5Xt6h
 pub const NOW: i64 = 1_796_479_800;
 pub const WINDOW_START: i64 = NOW + 600;
 pub const USDC: u64 = 1_000_000;
-pub const AUTHORITY_FLOAT: u64 = 1_000_000_000;
 
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
@@ -186,7 +186,6 @@ impl Default for Env {
 
         let keeper = Keypair::new();
         svm.airdrop(&keeper.pubkey(), 10_000_000_000).unwrap();
-        svm.airdrop(&authority(), AUTHORITY_FLOAT).unwrap();
         Self { svm, keeper, usdc_authority }
     }
 }
@@ -213,6 +212,15 @@ impl Env {
 
     pub fn account<T: AccountDeserialize>(&self, address: &Pubkey) -> T {
         T::try_deserialize(&mut self.svm.get_account(address).expect("account exists").data.as_slice()).unwrap()
+    }
+
+    /// The Rent sysvar as the program sees it: its account deserialized into anchor's `Rent` the way `Sysvar<Rent>`
+    /// does (LiteSVM's own `Rent` is a different solana-rent major).
+    pub fn rent(&self) -> Rent {
+        let id = <Rent as SysvarId>::id();
+        let mut account = self.svm.get_account(&id).expect("rent sysvar");
+        let info = AccountInfo::new(&id, false, false, &mut account.lamports, &mut account.data, &account.owner, false);
+        Rent::clone(&Sysvar::<Rent>::from_account_info(&info).unwrap())
     }
 
     pub fn clock_to(&mut self, unix_timestamp: i64) {
