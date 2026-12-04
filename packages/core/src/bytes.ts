@@ -30,6 +30,14 @@ export function bytes32(b: Uint8Array, what: string): Uint8Array {
 }
 
 const U64_MAX = (1n << 64n) - 1n;
+const U32_MAX = (1n << 32n) - 1n;
+
+export function u32le(v: bigint): Uint8Array {
+  if (v < 0n || v > U32_MAX) throw new Error(`u32 out of range: ${v}`);
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, Number(v), true);
+  return out;
+}
 
 export function u64le(v: bigint): Uint8Array {
   if (v < 0n || v > U64_MAX) throw new Error(`u64 out of range: ${v}`);

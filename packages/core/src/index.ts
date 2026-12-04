@@ -7,3 +7,4 @@ export * from "./mpegts";
 export * from "./reading";
 export * from "./spec";
 export * from "./status";
+export * from "./window";

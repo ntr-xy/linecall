@@ -78,7 +78,12 @@ fn segments(list: &Value) -> Vec<Segment> {
     list.as_array()
         .unwrap()
         .iter()
-        .map(|x| Segment { sq: int(&x["sq"]), payload_hash: b32(&x["payloadHash"]) })
+        .map(|x| Segment {
+            sq: int(&x["sq"]),
+            pdt_ms: int(&x["pdtMs"]),
+            dur_ms: int(&x["durMs"]),
+            payload_hash: b32(&x["payloadHash"]),
+        })
         .collect()
 }
 

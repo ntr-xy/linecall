@@ -16,12 +16,13 @@ import { evidenceRoot } from "./evidence";
 import { canonicalBytes } from "./jcs";
 import { ascending, milli, nat, pos, pubkey, semver, sha256Hex, signature } from "./schema";
 import type { EncodedSpec } from "./spec";
+import { contiguous, covers, overlaps, trackingRange } from "./window";
 
 export const READING_TAG = ascii("parallax/reading/v1\n");
 
 const segment = z.strictObject({
   sq: nat,
-  /** Segment start from #EXT-X-PROGRAM-DATE-TIME, ms since the Unix epoch. Not part of the evidence root. */
+  /** Segment start from #EXT-X-PROGRAM-DATE-TIME, ms since the Unix epoch. */
   pdtMs: nat,
   /** Segment duration from #EXTINF, ms. */
   durMs: pos,
@@ -77,19 +78,13 @@ const feedDown = z.strictObject({ ...base, status: z.literal("feed_down"), segme
 const issue = (ctx: z.RefinementCtx, path: (string | number)[], message: string) =>
   ctx.addIssue({ code: "custom", path, message });
 
-/** Consecutive sq, each segment starting where the previous ended. */
-const contiguous = (segs: readonly Segment[]) =>
-  segs.every(
-    (s, i) => i === 0 || (s.sq === segs[i - 1]!.sq + 1 && s.pdtMs === segs[i - 1]!.pdtMs + segs[i - 1]!.durMs),
-  );
-
 export const ReadingV1 = z
   .discriminatedUnion("status", [ok, viewMismatch, missingSegments, feedDown])
   .superRefine((r, ctx) => {
     if (!ascending(r.segments.map((s) => s.sq))) issue(ctx, ["segments"], "sq must be strictly ascending");
     else if (!ascending(r.segments.map((s) => s.pdtMs))) issue(ctx, ["segments"], "pdtMs must be strictly ascending");
     else {
-      const root = toHex(evidenceRoot(r.segments.map((s) => ({ sq: s.sq, payloadHash: fromHex(s.payloadHash) }))));
+      const root = toHex(evidenceRoot(r.segments.map((s) => ({ ...s, payloadHash: fromHex(s.payloadHash) }))));
       if (root !== r.evidenceRoot) issue(ctx, ["evidenceRoot"], "does not match segments");
     }
     switch (r.status) {
@@ -146,10 +141,8 @@ export function checkReading(reading: Reading, { spec, hash }: EncodedSpec): voi
     issues.push(`engine ffmpeg ${r.engine.ffmpeg}, spec pins ${spec.decode.ffmpeg}`);
   if (r.window.lengthMs !== spec.window.lengthS * 1000) issues.push("window length differs from the spec");
 
-  const begin = r.window.startMs - spec.window.prerollS * 1000;
-  const end = r.window.startMs + spec.window.lengthS * 1000 + spec.window.postrollS * 1000;
-  if (r.segments.some((s) => s.pdtMs >= end || s.pdtMs + s.durMs <= begin))
-    issues.push("a segment lies outside the tracking range");
+  const range = trackingRange(spec, r.window.startMs);
+  if (!r.segments.every((s) => overlaps(s, range))) issues.push("a segment lies outside the tracking range");
 
   if (r.status === "ok" || r.status === "view_mismatch") {
     if (r.view.kind !== spec.view.kind) issues.push(`view kind ${r.view.kind}, spec has ${spec.view.kind}`);
@@ -157,9 +150,7 @@ export function checkReading(reading: Reading, { spec, hash }: EncodedSpec): voi
       if (r.view.threshold !== spec.view.threshold) issues.push("view threshold differs from the spec");
   }
   if (r.status === "ok") {
-    const first = r.segments[0]!;
-    const last = r.segments.at(-1)!;
-    if (first.pdtMs > begin || last.pdtMs + last.durMs < end) issues.push("segments do not cover the tracking range");
+    if (!covers(r.segments, range)) issues.push("segments do not cover the tracking range");
     if (r.metric.kind !== spec.metric.kind) issues.push(`metric ${r.metric.kind}, spec has ${spec.metric.kind}`);
     const classes = new Set(spec.detector.classes);
     if (r.metric.events.some((e) => !classes.has(e.cls))) issues.push("an event's class is not in the spec");

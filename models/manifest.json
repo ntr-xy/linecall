@@ -7,5 +7,18 @@
       "kind": "url",
       "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_m.onnx"
     }
+  },
+  "255ab6b6f02ffd49da9f5d31901060b7de53cd08f2a45c1edd3e4628e84bd074": {
+    "file": "yolox_m_640x320.onnx",
+    "description": "YOLOX-m, COCO-trained, 640x320 (width x height) input; the official yolox_m.pth weights re-exported (models/export/RESULTS.md)",
+    "license": "Apache-2.0",
+    "source": {
+      "kind": "export",
+      "recipe": "export/yolox_m_640x320.py",
+      "weights": {
+        "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_m.pth",
+        "sha256": "60076992b32da82951c90cfa7bd6ab70eba9eda243e08b940a396f60ac2d19b6"
+      }
+    }
   }
 }
