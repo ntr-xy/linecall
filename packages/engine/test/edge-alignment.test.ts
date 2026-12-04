@@ -164,7 +164,10 @@ describe("sparse edges", () => {
     });
     const kept = edgesOf(edgeMap(blocks, W, H));
     expect(kept.length).toBe(1760);
-    expect(kept.every((p) => Math.floor(((p % GRID_W) + 1) / 8) >= 9)).toBe(true);
+    // Block k's steps leave ridges on grid columns 8k + 3 (rising) and 8k + 7 (falling): k = (column - 3) div 8.
+    const blockOf = (p: number) => Math.floor(((p % GRID_W) - 3) / 8);
+    expect(new Set(kept.map(blockOf))).toEqual(new Set([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]));
+    expect(kept.every((p) => [3, 7].includes((p % GRID_W) % 8))).toBe(true);
   });
 
   test("lighting-normalised: a dark, low-contrast copy of a scene keeps the same budget of the same edges", () => {
