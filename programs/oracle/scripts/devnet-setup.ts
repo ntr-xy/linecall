@@ -4,6 +4,8 @@
 // rewarded (config authority).
 // `approve <verifier>...` admits registered verifiers (Verifier account addresses) as the config authority.
 // Everything goes through @parallax/chain (its IDL copies are checked against the build by scripts/check.sh).
+// register_feed pays the bond from the wallet's associated token account for the mint (the pm-AMM faucet funds that
+// account); before the move to @parallax/chain it took the wallet's only token account of the mint, whatever it was.
 //
 //   bun programs/oracle/scripts/devnet-setup.ts
 //   bun programs/oracle/scripts/devnet-setup.ts approve <verifier> [<verifier>...]
