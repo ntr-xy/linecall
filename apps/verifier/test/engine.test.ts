@@ -89,3 +89,18 @@ test("shutdown kills a running engine", async () => {
   const out = await engine.read({ ...job(), signal: shutdown.signal });
   expect(out.kind === "no-reading" && out.detail).toContain("shutdown");
 });
+
+test("whatever the engine leaves running in its process group is reaped when it exits", async () => {
+  const pidFile = join(dir, `${crypto.randomUUID()}.pid`);
+  const engine = standIn(
+    `const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(60_000)"], { stdio: ["ignore", "ignore", "ignore"] });
+     child.unref();
+     await Bun.write(${JSON.stringify(pidFile)}, String(child.pid));
+     process.exit(75);`,
+  );
+  const out = await engine.read(job());
+  expect(out).toMatchObject({ kind: "no-reading", exitCode: 75 });
+  const child = Number(await Bun.file(pidFile).text());
+  await Bun.sleep(100);
+  expect(alive(child)).toBe(false);
+});

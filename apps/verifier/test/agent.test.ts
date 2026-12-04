@@ -108,7 +108,8 @@ describe("commitment policy: abstain rather than commit without a committable Re
     const v = w.verifiers[0]!;
     const engine = engineOf(script);
     const log = logs();
-    const agent = agentFor(w, v, { engine, log });
+    // Discovery once, so every further read is a retry launched by a pass.
+    const agent = agentFor(w, v, { engine, log, agent: { discoverEverySecs: 1_000_000 } });
     at(w, W + 70);
     await pass(agent);
     at(w, W + 200);

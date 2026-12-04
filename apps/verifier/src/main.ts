@@ -120,13 +120,24 @@ async function main(argv: string[]): Promise<number> {
     case "withdraw": {
       if (!o.amount) throw new Error(`${command} needs --amount <tokens>`);
       const signer = asAuthority();
-      const { mint } = await fetchConfig(chain);
+      const { mint, params } = await fetchConfig(chain);
       const args = {
         authority: signer.publicKey,
         mint,
         authorityToken: getAssociatedTokenAddressSync(mint, signer.publicKey),
         amount: await baseUnits(chain, mint, o.amount),
       };
+      if (command === "withdraw") {
+        const v = await fetchOracleAccount(chain, "verifier", verifier);
+        if (!v) throw new Error(`no Verifier account ${verifier.toBase58()}`);
+        // What the next commit needs (Verifier::commit_floor): min_stake + exposure + one more round's penalty.
+        const floor = params.minStake + v.exposure + params.slashAmount;
+        if (v.stake - args.amount < floor)
+          log.warn(
+            `after this withdrawal the stake (${v.stake - args.amount}) is below the commit floor (${floor}): ` +
+              `the verifier will abstain from every round until it is staked again`,
+          );
+      }
       const ix = command === "stake" ? await oracleIx.addStake(args) : await oracleIx.withdrawStake(args);
       console.log(`${command} ${verifier.toBase58()}: ${explorerTx(await chain.send([ix], [signer]))}`);
       return 0;

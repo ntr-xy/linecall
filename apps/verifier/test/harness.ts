@@ -71,6 +71,7 @@ export class CrashAfterSend implements Chain {
   accounts: Chain["accounts"] = (a) => this.inner.accounts(a);
   programAccounts: Chain["programAccounts"] = (p, f) => this.inner.programAccounts(p, f);
   now: Chain["now"] = () => this.inner.now();
+  signatureLanded: Chain["signatureLanded"] = (s) => this.inner.signatureLanded(s);
   send: Chain["send"] = async (ixs, signers, options) => {
     const sig = await this.inner.send(ixs, signers, options);
     if (++this.sends === this.n) throw new Crash("crashed after the transaction landed");
@@ -164,11 +165,13 @@ export class FaultyChain implements Chain {
     readonly hooks: {
       accounts?: (addresses: readonly PublicKey[]) => Promise<Awaited<ReturnType<Chain["accounts"]>>[number][]> | null;
       send?: (call: number, instructions: Parameters<Chain["send"]>[0]) => Promise<never> | null;
+      signatureLanded?: (signature: string) => Promise<boolean> | null;
     } = {},
   ) {}
   accounts: Chain["accounts"] = (a) => this.hooks.accounts?.(a) ?? this.inner.accounts(a);
   programAccounts: Chain["programAccounts"] = (p, f) => this.inner.programAccounts(p, f);
   now: Chain["now"] = () => this.inner.now();
+  signatureLanded: Chain["signatureLanded"] = (s) => this.hooks.signatureLanded?.(s) ?? this.inner.signatureLanded(s);
   send: Chain["send"] = (ixs, signers, options) => {
     this.sends.push(ixs.map((i) => i.programId.toBase58()).join(","));
     this.deadlines.push(options?.deadline);

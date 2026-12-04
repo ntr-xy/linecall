@@ -103,4 +103,32 @@ describe("store", () => {
       ["revealed", { r: 1 }],
     ]);
   });
+
+  test("writes are fully synchronous (a committed write survives power loss)", () => {
+    const s = fresh();
+    expect((s.db.query("PRAGMA synchronous").get() as { synchronous: number }).synchronous).toBe(2);
+  });
+
+  test("cleanup candidates are finished rounds only, before the given window start, oldest first, bounded", () => {
+    const s = fresh();
+    for (const n of [1, 2, 3, 4, 5]) s.discover(round(n));
+    s.abstained("round-1", "x");
+    s.abstained("round-2", "x");
+    s.abstained("round-5", "x");
+    // round-3 and round-4 are still active (pending).
+    expect(s.archivedRounds(1_000 + 4 * 600, 10).map((r) => r.round)).toEqual(["round-1", "round-2"]);
+    expect(s.archivedRounds(1_000 + 9 * 600, 1).map((r) => r.round)).toEqual(["round-1"]);
+    s.archiveDeleted("round-1");
+    expect(s.archivedRounds(1_000 + 9 * 600, 10).map((r) => r.round)).toEqual(["round-2", "round-5"]);
+  });
+
+  test("a sent-but-unseen signature is recorded only in the state that sends it", () => {
+    const s = fresh();
+    s.discover(round(1));
+    expect(() => s.sent("round-1", "commit", "sig")).toThrow(StateConflict);
+    s.prepare("round-1", reading, "11".repeat(32), "c1");
+    s.sent("round-1", "commit", "sig");
+    expect(s.get("round-1")!.commitSig).toBe("sig");
+    expect(() => s.sent("round-1", "reveal", "sig2")).toThrow(StateConflict);
+  });
 });

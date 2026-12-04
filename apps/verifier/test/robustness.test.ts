@@ -135,12 +135,12 @@ describe("steps are independent", () => {
     return { w, second, chain, agent };
   }
 
-  test("with one step in flight, a due reveal goes before a due commit", async () => {
-    const { w, second, agent } = await overlapping({ maxInFlight: 1 });
-    await pass(agent);
-    expect([state(agent, w.round).state, state(agent, second).state]).toEqual(["revealed", "prepared"]);
-    await pass(agent);
-    expect(state(agent, second).state).toBe("committed");
+  test("reveals are never held by the in-flight cap; commits wait for a slot", async () => {
+    const { w, second } = await overlapping({});
+    // The same verifier restarted with no slots for commits and closes.
+    const capped = agentFor(w, w.verifiers[0]!, { engine: engineOf(returns(fixture().ok)), agent: { maxInFlight: 0 } });
+    await pass(capped);
+    expect([state(capped, w.round).state, state(capped, second).state]).toEqual(["revealed", "prepared"]);
   });
 
   test("a slow send for one round does not hold up another round's reveal", async () => {

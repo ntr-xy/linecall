@@ -1,12 +1,13 @@
-// One verifier key's agent. Each pass (`tick`), independently of one another:
-//   1. steps: every round with chain work due gets its own in-flight task (at most `maxInFlight`, reveals first, then
-//      commits, then closes), which reads the Round and our Commit account and takes the one step they call for;
-//      a send never outlives the phase it targets, so a slow send can never hold up another round's reveal;
+// One verifier key's agent. Each pass (`tick`) only launches work; nothing it launches waits for anything else:
+//   1. steps: every round with chain work due gets its own task, which reads the Round, our Commit account and the
+//      Clock sysvar in one snapshot and takes the one step they call for. Reveals always launch; commits and closes
+//      share `maxInFlight` slots (reveals first, then commits, then closes). A send never outlives the phase it
+//      targets, so a slow send can never hold up another round's reveal;
 //   2. read: if no read is running, one starts for the oldest pending round whose window has ended, holding the
 //      machine-wide engine lock for the engine run only;
-//   3. discovery: the rounds the keeper opened on the feeds this verifier serves (derived from each feed's cadence;
-//      the agent never opens rounds);
-//   4. cleanup: the archived segments of rounds whose account has been closed.
+//   3. discovery (in the background): the rounds the keeper opened on the feeds this verifier serves (derived from
+//      each feed's cadence; the agent never opens rounds), then a read for any new one;
+//   4. cleanup (in the background): the archived segments of rounds whose account has been closed.
 // A failure in one of these (or in one round, or one feed) is logged and retried later; it never stops the others.
 //
 // Commitment policy (architecture §12): only footage-derived Readings (`isFootageDerived`: ok, view_mismatch) are
@@ -18,16 +19,21 @@
 // covering the commit floor) and abstains (or gives up the commit) with that reason instead of retrying a commit the
 // program would refuse.
 //
-// Terminal decisions rest only on a positively read phase: an account that reads as missing is retried (and alarmed)
-// unless the round can no longer exist (past its retention horizon). A program error of the oracle other than a phase
-// boundary ends the round's step (the program will refuse it again); anything else (RPC, expiry, deadline, runtime) is
-// retried with backoff.
+// Terminal decisions rest only on a positively read phase, taken from the chain's own clock in the same account
+// snapshot as the round and commit (never from local time, which a lagging endpoint's state may trail). An account
+// that reads as missing is retried (and alarmed) unless the round can no longer exist (past its retention horizon).
+// A commit is given up only once the reveal phase is over (one that appears during the reveal phase is revealed),
+// and a send that ended at its deadline is looked up by signature before the round is labelled. Only the oracle
+// errors that can never succeed for the round end a step (COMMIT_REFUSED, REVEAL_REFUSED); anything else (other
+// program or framework errors, RPC, expiry, deadline, runtime) is retried with backoff until the phase ends.
 //
 // Crash safety: the Reading, salt and commitment are stored in one write before the commit is built (store.ts), and
 // every step re-reads the chain first, so a restart after a crash at any point resumes from the chain's state and
 // the stored secrets, and a round's salt is generated exactly once.
 
 import {
+  clockUnixTimestamp,
+  DeadlineReached,
   decodeOracle,
   fetchConfig,
   fetchOracleAccount,
@@ -56,7 +62,7 @@ import {
   type EncodedSpec,
   type Reading,
 } from "@parallax/core";
-import { PublicKey, type Keypair } from "@solana/web3.js";
+import { PublicKey, SYSVAR_CLOCK_PUBKEY, type Keypair } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -105,12 +111,20 @@ export type AgentOptions = {
 const localSecs = () => Date.now() / 1000;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Oracle errors that only mean "not this phase (yet)": the next read of the round decides. */
-const PHASE_ERRORS = new Set(["notCommitPhase", "notRevealPhase", "alreadyRevealed"]);
+/** Oracle errors with which a commit can never succeed for this round, whatever is retried. */
+const COMMIT_REFUSED = new Set(["notOperator", "verifierNotApproved", "roundFull"]);
+/** Oracle errors with which a reveal can never succeed for this commit, whatever is retried. */
+const REVEAL_REFUSED = new Set([
+  "commitmentMismatch",
+  "statusNotCommittable",
+  "valueWithoutOk",
+  "unknownStatus",
+  "notOperator",
+]);
 
-/** A program error of the oracle that it would return again: the step cannot succeed for this round. */
-const terminal = (e: unknown): e is ProgramError =>
-  e instanceof ProgramError && e.programId.equals(ORACLE_PROGRAM_ID) && !PHASE_ERRORS.has(e.errorName ?? "");
+/** Whether `e` is one of these oracle errors (attributed to the oracle by its logs). */
+const refusedBy = (e: unknown, refused: ReadonlySet<string>): e is ProgramError =>
+  e instanceof ProgramError && !!e.programId?.equals(ORACLE_PROGRAM_ID) && refused.has(e.errorName ?? "");
 
 /** Step order when several are due: reveals (a missed reveal is penalized), then commits, then closes. */
 const PRIORITY: Record<string, number> = { committed: 0, prepared: 1, revealed: 2, unrevealed: 2 };
@@ -122,6 +136,7 @@ export class Agent {
   #retryReadAt = new Map<string, number>();
   #backoff = new Map<string, { failures: number; atSecs: number }>();
   #settleCheckedAt = new Map<string, number>();
+  #background = new Map<"discovery" | "cleanup", Promise<void>>();
   #lastDiscover = -Infinity;
   #lastCleanup = -Infinity;
   #specs = new Map<string, EncodedSpec>();
@@ -146,24 +161,33 @@ export class Agent {
     return this.#o.store;
   }
 
-  /** One pass: launches due steps, runs discovery, launches a read, runs cleanup; none blocks or fails the others. */
+  /** One pass: launches due steps, a read, and (when due) discovery and cleanup in the background; waits for none. */
   async tick(): Promise<void> {
     const now = await this.#o.chain.now();
     this.#launchSteps(now);
-    if (localSecs() - this.#lastDiscover >= this.#o.discoverEverySecs) {
-      this.#lastDiscover = localSecs();
-      await this.#guard("discovery", () => this.discover(now));
-    }
     this.#launchRead(now);
-    if (localSecs() - this.#lastCleanup >= this.#o.cleanupEverySecs) {
-      this.#lastCleanup = localSecs();
-      await this.#guard("cleanup", () => this.cleanup(now));
-    }
+    if (localSecs() - this.#lastDiscover >= this.#o.discoverEverySecs)
+      this.#launchBackground("discovery", async () => {
+        await this.discover(now);
+        this.#launchRead(await this.#o.chain.now());
+      });
+    if (localSecs() - this.#lastCleanup >= this.#o.cleanupEverySecs)
+      this.#launchBackground("cleanup", () => this.cleanup(now));
   }
 
-  /** Waits until no read and no step is in flight (tests, shutdown). */
+  /** Runs `fn` unless the same job is still running; failures are logged. */
+  #launchBackground(what: "discovery" | "cleanup", fn: () => Promise<void>): void {
+    if (this.#background.has(what)) return;
+    if (what === "discovery") this.#lastDiscover = localSecs();
+    else this.#lastCleanup = localSecs();
+    const task = this.#guard(what, fn).finally(() => this.#background.delete(what));
+    this.#background.set(what, task);
+  }
+
+  /** Waits until no read, step, discovery or cleanup is in flight (tests, shutdown). */
   async idle(): Promise<void> {
-    while (this.#reading || this.#steps.size > 0) await Promise.all([this.#reading, ...this.#steps.values()]);
+    while (this.#reading || this.#steps.size > 0 || this.#background.size > 0)
+      await Promise.all([this.#reading, ...this.#steps.values(), ...this.#background.values()]);
   }
 
   /** Kills a running engine (its round is retried by the next process, deadline permitting) and waits for the rest. */
@@ -239,7 +263,9 @@ export class Agent {
       .filter((r) => !this.#steps.has(r.round) && this.#due(r, now))
       .sort((a, b) => PRIORITY[a.state]! - PRIORITY[b.state]! || a.commitEnd - b.commitEnd);
     for (const row of due) {
-      if (this.#steps.size >= this.#o.maxInFlight) break;
+      // Reveals always launch (a missed reveal is penalized); commits and closes share the slots.
+      const capped = [...this.#steps.keys()].filter((r) => this.#o.store.get(r)?.state !== "committed").length;
+      if (row.state !== "committed" && capped >= this.#o.maxInFlight) continue;
       if (row.state === "revealed" || row.state === "unrevealed") this.#settleCheckedAt.set(row.round, localSecs());
       const task = this.#runStep(row).finally(() => this.#steps.delete(row.round));
       this.#steps.set(row.round, task);
@@ -274,8 +300,14 @@ export class Agent {
     const { chain, verifier, store, log } = this.#o;
     try {
       const roundKey = new PublicKey(row.round);
-      const now = await chain.now();
-      const [roundInfo, commitInfo] = await chain.accounts([roundKey, oraclePda.commit(roundKey, verifier)]);
+      // One snapshot: the round, our commit, and the chain's clock at that same slot, from which the phase is read.
+      const [roundInfo, commitInfo, clockInfo] = await chain.accounts([
+        roundKey,
+        oraclePda.commit(roundKey, verifier),
+        SYSVAR_CLOCK_PUBKEY,
+      ]);
+      if (!clockInfo) throw new Error("the Clock sysvar reads as missing");
+      const now = clockUnixTimestamp(clockInfo);
       await this.#step(
         row,
         now,
@@ -310,12 +342,12 @@ export class Agent {
       case "prepared": {
         if (!round) {
           if (!this.#maybeClosed(row, now)) this.#missing(row, "the round");
-          store.missed(row.round, "the round was closed before our commit landed");
+          store.missed(row.round, "the round was closed before our commit was seen");
           return;
         }
         if (commit) {
           if (toHex(commit.commitment) === row.commitment) {
-            store.committed(row.round, null);
+            store.committed(row.round, row.commitSig);
             log.info(`round ${row.round}: our commitment is on chain`);
           } else {
             store.conflict(row.round, `on-chain commitment ${toHex(commit.commitment)} is not ours`);
@@ -325,8 +357,22 @@ export class Agent {
         }
         const ph = phase(round, now);
         if (ph === "open" || ph === "observing") return;
+        if (ph === "reveal") {
+          // The commit phase is over, but a commit sent near its end may still show up on this endpoint: wait for
+          // the reveal phase to end before giving it up.
+          if (row.commitSig) log.warn(`round ${row.round}: our commit ${row.commitSig} is not seen yet`);
+          return;
+        }
         if (ph !== "commit") {
-          store.missed(row.round, `the commit phase ended (${ph}) before our commit landed`);
+          // Past the reveal phase with no commit account: it never landed, or it landed and was closed since.
+          if (row.commitSig && (await chain.signatureLanded(row.commitSig))) {
+            store.committed(row.round, row.commitSig);
+            log.error(
+              `round ${row.round}: our commit ${row.commitSig} landed but was never seen before the round ended`,
+            );
+            return;
+          }
+          store.missed(row.round, `the round ended (${ph}) without our commit`);
           log.error(`round ${row.round}: missed the commit phase`);
           return;
         }
@@ -346,9 +392,10 @@ export class Agent {
         try {
           sig = await chain.send([ix], [operator], { deadline: Number(round.commitEnd) });
         } catch (e) {
-          if (!terminal(e)) throw e;
-          store.missed(row.round, `the oracle refuses our commit: ${e.errorName ?? e.code}`);
-          log.error(`round ${row.round}: the oracle refuses our commit (${e.errorName ?? e.code}); giving up`);
+          if (e instanceof DeadlineReached && e.signature) store.sent(row.round, "commit", e.signature);
+          if (!refusedBy(e, COMMIT_REFUSED)) throw e;
+          store.missed(row.round, `the oracle refuses our commit: ${e.errorName}`);
+          log.error(`round ${row.round}: the oracle refuses our commit (${e.errorName}); giving up`);
           return;
         }
         store.committed(row.round, sig);
@@ -358,16 +405,20 @@ export class Agent {
       case "committed": {
         if (!round) {
           if (!this.#maybeClosed(row, now)) this.#missing(row, "the round");
-          store.unrevealed(row.round, "the round was closed before our reveal landed");
+          store.unrevealed(row.round, "the round was closed before our reveal was seen");
           return;
         }
-        if (commit?.reveal) return this.#revealed(row, null);
+        if (commit?.reveal) return this.#revealed(row, row.revealSig);
         const ph = phase(round, now);
         if (ph === "open" || ph === "observing" || ph === "commit") {
           if (!commit) this.#missing(row, "our recorded commit");
           return;
         }
         if (ph !== "reveal") {
+          // Past the reveal phase without a reveal on our commit. If the commit is gone (closed after settlement), a
+          // reveal sent at the end of the phase may still have landed: look it up by signature.
+          if (!commit && row.revealSig && (await chain.signatureLanded(row.revealSig)))
+            return this.#revealed(row, row.revealSig);
           store.unrevealed(row.round, `the reveal phase ended (${ph}) before our reveal landed`);
           log.error(`round ${row.round}: committed but not revealed; the commit will be penalized`);
           return;
@@ -384,11 +435,10 @@ export class Agent {
         try {
           sig = await chain.send([ix], [operator], { deadline: Number(round.revealEnd) });
         } catch (e) {
-          if (!terminal(e)) throw e;
-          store.unrevealed(row.round, `the oracle refuses our reveal: ${e.errorName ?? e.code}`);
-          log.error(
-            `round ${row.round}: the oracle refuses our reveal (${e.errorName ?? e.code}); it will be penalized`,
-          );
+          if (e instanceof DeadlineReached && e.signature) store.sent(row.round, "reveal", e.signature);
+          if (!refusedBy(e, REVEAL_REFUSED)) throw e;
+          store.unrevealed(row.round, `the oracle refuses our reveal: ${e.errorName}`);
+          log.error(`round ${row.round}: the oracle refuses our reveal (${e.errorName}); it will be penalized`);
           return;
         }
         return this.#revealed(row, sig);
@@ -432,12 +482,13 @@ export class Agent {
   /**
    * Why the oracle would refuse a commit by this verifier in `round`, from the Verifier and Config accounts (approved,
    * operated by this key, stake covering min_stake + exposure + this round's penalty); null if it would accept one.
+   * A missing account is a read fault (startup checked the Verifier exists), so it throws and the caller retries.
    */
   async #ineligible(round: Round): Promise<string | null> {
     const { chain, verifier, operator } = this.#o;
     const [verifierInfo, configInfo] = await chain.accounts([verifier, oraclePda.config()]);
     if (!configInfo) throw new Error("the oracle config reads as missing");
-    if (!verifierInfo) return `no Verifier account at ${verifier.toBase58()}`;
+    if (!verifierInfo) throw new Error(`the Verifier account ${verifier.toBase58()} reads as missing`);
     const v = decodeOracle("verifier", verifierInfo);
     const { params } = decodeOracle("config", configInfo);
     if (v.status !== "approved") return `the verifier is ${v.status}, not approved`;

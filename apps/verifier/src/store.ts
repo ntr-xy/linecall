@@ -289,6 +289,18 @@ export class Store {
     this.#transition(round, ["prepared", "committed"], "conflict", { note: reason });
   }
 
+  /**
+   * Records the signature of a commit or reveal that was broadcast but not seen confirmed (its send reached its
+   * deadline): before the round is labelled, the agent looks it up.
+   */
+  sent(round: string, what: "commit" | "reveal", signature: string): void {
+    const [column, state] = what === "commit" ? ["commit_sig", "prepared"] : ["reveal_sig", "committed"];
+    const res = this.db
+      .query(`UPDATE rounds SET ${column} = ?, updated_at = ? WHERE round = ? AND state = ?`)
+      .run(signature, Date.now(), round, state);
+    if (res.changes !== 1) throw new StateConflict(`round ${round}: no ${what} to record in state ${state}`);
+  }
+
   /** A transient problem worth showing in status; does not change the state. */
   note(round: string, note: string): void {
     this.db.query("UPDATE rounds SET note = ?, updated_at = ? WHERE round = ?").run(note, Date.now(), round);
