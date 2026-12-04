@@ -305,8 +305,8 @@ pub enum WindowFailure {
     NeverOpened,
     /// The round measured under another spec than the market opened on: it does not answer the market's question.
     SpecChanged,
-    /// The window has no round and is outside the feed's operating hours, which changed after the market came to
-    /// follow it (`oracle::state::MissingRound::OutsideHours`): the oracle will not open it under them.
+    /// The window has started with no round, outside the feed's operating hours, which changed after the market came
+    /// to follow it (`oracle::state::MissingRound::OutsideHours`): the oracle will not open it under them.
     OutsideHours,
 }
 
@@ -321,16 +321,18 @@ enum Followed {
 /// A missing round account means, by the oracle's horizons and the feed's operating hours
 /// (`oracle::state::missing_round`): while an operating window is still creatable, not opened yet
 /// (`RoundNotOpenedYet`: the keeper opens it, as `Failed { NotOpened }` once the window has started); then, until the
-/// retention horizon, never opened (a failed window); a window outside the hours, until the retention horizon, has no
-/// round under them (a failed window: the custodian removed its hour after the market came to follow it); after the
-/// retention horizon, unknown, since the round may have been opened and closed (`RoundExpired`: the market is never
-/// resolved from an absence it cannot read). A failed window without a round is followed by the feed's next operating
-/// window under its current hours. A round of another spec than the market's is a failed window whatever its outcome;
+/// retention horizon, never opened (a failed window); a window outside the hours, from its start until the retention
+/// horizon, has no round under them (a failed window: the custodian removed its hour after the market came to follow
+/// it); after the retention horizon, unknown, since the round may have been opened and closed (`RoundExpired`: the
+/// market is never resolved from an absence it cannot read). A failed window without a round is followed by the
+/// feed's next operating window under its current hours. A round of another spec than the market's is a failed window whatever its outcome;
 /// a failed round is followed by the next operating window it snapshotted at open.
 ///
 /// A window outside the hours counts as an attempt, like any failed window, so the hours cannot keep a market open
 /// beyond `max_attempts` resolves: removing hours can push a market toward NO, as a spec change or retirement can,
-/// and is the custodian's alone (`set_feed_hours`).
+/// and is the custodian's alone (`set_feed_hours`). It counts only once it has started (before, `RoundNotOpenedYet`:
+/// the hours may change back), so taking hours out cannot run a market through its attempts faster than its windows
+/// occur.
 fn followed(round: &AccountInfo, feed: &Feed, market: &Market, now: i64) -> Result<Followed> {
     let window_start = market.window_start;
     if round.owner == &system_program::ID && round.data_is_empty() {

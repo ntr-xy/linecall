@@ -518,9 +518,10 @@ pub enum Phase {
 /// if anyone opens it less than `OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or
 /// after the start, or on a retired feed) it is created already `Failed { NotOpened }`. A window outside the hours
 /// gets none. A round is closed only after `Round::retained_until`, at least `MIN_ROUND_RETENTION_SECS` after its
-/// window started. So a missing account means ([`missing_round`]): outside the hours, no round under them; before the
-/// open horizon, not opened yet; between the horizons, never opened; after the retention horizon, unknown (never
-/// opened, or opened and since closed). Consumers must read a window before its retention horizon.
+/// window started. So a missing account means ([`missing_round`]): outside the hours, once the window has started, no
+/// round under them; before the open horizon, not opened yet; between the horizons, never opened; after the retention
+/// horizon, unknown (never opened, or opened and since closed). Consumers must read a window before its retention
+/// horizon.
 ///
 /// Fixed-width: every field is at a fixed offset (see the layout test).
 #[account]
@@ -679,10 +680,12 @@ pub fn window_creatable(window_start: i64, now: i64) -> bool {
 /// What a missing round account for a feed's window means at `now` ([`missing_round`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MissingRound {
-    /// The window may still get a round: it is creatable ([`window_creatable`]) and in the operating hours.
+    /// The window may still get a round: it is creatable ([`window_creatable`]) and in the operating hours, or it has
+    /// not started yet (its hour may operate again by then).
     NotOpenedYet,
-    /// The window is outside the feed's operating hours, so `open_round` refuses it, and no round of it can have
-    /// been closed yet: it has no round, and gets none unless the hours change back.
+    /// The window has started outside the feed's operating hours, so `open_round` refuses it, and no round of it can
+    /// have been closed yet: it has no round, and gets none unless the hours change back before it stops being
+    /// creatable (it would then open as never opened, `Failed { NotOpened }`).
     OutsideHours,
     /// An operating window that can no longer be created, and no round of it can have been closed yet: it never had
     /// a round (a failed window).
@@ -693,13 +696,17 @@ pub enum MissingRound {
 
 /// What a missing round account for the window starting at `window_start`, on a feed with operating hours `hours`,
 /// proves at `now`. Until `MIN_ROUND_RETENTION_SECS` after the window starts no round of it can have been closed
-/// (`Round::retained_until`), so the absence is the window's own: outside the hours it has no round
-/// (`OutsideHours`); in them, it is not opened yet while creatable and was never opened after. From then on a round
-/// may have been opened and closed (`Unknown`). Only operating windows can be never opened.
+/// (`Round::retained_until`), so the absence is the window's own: outside the hours it has no round once it has
+/// started (`OutsideHours`), and before that it is only not opened yet, since the hours may change back by its start;
+/// in them, it is not opened yet while creatable and was never opened after. From then on a round may have been opened
+/// and closed (`Unknown`). Only operating windows can be never opened.
+///
+/// A consumer that counts `OutsideHours` as a failed window (a market rolling to the next one) so counts it no earlier
+/// than the window's start: taking hours out cannot run a market through its windows faster than they occur.
 pub fn missing_round(hours: u32, window_start: i64, now: i64) -> MissingRound {
     if now.saturating_sub(window_start) >= MIN_ROUND_RETENTION_SECS as i64 {
         MissingRound::Unknown
-    } else if !schedule::is_operating(hours, window_start) {
+    } else if !schedule::is_operating(hours, window_start) && now >= window_start {
         MissingRound::OutsideHours
     } else if window_creatable(window_start, now) {
         MissingRound::NotOpenedYet
@@ -899,10 +906,12 @@ mod tests {
         // 1_000_800 is 14:00 UTC.
         let (w, open, keep) = (1_000_800, OPEN_HORIZON_SECS as i64, MIN_ROUND_RETENTION_SECS as i64);
         let (all, fourteen, not_fourteen) = (schedule::ALL_HOURS, 1 << 14, schedule::ALL_HOURS & !(1 << 14));
-        // (now, creatable, operating window, window outside the hours)
+        // (now, creatable, operating window, window outside the hours): outside the hours, a window is a failed one
+        // only once it has started.
         for (now, creatable, operating, outside) in [
-            (i64::MIN, true, NotOpenedYet, OutsideHours),
-            (w - 600, true, NotOpenedYet, OutsideHours),
+            (i64::MIN, true, NotOpenedYet, NotOpenedYet),
+            (w - 600, true, NotOpenedYet, NotOpenedYet),
+            (w - 1, true, NotOpenedYet, NotOpenedYet),
             (w, true, NotOpenedYet, OutsideHours),
             (w + open - 1, true, NotOpenedYet, OutsideHours),
             (w + open, false, NeverOpened, OutsideHours),

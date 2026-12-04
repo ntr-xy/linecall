@@ -105,10 +105,12 @@ fn a_followed_window_whose_hour_stops_operating_is_a_failed_window_and_the_marke
     let w1 = WINDOW_START + CADENCE as i64; // 14:30, no round yet
     assert_eq!(env.market(args.market_id).window_start, w1);
 
-    // The custodian stops hour 14 before 14:30 has a round: the oracle will not open it, so the market does not wait
-    // for it. It counts as a failed window and the market follows the next operating window, 15:00.
+    // The custodian stops hour 14 before 14:30 has a round: the oracle will not open it, so once 14:30 has started
+    // the market does not wait for it. It counts as a failed window and the market follows the next operating window,
+    // 15:00.
     env.set_feed_hours(feed, ALL_HOURS & !mask(&[14]));
     assert_fails(env.try_open_round(feed, w1), &oracle::ID, OracleError::WindowOutsideHours.into());
+    env.clock_to(w1);
     let r = rolled(&env.resolve(args.market_id).unwrap());
     assert_eq!(
         (r.failed_window_start, r.failure, r.window_start, r.attempts),
@@ -128,7 +130,7 @@ fn a_followed_window_whose_hour_stops_operating_is_a_failed_window_and_the_marke
 #[test]
 fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
     // The custodian keeps taking out the hour of whatever window the market follows: each such window is a failed
-    // one, so the market still ends, NO, after max_attempts windows.
+    // one once it has started, so the market still ends, NO, after max_attempts windows, each attempt at its window.
     let mut env = Env::default();
     let args = env.open_args();
     env.open_market(&args).unwrap();
@@ -141,6 +143,7 @@ fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
     loop {
         let market = env.market(args.market_id);
         env.set_feed_hours(feed, ALL_HOURS & !(1 << hour_of_day(market.window_start)));
+        env.clock_to(market.window_start.max(env.now()));
         let meta = env.resolve(args.market_id).unwrap();
         if let Ok([resolved]) = <[MarketResolved; 1]>::try_from(events::<MarketResolved>(&meta)) {
             assert_eq!((resolved.attempts, resolved.outcome, resolved.value), (max_attempts, MarketStatus::No, None));
@@ -152,6 +155,40 @@ fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
         assert_eq!(r.window_start, market.window_start - market.window_start.rem_euclid(H) + H);
     }
     assert_eq!(env.pm_amm_outcome(args.market_id), MarketStatus::No);
+    // No faster than the windows occur: the 18th window followed, and resolved at its start, is 06:00 the next day.
+    assert_eq!(env.now(), HOUR_14 + 16 * H);
+}
+
+#[test]
+fn a_window_taken_out_of_the_hours_before_it_starts_costs_no_attempt() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    env.open_market(&args).unwrap();
+    let (feed, r0) = (env.feed, env.round);
+    env.clock_to(after_reveals(&env, &r0));
+    env.settle_round(&r0, Outcome::Failed { reason: FailReason::NoQuorum });
+    env.resolve(args.market_id).unwrap();
+    let w1 = WINDOW_START + CADENCE as i64; // 14:30, no round yet
+    let before = env.market(args.market_id);
+    assert_eq!((before.window_start, before.attempts), (w1, 2));
+
+    // The custodian takes hour 14 out at 14:25, and anyone resolves at once, again and again: before 14:30 starts the
+    // hours may come back, so the market waits; no attempt is spent.
+    env.set_feed_hours(feed, ALL_HOURS & !mask(&[14]));
+    for now in [env.now(), w1 - 1] {
+        env.clock_to(now);
+        assert_fails(env.resolve(args.market_id), &pmamm::ID, pmamm::AdapterError::RoundNotOpenedYet.into());
+    }
+    let after = env.market(args.market_id);
+    assert_eq!((after.window_start, after.attempts), (w1, 2));
+
+    // The hour comes back before 14:30: its round opens as usual and decides the market.
+    env.set_feed_hours(feed, ALL_HOURS);
+    let r1 = env.open_round(feed, w1);
+    env.clock_to(after_reveals(&env, &r1));
+    env.settle_round(&r1, Outcome::Final { value: K + 1, evidence_root: [0xaa; 32] });
+    let [resolved] = events::<MarketResolved>(&env.resolve(args.market_id).unwrap()).try_into().unwrap();
+    assert_eq!((resolved.window_start, resolved.attempts, resolved.outcome), (w1, 2, MarketStatus::Yes));
 }
 
 #[test]
