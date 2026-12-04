@@ -50,6 +50,11 @@ pub mod oracle {
         instructions::feed::handle_update_feed_spec(ctx, spec_hash, spec_uri)
     }
 
+    /// Creator only. The spec's bytes are unchanged, so the version is too.
+    pub fn set_feed_spec_uri(ctx: Context<UpdateFeedSpec>, spec_uri: String) -> Result<()> {
+        instructions::feed::handle_set_feed_spec_uri(ctx, spec_uri)
+    }
+
     pub fn register_verifier(ctx: Context<RegisterVerifier>, operator: Pubkey, stake: u64) -> Result<()> {
         instructions::verifier::handle_register_verifier(ctx, operator, stake)
     }

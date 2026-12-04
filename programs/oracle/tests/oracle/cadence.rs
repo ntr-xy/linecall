@@ -70,6 +70,14 @@ fn spec_updates_are_new_versions_and_open_rounds_keep_their_snapshot() {
     assert_eq!((f.spec_hash, f.spec_version), (v2, 2));
     assert!(f.spec_uri.ends_with(&hex::encode(v2)));
 
+    // Moving the spec keeps its version; only the creator may, and the URI is validated.
+    assert_err(env.set_feed_spec_uri(&stranger, feed, "https://elsewhere/x"), OracleError::NotFeedCreator);
+    assert_err(env.set_feed_spec_uri(&creator, feed, ""), OracleError::InvalidSpecUri);
+    assert_err(env.set_feed_spec_uri(&creator, feed, &"x".repeat(201)), OracleError::InvalidSpecUri);
+    assert_ok(env.set_feed_spec_uri(&creator, feed, "https://elsewhere/x"));
+    let f = env.get::<Feed>(&feed);
+    assert_eq!((f.spec_hash, f.spec_version, f.spec_uri.as_str()), (v2, 2, "https://elsewhere/x"));
+
     let late = env.open_round(feed, T0 + 1_200);
     let (early, late) = (env.get::<Round>(&early), env.get::<Round>(&late));
     assert_eq!((early.spec_hash, early.spec_version), (v1, 1));

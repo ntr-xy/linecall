@@ -334,6 +334,12 @@ impl Env {
         self.send(&[ix(accounts, data)], creator, &[])
     }
 
+    pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {
+        let accounts = oracle::accounts::UpdateFeedSpec { creator: creator.pubkey(), feed };
+        let data = oracle::instruction::SetFeedSpecUri { spec_uri: spec_uri.to_string() };
+        self.send(&[ix(accounts, data)], creator, &[])
+    }
+
     // -- verifiers -----------------------------------------------------------------------------------------------------
 
     pub fn try_register_verifier(&mut self, stake: u64) -> (TxResult, TestVerifier) {

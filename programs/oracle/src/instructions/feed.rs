@@ -104,3 +104,12 @@ pub fn handle_update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32]
     emit!(FeedSpecUpdated { feed: feed.key(), spec_hash, spec_version: feed.spec_version, spec_uri });
     Ok(())
 }
+
+/// Moves the spec's location (its bytes, and so its hash and version, are unchanged).
+pub fn handle_set_feed_spec_uri(ctx: Context<UpdateFeedSpec>, spec_uri: String) -> Result<()> {
+    validate_spec_uri(&spec_uri)?;
+    let feed = &mut ctx.accounts.feed;
+    feed.spec_uri = spec_uri.clone();
+    emit!(FeedSpecUpdated { feed: feed.key(), spec_hash: feed.spec_hash, spec_version: feed.spec_version, spec_uri });
+    Ok(())
+}
