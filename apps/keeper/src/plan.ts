@@ -218,17 +218,16 @@ export function plan(s: Snapshot, p: Policy): Plan {
   }
 
   // Followed windows first (unresolved markets wait on them), then upcoming windows earliest first across feeds (the
-  // nearest deadline), then windows that started without a round, oldest first (nearest the open horizon).
-  const rank = { followed: 0, cadence: 1, late: 2 } as const;
-  const opens = [...toOpen.values()].sort((a, b) =>
-    a.why !== b.why
-      ? rank[a.why] - rank[b.why]
-      : a.windowStart < b.windowStart
-        ? -1
-        : a.windowStart > b.windowStart
-          ? 1
-          : 0,
-  );
+  // nearest deadline). Windows that started without a round come after everything else, oldest first (nearest the open
+  // horizon), within the late-open budget below.
+  const byWindow = (a: { windowStart: bigint }, b: { windowStart: bigint }) =>
+    a.windowStart < b.windowStart ? -1 : a.windowStart > b.windowStart ? 1 : 0;
+  const pendingOpens = [...toOpen.values()];
+  const followedOpens = pendingOpens.filter((o) => o.why === "followed").sort(byWindow);
+  const cadenceOpens = pendingOpens.filter((o) => o.why === "cadence").sort(byWindow);
+  const urgent = [...followedOpens, ...cadenceOpens];
+  const late = pendingOpens.filter((o) => o.why === "late").sort(byWindow);
+
   // ---------------------------------------------------------------------------------------------------------------
   // Settling and closing rounds
 
@@ -287,10 +286,8 @@ export function plan(s: Snapshot, p: Policy): Plan {
   // one next tick).
 
   const roundRent = s.rounds.length > 0 ? BigInt(Math.max(...s.rounds.map((r) => r.lamports))) : null;
-  const urgent = opens.filter((o) => o.why !== "late");
-  const late = opens.filter((o) => o.why === "late");
   let spent = BigInt(urgent.length) * ((roundRent ?? 0n) + TX_FEE) + BigInt(actions.length) * TX_FEE;
-  const lateTaken: typeof opens = [];
+  const lateTaken: typeof late = [];
   for (const o of late) {
     if (roundRent === null || lateTaken.length >= cfg.lateOpensPerTick) break;
     if (s.wallet.lamports - spent - roundRent - TX_FEE < cfg.reserveSol) break;
