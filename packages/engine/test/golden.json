@@ -1,7 +1,10 @@
 {
-  "spec": "b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76",
-  "provenance": "spikeEvents: spikes/s2-count/count.ts with spikes/s2-count/specs/tokyo-yasukuni.json (the same recipe as the spec), re-run 2026-12-03 on these captures; tMs = floor(first pdt - start + frame * 1000 / 30). expected: the spike's own detections (count.ts --dump), quantized to 1e-4 frame units, through the engine's LineCrossing; the golden test requires the whole engine to reproduce them exactly. They differ from spikeEvents only by quantization: the same vehicles (track, dir, cls), times within spikeToleranceMs (largest seen: 2 ms). Before the engine timed an anchor lying exactly on the line as the crossing, one w1 event (track 89) differed by 199 ms: quantization put its anchor exactly on y = 7600, which the float spike never sees. These pin the restructuring, not ground truth: unconfirmedClaim records the hand counts the spike code does not reproduce.",
-  "spikeToleranceMs": 3,
+  "provenance": "Segments: spike S1 captures (see each window). Dumps: scripts/dump-detections.ts (the full engine) under dumpSpecs. Runs: scripts/golden.ts, both trackers over every dump, scored against the hand count by src/replay.ts compareToTruth. Hand counts: models/export/RESULTS.md §3.2.",
+  "platform": "darwin-arm64",
+  "primary": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
+  "dumpSpecs": {
+    "640x320": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa"
+  },
   "windows": [
     {
       "name": "tokyo-w1",
@@ -100,475 +103,165 @@
           "sha256": "d15ab71348cdf2e8f7c492c75b00a31f8ae8d16c2f20649047fc2eebf74bdf79"
         }
       ],
-      "expected": {
-        "evidenceRoot": "2360db6b6dfbf121cfebd4ecc30705adbfadb1fbbc07962a36aecd79795c2122",
+      "handTruth": {
+        "source": "models/export/RESULTS.md §3.2: slit-scan hand count over every source frame; times are the counted crossings that match each vehicle (the 640x640 column), the flatbed truck (w1 #2) is down",
         "value": 38,
+        "down": 27,
+        "up": 11,
         "events": [
           {
-            "tMs": 1514,
-            "track": 27,
-            "dir": -1,
-            "cls": 7
+            "tMs": 1510,
+            "dir": -1
           },
           {
-            "tMs": 1684,
-            "track": 35,
-            "dir": -1,
-            "cls": 7
+            "tMs": 1680,
+            "dir": 1
           },
           {
-            "tMs": 3289,
-            "track": 28,
-            "dir": 1,
-            "cls": 2
+            "tMs": 3290,
+            "dir": 1
           },
           {
-            "tMs": 4836,
-            "track": 33,
-            "dir": 1,
-            "cls": 2
+            "tMs": 4840,
+            "dir": 1
           },
           {
-            "tMs": 6684,
-            "track": 40,
-            "dir": -1,
-            "cls": 2
+            "tMs": 6680,
+            "dir": -1
           },
           {
-            "tMs": 7563,
-            "track": 36,
-            "dir": 1,
-            "cls": 2
+            "tMs": 7560,
+            "dir": 1
           },
           {
-            "tMs": 8075,
-            "track": 43,
-            "dir": -1,
-            "cls": 2
+            "tMs": 8080,
+            "dir": -1
           },
           {
             "tMs": 8900,
-            "track": 38,
-            "dir": 1,
-            "cls": 2
+            "dir": 1
           },
           {
-            "tMs": 9537,
-            "track": 42,
-            "dir": 1,
-            "cls": 2
+            "tMs": 9540,
+            "dir": 1
           },
           {
-            "tMs": 9885,
-            "track": 57,
-            "dir": 1,
-            "cls": 2
+            "tMs": 9880,
+            "dir": 1
           },
           {
             "tMs": 10380,
-            "track": 49,
-            "dir": -1,
-            "cls": 2
+            "dir": -1
           },
           {
-            "tMs": 10881,
-            "track": 39,
-            "dir": 1,
-            "cls": 7
+            "tMs": 10880,
+            "dir": 1
           },
           {
-            "tMs": 11197,
-            "track": 41,
-            "dir": 1,
-            "cls": 2
+            "tMs": 11200,
+            "dir": 1
           },
           {
-            "tMs": 12876,
-            "track": 48,
-            "dir": 1,
-            "cls": 2
+            "tMs": 12880,
+            "dir": 1
           },
           {
-            "tMs": 13258,
-            "track": 59,
-            "dir": -1,
-            "cls": 2
+            "tMs": 13260,
+            "dir": -1
           },
           {
-            "tMs": 13984,
-            "track": 55,
-            "dir": 1,
-            "cls": 7
+            "tMs": 13980,
+            "dir": 1
           },
           {
             "tMs": 14970,
-            "track": 53,
-            "dir": 1,
-            "cls": 7
+            "dir": 1
           },
           {
-            "tMs": 14988,
-            "track": 52,
-            "dir": 1,
-            "cls": 2
+            "tMs": 14990,
+            "dir": 1
           },
           {
             "tMs": 15180,
-            "track": 63,
-            "dir": -1,
-            "cls": 2
+            "dir": -1
           },
           {
-            "tMs": 15689,
-            "track": 58,
-            "dir": 1,
-            "cls": 7
+            "tMs": 15690,
+            "dir": 1
           },
           {
-            "tMs": 17984,
-            "track": 61,
-            "dir": 1,
-            "cls": 2
+            "tMs": 17980,
+            "dir": 1
           },
           {
-            "tMs": 20998,
-            "track": 69,
-            "dir": -1,
-            "cls": 2
+            "tMs": 21000,
+            "dir": -1
           },
           {
-            "tMs": 22284,
-            "track": 65,
-            "dir": 1,
-            "cls": 2
+            "tMs": 22290,
+            "dir": 1
           },
           {
-            "tMs": 22388,
-            "track": 73,
-            "dir": 1,
-            "cls": 5
+            "tMs": 22390,
+            "dir": 1
           },
           {
-            "tMs": 22892,
-            "track": 74,
-            "dir": -1,
-            "cls": 2
+            "tMs": 22890,
+            "dir": -1
           },
           {
-            "tMs": 24312,
-            "track": 70,
-            "dir": 1,
-            "cls": 2
+            "tMs": 24310,
+            "dir": 1
           },
           {
-            "tMs": 25113,
-            "track": 84,
-            "dir": -1,
-            "cls": 7
+            "tMs": 25110,
+            "dir": -1
           },
           {
-            "tMs": 25791,
-            "track": 77,
-            "dir": 1,
-            "cls": 7
+            "tMs": 25790,
+            "dir": 1
           },
           {
-            "tMs": 26709,
-            "track": 76,
-            "dir": 1,
-            "cls": 2
+            "tMs": 26710,
+            "dir": 1
           },
           {
-            "tMs": 27436,
-            "track": 87,
-            "dir": -1,
-            "cls": 5
+            "tMs": 27440,
+            "dir": -1
           },
           {
-            "tMs": 28741,
-            "track": 81,
-            "dir": 1,
-            "cls": 2
+            "tMs": 28740,
+            "dir": 1
           },
           {
-            "tMs": 29245,
-            "track": 90,
-            "dir": -1,
-            "cls": 2
+            "tMs": 29250,
+            "dir": -1
           },
           {
-            "tMs": 31133,
-            "track": 89,
-            "dir": 1,
-            "cls": 7
+            "tMs": 31130,
+            "dir": 1
           },
           {
-            "tMs": 33556,
-            "track": 91,
-            "dir": 1,
-            "cls": 2
+            "tMs": 33560,
+            "dir": 1
           },
           {
-            "tMs": 34055,
-            "track": 96,
-            "dir": 1,
-            "cls": 2
+            "tMs": 34060,
+            "dir": 1
           },
           {
-            "tMs": 37846,
-            "track": 103,
-            "dir": 1,
-            "cls": 5
+            "tMs": 37850,
+            "dir": 1
           },
           {
-            "tMs": 40288,
-            "track": 100,
-            "dir": 1,
-            "cls": 7
+            "tMs": 40290,
+            "dir": 1
           },
           {
-            "tMs": 54128,
-            "track": 106,
-            "dir": 1,
-            "cls": 7
+            "tMs": 54130,
+            "dir": 1
           }
         ]
-      },
-      "spikeEvents": [
-        {
-          "tMs": 1514,
-          "track": 27,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 1684,
-          "track": 35,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 3289,
-          "track": 28,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 4836,
-          "track": 33,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 6684,
-          "track": 40,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 7563,
-          "track": 36,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 8075,
-          "track": 43,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 8900,
-          "track": 38,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 9537,
-          "track": 42,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 9884,
-          "track": 57,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 10380,
-          "track": 49,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 10881,
-          "track": 39,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 11198,
-          "track": 41,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 12875,
-          "track": 48,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 13258,
-          "track": 59,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 13984,
-          "track": 55,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 14972,
-          "track": 53,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 14988,
-          "track": 52,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 15180,
-          "track": 63,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 15689,
-          "track": 58,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 17983,
-          "track": 61,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 20997,
-          "track": 69,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 22285,
-          "track": 65,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 22389,
-          "track": 73,
-          "dir": 1,
-          "cls": 5
-        },
-        {
-          "tMs": 22892,
-          "track": 74,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 24312,
-          "track": 70,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 25113,
-          "track": 84,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 25791,
-          "track": 77,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 26708,
-          "track": 76,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 27437,
-          "track": 87,
-          "dir": -1,
-          "cls": 5
-        },
-        {
-          "tMs": 28740,
-          "track": 81,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 29245,
-          "track": 90,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 31134,
-          "track": 89,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 33556,
-          "track": 91,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 34055,
-          "track": 96,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 37845,
-          "track": 103,
-          "dir": 1,
-          "cls": 5
-        },
-        {
-          "tMs": 40289,
-          "track": 100,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 54127,
-          "track": 106,
-          "dir": 1,
-          "cls": 7
-        }
-      ],
-      "unconfirmedClaim": {
-        "value": 35,
-        "dirMinus1": 10,
-        "dirPlus1": 25,
-        "source": "spikes/FINDINGS.md S2: hand count 35 (10 out, 25 in); not reproduced by the spike code on this capture (it gives the spikeEvents)"
       }
     },
     {
@@ -668,643 +361,221 @@
           "sha256": "c136cc31223d9b3494fb2d306ed0536299bc87d10d767162fffc4eca137ffc22"
         }
       ],
-      "expected": {
-        "evidenceRoot": "01757bf5f2e4b77ec580c9c12e4ede861f5f29f332dfe31e14aa2cd2666dec39",
+      "handTruth": {
+        "source": "models/export/RESULTS.md §3.2: slit-scan hand count over every source frame; times are the counted crossings that match each vehicle (the 640x640 column), the flatbed truck (w1 #2) is down",
         "value": 52,
+        "down": 33,
+        "up": 19,
         "events": [
           {
-            "tMs": 13209,
-            "track": 1,
-            "dir": -1,
-            "cls": 7
+            "tMs": 13210,
+            "dir": -1
           },
           {
-            "tMs": 14636,
-            "track": 20,
-            "dir": 1,
-            "cls": 7
+            "tMs": 14640,
+            "dir": 1
           },
           {
-            "tMs": 14919,
-            "track": 19,
-            "dir": -1,
-            "cls": 2
+            "tMs": 14920,
+            "dir": -1
           },
           {
-            "tMs": 16722,
-            "track": 21,
-            "dir": 1,
-            "cls": 2
+            "tMs": 16720,
+            "dir": 1
           },
           {
-            "tMs": 16818,
-            "track": 4,
-            "dir": -1,
-            "cls": 5
+            "tMs": 16820,
+            "dir": -1
           },
           {
-            "tMs": 17479,
-            "track": 22,
-            "dir": 1,
-            "cls": 2
+            "tMs": 17480,
+            "dir": 1
           },
           {
-            "tMs": 17937,
-            "track": 23,
-            "dir": 1,
-            "cls": 2
+            "tMs": 17940,
+            "dir": 1
           },
           {
-            "tMs": 19415,
-            "track": 25,
-            "dir": 1,
-            "cls": 2
+            "tMs": 19420,
+            "dir": 1
           },
           {
-            "tMs": 20474,
-            "track": 24,
-            "dir": 1,
-            "cls": 2
+            "tMs": 20480,
+            "dir": 1
           },
           {
-            "tMs": 20895,
-            "track": 27,
-            "dir": 1,
-            "cls": 2
+            "tMs": 20900,
+            "dir": 1
           },
           {
             "tMs": 21210,
-            "track": 30,
-            "dir": -1,
-            "cls": 2
+            "dir": -1
           },
           {
-            "tMs": 21967,
-            "track": 29,
-            "dir": 1,
-            "cls": 2
+            "tMs": 21970,
+            "dir": 1
           },
           {
-            "tMs": 22017,
-            "track": 26,
-            "dir": 1,
-            "cls": 2
+            "tMs": 22020,
+            "dir": 1
           },
           {
-            "tMs": 23853,
-            "track": 34,
-            "dir": -1,
-            "cls": 2
+            "tMs": 23850,
+            "dir": -1
           },
           {
-            "tMs": 24416,
-            "track": 38,
-            "dir": -1,
-            "cls": 2
+            "tMs": 24420,
+            "dir": -1
           },
           {
-            "tMs": 24696,
-            "track": 31,
-            "dir": 1,
-            "cls": 2
+            "tMs": 24700,
+            "dir": 1
           },
           {
-            "tMs": 24734,
-            "track": 35,
-            "dir": -1,
-            "cls": 2
+            "tMs": 24730,
+            "dir": -1
           },
           {
-            "tMs": 26835,
-            "track": 37,
-            "dir": 1,
-            "cls": 2
+            "tMs": 26840,
+            "dir": 1
           },
           {
             "tMs": 27240,
-            "track": 32,
-            "dir": 1,
-            "cls": 2
+            "dir": 1
           },
           {
-            "tMs": 27554,
-            "track": 40,
-            "dir": 1,
-            "cls": 2
+            "tMs": 27550,
+            "dir": 1
           },
           {
             "tMs": 27780,
-            "track": 43,
-            "dir": -1,
-            "cls": 7
+            "dir": -1
           },
           {
-            "tMs": 28722,
-            "track": 51,
-            "dir": -1,
-            "cls": 2
+            "tMs": 28720,
+            "dir": -1
           },
           {
-            "tMs": 29046,
-            "track": 45,
-            "dir": 1,
-            "cls": 2
+            "tMs": 29050,
+            "dir": 1
           },
           {
             "tMs": 29840,
-            "track": 49,
-            "dir": 1,
-            "cls": 2
+            "dir": 1
           },
           {
             "tMs": 30950,
-            "track": 53,
-            "dir": -1,
-            "cls": 2
+            "dir": -1
           },
           {
-            "tMs": 31546,
-            "track": 41,
-            "dir": 1,
-            "cls": 2
+            "tMs": 31550,
+            "dir": 1
           },
           {
-            "tMs": 32102,
-            "track": 54,
-            "dir": -1,
-            "cls": 7
+            "tMs": 32100,
+            "dir": -1
           },
           {
-            "tMs": 32862,
-            "track": 58,
-            "dir": -1,
-            "cls": 2
+            "tMs": 32860,
+            "dir": -1
           },
           {
-            "tMs": 32991,
-            "track": 56,
-            "dir": 1,
-            "cls": 2
+            "tMs": 32990,
+            "dir": 1
           },
           {
-            "tMs": 34103,
-            "track": 59,
-            "dir": -1,
-            "cls": 2
+            "tMs": 34100,
+            "dir": -1
           },
           {
-            "tMs": 35656,
-            "track": 60,
-            "dir": 1,
-            "cls": 2
+            "tMs": 35660,
+            "dir": 1
           },
           {
-            "tMs": 36754,
-            "track": 61,
-            "dir": 1,
-            "cls": 2
+            "tMs": 36750,
+            "dir": 1
           },
           {
-            "tMs": 36765,
-            "track": 62,
-            "dir": 1,
-            "cls": 2
+            "tMs": 36770,
+            "dir": 1
           },
           {
             "tMs": 38810,
-            "track": 63,
-            "dir": 1,
-            "cls": 2
+            "dir": 1
           },
           {
-            "tMs": 41643,
-            "track": 66,
-            "dir": 1,
-            "cls": 7
+            "tMs": 41640,
+            "dir": 1
           },
           {
-            "tMs": 43353,
-            "track": 67,
-            "dir": 1,
-            "cls": 2
+            "tMs": 43350,
+            "dir": 1
           },
           {
-            "tMs": 44706,
-            "track": 70,
-            "dir": 1,
-            "cls": 2
+            "tMs": 44710,
+            "dir": 1
           },
           {
-            "tMs": 45301,
-            "track": 73,
-            "dir": 1,
-            "cls": 7
+            "tMs": 45300,
+            "dir": 1
           },
           {
-            "tMs": 46183,
-            "track": 74,
-            "dir": 1,
-            "cls": 2
+            "tMs": 46180,
+            "dir": 1
           },
           {
-            "tMs": 49027,
-            "track": 82,
-            "dir": -1,
-            "cls": 7
+            "tMs": 49030,
+            "dir": -1
           },
           {
             "tMs": 49340,
-            "track": 75,
-            "dir": 1,
-            "cls": 2
+            "dir": 1
           },
           {
-            "tMs": 50493,
-            "track": 83,
-            "dir": -1,
-            "cls": 2
+            "tMs": 50490,
+            "dir": -1
           },
           {
-            "tMs": 50981,
-            "track": 80,
-            "dir": 1,
-            "cls": 5
+            "tMs": 50980,
+            "dir": 1
           },
           {
             "tMs": 51340,
-            "track": 86,
-            "dir": -1,
-            "cls": 2
+            "dir": -1
           },
           {
-            "tMs": 52456,
-            "track": 87,
-            "dir": 1,
-            "cls": 2
+            "tMs": 52460,
+            "dir": 1
           },
           {
-            "tMs": 52483,
-            "track": 90,
-            "dir": -1,
-            "cls": 2
+            "tMs": 52480,
+            "dir": -1
           },
           {
-            "tMs": 52824,
-            "track": 89,
-            "dir": -1,
-            "cls": 2
+            "tMs": 52820,
+            "dir": -1
           },
           {
-            "tMs": 53576,
-            "track": 84,
-            "dir": 1,
-            "cls": 2
+            "tMs": 53580,
+            "dir": 1
           },
           {
-            "tMs": 55057,
-            "track": 88,
-            "dir": 1,
-            "cls": 2
+            "tMs": 55060,
+            "dir": 1
           },
           {
-            "tMs": 56662,
-            "track": 55,
-            "dir": 1,
-            "cls": 5
+            "tMs": 56660,
+            "dir": 1
           },
           {
-            "tMs": 57147,
-            "track": 93,
-            "dir": -1,
-            "cls": 2
+            "tMs": 57150,
+            "dir": -1
           },
           {
-            "tMs": 59363,
-            "track": 95,
-            "dir": 1,
-            "cls": 2
+            "tMs": 59360,
+            "dir": 1
           }
         ]
-      },
-      "spikeEvents": [
-        {
-          "tMs": 13209,
-          "track": 1,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 14636,
-          "track": 20,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 14919,
-          "track": 19,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 16722,
-          "track": 21,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 16817,
-          "track": 4,
-          "dir": -1,
-          "cls": 5
-        },
-        {
-          "tMs": 17479,
-          "track": 22,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 17938,
-          "track": 23,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 19416,
-          "track": 25,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 20475,
-          "track": 24,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 20895,
-          "track": 27,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 21211,
-          "track": 30,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 21967,
-          "track": 29,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 22018,
-          "track": 26,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 23853,
-          "track": 34,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 24416,
-          "track": 38,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 24697,
-          "track": 31,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 24734,
-          "track": 35,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 26835,
-          "track": 37,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 27240,
-          "track": 32,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 27554,
-          "track": 40,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 27780,
-          "track": 43,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 28722,
-          "track": 51,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 29046,
-          "track": 45,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 29841,
-          "track": 49,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 30950,
-          "track": 53,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 31545,
-          "track": 41,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 32102,
-          "track": 54,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 32862,
-          "track": 58,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 32992,
-          "track": 56,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 34103,
-          "track": 59,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 35656,
-          "track": 60,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 36754,
-          "track": 61,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 36765,
-          "track": 62,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 38810,
-          "track": 63,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 41642,
-          "track": 66,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 43353,
-          "track": 67,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 44706,
-          "track": 70,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 45301,
-          "track": 73,
-          "dir": 1,
-          "cls": 7
-        },
-        {
-          "tMs": 46183,
-          "track": 74,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 49028,
-          "track": 82,
-          "dir": -1,
-          "cls": 7
-        },
-        {
-          "tMs": 49340,
-          "track": 75,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 50493,
-          "track": 83,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 50982,
-          "track": 80,
-          "dir": 1,
-          "cls": 5
-        },
-        {
-          "tMs": 51340,
-          "track": 86,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 52456,
-          "track": 87,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 52483,
-          "track": 90,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 52824,
-          "track": 89,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 53576,
-          "track": 84,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 55057,
-          "track": 88,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 56663,
-          "track": 55,
-          "dir": 1,
-          "cls": 5
-        },
-        {
-          "tMs": 57147,
-          "track": 93,
-          "dir": -1,
-          "cls": 2
-        },
-        {
-          "tMs": 59362,
-          "track": 95,
-          "dir": 1,
-          "cls": 2
-        }
-      ],
-      "unconfirmedClaim": {
-        "value": 57,
-        "dirMinus1": 21,
-        "dirPlus1": 36,
-        "source": "spikes/FINDINGS.md S2: hand count 57 (21 out, 36 in); not reproduced by the spike code on this capture (it gives the spikeEvents)"
       }
     },
     {
@@ -1404,78 +675,1286 @@
           "sha256": "9ac99276336d2ef7af89b97edca9b8b7d1fe13fb1cbe1795ee2f4037d4b4487e"
         }
       ],
-      "expected": {
-        "evidenceRoot": "c5da3c6c575ace50541fbadc87630e131fa9544552015edcb341674f346e067a",
+      "handTruth": {
+        "source": "models/export/RESULTS.md §3.2: slit-scan hand count over every source frame; times are the counted crossings that match each vehicle (the 640x640 column), the flatbed truck (w1 #2) is down",
         "value": 5,
+        "down": 4,
+        "up": 1,
         "events": [
           {
-            "tMs": 15,
-            "track": 18,
-            "dir": -1,
-            "cls": 2
+            "tMs": 20,
+            "dir": -1
           },
           {
-            "tMs": 1066,
-            "track": 13,
-            "dir": 1,
-            "cls": 2
+            "tMs": 1070,
+            "dir": 1
           },
           {
-            "tMs": 3055,
-            "track": 19,
-            "dir": 1,
-            "cls": 2
+            "tMs": 3060,
+            "dir": 1
           },
           {
             "tMs": 4420,
-            "track": 20,
-            "dir": 1,
-            "cls": 2
+            "dir": 1
           },
           {
-            "tMs": 18618,
-            "track": 42,
-            "dir": 1,
-            "cls": 5
+            "tMs": 18620,
+            "dir": 1
           }
         ]
-      },
-      "spikeEvents": [
+      }
+    }
+  ],
+  "runs": [
+    {
+      "window": "tokyo-w1",
+      "dump": "tokyo-w1-640x320.jsonl.gz",
+      "dumpSha256": "86a3e528bde20169a4fc05be3f22a0a32d381f83d161059b429e3eb8179ce56e",
+      "tracker": "greedy_iou_v1",
+      "value": 39,
+      "down": 28,
+      "up": 11,
+      "events": [
         {
-          "tMs": 15,
+          "tMs": 1526,
+          "track": 27,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 3286,
+          "track": 28,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 4829,
+          "track": 33,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 6686,
+          "track": 41,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 7548,
+          "track": 37,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 8077,
+          "track": 45,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 8896,
+          "track": 39,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 9533,
+          "track": 44,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 9884,
+          "track": 40,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 10384,
+          "track": 52,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 10877,
+          "track": 46,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 11193,
+          "track": 43,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 12872,
+          "track": 51,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 13261,
+          "track": 61,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 13982,
+          "track": 59,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 14964,
+          "track": 56,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 14983,
+          "track": 55,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 15184,
+          "track": 65,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 15687,
+          "track": 60,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 17975,
+          "track": 63,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 21002,
+          "track": 72,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 22280,
+          "track": 68,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 22381,
+          "track": 70,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 22895,
+          "track": 76,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 24307,
+          "track": 73,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 25116,
+          "track": 88,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 25788,
+          "track": 81,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 26702,
+          "track": 79,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 27441,
+          "track": 91,
+          "dir": -1,
+          "cls": 5
+        },
+        {
+          "tMs": 28735,
+          "track": 85,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 29248,
+          "track": 94,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 31129,
+          "track": 93,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 33548,
+          "track": 95,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 34052,
+          "track": 101,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 37737,
+          "track": 99,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 37820,
+          "track": 110,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 40281,
+          "track": 107,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 40606,
+          "track": 112,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 54114,
+          "track": 113,
+          "dir": 1,
+          "cls": 7
+        }
+      ],
+      "errors": [
+        {
+          "kind": "miss",
+          "tMs": 1680,
+          "dir": 1
+        },
+        {
+          "kind": "extra",
+          "tMs": 37820,
+          "dir": 1
+        },
+        {
+          "kind": "extra",
+          "tMs": 40606,
+          "dir": 1
+        }
+      ]
+    },
+    {
+      "window": "tokyo-w1",
+      "dump": "tokyo-w1-640x320.jsonl.gz",
+      "dumpSha256": "86a3e528bde20169a4fc05be3f22a0a32d381f83d161059b429e3eb8179ce56e",
+      "tracker": "greedy_iou_v2",
+      "value": 37,
+      "down": 26,
+      "up": 11,
+      "events": [
+        {
+          "tMs": 1433,
+          "track": 36,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 1526,
+          "track": 27,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 3286,
+          "track": 28,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 6686,
+          "track": 41,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 7548,
+          "track": 37,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 8077,
+          "track": 45,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 8896,
+          "track": 39,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 9533,
+          "track": 44,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 9884,
+          "track": 40,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 10384,
+          "track": 52,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 10877,
+          "track": 46,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 11193,
+          "track": 43,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 12872,
+          "track": 51,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 13261,
+          "track": 61,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 13982,
+          "track": 59,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 14964,
+          "track": 56,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 14983,
+          "track": 55,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 15184,
+          "track": 65,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 15687,
+          "track": 60,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 17975,
+          "track": 63,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 21002,
+          "track": 72,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 22280,
+          "track": 68,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 22381,
+          "track": 70,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 22895,
+          "track": 76,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 24307,
+          "track": 73,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 25116,
+          "track": 88,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 25788,
+          "track": 81,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 26702,
+          "track": 79,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 27441,
+          "track": 91,
+          "dir": -1,
+          "cls": 5
+        },
+        {
+          "tMs": 28735,
+          "track": 85,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 29248,
+          "track": 94,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 31129,
+          "track": 93,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 33548,
+          "track": 95,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 34052,
+          "track": 101,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 37820,
+          "track": 110,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 40281,
+          "track": 107,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 54114,
+          "track": 113,
+          "dir": 1,
+          "cls": 7
+        }
+      ],
+      "errors": [
+        {
+          "kind": "miss",
+          "tMs": 4840,
+          "dir": 1
+        }
+      ]
+    },
+    {
+      "window": "tokyo-w2",
+      "dump": "tokyo-w2-640x320.jsonl.gz",
+      "dumpSha256": "a0088f487f6b265cf31d82422914e62c00fe20c8601dfda13d8d6e688c0aabad",
+      "tracker": "greedy_iou_v1",
+      "value": 52,
+      "down": 33,
+      "up": 19,
+      "events": [
+        {
+          "tMs": 13207,
+          "track": 1,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 14633,
+          "track": 19,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 14923,
           "track": 18,
           "dir": -1,
           "cls": 2
         },
         {
-          "tMs": 1066,
-          "track": 13,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 3055,
-          "track": 19,
-          "dir": 1,
-          "cls": 2
-        },
-        {
-          "tMs": 4420,
+          "tMs": 16720,
           "track": 20,
           "dir": 1,
           "cls": 2
         },
         {
-          "tMs": 18617,
+          "tMs": 16824,
+          "track": 4,
+          "dir": -1,
+          "cls": 5
+        },
+        {
+          "tMs": 17474,
+          "track": 21,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 17933,
+          "track": 22,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 19405,
+          "track": 24,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 20471,
+          "track": 23,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 20892,
+          "track": 26,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 21215,
+          "track": 29,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 21962,
+          "track": 28,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 22011,
+          "track": 25,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 23855,
+          "track": 33,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 24419,
+          "track": 37,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 24694,
+          "track": 30,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 24739,
+          "track": 34,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 26833,
+          "track": 36,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 27236,
+          "track": 31,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 27552,
+          "track": 39,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 27784,
+          "track": 42,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 28725,
+          "track": 49,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 29043,
+          "track": 44,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 29838,
+          "track": 47,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 30948,
+          "track": 51,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 31537,
+          "track": 40,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 32104,
+          "track": 52,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 32865,
+          "track": 56,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 32987,
+          "track": 54,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 34106,
+          "track": 57,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 35652,
+          "track": 58,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 36750,
+          "track": 59,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 36762,
+          "track": 60,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 38805,
+          "track": 61,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 41639,
+          "track": 65,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 43350,
+          "track": 66,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 44702,
+          "track": 69,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 45297,
+          "track": 72,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 46177,
+          "track": 73,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 49033,
+          "track": 80,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 49337,
+          "track": 75,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 50496,
+          "track": 81,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 50982,
+          "track": 79,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 51344,
+          "track": 84,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 52453,
+          "track": 85,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 52486,
+          "track": 88,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 52828,
+          "track": 87,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 53574,
+          "track": 82,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 55054,
+          "track": 86,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 56658,
+          "track": 53,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 57150,
+          "track": 91,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 59358,
+          "track": 93,
+          "dir": 1,
+          "cls": 2
+        }
+      ],
+      "errors": []
+    },
+    {
+      "window": "tokyo-w2",
+      "dump": "tokyo-w2-640x320.jsonl.gz",
+      "dumpSha256": "a0088f487f6b265cf31d82422914e62c00fe20c8601dfda13d8d6e688c0aabad",
+      "tracker": "greedy_iou_v2",
+      "value": 51,
+      "down": 32,
+      "up": 19,
+      "events": [
+        {
+          "tMs": 13207,
+          "track": 1,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 14633,
+          "track": 19,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 14923,
+          "track": 18,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 16720,
+          "track": 20,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 16824,
+          "track": 4,
+          "dir": -1,
+          "cls": 5
+        },
+        {
+          "tMs": 17474,
+          "track": 21,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 17933,
+          "track": 22,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 19405,
+          "track": 24,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 20471,
+          "track": 23,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 20892,
+          "track": 26,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 21215,
+          "track": 29,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 21962,
+          "track": 28,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 22011,
+          "track": 25,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 23855,
+          "track": 33,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 24419,
+          "track": 37,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 24694,
+          "track": 30,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 24739,
+          "track": 34,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 26833,
+          "track": 36,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 27236,
+          "track": 31,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 27552,
+          "track": 39,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 27784,
+          "track": 42,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 28725,
+          "track": 49,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 29043,
+          "track": 44,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 29838,
+          "track": 47,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 30948,
+          "track": 51,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 31537,
+          "track": 40,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 32104,
+          "track": 52,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 32865,
+          "track": 56,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 32987,
+          "track": 54,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 34106,
+          "track": 57,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 35652,
+          "track": 58,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 36750,
+          "track": 59,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 36762,
+          "track": 60,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 38805,
+          "track": 61,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 41639,
+          "track": 65,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 43350,
+          "track": 66,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 44702,
+          "track": 69,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 45297,
+          "track": 72,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 46177,
+          "track": 73,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 49033,
+          "track": 80,
+          "dir": -1,
+          "cls": 7
+        },
+        {
+          "tMs": 49337,
+          "track": 75,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 50496,
+          "track": 81,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 50982,
+          "track": 79,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 51344,
+          "track": 84,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 52486,
+          "track": 88,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 52828,
+          "track": 87,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 53574,
+          "track": 82,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 55054,
+          "track": 86,
+          "dir": 1,
+          "cls": 7
+        },
+        {
+          "tMs": 56658,
+          "track": 53,
+          "dir": 1,
+          "cls": 5
+        },
+        {
+          "tMs": 57150,
+          "track": 91,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 59358,
+          "track": 93,
+          "dir": 1,
+          "cls": 2
+        }
+      ],
+      "errors": [
+        {
+          "kind": "miss",
+          "tMs": 52460,
+          "dir": 1
+        }
+      ]
+    },
+    {
+      "window": "tokyo-night",
+      "dump": "tokyo-night-640x320.jsonl.gz",
+      "dumpSha256": "4f74f6b73c7e05a59c11f9f2072343281e812734c46097f17be833fa4c7369e8",
+      "tracker": "greedy_iou_v1",
+      "value": 5,
+      "down": 4,
+      "up": 1,
+      "events": [
+        {
+          "tMs": 24,
+          "track": 18,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 1054,
+          "track": 9,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 3074,
+          "track": 19,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 4440,
+          "track": 33,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 18595,
           "track": 42,
           "dir": 1,
           "cls": 5
         }
       ],
-      "unconfirmedClaim": {
-        "value": 1,
-        "source": "spikes/FINDINGS.md S2: night hand count 1, directions not recorded; not reproduced by the spike code on this capture (it gives the spikeEvents)"
-      }
+      "errors": []
+    },
+    {
+      "window": "tokyo-night",
+      "dump": "tokyo-night-640x320.jsonl.gz",
+      "dumpSha256": "4f74f6b73c7e05a59c11f9f2072343281e812734c46097f17be833fa4c7369e8",
+      "tracker": "greedy_iou_v2",
+      "value": 5,
+      "down": 4,
+      "up": 1,
+      "events": [
+        {
+          "tMs": 24,
+          "track": 18,
+          "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 1054,
+          "track": 9,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 3074,
+          "track": 19,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 4440,
+          "track": 33,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 18595,
+          "track": 42,
+          "dir": 1,
+          "cls": 5
+        }
+      ],
+      "errors": []
+    }
+  ],
+  "knownErrors": [
+    {
+      "window": "tokyo-w1",
+      "kind": "miss",
+      "tMs": 4840,
+      "dir": 1,
+      "cause": "greedy_iou_v2 join across vehicles: the car crossing at 4.83 s was queued behind the car that crosses at 3.29 s in the same lane; at -0.87 s its new track (0.23 of frame height above the line) overlapped that car's last box (IoU 0.25) and joined its vehicle, which counted at 3.29 s. v1 counts it."
+    },
+    {
+      "window": "tokyo-w2",
+      "kind": "miss",
+      "tMs": 52460,
+      "dir": 1,
+      "cause": "greedy_iou_v2 join across vehicles: the car crossing at 52.45 s was queued behind the bus that crosses at 50.98 s; at 48.83 s its new track (0.19 of frame height above the line) overlapped the bus's last box and joined its vehicle, which counted at 50.98 s. v1 counts it."
     }
   ]
 }

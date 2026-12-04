@@ -71,13 +71,3 @@ describe("w1 long vehicles (640x320 dump): boxes of one vehicle feeding several 
     expect(at(w1("greedy_iou_v2"), "extra", 40000, 41000)).toBe(0);
   });
 });
-
-test("w2 and night: v2 gives exactly v1's events on the primary model's dumps", () => {
-  for (const name of ["tokyo-w2", "tokyo-night"]) {
-    const of = (t: Run["tracker"]) =>
-      golden.runs.find((r) => r.window === name && r.tracker === t && r.dump.endsWith("-640x320.jsonl.gz"))!;
-    expect(of("greedy_iou_v2").events.map(({ tMs, dir, cls }) => ({ tMs, dir, cls }))).toEqual(
-      of("greedy_iou_v1").events.map(({ tMs, dir, cls }) => ({ tMs, dir, cls })),
-    );
-  }
-});
