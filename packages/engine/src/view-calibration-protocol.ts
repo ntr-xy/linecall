@@ -205,6 +205,12 @@ export function bindProtocol(file: string, recorded: string, manifest: string): 
     throw new ProtocolRefusal(`the manifest names protocol ${manifest}, not the declared protocol ${file}`);
 }
 
+/** Refuses (ManifestRefusal) unless the manifest's spec file (its hash, decodeSpec's) is the protocol's spec. */
+export function bindSpec(protocol: Protocol, specHash: string): void {
+  if (specHash !== protocol.spec)
+    throw new ManifestRefusal(`the spec ${specHash} is not the declared spec ${protocol.spec}`);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The manifest and the run's plan
 

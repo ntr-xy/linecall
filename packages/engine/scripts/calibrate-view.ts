@@ -28,10 +28,10 @@ import { calibrateCameras } from "../src/view-calibration-camera";
 import { readInput, readWindow } from "../src/view-calibration-input";
 import {
   bindProtocol,
+  bindSpec,
   checkPolicies,
   DECISIONS_FILE,
   Manifest,
-  ManifestRefusal,
   parseProtocol,
   planOf,
   PROTOCOL_FILE,
@@ -78,7 +78,7 @@ const plan = planOf(protocol, manifest);
 for (const p of [manifest.spec, ...Object.values(manifest.windows)]) refuseHeldOut(at(p));
 
 const { spec, hash } = decodeSpec(await readInput(at(manifest.spec)));
-if (hash !== protocol.spec) throw new ManifestRefusal(`the spec ${hash} is not the declared spec ${protocol.spec}`);
+bindSpec(protocol, hash);
 const rung = spec.source.rung;
 const decoder = await FfmpegDecoder.create(spec.decode);
 await decoder.selfTest(await Bun.file(SELF_TEST).bytes());

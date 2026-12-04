@@ -11,6 +11,7 @@ import { SYNTHETICS, TRANSFORMS } from "../src/view-calibration";
 import type { CalibrationWindow } from "../src/view-calibration-input";
 import {
   bindProtocol,
+  bindSpec,
   checkPolicies,
   checkWindow,
   DECISIONS_FILE,
@@ -175,6 +176,14 @@ describe("the protocol file's own refusals", () => {
     refused((p) => p.otherCameras.push(p.otherCameras[0]!), /the window ZxCeWQ3Lcig .* is declared twice/);
   });
 
+  test("a spec that is not a 64-hex hash", () => {
+    refused(
+      (p) => (p.spec = "specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json"),
+      /not a protocol/,
+    );
+    refused((p) => (p.spec = p.spec.toUpperCase()), /not a protocol/);
+  });
+
   test("an other camera that is a target camera, or claims a camera that is not a target", () => {
     refused((p) => (p.otherCameras[0]!.video = TOKYO), /is a capture of a target camera/);
     refused((p) => (p.otherCameras[0]!.sameCameraAs = "ZxCeWQ3Lcig"), /claims to be ZxCeWQ3Lcig/);
@@ -195,6 +204,12 @@ describe("the binding: the file, its recorded sha256, the manifest", () => {
     expect(() => bindProtocol(a, a, a)).not.toThrow();
     expect(() => bindProtocol(a, b, a)).toThrow(/is not the one TRACKER-DECISIONS.md records/);
     expect(() => bindProtocol(a, a, b)).toThrow(/the manifest names protocol b+, not the declared protocol a+/);
+  });
+
+  test("the manifest's spec file must be the protocol's spec", () => {
+    expect(() => bindSpec(PROTOCOL, PROTOCOL.spec)).not.toThrow();
+    expect(() => bindSpec(PROTOCOL, a)).toThrow(ManifestRefusal);
+    expect(() => bindSpec(PROTOCOL, a)).toThrow(`the spec ${a} is not the declared spec ${PROTOCOL.spec}`);
   });
 });
 
