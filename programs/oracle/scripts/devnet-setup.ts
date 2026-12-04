@@ -12,9 +12,11 @@
 //
 // Moving to a new program (account layouts changed, so accounts are not migrated):
 //   1. `solana program deploy target/deploy/oracle.so --program-id <repo>/.keys/oracle-keypair.json -u devnet`, with
-//      the keypair whose address is declare_id! and Anchor.toml.
+//      the keypair whose address is declare_id! and Anchor.toml (scripts/build-sbf.sh refuses any other; pm-AMM
+//      likewise with .keys/pmamm-keypair.json). The replaced programs' keypairs are kept as .keys/*-keypair.v2.json.
 //   2. This script; it refuses to run unless that program is deployed and executable at the IDL's address.
-//   3. `solana program close <old id> --bypass-warning -u devnet` (the wallet is the upgrade authority) returns the
+//   3. `solana program close <old id> --bypass-warning -u devnet` (the wallet is the upgrade authority; old ids: oracle
+//      FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH, pm-AMM 7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi) returns the
 //      old program's own rent. The old program's accounts (config, pool, vaults, feed) stay behind with their rent,
 //      and its 10 mock-USDC feed bond is written off (v1 has no way to return it): devnet tokens, accepted.
 //   4. `approve` once the verifiers have registered.

@@ -3,8 +3,8 @@
 //! fields go after the last field of an account and existing fields never move or change type. A layout that breaks
 //! the rule ships as a fresh deployment at new program ids, never as an in-place upgrade. The source locator, the
 //! operating hours and the stats epoch (`Feed::source`, its operator, `Feed::hours` and `Feed::stats_epoch` among the
-//! fixed fields; `Round::source` and `Round::stats_epoch` appended) are such a layout: it replaces the deployment at
-//! `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH`.
+//! fixed fields; `Round::source` and `Round::stats_epoch` appended) are such a layout: it ships at [`crate::ID`],
+//! replacing the deployment at `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH`.
 //!
 //! `Round` is entirely fixed-width (its outcome is an [`OutcomeRecord`]), so every field has a fixed offset, pinned by
 //! a test. Other accounts put their fixed-size fields first and strings last.

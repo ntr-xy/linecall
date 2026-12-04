@@ -22,7 +22,7 @@ pub mod state;
 pub use instructions::*;
 use state::{ConfigParams, SourceLocatorParts, Tolerance};
 
-declare_id!("FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH");
+declare_id!("2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ");
 
 #[program]
 pub mod oracle {

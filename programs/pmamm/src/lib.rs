@@ -24,7 +24,7 @@ pub mod state;
 
 pub use state::{Market, MarketStatus};
 
-declare_id!("7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi");
+declare_id!("83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2");
 
 /// pm-AMM's client and CPI bindings from the vendored IDL (`idls/pm_amm.json`). Wrapped in a module only so the lint
 /// allowance reaches the generated code, whose CPI wrappers take as many arguments as pm-AMM's instructions do.

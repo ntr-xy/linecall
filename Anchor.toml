@@ -10,8 +10,8 @@ skip-lint = false
 
 # Each program adds its address here when it is first deployed.
 [programs.devnet]
-oracle = "FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH"
-pmamm = "7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi"
+oracle = "2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ"
+pmamm = "83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2"
 
 [provider]
 cluster = "devnet"
