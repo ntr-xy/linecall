@@ -8,6 +8,7 @@ import {
   decodePmamm,
   oracleDiscriminator,
   type Commit,
+  type Market,
   type OracleAccountName,
   type OracleAccounts,
   type PmammAccountName,
@@ -15,7 +16,7 @@ import {
 } from "./accounts";
 import type { Chain } from "./chain";
 import { oraclePda } from "./pda";
-import { ORACLE_PROGRAM_ID, oracleProgram } from "./programs";
+import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram } from "./programs";
 
 /** Oracle accounts of one type at `addresses`, in order; null where none exists. */
 export async function fetchOracleAccounts<K extends OracleAccountName>(
@@ -65,6 +66,29 @@ export function firstFieldFilter(name: OracleAccountName, field: string, value: 
     { memcmp: { offset: 0, bytes: base58.encode(discriminator) } },
     { memcmp: { offset: discriminator.length, bytes: value.toBase58() } },
   ];
+}
+
+/** Every oracle account of one type, decoded, with its address. */
+export async function allOracleAccounts<K extends OracleAccountName>(
+  chain: Chain,
+  name: K,
+): Promise<{ address: PublicKey; account: OracleAccounts[K]; lamports: number }[]> {
+  const filter = [{ memcmp: { offset: 0, bytes: base58.encode(oracleDiscriminator(name)) } }];
+  const found = await chain.programAccounts(ORACLE_PROGRAM_ID, filter);
+  return found.map(({ address, account }) => ({
+    address,
+    account: decodeOracle(name, account),
+    lamports: account.lamports,
+  }));
+}
+
+/** Every adapter Market, decoded, with its address. */
+export async function allMarkets(chain: Chain): Promise<{ address: PublicKey; market: Market }[]> {
+  const def = pmammProgram.idl.accounts?.find((a) => a.name === "market");
+  if (!def) throw new Error("IDL: the adapter has no Market account");
+  const filter = [{ memcmp: { offset: 0, bytes: base58.encode(Uint8Array.from(def.discriminator)) } }];
+  const found = await chain.programAccounts(PMAMM_PROGRAM_ID, filter);
+  return found.map(({ address, account }) => ({ address, market: decodePmamm("market", account) }));
 }
 
 /** Every Commit account of a round (revealed or not), with its address. */
