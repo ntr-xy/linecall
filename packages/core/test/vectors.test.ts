@@ -30,6 +30,7 @@ import {
   revealOf,
   segmentEvidence,
   SPEC_TAG,
+  isFootageDerived,
   statusCode,
   statusFromCode,
   toHex,
@@ -57,7 +58,10 @@ describe("status", () => {
     expect(v.statuses.map((s: { name: string; code: number }) => [s.name, s.code])).toEqual(
       Object.entries(READING_STATUS),
     );
-    for (const s of v.statuses) expect(statusFromCode(s.code)).toBe(s.name);
+    for (const s of v.statuses) {
+      expect(statusFromCode(s.code)).toBe(s.name);
+      expect(isFootageDerived(s.name)).toBe(s.footageDerived);
+    }
     expect(() => statusFromCode(READING_STATUSES.length)).toThrow();
   });
   test("names are exact and own", () => {

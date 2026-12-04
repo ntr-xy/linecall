@@ -1132,6 +1132,135 @@
       }
     },
     {
+      "name": "view mismatch with a gap in its segments",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 412,
+          "threshold": 700
+        }
+      }
+    },
+    {
+      "name": "view mismatch with no segments",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 412,
+          "threshold": 700
+        }
+      }
+    },
+    {
       "name": "evidence root does not match segments",
       "reading": {
         "schema": 1,
@@ -3984,6 +4113,118 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "follows": false
+    },
+    {
+      "name": "view mismatch that does not cover the range",
+      "reading": {
+        "schema": 1,
+        "specHash": "3b9fa049f47711828586a83784025b8b6dd03d76dbaef116cbac2162f57390b9",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "572d409181b4ebf7481bce83b7f9050bd73e09f5fb9945bcc8f6f54b52a2ff46",
+        "engine": {
+          "version": "0.1.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "kind": "sobel_orientation_v1",
+          "score": 412,
+          "threshold": 700
+        }
+      },
+      "spec": "sobel view",
       "follows": false
     },
     {

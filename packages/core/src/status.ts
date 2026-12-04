@@ -21,6 +21,14 @@ export function statusCode(name: string): number {
   return READING_STATUS[name];
 }
 
+/**
+ * Statuses computed from the window's own footage, the only ones a verifier commits (re-runnable by anyone over the
+ * committed evidence). Failures of fetching (feed_down, missing_segments) are published as signed observations but
+ * never committed: the oracle refuses to reveal them. Mirror of ReadingStatus::is_footage_derived.
+ */
+export const FOOTAGE_STATUSES = ["ok", "view_mismatch"] as const satisfies readonly ReadingStatus[];
+export const isFootageDerived = (s: ReadingStatus): boolean => (FOOTAGE_STATUSES as readonly string[]).includes(s);
+
 export function statusFromCode(code: number): ReadingStatus {
   const found = READING_STATUSES.find((s) => READING_STATUS[s] === code);
   if (found === undefined) throw new Error(`unknown reading status code ${code}`);
