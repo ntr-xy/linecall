@@ -7,13 +7,15 @@
 // window (architecture §3.3). Sampling is anchored on the stream's absolute frame number (decode.ts), so readings of
 // adjacent windows see the same frames of shared footage and agree on which side of a boundary a crossing falls.
 //
-// Tracks and vehicles. greedy_iou_v1: every track is its own vehicle. greedy_iou_v2 (shared vehicle identity,
-// architecture §12): a track born from an unmatched detection that overlaps a live or recently lost
-// (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or containment ≥ contain joins that track's vehicle. A vehicle
-// has one side and one counted flag, so a long vehicle whose whole and part boxes alternate or co-exist (feeding
-// several tracks whose bottom edges straddle the band) counts once, in its direction, whichever track crosses first.
-// Accepted cost: a different vehicle emerging inside such an overlap (from behind a bus, say) joins it and is not
-// counted separately. Every join is reported (diagnostics) so its effect can be audited per run.
+// Tracks and vehicles. greedy_iou_v1: every track is its own vehicle. greedy_iou_v2 (side-ambiguity joins,
+// architecture §12 as amended in TRACKER-DECISIONS.md): a track born from an unmatched detection that overlaps a live
+// or recently lost (≤ maxAgeSamples) track's last box by IoU ≥ iouMin or containment ≥ contain joins that track's
+// vehicle only when its own position cannot separate it from the vehicle: its anchor is inside the band (`band`), or
+// on the opposite side of the line from the vehicle's known side (`opposite_side`). A vehicle has one side and one
+// counted flag, so a re-boxed vehicle next to the line counts once, in its direction. Known costs: same-side whole/part
+// doubles remain; an opposite-side join counts at the birth frame (no interpolation); a distinct oncoming vehicle born
+// across the line overlapping another merges with it; a parent of unknown side takes no birth outside the band.
+// Every join is reported with its reason (diagnostics) so its effect can be audited per run.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
 // pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
@@ -44,6 +46,9 @@ type Track = {
 
 type Event = { tMs: number; track: number; dir: 1 | -1; cls: number };
 
+/** Why a birth joined a vehicle: its anchor was inside the band, or across the line from the vehicle's side. */
+export type JoinReason = "band" | "opposite_side";
+
 /** A join greedy_iou_v2 would make, as an experimental join policy sees it. */
 export type JoinCandidate = {
   /** Side of the line the new detection's own anchor is on (0: inside the band). */
@@ -65,8 +70,8 @@ export class LineCrossing implements Metric {
   private tracks: Track[] = [];
   private nextId = 1;
   private readonly events: Event[] = [];
-  /** greedy_iou_v2 joins: the sample's frame, the joining track, the track it joined, its anchor's cross product. */
-  private readonly joins: { frame: number; track: number; parent: number; cross: bigint }[] = [];
+  /** greedy_iou_v2 joins: the sample's frame, the tracks, the reason, the joining anchor's cross product. */
+  private readonly joins: { frame: number; track: number; parent: number; reason: JoinReason; cross: bigint }[] = [];
   // Line endpoints, doubled (so a box's bottom-centre is an integer) and scaled to square units:
   // x * frame width, y * frame height.
   private readonly px: bigint;
@@ -122,18 +127,19 @@ export class LineCrossing implements Metric {
     detections.forEach((d, di) => {
       if (usedD.has(di)) return;
       let parent = this.parentOf(d.box, before);
-      const policy = this.experiment.joinPolicy;
-      if (parent && policy) {
+      let reason: JoinReason | null = null;
+      if (parent) {
         const { cross, side } = this.anchorOf(d.box);
+        const v = parent.vehicle;
+        reason = side === 0 ? "band" : v.side !== 0 && side === -v.side ? "opposite_side" : null;
+        const policy = this.experiment.joinPolicy;
         if (
-          !policy({
-            birthSide: side,
-            vehicleSide: parent.vehicle.side,
-            vehicleCounted: parent.vehicle.counted,
-            distance: this.distance(cross),
-          })
+          reason &&
+          policy &&
+          !policy({ birthSide: side, vehicleSide: v.side, vehicleCounted: v.counted, distance: this.distance(cross) })
         )
-          parent = null;
+          reason = null;
+        if (!reason) parent = null;
       }
       const t: Track = {
         id: this.nextId++,
@@ -145,15 +151,15 @@ export class LineCrossing implements Metric {
       };
       this.tracks.push(t);
       const cross = this.update(t, d, step, frame);
-      if (parent) this.joins.push({ frame, track: t.id, parent: parent.id, cross });
+      if (parent && reason) this.joins.push({ frame, track: t.id, parent: parent.id, reason, cross });
     });
   }
 
   /**
-   * greedy_iou_v2: the track whose vehicle an unmatched detection joins, if any. Candidates are the tracks alive
-   * before this sample (live or lost ≤ maxAgeSamples), with the box they had then; the detection must overlap it by
-   * IoU ≥ iouMin or containment ≥ contain. Best IoU wins, then containment, then the lower track id.
-   * greedy_iou_v1 never joins.
+   * greedy_iou_v2: the track an unmatched detection overlaps, if any (whether it joins depends on its side, above).
+   * Candidates are the tracks alive before this sample (live or lost ≤ maxAgeSamples), with the box they had then;
+   * the detection must overlap it by IoU ≥ iouMin or containment ≥ contain. Best IoU wins, then containment, then the
+   * lower track id. greedy_iou_v1 never joins.
    */
   private parentOf(box: Box, before: readonly { track: Track; box: Box }[]): Track | null {
     const tracker = this.spec.tracker;
@@ -178,7 +184,7 @@ export class LineCrossing implements Metric {
   diagnostics(): string[] {
     return this.joins.map(
       (j) =>
-        `join t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${this.distance(j.cross)}`,
+        `join ${j.reason} t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${this.distance(j.cross)}`,
     );
   }
 

@@ -974,8 +974,8 @@
       "dump": "tokyo-w1-640x320.jsonl.gz",
       "dumpSha256": "86a3e528bde20169a4fc05be3f22a0a32d381f83d161059b429e3eb8179ce56e",
       "tracker": "greedy_iou_v2",
-      "value": 37,
-      "down": 26,
+      "value": 39,
+      "down": 28,
       "up": 11,
       "events": [
         {
@@ -993,6 +993,12 @@
         {
           "tMs": 3286,
           "track": 28,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 4829,
+          "track": 33,
           "dir": 1,
           "cls": 2
         },
@@ -1183,6 +1189,12 @@
           "cls": 2
         },
         {
+          "tMs": 37737,
+          "track": 99,
+          "dir": 1,
+          "cls": 2
+        },
+        {
           "tMs": 37820,
           "track": 110,
           "dir": 1,
@@ -1203,8 +1215,8 @@
       ],
       "errors": [
         {
-          "kind": "miss",
-          "tMs": 4840,
+          "kind": "extra",
+          "tMs": 37820,
           "dir": 1
         }
       ]
@@ -1493,8 +1505,8 @@
       "dump": "tokyo-w1-640x640.jsonl.gz",
       "dumpSha256": "817b24a718c0f3e410c4639f95c1d26f59977161b2dd2ba67461ae571a658378",
       "tracker": "greedy_iou_v2",
-      "value": 36,
-      "down": 25,
+      "value": 40,
+      "down": 29,
       "up": 11,
       "events": [
         {
@@ -1512,6 +1524,12 @@
         {
           "tMs": 3285,
           "track": 28,
+          "dir": 1,
+          "cls": 2
+        },
+        {
+          "tMs": 4833,
+          "track": 33,
           "dir": 1,
           "cls": 2
         },
@@ -1556,6 +1574,12 @@
           "track": 52,
           "dir": -1,
           "cls": 2
+        },
+        {
+          "tMs": 10877,
+          "track": 40,
+          "dir": 1,
+          "cls": 7
         },
         {
           "tMs": 11193,
@@ -1615,6 +1639,12 @@
           "tMs": 21002,
           "track": 73,
           "dir": -1,
+          "cls": 2
+        },
+        {
+          "tMs": 22239,
+          "track": 71,
+          "dir": 1,
           "cls": 2
         },
         {
@@ -1696,6 +1726,12 @@
           "cls": 2
         },
         {
+          "tMs": 37737,
+          "track": 100,
+          "dir": 1,
+          "cls": 2
+        },
+        {
           "tMs": 37826,
           "track": 111,
           "dir": 1,
@@ -1716,13 +1752,13 @@
       ],
       "errors": [
         {
-          "kind": "miss",
-          "tMs": 4840,
+          "kind": "extra",
+          "tMs": 22388,
           "dir": 1
         },
         {
-          "kind": "miss",
-          "tMs": 10880,
+          "kind": "extra",
+          "tMs": 37826,
           "dir": 1
         }
       ]
@@ -2056,8 +2092,8 @@
       "dump": "tokyo-w2-640x320.jsonl.gz",
       "dumpSha256": "a0088f487f6b265cf31d82422914e62c00fe20c8601dfda13d8d6e688c0aabad",
       "tracker": "greedy_iou_v2",
-      "value": 51,
-      "down": 32,
+      "value": 52,
+      "down": 33,
       "up": 19,
       "events": [
         {
@@ -2325,6 +2361,12 @@
           "cls": 2
         },
         {
+          "tMs": 52453,
+          "track": 85,
+          "dir": 1,
+          "cls": 2
+        },
+        {
           "tMs": 52486,
           "track": 88,
           "dir": -1,
@@ -2367,13 +2409,7 @@
           "cls": 2
         }
       ],
-      "errors": [
-        {
-          "kind": "miss",
-          "tMs": 52460,
-          "dir": 1
-        }
-      ]
+      "errors": []
     },
     {
       "window": "tokyo-w2",
@@ -2704,8 +2740,8 @@
       "dump": "tokyo-w2-640x640.jsonl.gz",
       "dumpSha256": "7592dc5affb8dd8a575b425ced031fce4b33c1384c38270853cae38ef97ef5e9",
       "tracker": "greedy_iou_v2",
-      "value": 51,
-      "down": 32,
+      "value": 52,
+      "down": 33,
       "up": 19,
       "events": [
         {
@@ -2973,6 +3009,12 @@
           "cls": 2
         },
         {
+          "tMs": 52454,
+          "track": 89,
+          "dir": 1,
+          "cls": 2
+        },
+        {
           "tMs": 52486,
           "track": 92,
           "dir": -1,
@@ -3015,13 +3057,7 @@
           "cls": 2
         }
       ],
-      "errors": [
-        {
-          "kind": "miss",
-          "tMs": 52460,
-          "dir": 1
-        }
-      ]
+      "errors": []
     },
     {
       "window": "tokyo-night",
@@ -3195,17 +3231,10 @@
   "knownErrors": [
     {
       "window": "tokyo-w1",
-      "kind": "miss",
-      "tMs": 4840,
+      "kind": "extra",
+      "tMs": 37820,
       "dir": 1,
-      "cause": "greedy_iou_v2 join across vehicles: the car crossing at 4.83 s was queued behind the car that crosses at 3.29 s in the same lane; at -0.87 s its new track (0.23 of frame height above the line) overlapped that car's last box (IoU 0.25) and joined its vehicle, which counted at 3.29 s. v1 counts it."
-    },
-    {
-      "window": "tokyo-w2",
-      "kind": "miss",
-      "tMs": 52460,
-      "dir": 1,
-      "cause": "greedy_iou_v2 join across vehicles: the car crossing at 52.45 s was queued behind the bus that crosses at 50.98 s; at 48.83 s its new track (0.19 of frame height above the line) overlapped the bus's last box and joined its vehicle, which counted at 50.98 s. v1 counts it."
+      "cause": "same-side whole/part double (a known failure of greedy_iou_v2): the bus is boxed as a car on its front (track 99, counted at 37.74 s) and as a bus (track 110, counted at 37.82 s); both tracks are born above the line, on the same side as each other, so they stay separate vehicles and each counts. v1 counts it twice too."
     }
   ]
 }

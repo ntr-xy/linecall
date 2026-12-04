@@ -62,9 +62,9 @@ describe("w1 long vehicles (640x320 dump): boxes of one vehicle feeding several 
     );
     expect(w1("greedy_iou_v2").errors.filter((e) => e.tMs >= 1000 && e.tMs < 2000)).toEqual([]);
   });
-  test("the bus (≈37.8 s): v1 counts its whole and front boxes twice; v2 once", () => {
+  test("the bus (≈37.8 s): both trackers count its whole and front boxes twice (a same-side double, known)", () => {
     expect(at(w1("greedy_iou_v1"), "extra", 37000, 38500)).toBe(1);
-    expect(at(w1("greedy_iou_v2"), "extra", 37000, 38500)).toBe(0);
+    expect(at(w1("greedy_iou_v2"), "extra", 37000, 38500)).toBe(1);
   });
   test("the box truck (≈40.6 s): v1 counts its duplicate box again; v2 once", () => {
     expect(at(w1("greedy_iou_v1"), "extra", 40000, 41000)).toBe(1);
