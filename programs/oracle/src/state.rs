@@ -11,6 +11,7 @@ use parallax_core::status::ReadingStatus;
 
 use crate::constants::*;
 use crate::error::OracleError;
+use crate::histogram::RecordError;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared value types
@@ -187,6 +188,20 @@ impl Feed {
         core::str::from_utf8(&self.tag[..len]).expect("register_feed stores ASCII tags only")
     }
 
+    /// Who may change what the feed's markets will see (its spec, `update_feed_spec`; whether it keeps running,
+    /// `retire_feed`): its creator until the config authority vets the feed for rewards, then only the config
+    /// authority. Markets open only on rewarded feeds, and a new spec or a retirement turns their following windows
+    /// into failed ones, so a creator alone must not be able to push a rewarded feed's open markets towards NO.
+    /// `set_feed_rewarded(false)` (config authority only) hands custody back to the creator: the config authority is
+    /// trusted not to do that under open markets.
+    pub fn custodian(&self, config: &Config) -> Pubkey {
+        if self.rewarded {
+            config.authority
+        } else {
+            self.creator
+        }
+    }
+
     /// Whether `window_start` is on this feed's cadence.
     pub fn is_aligned(&self, window_start: i64) -> bool {
         (window_start - self.offset_secs as i64).rem_euclid(self.cadence_secs as i64) == 0
@@ -197,6 +212,33 @@ impl Feed {
         let cadence = self.cadence_secs as i64;
         let since = (t - self.offset_secs as i64).rem_euclid(cadence);
         t - since + cadence
+    }
+
+    /// Records a value finalized for the window at `window_start` under the current spec.
+    pub fn record_value(&mut self, window_start: i64, value: u64) -> core::result::Result<(), RecordError> {
+        self.histogram[hour_of_day(window_start)].record(value)?;
+        self.clean_rounds = self.clean_rounds.checked_add(1).ok_or(RecordError::Overflow)?;
+        Ok(())
+    }
+
+    /// Records a failed window at `window_start` under the current spec: a round that failed at finalize, or one
+    /// created after its window had started (never opened).
+    pub fn record_failure(&mut self, window_start: i64) -> core::result::Result<(), RecordError> {
+        self.histogram[hour_of_day(window_start)].record_failure()?;
+        self.failures = self.failures.checked_add(1).ok_or(RecordError::Overflow)?;
+        Ok(())
+    }
+
+    /// Failed rounds per recorded round under the current spec (`failures / (clean_rounds + failures)`), in basis
+    /// points: a property of the feed (outages, rate limits), not of the hour. `None` before any round is recorded.
+    pub fn failure_rate_bps(&self) -> Option<u16> {
+        let rounds = self.clean_rounds as u128 + self.failures as u128;
+        (rounds > 0).then(|| (self.failures as u128 * BPS as u128 / rounds) as u16)
+    }
+
+    /// Rounds recorded under the current spec, finalized or failed.
+    pub fn recorded_rounds(&self) -> u128 {
+        self.clean_rounds as u128 + self.failures as u128
     }
 
     /// Statistics for the hour of day containing `window_start`.
@@ -393,10 +435,11 @@ pub enum Phase {
 /// `next_window_start`.
 ///
 /// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
-/// `MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is
-/// created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing
-/// account means the window expired or was never opened (or its round was closed, which also happens only after the
-/// horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.
+/// `OPEN_HORIZON_SECS` after the window starts ([`window_creatable`]); opened late (at or after the start, or on a
+/// retired feed) it is created already `Failed { NotOpened }`. A round is closed only after `Round::retained_until`,
+/// at least `MIN_ROUND_RETENTION_SECS` after its window started. So a missing account means: before the open horizon,
+/// not opened yet; between the horizons, never opened ([`absence_means_never_opened`]); after the retention horizon,
+/// unknown (never opened, or opened and since closed). Consumers must read a window before its retention horizon.
 ///
 /// Fixed-width: every field is at a fixed offset (see the layout test).
 #[account]
@@ -456,8 +499,12 @@ impl Round {
     /// window start. Counting from the window start too means a round settled before its window (a retired feed's
     /// future window) is still kept until at least `MIN_ROUND_RETENTION_SECS` after the window started, so its
     /// window cannot be created again. `None` on overflow.
+    ///
+    /// The retention is at least `MIN_ROUND_RETENTION_SECS` whatever the round snapshotted, so rounds opened under an
+    /// older, shorter retention keep the same guarantee.
     pub fn retained_until(&self) -> Option<i64> {
-        self.settled_at.max(self.window_start).checked_add(self.round_retention_secs as i64)
+        let retention = self.round_retention_secs.max(MIN_ROUND_RETENTION_SECS);
+        self.settled_at.max(self.window_start).checked_add(retention as i64)
     }
 
     /// Final or Failed.
@@ -531,6 +578,21 @@ pub fn feed_address(name: &str) -> Pubkey {
 
 pub fn verifier_address(authority: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[VERIFIER_SEED, authority.as_ref()], &crate::ID).0
+}
+
+/// Whether a round can still be created for the window starting at `window_start`, as far as time goes: less than
+/// `OPEN_HORIZON_SECS` after its start. (`open_round` also requires the window to be on the feed's cadence, not
+/// before the feed, and within `max_open_lead_secs`.)
+pub fn window_creatable(window_start: i64, now: i64) -> bool {
+    now.saturating_sub(window_start) < OPEN_HORIZON_SECS as i64
+}
+
+/// Whether a missing round account for the window starting at `window_start` proves the window never had a round:
+/// it can no longer be created ([`window_creatable`] is false), and no round of the window can have been closed yet
+/// (`Round::retained_until` is at least `MIN_ROUND_RETENTION_SECS` after the window start). Outside this interval a
+/// missing round proves nothing: before it the round may still be opened, after it the round may have been closed.
+pub fn absence_means_never_opened(window_start: i64, now: i64) -> bool {
+    !window_creatable(window_start, now) && now.saturating_sub(window_start) < MIN_ROUND_RETENTION_SECS as i64
 }
 
 /// The round for `window_start` on `feed`, whether or not it has been opened yet.
@@ -664,6 +726,53 @@ mod tests {
             assert_eq!(bytes, vec![reason.code()]);
             assert_eq!(FailReason::from_code(reason.code()), Some(reason));
         }
+    }
+
+    #[test]
+    fn the_horizons_split_a_missing_round_into_not_yet_never_and_unknown() {
+        let (w, open, keep) = (1_000_000, OPEN_HORIZON_SECS as i64, MIN_ROUND_RETENTION_SECS as i64);
+        // (now, creatable, absence means never opened)
+        for (now, creatable, never) in [
+            (w - 600, true, false),
+            (w, true, false),
+            (w + open - 1, true, false),
+            (w + open, false, true),
+            (w + keep - 1, false, true),
+            (w + keep, false, false),
+            (i64::MAX, false, false),
+        ] {
+            assert_eq!((window_creatable(w, now), absence_means_never_opened(w, now)), (creatable, never), "{now}");
+        }
+    }
+
+    #[test]
+    fn a_round_is_retained_at_least_the_minimum_after_its_window_whatever_it_snapshotted() {
+        let round = |round_retention_secs, settled_at| Round {
+            feed: Pubkey::default(),
+            window_start: 1_000_000,
+            next_window_start: 1_000_600,
+            spec_hash: [0; 32],
+            spec_version: 1,
+            quorum: 1,
+            tolerance: Tolerance { abs: 0, bps: 0 },
+            slash_amount: 0,
+            round_retention_secs,
+            commit_start: 0,
+            commit_end: 0,
+            reveal_end: 0,
+            commit_count: 0,
+            reveal_count: 0,
+            settled_count: 0,
+            payer: Pubkey::default(),
+            bump: 0,
+            settled_at,
+            reward_per_agreeing: 0,
+            result: OutcomeRecord::default(),
+        };
+        let keep = MIN_ROUND_RETENTION_SECS as i64;
+        assert_eq!(round(0, 1_000_300).retained_until(), Some(1_000_300 + keep));
+        assert_eq!(round(6 * 3_600, 999_000).retained_until(), Some(1_000_000 + keep));
+        assert_eq!(round(2 * MIN_ROUND_RETENTION_SECS, 1_000_300).retained_until(), Some(1_000_300 + 2 * keep));
     }
 
     #[test]

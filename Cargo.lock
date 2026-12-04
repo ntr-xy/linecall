@@ -2142,8 +2142,21 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "anchor-spl",
+ "oracle",
+]
+
+[[package]]
+name = "pmamm-tests"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
  "base64 0.22.1",
  "litesvm",
+ "oracle",
+ "pmamm",
+ "serde_json",
+ "sha2 0.10.9",
  "solana-account",
  "solana-compute-budget-interface",
  "solana-keypair",

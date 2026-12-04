@@ -162,7 +162,8 @@ export function checkReading(reading: Reading, { spec, hash }: EncodedSpec): voi
   if (issues.length) throw new ReadingMismatch(issues);
 }
 
-/** The (value, evidence root, status) a verifier commits to for this reading. */
+/** The (value, evidence root, status) a verifier commits to for this reading. Throws unless the status is
+ * footage-derived (isFootageDerived): failure readings are published, never committed. */
 export const revealOf = (r: Reading): Reveal =>
   Reveal.of(r.status === "ok" ? BigInt(r.value) : 0n, fromHex(r.evidenceRoot), r.status);
 

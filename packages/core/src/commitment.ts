@@ -5,7 +5,7 @@
 // round = Round account address, verifier = Verifier account address. A non-ok status always carries value 0.
 
 import { ascii, bytes32, sha256, u64le } from "./bytes";
-import { statusCode, type ReadingStatus } from "./status";
+import { isFootageDerived, statusCode, type ReadingStatus } from "./status";
 
 export const COMMIT_TAG = ascii("parallax/commit/v1\n");
 
@@ -26,6 +26,8 @@ export class Reveal {
 
   static of(value: bigint, evidenceRoot: Uint8Array, status: string): Reveal {
     statusCode(status);
+    if (!isFootageDerived(status as ReadingStatus))
+      throw new Error(`a ${status} reading is not committable: verifiers abstain instead`);
     if (status !== "ok" && value !== 0n) throw new Error(`a ${status} reveal must carry value 0, got ${value}`);
     u64le(value);
     return new Reveal(value, bytes32(evidenceRoot, "evidence root").slice(), status as ReadingStatus);

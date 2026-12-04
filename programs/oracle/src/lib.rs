@@ -65,7 +65,8 @@ pub mod oracle {
         instructions::admin::handle_update_feed_terms(ctx, quorum, tolerance)
     }
 
-    /// Config authority only: whether the feed's Final rounds are allocated rewards.
+    /// Config authority only: whether the feed's Final rounds are allocated rewards. Also who is the feed's custodian
+    /// (`Feed::custodian`): unrewarding a feed hands its spec and retirement back to its creator.
     pub fn set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
         instructions::admin::handle_set_feed_rewarded(ctx, rewarded)
     }
@@ -83,17 +84,18 @@ pub mod oracle {
         instructions::feed::handle_register_feed(ctx, name, tag, spec_hash, spec_uri, cadence_secs, offset_secs)
     }
 
-    /// Creator only: no new rounds; the bond goes back to the creator.
+    /// The feed's custodian (`Feed::custodian`): no new rounds; the bond goes back to the creator.
     pub fn retire_feed(ctx: Context<RetireFeed>) -> Result<()> {
         instructions::feed::handle_retire_feed(ctx)
     }
 
+    /// The feed's custodian: the creator, or only the config authority once the feed is rewarded (`Feed::custodian`).
     pub fn update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32], spec_uri: String) -> Result<()> {
         instructions::feed::handle_update_feed_spec(ctx, spec_hash, spec_uri)
     }
 
     /// Creator only. The spec's bytes are unchanged, so the version is too.
-    pub fn set_feed_spec_uri(ctx: Context<UpdateFeedSpec>, spec_uri: String) -> Result<()> {
+    pub fn set_feed_spec_uri(ctx: Context<SetFeedSpecUri>, spec_uri: String) -> Result<()> {
         instructions::feed::handle_set_feed_spec_uri(ctx, spec_uri)
     }
 

@@ -1,5 +1,6 @@
 //! Config: created only by the program's upgrade authority, changed only by the config authority, validated.
 
+use oracle::constants::MIN_ROUND_RETENTION_SECS;
 use oracle::error::OracleError;
 use oracle::state::*;
 use solana_signer::Signer;
@@ -42,7 +43,7 @@ fn config_updates_are_validated_and_apply_to_new_rounds() {
         (ConfigParams { min_stake: 0, ..PARAMS }, OracleError::InvalidMinStake),
         (ConfigParams { max_open_lead_secs: 0, ..PARAMS }, OracleError::InvalidOpenLead),
         (ConfigParams { slash_amount: PARAMS.min_stake + 1, ..PARAMS }, OracleError::InvalidSlashAmount),
-        (ConfigParams { round_retention_secs: 6 * 3_600 - 1, ..PARAMS }, OracleError::InvalidRetention),
+        (ConfigParams { round_retention_secs: MIN_ROUND_RETENTION_SECS - 1, ..PARAMS }, OracleError::InvalidRetention),
         (ConfigParams { allocation_bps: 0, ..PARAMS }, OracleError::InvalidAllocation),
         (ConfigParams { allocation_bps: 10_001, ..PARAMS }, OracleError::InvalidAllocation),
     ];

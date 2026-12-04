@@ -5,8 +5,9 @@
 //! ```
 //!
 //! `round` is the Round account address (it snapshots the spec hash and window), `verifier` the Verifier account
-//! address (the stake identity; operator keys may rotate). A non-ok status always carries value 0, so every
-//! failure has exactly one encoding: [`Reveal::new`] is the only way to build a reveal and enforces it.
+//! address (the stake identity; operator keys may rotate). Only footage-derived statuses are committable
+//! ([`ReadingStatus::is_footage_derived`]) and a non-ok status always carries value 0: [`Reveal::new`] is the only way
+//! to build a reveal and enforces both, so no client built on this crate can commit what the oracle refuses to reveal.
 
 use crate::status::ReadingStatus;
 
@@ -23,12 +24,17 @@ pub struct Reveal {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InvalidReveal {
+    /// The status is not derived from footage (feed_down, missing_segments): verifiers abstain instead.
+    NotCommittable { status: ReadingStatus },
     /// A reading that is not ok must carry value 0.
     ValueWithoutOk { status: ReadingStatus, value: u64 },
 }
 
 impl Reveal {
     pub fn new(value: u64, evidence_root: [u8; 32], status: ReadingStatus) -> Result<Self, InvalidReveal> {
+        if !status.is_footage_derived() {
+            return Err(InvalidReveal::NotCommittable { status });
+        }
         if status != ReadingStatus::Ok && value != 0 {
             return Err(InvalidReveal::ValueWithoutOk { status, value });
         }

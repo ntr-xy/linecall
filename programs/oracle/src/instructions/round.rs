@@ -3,7 +3,7 @@
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token, TokenAccount};
-use parallax_core::commitment::{commitment, Reveal};
+use parallax_core::commitment::{commitment, InvalidReveal, Reveal};
 use parallax_core::status::ReadingStatus;
 
 use super::vault;
@@ -12,8 +12,8 @@ use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{CommitRevealed, CommitSettled, Committed, RoundClosed, RoundFinalized, RoundOpened};
 use crate::state::{
-    Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase, Revealed, RewardPool, Round, Verifier,
-    VerifierStatus,
+    window_creatable, Commit, Config, FailReason, Feed, FeedStatus, Outcome, OutcomeRecord, Phase, Revealed,
+    RewardPool, Round, Verifier, VerifierStatus,
 };
 
 fn now() -> Result<i64> {
@@ -47,14 +47,9 @@ pub struct OpenRound<'info> {
 }
 
 /// Creates the round for one window on the feed's cadence: not before the feed was registered, at most
-/// `max_open_lead_secs` ahead, and less than `MIN_ROUND_RETENTION_SECS` after the window started. Snapshots the spec
-/// hash, quorum, tolerance, penalty, retention and phase deadlines.
-///
-/// **One round per window, within a horizon.** A window gets exactly one round if anyone opens it less than
-/// `MIN_ROUND_RETENTION_SECS` after the window starts; opened late (at or after the start, or on a retired feed) it is
-/// created already `Failed { NotOpened }`. After that horizon no round can be created for the window, so a missing
-/// account means the window expired or was never opened (or its round was closed, which also happens only after the
-/// horizon: see `Round::retained_until`). Consumers must resolve against a window within that horizon.
+/// `max_open_lead_secs` ahead, and while the window is creatable (less than `OPEN_HORIZON_SECS` after it started).
+/// Snapshots the spec hash, quorum, tolerance, penalty, retention and phase deadlines. See `Round` for what a missing
+/// round means at each point in time.
 pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     let params = ctx.accounts.config.params;
@@ -62,7 +57,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
     require!(window_start >= feed.registered_at, OracleError::WindowBeforeFeed);
     let now = now()?;
     require!(window_start - now <= params.max_open_lead_secs as i64, OracleError::WindowTooFar);
-    require!(now - window_start < MIN_ROUND_RETENTION_SECS as i64, OracleError::WindowExpired);
+    require!(window_creatable(window_start, now), OracleError::WindowExpired);
 
     let phases = params.phases;
     let commit_start = checked(window_start.checked_add(phases.observe_secs as i64))?;
@@ -94,6 +89,12 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         reward_per_agreeing: 0,
         result: OutcomeRecord::from(outcome),
     });
+    // A missed window of an active feed is a failed window for anything following the feed (markets roll over it),
+    // so it counts in the hour's failure rate. A retired feed's windows are not the feed failing.
+    let recorded = not_opened && feed.status == FeedStatus::Active;
+    if recorded {
+        feed.record_failure(window_start)?;
+    }
     feed.rounds_opened = feed.rounds_opened.checked_add(1).ok_or(OracleError::Overflow)?;
     let round = ctx.accounts.round.key();
     emit!(RoundOpened {
@@ -114,7 +115,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
             reveal_count: 0,
             agreeing: 0,
             reward_per_agreeing: 0,
-            recorded: false,
+            recorded,
         });
     }
     Ok(())
@@ -197,7 +198,13 @@ pub fn handle_reveal(
     require!(commit.reveal.is_none(), OracleError::AlreadyRevealed);
 
     let status = ReadingStatus::try_from(status).map_err(|_| error!(OracleError::UnknownStatus))?;
-    let opened = Reveal::new(value, evidence_root, status).map_err(|_| error!(OracleError::ValueWithoutOk))?;
+    // `Reveal::new` owns what a reveal may be: only footage-derived statuses (a verifier that could not fetch the
+    // window abstains, and one that committed such a status anyway stays unrevealed, like silence), and value 0
+    // unless ok. Refused before the commitment is checked.
+    let opened = Reveal::new(value, evidence_root, status).map_err(|e| match e {
+        InvalidReveal::NotCommittable { .. } => error!(OracleError::StatusNotCommittable),
+        InvalidReveal::ValueWithoutOk { .. } => error!(OracleError::ValueWithoutOk),
+    })?;
     let expected = commitment(&round.key().to_bytes(), &ctx.accounts.verifier.key().to_bytes(), &opened, &salt);
     require!(expected == commit.commitment, OracleError::CommitmentMismatch);
 
@@ -252,12 +259,10 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     let (outcome, agreeing) = consensus::tally(&reveals, round.quorum, &round.tolerance);
     let feed = &mut ctx.accounts.feed;
     let recorded = round.spec_version == feed.spec_version;
-    let hour = &mut feed.histogram[crate::state::hour_of_day(round.window_start)];
     let reward_per_agreeing = match outcome {
         Outcome::Final { value, .. } => {
             if recorded {
-                hour.record(value)?;
-                feed.clean_rounds = feed.clean_rounds.checked_add(1).ok_or(OracleError::Overflow)?;
+                feed.record_value(round.window_start, value)?;
             }
             if feed.rewarded {
                 let bps = ctx.accounts.config.params.allocation_bps;
@@ -268,8 +273,7 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
         }
         Outcome::Failed { .. } => {
             if recorded {
-                hour.record_failure()?;
-                feed.failures = feed.failures.checked_add(1).ok_or(OracleError::Overflow)?;
+                feed.record_failure(round.window_start)?;
             }
             0
         }

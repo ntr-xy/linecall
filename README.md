@@ -13,6 +13,7 @@ agreed count. Anyone can rerun a reading with one command.
 | `packages/engine` | the reading engine and `parallax` CLI: segment sources, ffmpeg decode, YOLOX on ONNX Runtime, line crossing |
 | `vectors/` | golden vectors both implementations must pass, written by an independent reference |
 | `programs/` | Anchor programs (SBPFv3); `pmamm` is the pm-AMM adapter |
+| `tests/` | workspace test crates; `tests/pmamm` runs the adapter in LiteSVM |
 | `idls/` | vendored IDLs of programs we CPI (`pm_amm.json`, upstream bytes) |
 | `fixtures/` | `programs.json`: sha256 of the devnet program binaries LiteSVM tests load; the binaries are fetched |
 | `specs/` | content-addressed specs: `specs/<hash>.json`, blobs in `specs/blobs/<sha256>` |
@@ -25,9 +26,12 @@ agreed count. Anyone can rerun a reading with one command.
 scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
 bun install
 bun run fetch-models           # models in models/manifest.json, sha256-verified; exported ones need uv, git, network
-bun run fetch-programs         # devnet program binaries listed in fixtures/programs.json, sha256-verified
+bun run fetch-programs         # pinned program binaries (fixtures/programs.json) from the local sha256 cache; devnet on first use
 scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
 ```
+
+Before a deploy, `bun run verify-programs` checks that the devnet programs we CPI still run the pinned bytes (sha256
+and deploy slot).
 
 Programs build with `scripts/build-sbf.sh <name>` (pinned `cargo-build-sbf --arch v3`, then `anchor idl build`).
 
