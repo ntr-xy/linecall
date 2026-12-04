@@ -102,3 +102,27 @@ Freeze candidate: **a0c24e4**, spec `specs/d69b31465d76d6add3681e08de573545d72a1
   before the engine's output is seen; no window is dropped after scoring.
 - **Outcome rule:** primary passes → ship it; primary fails and v1 passes → ship v1, described as "selected on
   held-out, unconfirmed"; both fail → no accuracy claim.
+
+## 2026-12-04 — bug fix: a track's side is its own (review of 1c47a20, H2)
+
+### The bug
+
+In a0c24e4 a vehicle held one side, and every track of the vehicle overwrote it on each observation outside the band,
+including observations outside the line segment. So a vehicle could count without any track crossing: a child born on
+the opposite side beyond the end of the segment flips the shared side, and the parent, which never left its own side,
+then counts in the child's direction (review probe A).
+
+### The fix (not a rule change)
+
+Each track keeps its own side, initialised at birth from the side of the track it joins (unknown for a track that
+joins nothing). Only the counted flag is shared by the vehicle. A count requires the counting track itself to leave
+its previous side while its anchor projects inside the segment. A join's `opposite_side` test compares the birth with
+the side of the track it overlaps. A census in the diagnostics classifies every count by how the counting track's
+previous side was known (its own observation, or inherited at a join); a count by a track whose own last side equals
+the counting side must never happen.
+
+### Pre-run prediction
+
+**The dev replay is identical, event for event, to a0c24e4 on all six dumps** (640x320 and 640x640, w1, w2 and night,
+under greedy_iou_v2; greedy_iou_v1 is untouched by construction), and the join census lines are unchanged. If the
+replay differs at all, the fix is not adjusted: the difference is reported and the decision deferred.
