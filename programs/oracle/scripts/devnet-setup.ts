@@ -7,10 +7,14 @@
 //   bun programs/oracle/scripts/devnet-setup.ts
 //   bun programs/oracle/scripts/devnet-setup.ts approve <verifier> [<verifier>...]
 //
-// Moving to a new program (account layouts changed, so accounts are not migrated): with the wallet as upgrade
-// authority, `solana program close <old id> --bypass-warning -u devnet` returns the old program's rent; deploy the
-// new build with `solana program deploy target/deploy/oracle.so --program-id .keys/oracle-keypair.json -u devnet`
-// (its id is declare_id! and Anchor.toml); then run this script, and `approve` once the verifiers have registered.
+// Moving to a new program (account layouts changed, so accounts are not migrated):
+//   1. `solana program close <old id> --bypass-warning -u devnet` (the wallet is the upgrade authority) returns the
+//      old program's own rent. The old program's accounts (config, pool, vaults, feed) stay behind with their rent,
+//      and the 10 mock-USDC feed bond in its stake vault is written off: devnet tokens, accepted.
+//   2. `solana program deploy target/deploy/oracle.so --program-id <repo>/.keys/oracle-keypair.json -u devnet`, with
+//      the keypair whose address is declare_id! and Anchor.toml.
+//   3. This script; it refuses to run unless that program is deployed and executable at the IDL's address.
+//   4. `approve` once the verifiers have registered.
 //
 // SOLANA_RPC (default: public devnet) and SOLANA_WALLET (default: ~/.config/solana/id.json) override the defaults.
 
@@ -68,6 +72,7 @@ const config = pda(Buffer.from("config"));
 const pool = pda(Buffer.from("pool"));
 const stakeVault = pda(Buffer.from("stake_vault"), MINT.toBuffer());
 const rewardVault = pda(Buffer.from("reward_vault"), MINT.toBuffer());
+const treasury = pda(Buffer.from("treasury"), MINT.toBuffer());
 const feed = pda(Buffer.from("feed"), Buffer.from(FEED.name));
 const programData = PublicKey.findProgramAddressSync([programId.toBuffer()], UPGRADEABLE_LOADER)[0];
 
@@ -80,6 +85,9 @@ const specHash = [...Buffer.from(specCase.hash, "hex")];
 const specUri = `specs/${specCase.hash}.json`;
 
 console.log(`program ${programId.toBase58()}, wallet ${wallet.publicKey.toBase58()}, rpc ${RPC}`);
+const deployed = await connection.getAccountInfo(programId);
+if (!deployed?.executable || !deployed.owner.equals(UPGRADEABLE_LOADER))
+  throw new Error(`no deployed program at ${programId.toBase58()} (the IDL's address); deploy it first`);
 
 if (process.argv[2] === "approve") {
   const verifiers = process.argv.slice(3).map((a) => new PublicKey(a));
@@ -113,6 +121,7 @@ if (!existingConfig) {
       mint: MINT,
       stakeVault,
       rewardVault,
+      treasury,
       tokenProgram: TOKEN_PROGRAM,
       systemProgram: SystemProgram.programId,
     })
