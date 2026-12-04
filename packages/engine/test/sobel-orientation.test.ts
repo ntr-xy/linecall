@@ -91,6 +91,17 @@ describe("features", () => {
   // cell column 7 (x 70..79) and 8 (x 80..89).
   const step = (lo: number, hi: number) => picture((x) => (x < 640 ? lo : hi));
 
+  test("only the grid's interior has gradients: steps next to each border vote from the first interior pixel", () => {
+    // A step between grid pixels 0 and 1 (or 158 and 159, rows 0 and 1, 88 and 89) is seen by interior pixel 1 (158,
+    // 1, 88) alone: the border pixels have no gradient, and nothing reads outside the grid.
+    const cells = (p: Uint8Array) => edged(features(p, W, H)).flatMap((on, c) => (on ? [c] : []));
+    const column = (col: number) => Array.from({ length: 9 }, (_, row) => row * CELLS_X + col);
+    const row = (r: number) => Array.from({ length: CELLS_X }, (_, col) => r * CELLS_X + col);
+    expect(cells(picture((x) => (x < 8 ? 16 : 235)))).toEqual(column(0));
+    expect(cells(picture((x) => (x < W - 8 ? 16 : 235)))).toEqual(column(15));
+    expect(cells(picture((_, y) => (y < 8 ? 16 : 235)))).toEqual(row(0));
+    expect(cells(picture((_, y) => (y < H - 8 ? 16 : 235)))).toEqual(row(8));
+  });
   test("a vertical step votes bin 0 in the cells along it only", () => {
     const f = features(step(16, 235), W, H);
     for (let c = 0; c < CELLS; c++) {

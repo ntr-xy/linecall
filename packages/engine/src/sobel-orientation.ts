@@ -147,7 +147,11 @@ export function normalize(weights: ArrayLike<number>): CellHistograms {
 export function features(luma: Uint8Array, width: number, height: number): CellHistograms {
   const p = downscale(luma, width, height);
   const weights = new Uint32Array(CELLS * BINS);
-  const at = (x: number, y: number) => p[y * GRID_W + x]!;
+  // Only the interior has a gradient; a read outside the grid is a bug, not a 0 (or a neighbouring row's pixel).
+  const at = (x: number, y: number) => {
+    if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) throw new Error(`grid pixel (${x}, ${y}) is outside the grid`);
+    return p[y * GRID_W + x]!;
+  };
   for (let y = 1; y < GRID_H - 1; y++)
     for (let x = 1; x < GRID_W - 1; x++) {
       const gx =
