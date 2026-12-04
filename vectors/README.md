@@ -11,6 +11,7 @@ Both test suites read these files; neither generates them from its own code.
 | `commitment.json` | commit preimage (156 bytes) and hash; reveals that must be refused | Rust, TS |
 | `evidence.json` | evidence root over `(sq u64 LE ‖ payload sha256)*`, including a real S1 window | Rust, TS |
 | `mpegts.json` + `mpegts/*.mpegts` | video payload of a segment: fixtures, damaged copies that must be refused, and changes that must not alter the payload | TS (Rust when the engine is ported) |
+| `source.json` | source locator: 34-byte binary form, `<platform>:<id>` text form, JSON form; each refusal reason | Rust (binary, text), TS (binary, text, JSON) |
 | `reading.json` | Reading v1 schema cases, canonical form, signing digest, reveal | TS |
 | `lmsr.json` | Q48 LMSR outputs (snapshot) | Rust |
 

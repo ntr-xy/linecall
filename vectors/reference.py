@@ -684,6 +684,184 @@ def reading_vectors(specs):
     }
 
 
+# --- Source locator ----------------------------------------------------------------------------------------------------
+# Which stream a feed watches, kept out of the spec. Three forms of one value:
+#   binary  platform:u8 || id_len:u8 || id[32], the id's bytes then zeros (34 bytes, fixed)
+#   text    "<platform name>:<id>"
+#   JSON    {"platform": "<platform name>", "id": "<id>"}
+# A refusal names the first check that fails, in this order:
+#   binary  length (not 34 bytes), platform (unknown code), idLength (id_len above 32), padding (a non-zero byte after
+#           id_len), then the id
+#   text    separator (no ":"), platform (unknown name; split at the first ":"), then the id
+#   the id  idChar (a character outside the platform's alphabet), then idLength (not the platform's length)
+
+SOURCE_LEN = 34
+SOURCE_ID_CAPACITY = 32
+PLATFORMS = [
+    {"name": "youtube", "code": 1, "idLength": 11,
+     "alphabet": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"},
+]
+
+
+class SourceRefused(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def source_platform(key, value):
+    for p in PLATFORMS:
+        if p[key] == value:
+            return p
+    raise SourceRefused("platform")
+
+
+def source_check_id(platform, ident: str):
+    if any(c not in platform["alphabet"] for c in ident):
+        raise SourceRefused("idChar")
+    if len(ident) != platform["idLength"]:
+        raise SourceRefused("idLength")
+
+
+def source_from_bytes(b: bytes):
+    if len(b) != SOURCE_LEN:
+        raise SourceRefused("length")
+    platform = source_platform("code", b[0])
+    n = b[1]
+    if n > SOURCE_ID_CAPACITY:
+        raise SourceRefused("idLength")
+    if any(b[2 + n:]):
+        raise SourceRefused("padding")
+    ident = b[2:2 + n].decode("latin-1")  # one character per byte; bytes above 0x7f are in no alphabet
+    source_check_id(platform, ident)
+    return platform["name"], ident
+
+
+def source_from_text(text: str):
+    if ":" not in text:
+        raise SourceRefused("separator")
+    name, _, ident = text.partition(":")
+    platform = source_platform("name", name)
+    source_check_id(platform, ident)
+    return name, ident
+
+
+def source_from_json(value):
+    if not (isinstance(value, dict) and set(value) == {"platform", "id"}
+            and isinstance(value["platform"], str) and isinstance(value["id"], str)):
+        raise SourceRefused("shape")
+    source_check_id(source_platform("name", value["platform"]), value["id"])
+    return value["platform"], value["id"]
+
+
+def source_to_bytes(name, ident):
+    raw = ident.encode("ascii")
+    return bytes([source_platform("name", name)["code"], len(raw)]) + raw + bytes(SOURCE_ID_CAPACITY - len(raw))
+
+
+def source_vectors():
+    tokyo = "ErHJBXTmm2Q"
+    valid = []
+    for name, ident in [
+        ("tokyo yasukuni", tokyo),
+        ("jackson hole before rotation", "DoUOrTJbIu4"),
+        ("jackson hole after rotation", "3MUS7A8OTXo"),
+        ("every symbol class", "a-_Z09zA9_-"),
+        ("all hyphens", "-" * 11),
+    ]:
+        b, text, obj = source_to_bytes("youtube", ident), f"youtube:{ident}", {"platform": "youtube", "id": ident}
+        assert source_from_bytes(b) == source_from_text(text) == source_from_json(obj) == ("youtube", ident)
+        valid.append({"name": name, "bytes": b.hex(), "text": text, "json": obj, "canonical": jcs(obj)})
+
+    good = source_to_bytes("youtube", tokyo)
+
+    def at(i, v, base=good):
+        return base[:i] + bytes([v]) + base[i + 1:]
+
+    def raw(code, ident: bytes, id_len=None):
+        n = len(ident) if id_len is None else id_len
+        return bytes([code, n]) + ident + bytes(SOURCE_ID_CAPACITY - len(ident))
+
+    invalid_bytes = [
+        ("empty", b"", "length"),
+        ("33 bytes", good[:-1], "length"),
+        ("35 bytes", good + b"\0", "length"),
+        ("platform 0", at(0, 0), "platform"),
+        ("platform 2", at(0, 2), "platform"),
+        ("platform 255", at(0, 255), "platform"),
+        ("id_len 0", raw(1, b""), "idLength"),
+        ("id_len 10", raw(1, tokyo[:10].encode()), "idLength"),
+        ("id_len 12", raw(1, (tokyo + "A").encode()), "idLength"),
+        ("id_len 32", raw(1, b"A" * 32), "idLength"),
+        ("id_len 33", raw(1, tokyo.encode(), 33), "idLength"),
+        ("id_len 255", raw(1, tokyo.encode(), 255), "idLength"),
+        ("id_len 10 over an 11-byte id", raw(1, tokyo.encode(), 10), "padding"),
+        ("non-zero byte right after the id", at(2 + 11, 0x41), "padding"),
+        ("non-zero last byte", at(SOURCE_LEN - 1, 1), "padding"),
+        ("zero byte inside the id", at(2 + 5, 0), "idChar"),
+        ("dot", at(2, ord(".")), "idChar"),
+        ("plus (standard base64)", at(2, ord("+")), "idChar"),
+        ("slash (standard base64)", at(2, ord("/")), "idChar"),
+        ("space", at(12, ord(" ")), "idChar"),
+        ("byte 0xc3", at(2, 0xC3), "idChar"),
+        ("byte 0xff", at(2, 0xFF), "idChar"),
+    ]
+    invalid_text = [
+        ("empty", "", "separator"),
+        ("bare id", tokyo, "separator"),
+        ("no platform", f":{tokyo}", "platform"),
+        ("platform not lowercase", f"YouTube:{tokyo}", "platform"),
+        ("platform code", f"1:{tokyo}", "platform"),
+        ("unknown platform", f"twitch:{tokyo}", "platform"),
+        ("leading space", f" youtube:{tokyo}", "platform"),
+        ("empty id", "youtube:", "idLength"),
+        ("10 characters", f"youtube:{tokyo[:10]}", "idLength"),
+        ("12 characters", f"youtube:{tokyo}A", "idLength"),
+        ("space before the id", f"youtube: {tokyo}", "idChar"),
+        ("trailing newline", f"youtube:{tokyo}\n", "idChar"),
+        ("second separator", f"youtube:{tokyo}:x", "idChar"),
+        ("a url", f"youtube:https://youtu.be/{tokyo}", "idChar"),
+        ("non-ASCII letter", "youtube:ÉrHJBXTmm2Q", "idChar"),
+        ("astral character", "youtube:\U0001F600HJBXTmm2Q", "idChar"),
+    ]
+    tokyo_json = {"platform": "youtube", "id": tokyo}
+    invalid_json = [
+        ("unknown field", dict(tokyo_json, video=tokyo)),
+        ("no id", {"platform": "youtube"}),
+        ("no platform", {"id": tokyo}),
+        ("platform code", {"platform": 1, "id": tokyo}),
+        ("platform not lowercase", {"platform": "YouTube", "id": tokyo}),
+        ("unknown platform", {"platform": "twitch", "id": tokyo}),
+        ("id not a string", {"platform": "youtube", "id": 12345678901}),
+        ("text form", f"youtube:{tokyo}"),
+        ("10 characters", {"platform": "youtube", "id": tokyo[:10]}),
+        ("bad character", {"platform": "youtube", "id": tokyo[:10] + "."}),
+    ]
+
+    def refusal(f, x):
+        try:
+            f(x)
+        except SourceRefused as e:
+            return e.reason
+        raise AssertionError(f"accepted {x!r}")
+
+    for name, b, reason in invalid_bytes:
+        assert refusal(source_from_bytes, b) == reason, name
+    for name, t, reason in invalid_text:
+        assert refusal(source_from_text, t) == reason, name
+    for _, j in invalid_json:
+        refusal(source_from_json, j)
+    return {
+        "length": SOURCE_LEN,
+        "idCapacity": SOURCE_ID_CAPACITY,
+        "platforms": PLATFORMS,
+        "valid": valid,
+        "invalidBytes": [{"name": n, "bytes": b.hex(), "reason": r} for n, b, r in invalid_bytes],
+        "invalidText": [{"name": n, "text": t, "reason": r} for n, t, r in invalid_text],
+        "invalidJson": [{"name": n, "json": j} for n, j in invalid_json],
+    }
+
+
 # --- Main ----------------------------------------------------------------------------------------------------------------
 
 def main():
@@ -698,6 +876,7 @@ def main():
         "mpegts.json": mpegts_vectors(),
         "evidence.json": evidence_vectors(real_window),
         "reading.json": reading_vectors({v["name"]: v["hash"] for v in spec["valid"]}),
+        "source.json": source_vectors(),
     }
     check = "--check" in sys.argv[1:]
     stale = []

@@ -1,0 +1,326 @@
+{
+  "length": 34,
+  "idCapacity": 32,
+  "platforms": [
+    {
+      "name": "youtube",
+      "code": 1,
+      "idLength": 11,
+      "alphabet": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"
+    }
+  ],
+  "valid": [
+    {
+      "name": "tokyo yasukuni",
+      "bytes": "010b4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "text": "youtube:ErHJBXTmm2Q",
+      "json": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
+      "canonical": "{\"id\":\"ErHJBXTmm2Q\",\"platform\":\"youtube\"}"
+    },
+    {
+      "name": "jackson hole before rotation",
+      "bytes": "010b446f554f72544a62497534000000000000000000000000000000000000000000",
+      "text": "youtube:DoUOrTJbIu4",
+      "json": {
+        "platform": "youtube",
+        "id": "DoUOrTJbIu4"
+      },
+      "canonical": "{\"id\":\"DoUOrTJbIu4\",\"platform\":\"youtube\"}"
+    },
+    {
+      "name": "jackson hole after rotation",
+      "bytes": "010b334d55533741384f54586f000000000000000000000000000000000000000000",
+      "text": "youtube:3MUS7A8OTXo",
+      "json": {
+        "platform": "youtube",
+        "id": "3MUS7A8OTXo"
+      },
+      "canonical": "{\"id\":\"3MUS7A8OTXo\",\"platform\":\"youtube\"}"
+    },
+    {
+      "name": "every symbol class",
+      "bytes": "010b612d5f5a30397a41395f2d000000000000000000000000000000000000000000",
+      "text": "youtube:a-_Z09zA9_-",
+      "json": {
+        "platform": "youtube",
+        "id": "a-_Z09zA9_-"
+      },
+      "canonical": "{\"id\":\"a-_Z09zA9_-\",\"platform\":\"youtube\"}"
+    },
+    {
+      "name": "all hyphens",
+      "bytes": "010b2d2d2d2d2d2d2d2d2d2d2d000000000000000000000000000000000000000000",
+      "text": "youtube:-----------",
+      "json": {
+        "platform": "youtube",
+        "id": "-----------"
+      },
+      "canonical": "{\"id\":\"-----------\",\"platform\":\"youtube\"}"
+    }
+  ],
+  "invalidBytes": [
+    {
+      "name": "empty",
+      "bytes": "",
+      "reason": "length"
+    },
+    {
+      "name": "33 bytes",
+      "bytes": "010b4572484a4258546d6d32510000000000000000000000000000000000000000",
+      "reason": "length"
+    },
+    {
+      "name": "35 bytes",
+      "bytes": "010b4572484a4258546d6d325100000000000000000000000000000000000000000000",
+      "reason": "length"
+    },
+    {
+      "name": "platform 0",
+      "bytes": "000b4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "platform"
+    },
+    {
+      "name": "platform 2",
+      "bytes": "020b4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "platform"
+    },
+    {
+      "name": "platform 255",
+      "bytes": "ff0b4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "platform"
+    },
+    {
+      "name": "id_len 0",
+      "bytes": "01000000000000000000000000000000000000000000000000000000000000000000",
+      "reason": "idLength"
+    },
+    {
+      "name": "id_len 10",
+      "bytes": "010a4572484a4258546d6d3200000000000000000000000000000000000000000000",
+      "reason": "idLength"
+    },
+    {
+      "name": "id_len 12",
+      "bytes": "010c4572484a4258546d6d3251410000000000000000000000000000000000000000",
+      "reason": "idLength"
+    },
+    {
+      "name": "id_len 32",
+      "bytes": "01204141414141414141414141414141414141414141414141414141414141414141",
+      "reason": "idLength"
+    },
+    {
+      "name": "id_len 33",
+      "bytes": "01214572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idLength"
+    },
+    {
+      "name": "id_len 255",
+      "bytes": "01ff4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idLength"
+    },
+    {
+      "name": "id_len 10 over an 11-byte id",
+      "bytes": "010a4572484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "padding"
+    },
+    {
+      "name": "non-zero byte right after the id",
+      "bytes": "010b4572484a4258546d6d3251410000000000000000000000000000000000000000",
+      "reason": "padding"
+    },
+    {
+      "name": "non-zero last byte",
+      "bytes": "010b4572484a4258546d6d3251000000000000000000000000000000000000000001",
+      "reason": "padding"
+    },
+    {
+      "name": "zero byte inside the id",
+      "bytes": "010b4572484a4200546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    },
+    {
+      "name": "dot",
+      "bytes": "010b2e72484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    },
+    {
+      "name": "plus (standard base64)",
+      "bytes": "010b2b72484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    },
+    {
+      "name": "slash (standard base64)",
+      "bytes": "010b2f72484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    },
+    {
+      "name": "space",
+      "bytes": "010b4572484a4258546d6d3220000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    },
+    {
+      "name": "byte 0xc3",
+      "bytes": "010bc372484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    },
+    {
+      "name": "byte 0xff",
+      "bytes": "010bff72484a4258546d6d3251000000000000000000000000000000000000000000",
+      "reason": "idChar"
+    }
+  ],
+  "invalidText": [
+    {
+      "name": "empty",
+      "text": "",
+      "reason": "separator"
+    },
+    {
+      "name": "bare id",
+      "text": "ErHJBXTmm2Q",
+      "reason": "separator"
+    },
+    {
+      "name": "no platform",
+      "text": ":ErHJBXTmm2Q",
+      "reason": "platform"
+    },
+    {
+      "name": "platform not lowercase",
+      "text": "YouTube:ErHJBXTmm2Q",
+      "reason": "platform"
+    },
+    {
+      "name": "platform code",
+      "text": "1:ErHJBXTmm2Q",
+      "reason": "platform"
+    },
+    {
+      "name": "unknown platform",
+      "text": "twitch:ErHJBXTmm2Q",
+      "reason": "platform"
+    },
+    {
+      "name": "leading space",
+      "text": " youtube:ErHJBXTmm2Q",
+      "reason": "platform"
+    },
+    {
+      "name": "empty id",
+      "text": "youtube:",
+      "reason": "idLength"
+    },
+    {
+      "name": "10 characters",
+      "text": "youtube:ErHJBXTmm2",
+      "reason": "idLength"
+    },
+    {
+      "name": "12 characters",
+      "text": "youtube:ErHJBXTmm2QA",
+      "reason": "idLength"
+    },
+    {
+      "name": "space before the id",
+      "text": "youtube: ErHJBXTmm2Q",
+      "reason": "idChar"
+    },
+    {
+      "name": "trailing newline",
+      "text": "youtube:ErHJBXTmm2Q\n",
+      "reason": "idChar"
+    },
+    {
+      "name": "second separator",
+      "text": "youtube:ErHJBXTmm2Q:x",
+      "reason": "idChar"
+    },
+    {
+      "name": "a url",
+      "text": "youtube:https://youtu.be/ErHJBXTmm2Q",
+      "reason": "idChar"
+    },
+    {
+      "name": "non-ASCII letter",
+      "text": "youtube:ÉrHJBXTmm2Q",
+      "reason": "idChar"
+    },
+    {
+      "name": "astral character",
+      "text": "youtube:😀HJBXTmm2Q",
+      "reason": "idChar"
+    }
+  ],
+  "invalidJson": [
+    {
+      "name": "unknown field",
+      "json": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q",
+        "video": "ErHJBXTmm2Q"
+      }
+    },
+    {
+      "name": "no id",
+      "json": {
+        "platform": "youtube"
+      }
+    },
+    {
+      "name": "no platform",
+      "json": {
+        "id": "ErHJBXTmm2Q"
+      }
+    },
+    {
+      "name": "platform code",
+      "json": {
+        "platform": 1,
+        "id": "ErHJBXTmm2Q"
+      }
+    },
+    {
+      "name": "platform not lowercase",
+      "json": {
+        "platform": "YouTube",
+        "id": "ErHJBXTmm2Q"
+      }
+    },
+    {
+      "name": "unknown platform",
+      "json": {
+        "platform": "twitch",
+        "id": "ErHJBXTmm2Q"
+      }
+    },
+    {
+      "name": "id not a string",
+      "json": {
+        "platform": "youtube",
+        "id": 12345678901
+      }
+    },
+    {
+      "name": "text form",
+      "json": "youtube:ErHJBXTmm2Q"
+    },
+    {
+      "name": "10 characters",
+      "json": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2"
+      }
+    },
+    {
+      "name": "bad character",
+      "json": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2."
+      }
+    }
+  ]
+}
