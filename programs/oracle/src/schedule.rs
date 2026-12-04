@@ -20,9 +20,14 @@ pub fn is_valid_hours(hours: u32) -> bool {
     hours != 0 && hours & !ALL_HOURS == 0
 }
 
-/// Whether the window starting at `window_start` is operating under `hours`: its UTC hour's bit is set.
+/// Whether UTC hour `hour` (0..24) operates under `hours`: its bit is set.
+pub fn is_operating_hour(hours: u32, hour: usize) -> bool {
+    hour < HOURS_PER_DAY && hours >> hour & 1 == 1
+}
+
+/// Whether the window starting at `window_start` is operating under `hours`: its UTC hour operates.
 pub fn is_operating(hours: u32, window_start: i64) -> bool {
-    hours >> hour_of_day(window_start) & 1 == 1
+    is_operating_hour(hours, hour_of_day(window_start))
 }
 
 /// The first window on the cadence at or after `t`. `None` if the cadence is 0 (no feed has one) or the window is

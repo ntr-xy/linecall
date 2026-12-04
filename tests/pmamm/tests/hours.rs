@@ -1,6 +1,6 @@
 //! Operating hours and the opening price: markets roll over failed windows to the feed's next operating window, a
 //! change of hours cannot strand a market or keep it open past `max_attempts`, and the opening price uses the hour's
-//! variance shrunk toward the feed's pooled within-hour variance.
+//! dispersion ratio shrunk toward the feed's pooled ratio.
 
 use anchor_lang::prelude::Pubkey;
 use oracle::constants::OPEN_HORIZON_SECS;
@@ -155,7 +155,7 @@ fn toggling_hours_cannot_keep_a_market_open_past_max_attempts() {
 }
 
 #[test]
-fn open_market_prices_with_the_hour_s_variance_shrunk_toward_the_pool() {
+fn open_market_prices_with_the_hour_s_dispersion_ratio_shrunk_toward_the_pool() {
     // Hour 14 has three wild samples [0, 100, 200]; the other 23 hours are calm, [95, 100, 105].
     let mut env = Env::default();
     let feed = env.register_feed("wild", "WILD", CADENCE, 0);
@@ -166,20 +166,20 @@ fn open_market_prices_with_the_hour_s_variance_shrunk_toward_the_pool() {
     env.record_hour(feed, 14, &[0, 100, 200]);
     let round = env.open_round(feed, WINDOW_START);
 
-    // By hand (oracle::histogram and oracle::odds tests): P(> 150) is 1095 bps with the variance shrunk toward the
-    // pool (1685.8 instead of the hour's own 6666.7), 2679 with the hour's own; 3 samples weigh 3/15, so the market
-    // opens at 5000 − 3905·0.2 = 4219 bps, not 4536.
+    // By hand (oracle::histogram and oracle::odds tests): P(> 150) is 1113 bps with the ratio shrunk toward the pool
+    // (variance 1685.8 instead of the hour's own 6666.7), 2685 with the hour's own; 3 samples weigh 3/15, so the
+    // market opens at 5000 − 3887·0.2 = 4223 bps, not 4537.
     let state: Feed = env.account(&feed);
     let own = state.hour_stats(WINDOW_START).exceed_probability_bps(150, None).unwrap();
-    assert_eq!(shrink_toward_half_bps(own, 3, OPENING_PRIOR_SAMPLES), 4_536);
+    assert_eq!(shrink_toward_half_bps(own, 3, OPENING_PRIOR_SAMPLES), 4_537);
     let meta = env.open_market(&OpenArgs { market_id: 21, threshold: 150, feed, round }).unwrap();
     let [opened] = events::<MarketOpened>(&meta).try_into().unwrap();
-    assert_eq!(opened.initial_price_bps, 4_219);
+    assert_eq!(opened.initial_price_bps, 4_223);
     let market: pm_amm::accounts::Market = env.account(&PmAccounts::new(21).market);
-    assert_eq!(market.initial_price_bps, 4_219);
+    assert_eq!(market.initial_price_bps, 4_223);
 
-    // P(> 200) is 72 bps with the shrunk variance: history decides it, so no market (with the hour's own variance it
-    // would have been 1087 bps).
+    // P(> 200) is 76 bps with the shrunk ratio: history decides it, so no market (with the hour's own variance it
+    // would have been 1097 bps).
     let refused = env.open_market(&OpenArgs { market_id: 22, threshold: 200, feed, round });
     assert_fails(refused, &pmamm::ID, OracleError::IneligibleThreshold.into());
 }

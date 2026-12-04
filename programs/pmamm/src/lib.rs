@@ -58,10 +58,10 @@ const _: () = assert!(OUTAGE_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
 /// `max_attempts` (at least [`MIN_ATTEMPTS`]) consecutive failed windows. It opens only on rewarded feeds, and only if
 /// the feed has recorded at least `oracle::odds::MIN_FAILURE_SAMPLES` rounds under its current spec, finalized or
 /// failed (never-opened windows of an active feed count as failed), of which at most
-/// `oracle::odds::MAX_FAILURE_RATE_BPS` (10%) failed (`check_eligible`). That is guaranteed; what follows is not: if
-/// the feed keeps failing at that rate and failures are independent, [`MIN_ATTEMPTS`] of them in a row has odds of
-/// about 1e-6, so a NO without a value means an outage, which is disclosed, and `opening_price_bps` (from finalized
-/// values alone) prices "value > K".
+/// `oracle::odds::MAX_FAILURE_RATE_BPS` (10%) failed (`FeedPricing::check_eligible`). That is guaranteed; what follows
+/// is not: if the feed keeps failing at that rate and failures are independent, [`MIN_ATTEMPTS`] of them in a row has
+/// odds of about 1e-6, so a NO without a value means an outage, which is disclosed, and `opening_price_bps` (from
+/// finalized values alone) prices "value > K".
 /// [`MAX_ATTEMPTS`] bounds how many windows one market can be rolled through (and so the work and the time to reach
 /// its answer) on a very fast feed.
 pub const MIN_ATTEMPTS: u16 = 6;
@@ -91,17 +91,19 @@ pub mod pmamm {
     /// the feed's current spec, whose history prices it. The feed must be rewarded (vetted by the oracle's config
     /// authority), have a cadence giving `MIN_ATTEMPTS..=MAX_ATTEMPTS` windows, and be eligible for the threshold at
     /// that window; the market opens at the feed's opening price
-    /// (`oracle::odds::{check_eligible, opening_price_bps}`). The market records the round's spec hash: only rounds of
-    /// that spec decide it. pm-AMM's `end_ts` is the window start, so trading stops when counting starts; pm-AMM
-    /// requires it to be more than 300 s away. `market_id` is pm-AMM's market PDA seed
-    /// (caller-chosen, so a squatted id costs only a retry).
+    /// (`oracle::odds::FeedPricing::{check_eligible, opening_price_bps}`, from one pricing of the feed). The market
+    /// records the round's spec hash: only rounds of that spec decide it. pm-AMM's `end_ts` is the window start, so
+    /// trading stops when counting starts; pm-AMM requires it to be more than 300 s away. `market_id` is pm-AMM's
+    /// market PDA seed (caller-chosen, so a squatted id costs only a retry).
     pub fn open_market(ctx: Context<OpenMarket>, market_id: u64, threshold: u64) -> Result<()> {
         let (feed, round) = (&ctx.accounts.feed, &ctx.accounts.round);
         require!(round.phase(Clock::get()?.unix_timestamp)? == Phase::Open, AdapterError::RoundNotAcceptingMarkets);
         let window_start = round.window_start;
         require!(round.spec_version == feed.spec_version, AdapterError::RoundSpecNotCurrent);
-        oracle::odds::check_eligible(feed, window_start, threshold)?;
-        let initial_price_bps = oracle::odds::opening_price_bps(feed, window_start, threshold);
+        // The feed's pooled dispersion ratio, computed once for both.
+        let pricing = oracle::odds::FeedPricing::of(feed);
+        pricing.check_eligible(window_start, threshold)?;
+        let initial_price_bps = pricing.opening_price_bps(window_start, threshold);
         let name = name::market_name(feed.tag(), threshold, window_start)?;
         let max_attempts = max_attempts(feed.cadence_secs);
         require!((MIN_ATTEMPTS..=MAX_ATTEMPTS).contains(&max_attempts), AdapterError::CadenceOutOfRange);
@@ -435,7 +437,7 @@ pub struct MarketOpened {
     pub window_start: i64,
     pub threshold: u64,
     pub max_attempts: u16,
-    /// From the feed's hour-of-day histogram (`oracle::odds::opening_price_bps`).
+    /// From the feed's hour-of-day histogram (`oracle::odds::FeedPricing::opening_price_bps`).
     pub initial_price_bps: u16,
     /// Lamports pm-AMM's `initialize_market` took, paid by the opener through the authority PDA.
     pub rent_paid: u64,
@@ -475,7 +477,7 @@ pub struct FeesSwept {
 }
 
 /// Numbered from 7000, clear of the oracle's codes (from 6000), which open_market passes through from
-/// `oracle::odds::check_eligible`.
+/// `oracle::odds::FeedPricing::check_eligible`.
 #[error_code(offset = 7000)]
 pub enum AdapterError {
     #[msg("the fee account holds no creator fees")]

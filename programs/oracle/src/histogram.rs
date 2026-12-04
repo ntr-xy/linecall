@@ -2,21 +2,28 @@
 //! value, spread, and how far to trust them). Pure functions, usable by market programs through this crate.
 //!
 //! Two shrinkages, both empirical Bayes with a consumer-chosen prior weight counted in samples:
-//! - the **variance** of an hour (few samples make it noisy) is shrunk toward the feed's pooled within-hour variance
-//!   ([`PooledVariance`], [`VariancePrior`]) before the normal approximation ([`HourStats::exceed_probability_bps`]);
+//! - the **dispersion ratio** of an hour (variance ÷ mean; few samples make it noisy) is shrunk toward the feed's
+//!   pooled ratio ([`PooledDispersion`], [`DispersionPrior`]); the hour's variance is its mean times that ratio, never
+//!   less than the mean, for the normal approximation ([`HourStats::exceed_probability_bps`]). Counts are
+//!   over-dispersed and their variance grows with their mean, so it is the ratio, not the variance, that hours share:
+//!   a quiet hour beside busy ones keeps a quiet hour's spread;
 //! - the resulting **probability** is shrunk toward 50% while the hour has few samples, for the uncertainty in the
 //!   hour's mean: `p' = 50% + (p − 50%) · w`, with weight `w = n / (n + prior)` for `n` samples
 //!   ([`shrink_toward_half_bps`]).
+//!
+//! Rounding is conservative throughout the spread: the variance and σ only ever round **up** and z toward 0, so a
+//! probability is never further from 50% than the exact normal approximation (with the tail table) would put it.
 
-use core::num::NonZeroU32;
+use core::num::{NonZeroU16, NonZeroU32};
 
 use crate::constants::{BPS, MAX_VALUE};
 use crate::state::HourStats;
 
-/// Fractional bits of [`PooledVariance`]: it is kept in units of 2⁻²⁶ value². 26 is the most that keeps the pool's
-/// numerator in a u128 for any histogram (24 hours of up to 2³² − 1 samples of values up to `MAX_VALUE`; see
-/// [`PooledVariance::of`]).
-pub const POOL_FRACTION_BITS: u32 = 26;
+/// Fractional bits of dispersion ratios ([`PooledDispersion`] and the shrunk ratio): they are kept in units of
+/// 2⁻³⁰. 30 keeps every product in a u128 (see [`HourStats::exceed_probability_bps`]) while the ratio's rounding
+/// (less than 2⁻²⁹ in all) moves the variance by a relative 2⁻²⁹ at most, since the ratio used is at least 1.
+pub const RATIO_FRACTION_BITS: u32 = 30;
+const RATIO_ONE: u128 = 1 << RATIO_FRACTION_BITS;
 
 const HALF_BPS: u16 = (BPS / 2) as u16;
 
@@ -81,7 +88,8 @@ const NORMAL_TAIL_BPS: [u16; 41] = [
     228, 179, 139, 107, 82, 62, 47, 35, 26, 19, 13, 10, 7, 5, 3, 2, 2, 1, 1, 0, 0,
 ];
 
-/// `Q(z)` in basis points for `z = z_milli / 1000 ≥ 0`: linear interpolation in [`NORMAL_TAIL_BPS`], rounded down.
+/// `Q(z)` in basis points for `z = z_milli / 1000 ≥ 0`: linear interpolation in [`NORMAL_TAIL_BPS`], rounded up
+/// (toward 50%).
 fn normal_tail_bps(z_milli: u128) -> u16 {
     // Compare at full width before narrowing: z can be astronomically large for a huge threshold.
     let step = z_milli / 100;
@@ -93,117 +101,126 @@ fn normal_tail_bps(z_milli: u128) -> u16 {
     (hi - (hi - lo) * (z_milli % 100) / 100) as u16
 }
 
-/// A feed's pooled within-hour variance: `Σ_h SS_h / Σ_h (n_h − 1)` over its hours with at least two samples, where
-/// `SS_h = T_h − S_h² / n_h` is hour h's sum of squared deviations from its own mean (n samples, S = Σx, T = Σx²).
-/// It measures how much a value varies around its hour's mean, with the differences between hours' means taken out.
-/// Kept in units of 2^-[`POOL_FRACTION_BITS`] value², rounded down.
+/// `⌈√x⌉`.
+fn ceil_sqrt(x: u128) -> u128 {
+    let root = x.isqrt();
+    root + u128::from(root * root < x)
+}
+
+impl HourStats {
+    /// `n·T − S²` (n samples, S = Σx, T = Σx²): n² times the hour's population variance, n times its sum of squared
+    /// deviations `SS`. Exact; below 2¹²⁶ (`n²·variance ≤ n²·MAX_VALUE²/4`).
+    fn n2_variance(&self) -> u128 {
+        let (n, sum) = (self.samples as u128, self.sum as u128);
+        n * self.sum_sq - sum * sum
+    }
+
+    /// `SS / mean = (n·T − S²) / S`, which is `n` times the hour's dispersion ratio `variance / mean` (population
+    /// variance), in units of 2^-[`RATIO_FRACTION_BITS`], rounded up. `None` when the mean is 0 (every sample 0, or
+    /// none): the ratio is undefined.
+    ///
+    /// At most `n·MAX_VALUE·2³⁰ < 2⁹⁴`: for values in `0..=MAX_VALUE`, `variance ≤ mean·(MAX_VALUE − mean)`
+    /// (Bhatia–Davis), so the ratio is below `MAX_VALUE`.
+    fn scaled_ss_over_mean(&self) -> Option<u128> {
+        let sum = self.sum as u128;
+        if sum == 0 {
+            return None;
+        }
+        let ss_n = self.n2_variance();
+        // ⌈ss_n · 2^F / S⌉ without forming ss_n · 2^F: the quotient is < 2⁶⁴ (above) and the remainder < S < 2⁶⁴.
+        Some(((ss_n / sum) << RATIO_FRACTION_BITS) + ((ss_n % sum) << RATIO_FRACTION_BITS).div_ceil(sum))
+    }
+}
+
+/// A feed's pooled dispersion ratio: `R = Σ_h (SS_h / mean_h) / Σ_h (n_h − 1)` over the hours it is given with at
+/// least two samples and a mean above 0, where `SS_h` is hour h's sum of squared deviations from its own mean. It is
+/// how much a count varies around its hour's mean, relative to that mean (1 for a Poisson count), with the
+/// differences between hours' means taken out. Kept in units of 2^-[`RATIO_FRACTION_BITS`], rounded up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PooledVariance {
+pub struct PooledDispersion {
     scaled: u128,
 }
 
-impl PooledVariance {
-    /// The pool of `hours`. `None` when no hour has two samples (no within-hour variance has been observed).
+impl PooledDispersion {
+    /// The pool of `hours`. `None` when no hour has two samples and a mean above 0 (no ratio has been observed).
     ///
-    /// Each hour's `SS_h · 2²⁶` is rounded down, then their sum divided by the degrees of freedom, rounded down: the
-    /// pool is low by less than `(24 / Σ(n_h − 1) + 1) · 2⁻²⁶` value². Bounds, for values ≤ `MAX_VALUE` < 2³² and
-    /// n_h < 2³²: `n·T − S² = n²·variance < 2¹²⁸`; `SS_h ≤ n·MAX_VALUE²/4 < 2⁹⁴`, so `SS_h · 2²⁶ < 2¹²⁰` and the sum
-    /// of 24 hours < 2¹²⁵.
-    pub fn of(hours: &[HourStats]) -> Option<Self> {
-        let (mut ss_scaled, mut dof) = (0u128, 0u128);
-        for hour in hours.iter().filter(|h| h.samples >= 2) {
-            let n = hour.samples as u128;
-            let sum = hour.sum as u128;
-            // n·T − S² = n·SS_h; then ⌊n·SS_h · 2^F / n⌋ without forming n·SS_h · 2^F.
-            let n2_var = n * hour.sum_sq - sum * sum;
-            ss_scaled += ((n2_var / n) << POOL_FRACTION_BITS) + ((n2_var % n) << POOL_FRACTION_BITS) / n;
-            dof += n - 1;
+    /// Each hour's `SS_h / mean_h · 2³⁰` is rounded up, then their sum divided by the degrees of freedom, rounded up:
+    /// the pool is high by at most `(hours / Σ(n_h − 1) + 1) · 2⁻³⁰`. Bounds: each term < 2⁹⁴ (see
+    /// `scaled_ss_over_mean`), so a sum of up to 2³² hours stays below 2¹²⁶ (a feed has 24).
+    pub fn of<'a>(hours: impl IntoIterator<Item = &'a HourStats>) -> Option<Self> {
+        let (mut scaled_sum, mut dof) = (0u128, 0u128);
+        for hour in hours.into_iter().filter(|h| h.samples >= 2) {
+            if let Some(scaled) = hour.scaled_ss_over_mean() {
+                scaled_sum += scaled;
+                dof += hour.samples as u128 - 1;
+            }
         }
-        (dof > 0).then(|| Self { scaled: ss_scaled / dof })
+        (dof > 0).then(|| Self { scaled: scaled_sum.div_ceil(dof) })
     }
 
-    /// The pooled variance in units of 2^-[`POOL_FRACTION_BITS`] value². At most `MAX_VALUE² / 2 · 2²⁶ < 2⁸⁹`: a
-    /// ratio of sums is at most the largest hour's ratio `SS_h / (n_h − 1)`, a sample variance, which for values in
-    /// `0..=MAX_VALUE` is at most `MAX_VALUE² · n / (4(n − 1)) ≤ MAX_VALUE² / 2`.
+    /// The pooled ratio in units of 2^-[`RATIO_FRACTION_BITS`]. For a feed's 24 hours, below `(2·MAX_VALUE + 1)·2³⁰
+    /// < 2⁶⁴` (R < 2³⁴): a ratio of sums is at most the largest hour's ratio, `(SS_h / mean_h) / (n_h − 1) =
+    /// n_h / (n_h − 1) · variance_h / mean_h`, below `2·MAX_VALUE` (see `scaled_ss_over_mean`), plus the rounding.
     pub fn scaled(&self) -> u128 {
         self.scaled
     }
 }
 
-/// What an hour's variance is shrunk toward, and how hard: `pooled` weighs as much as `samples` samples of the hour.
+/// What an hour's dispersion ratio is shrunk toward, and how hard: `pooled` weighs as much as `samples` samples of
+/// the hour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VariancePrior {
-    pub pooled: PooledVariance,
-    pub samples: NonZeroU32,
-}
-
-impl VariancePrior {
-    /// `n²·V` rounded down, where `V = (n·var + k·pool) / (n + k)` is the hour's population variance `var` shrunk
-    /// toward the pool with weight `k = samples` against its own `n` samples, and `n2_var = n²·var` (exact).
-    ///
-    /// With `W = ⌊n²·pool⌋`: `n²·V = (n·n2_var + k·W) / (n + k) = n2_var + k·(W − n2_var) / (n + k)`, computed in that
-    /// last form so nothing overflows: `W < n²·MAX_VALUE²/2 < 2¹²⁷`, `n2_var < 2¹²⁶`, and `k·Δ/(n + k)` is taken as
-    /// `k·⌊Δ/m⌋ + ⌊k·(Δ mod m)/m⌋`. Rounded down at W and once more at the end: low by less than 2.
-    fn shrink(&self, n: u128, n2_var: u128) -> u128 {
-        let k = self.samples.get() as u128;
-        let m = n + k;
-        let pool = self.pooled.scaled;
-        // ⌊n² · pool / 2^F⌋ as ⌊n² / 2^F⌋·pool + ⌊(n² mod 2^F)·pool / 2^F⌋ (< 2³⁸·2⁸⁹ and < 2²⁶·2⁸⁹).
-        let n2 = n * n;
-        let w =
-            (n2 >> POOL_FRACTION_BITS) * pool + (((n2 & ((1 << POOL_FRACTION_BITS) - 1)) * pool) >> POOL_FRACTION_BITS);
-        // ⌊k·Δ/m⌋ and the remainder of k·Δ over m, for Δ < 2¹²⁷: k·⌊Δ/m⌋ ≤ Δ since k < m, k·(Δ mod m) < k·m < 2⁶⁵.
-        let times_k_over_m = |delta: u128| {
-            let (quotient, rest) = (delta / m, k * (delta % m));
-            (k * quotient + rest / m, rest % m)
-        };
-        if w >= n2_var {
-            n2_var + times_k_over_m(w - n2_var).0
-        } else {
-            // Rounded down: subtract the ceiling.
-            let (floor, remainder) = times_k_over_m(n2_var - w);
-            n2_var - floor - u128::from(remainder != 0)
-        }
-    }
+pub struct DispersionPrior {
+    pub pooled: PooledDispersion,
+    pub samples: NonZeroU16,
 }
 
 impl HourStats {
-    /// `n²·σ²`: n² times the variance the normal approximation uses. The hour's own population variance, shrunk
-    /// toward `prior` when there is one ([`VariancePrior`]; without one, the hour's own), and at least the mean:
-    /// counts are at least as dispersed as a Poisson process (this also keeps σ > 0 unless every sample is 0). In
-    /// integers, with n samples, S = Σx, T = Σx²: `max(shrunk(n·T − S²), n·S)`, rounded down. `n ≥ 1`.
-    fn spread(&self, prior: Option<&VariancePrior>) -> u128 {
+    /// `n²·σ²`: n² times the variance the normal approximation uses, rounded up. `n ≥ 1`.
+    ///
+    /// - With a `prior`: the hour's dispersion ratio `r_h = variance / mean` shrunk toward the pool,
+    ///   `r = (n·r_h + k·R) / (n + k)` with `k = prior.samples`, floored at 1 (counts are at least as dispersed as a
+    ///   Poisson process), times the mean: `σ² = mean · max(r, 1)`, so `n²·σ² = n·S·max(r, 1)`. A mean of 0 (every
+    ///   sample 0) has σ = 0.
+    /// - Without one: the hour's own population variance, floored at its mean, `max(n·T − S², n·S)`, exact.
+    ///
+    /// With a prior, in units of 2⁻³⁰: `n·r_h = SS / mean` (`scaled_ss_over_mean`, rounded up),
+    /// `r = ⌈(n·r_h + k·R) / (n + k)⌉`, then `⌈n·S·r⌉` as `n·S·⌊r⌋ + ⌈n·S·frac(r)⌉`. Each step rounds up; the result is
+    /// high by less than `n·S·2⁻²⁹ + 1`, a relative 2⁻²⁹ since r ≥ 1. Bounds: `n·S < 2⁹⁶` and `frac(r) < 2³⁰`, so
+    /// `n·S·frac(r) < 2¹²⁶`; and `n·S·⌊r⌋ ≤ n·S·r`, which is at most `(n·T − S²) + k·S·R + 2·n·S` (r's rounding adds
+    /// under 2⁻²⁹ to it, R's under 2⁻²⁵), below `2¹²⁶ + 2¹⁶·2⁶⁴·2³⁴ + 2⁹⁷ < 2¹²⁷` for k < 2¹⁶ and R < 2³⁴
+    /// ([`PooledDispersion::scaled`]).
+    fn spread(&self, prior: Option<&DispersionPrior>) -> u128 {
         let n = self.samples as u128;
-        let sum = self.sum as u128;
-        let own = n * self.sum_sq - sum * sum;
-        let shrunk = match prior {
-            Some(prior) => prior.shrink(n, own),
-            None => own,
+        let n_sum = n * self.sum as u128;
+        let (Some(prior), Some(own)) = (prior, self.scaled_ss_over_mean()) else {
+            // No prior, or a mean of 0 (where n·T − S² = n·S = 0).
+            return self.n2_variance().max(n_sum);
         };
-        shrunk.max(n * sum)
+        let k = prior.samples.get() as u128;
+        let ratio = (own + k * prior.pooled.scaled).div_ceil(n + k).max(RATIO_ONE);
+        n_sum * (ratio >> RATIO_FRACTION_BITS) + (n_sum * (ratio & (RATIO_ONE - 1))).div_ceil(RATIO_ONE)
     }
 
-    /// `P(value > threshold)` in basis points, from this hour's samples and the variance `prior`. `None` without
+    /// `P(value > threshold)` in basis points, from this hour's samples and the dispersion `prior`. `None` without
     /// samples.
     ///
-    /// Normal approximation with a continuity correction, `Q((threshold + ½ − mean) / σ)`, with σ² the hour's variance
-    /// shrunk toward the prior and floored at the mean (see `spread`). In integers:
-    /// `z = ((2·threshold + 1)·n − 2S) / (2·√spread)`, with the square root and then z truncated to thousandths, and
-    /// `Q` interpolated from a table at steps of 0.1. Rounding: σ² and σ only ever round down (by less than 2/n² value²
-    /// plus the pool's own rounding, and below one unit of `n·σ`), which moves |z| up, while z's truncation moves it
-    /// down by less than 0.001.
+    /// Normal approximation with a continuity correction, `Q((threshold + ½ − mean) / σ)`, with σ² from `spread`. In
+    /// integers: `z = ((2·threshold + 1)·n − 2S) / (2·√spread)`, with the square root rounded up and z truncated to
+    /// thousandths, and `Q` interpolated from a table at steps of 0.1, rounded toward 50%. Every rounding (σ², σ, z,
+    /// the interpolation) moves the probability toward 50%: never further from it than the exact approximation.
     ///
-    /// The variance prior is for the hour's few samples, in its spread; it says nothing about how far the hour's mean
-    /// can be trusted, which is [`shrink_toward_half_bps`]'s part.
-    pub fn exceed_probability_bps(&self, threshold: u64, prior: Option<&VariancePrior>) -> Option<u16> {
+    /// The prior is for the hour's few samples, in its spread; it says nothing about how far the hour's mean can be
+    /// trusted, which is [`shrink_toward_half_bps`]'s part.
+    pub fn exceed_probability_bps(&self, threshold: u64, prior: Option<&DispersionPrior>) -> Option<u16> {
         if self.samples == 0 {
             return None;
         }
         let n = self.samples as u128;
         let sum = self.sum as u128;
         let spread = self.spread(prior);
+        // |num| < 2⁶⁵·2³² + 2⁶⁵, so |num|·1000 < 2¹⁰⁸.
         let num = (2 * threshold as i128 + 1) * n as i128 - 2 * sum as i128;
-        let den = 2 * spread.isqrt();
+        let den = 2 * ceil_sqrt(spread);
         if den == 0 {
             // Every sample is 0: the value never exceeds a threshold ≥ 0.
             return Some(0);
@@ -332,101 +349,135 @@ pub(crate) mod tests {
         }
     }
 
-    fn prior(hours: &[HourStats]) -> VariancePrior {
-        VariancePrior { pooled: PooledVariance::of(hours).unwrap(), samples: NonZeroU32::new(12).unwrap() }
+    fn prior(hours: &[HourStats]) -> DispersionPrior {
+        DispersionPrior { pooled: PooledDispersion::of(hours).unwrap(), samples: NonZeroU16::new(12).unwrap() }
+    }
+
+    const R1: u128 = RATIO_ONE;
+
+    #[test]
+    fn the_pooled_ratio_and_the_shrunk_variance_by_hand() {
+        // Hour A [30, 60]: n = 2, S = 90, mean 45, SS = 450, population variance 225: ratio 5, SS/mean = 10.
+        // Hour B [10, 14, 18, 22]: n = 4, S = 64, mean 16, SS = 80, population variance 20: ratio 1.25, SS/mean = 5.
+        // Hour C [7]: one sample, no ratio; D [0, 0]: mean 0, no ratio; empty hours count for nothing.
+        let (a, b, c, d) = (stats(&[30, 60]), stats(&[10, 14, 18, 22]), stats(&[7]), stats(&[0, 0]));
+        let hours = [a, b, c, d, HourStats::default()];
+        // R = (10 + 5) / (1 + 3) = 3.75, exact in 2⁻³⁰ units.
+        let pool = PooledDispersion::of(&hours).unwrap();
+        assert_eq!(pool.scaled(), 15 * R1 / 4);
+        let prior = prior(&hours);
+        // A: r = (2·5 + 12·3.75) / 14 = 55/14; n²σ² = n·S·r = 180·55/14 = 707.14… → 708 (rounded up). Its own: 900.
+        assert_eq!(a.spread(Some(&prior)), 708);
+        assert_eq!(a.spread(None), 900);
+        // B: r = (4·1.25 + 12·3.75) / 16 = 3.125: n²σ² = 256·3.125 = 800 exactly (its own variance: 320).
+        assert_eq!(b.spread(Some(&prior)), 800);
+        assert_eq!(b.spread(None), 320);
+        // C: r = 12·3.75 / 13 = 3.4615…: 7·r = 24.23 → 25.
+        assert_eq!(c.spread(Some(&prior)), 25);
+        // D: mean 0, so σ = 0 whatever the pool: it never exceeds 0.
+        assert_eq!(d.spread(Some(&prior)), 0);
+        assert_eq!(d.exceed_probability_bps(0, Some(&prior)), Some(0));
+        // P(A > 60): z = (121·2 − 180) / (2·⌈√708⌉) = 62/54 → 1.148: 1357 − ⌊206·0.48⌋ = 1259 bps (exactly: σ = 13.30,
+        // z = 1.166, Q = 1219: the roundings only move it toward 50%). With its own variance, z = 62/60 → 1512.
+        assert_eq!(a.exceed_probability_bps(60, Some(&prior)), Some(1_259));
+        assert_eq!(a.exceed_probability_bps(60, None), Some(1_512));
+        // P(B > 25): z = (51·4 − 128) / (2·⌈√800⌉) = 76/58 → 1.310: 968 − ⌊160·0.10⌋ = 952 bps (exactly: σ = 7.07,
+        // z = 1.344, Q = 896). With its own variance (20, σ 4.5) it would be 175.
+        assert_eq!(b.exceed_probability_bps(25, Some(&prior)), Some(952));
     }
 
     #[test]
-    fn the_pool_and_the_shrunk_variance_by_hand() {
-        // Hour A [30, 60]: n = 2, S = 90, T = 4500, n·T − S² = 900, SS = 450, population variance 225.
-        // Hour B [40, 44, 48, 52]: n = 4, S = 184, T = 8544, n·T − S² = 320, SS = 80, population variance 20.
-        // Hour C [7]: one sample, no within-hour variance; empty hours likewise count for nothing.
-        let (a, b) = (stats(&[30, 60]), stats(&[40, 44, 48, 52]));
-        let hours = [a, b, stats(&[7]), HourStats::default()];
-        // Pool = (450 + 80) / (1 + 3) = 132.5 value², exactly 132.5 · 2²⁶ here.
-        let pool = PooledVariance::of(&hours).unwrap();
-        assert_eq!(pool.scaled(), 8_891_924_480);
-        assert_eq!(pool.scaled(), 265 << (POOL_FRACTION_BITS - 1));
-        let prior = prior(&hours);
-        // A: V = (2·225 + 12·132.5) / 14 = 145.714…; n²·V = 582.857… → 582 (floor n·S = 180 does not bind).
-        assert_eq!(a.spread(Some(&prior)), 582);
-        assert_eq!(a.spread(None), 900);
-        // B: V = (4·20 + 12·132.5) / 16 = 104.375; n²·V = 1670 exactly (floor n·S = 736).
-        assert_eq!(b.spread(Some(&prior)), 1_670);
-        // P(A > 60): z = (2·60 + 1)·2 − 180 = 62 over 2·⌊√582⌋ = 48 → 1.291: 1151 − 183·0.91 = 985 bps (exactly:
-        // σ = 12.07, z = 1.284, Q = 996). Unshrunk it was z = 62/60 → 1512 bps.
-        assert_eq!(a.exceed_probability_bps(60, Some(&prior)), Some(985));
-        assert_eq!(a.exceed_probability_bps(60, None), Some(1_512));
+    fn hours_share_the_ratio_not_the_variance() {
+        // The reviewer's case: 23 hours of 40 samples cycling [75, 90, 100, 110, 125] (mean 100, variance 290: ratio
+        // 2.9) and a quiet hour of mean 5 cycling [3, 5, 7, 4, 6, 5]. Pooling raw variance gave the quiet hour a σ of
+        // ~17 and P(> 12) of 16–31%; pooling the ratio keeps it at a quiet hour's scale.
+        let busy = stats(&(0..40).map(|i| [75, 90, 100, 110, 125][i % 5]).collect::<Vec<_>>());
+        // (samples in the quiet hour, threshold, P with the pool, P with its own variance floored at the mean)
+        for (n, k, pooled, own) in [
+            (3, 8, 1_704, 668),
+            (3, 12, 206, 7),
+            (12, 8, 1_151, 602),
+            (12, 12, 52, 5),
+            // With 48 samples its own ratio (0.33) dominates; floored at 1, it is Poisson: σ² = mean = 5.
+            (48, 8, 602, 602),
+            (48, 12, 5, 5),
+        ] {
+            let quiet = stats(&(0..n).map(|i| [3, 5, 7, 4, 6, 5][i % 6]).collect::<Vec<_>>());
+            let mut hours = [busy; 24];
+            hours[14] = quiet;
+            let prior = prior(&hours);
+            assert_eq!(quiet.exceed_probability_bps(k, Some(&prior)), Some(pooled), "n {n} k {k}");
+            assert_eq!(quiet.exceed_probability_bps(k, None), Some(own), "n {n} k {k}");
+        }
     }
 
     #[test]
     fn a_wild_hour_with_three_samples_is_pulled_toward_the_pool() {
-        // Hour 9 [0, 100, 200]: SS = 20000, population variance 6666.7. 23 calm hours [95, 100, 105]: SS = 50 each.
+        // Hour 9 [0, 100, 200]: SS = 20000, mean 100, SS/mean = 200 (ratio 66.7). 23 calm hours [95, 100, 105]:
+        // SS/mean = 0.5 each. With equal means, pooling the ratio is pooling the variance.
         let wild = stats(&[0, 100, 200]);
         let calm = stats(&[95, 100, 105]);
         let mut hours = [calm; 24];
         hours[9] = wild;
-        // Pool = (20000 + 23·50) / (24·2) = 440.625 value².
+        // R = (200 + 23·0.5) / (24·2) = 4.40625, exact.
         let prior = prior(&hours);
-        assert_eq!(prior.pooled.scaled(), 29_569_843_200); // 440.625 · 2²⁶
-
-        // V = (3·6666.7 + 12·440.625) / 15 = 1685.83 (σ 41.1, was 81.6). n²·V: W = ⌊9·440.625⌋ = 3965,
-        // 60000 − ⌈12·56035/15⌉ = 60000 − 44828 = 15172 (exactly 15172.5).
-        assert_eq!(wild.spread(Some(&prior)), 15_172);
-        // P(> 150): z = (301·3 − 600) / (2·⌊√15172⌋) = 303/246 → 1.231: 1151 − 183·0.31 = 1095 bps. With the hour's own
-        // variance: 303 / (2·⌊√60000⌋) = 303/488 → 0.620: 2743 − 323·0.2 = 2679 bps.
-        assert_eq!(wild.exceed_probability_bps(150, Some(&prior)), Some(1_095));
-        assert_eq!(wild.exceed_probability_bps(150, None), Some(2_679));
-        // A calm hour's variance (16.7) is pulled up toward the pool: W = 3965, 150 + ⌊12·3815/15⌋ = 3202.
-        assert_eq!(calm.spread(Some(&prior)), 3_202);
+        assert_eq!(prior.pooled.scaled(), 141 * R1 / 32);
+        // r = (200 + 12·4.40625) / 15 = 16.858: σ² = 1685.8 (σ 41.1, was 81.6). n·S·r = 15172.5 → 15173.
+        assert_eq!(wild.spread(Some(&prior)), 15_173);
+        // P(> 150): z = 303 / (2·⌈√15173⌉) = 303/248 → 1.221: 1151 − ⌊183·0.21⌋ = 1113 bps. With the hour's own
+        // variance: 303 / (2·⌈√60000⌉) = 303/490 → 0.618: 2743 − ⌊323·0.18⌋ = 2685.
+        assert_eq!(wild.exceed_probability_bps(150, Some(&prior)), Some(1_113));
+        assert_eq!(wild.exceed_probability_bps(150, None), Some(2_685));
+        // A calm hour (ratio 0.17) is pulled up toward the pool: r = (0.5 + 12·4.40625) / 15 = 3.558, 900·r = 3202.5.
+        assert_eq!(calm.spread(Some(&prior)), 3_203);
     }
 
     #[test]
-    fn without_two_samples_in_any_hour_there_is_no_pool() {
-        assert_eq!(PooledVariance::of(&[HourStats::default(); 24]), None);
-        assert_eq!(PooledVariance::of(&[stats(&[7]), stats(&[9]), HourStats::default()]), None);
-        assert!(PooledVariance::of(&[stats(&[7]), stats(&[9, 9])]).is_some());
-        // Two equal samples: a pool of 0, which pulls the hour's variance down, never below the Poisson floor:
-        // 900 − ⌈12·900/14⌉ = 128 < n·S = 180.
+    fn without_a_ratio_in_any_hour_there_is_no_pool() {
+        assert_eq!(PooledDispersion::of(&[HourStats::default(); 24]), None);
+        assert_eq!(PooledDispersion::of(&[stats(&[7]), stats(&[9]), HourStats::default()]), None);
+        // Hours of zeros have no ratio (mean 0).
+        assert_eq!(PooledDispersion::of(&[stats(&[0, 0, 0]), stats(&[7])]), None);
+        assert!(PooledDispersion::of(&[stats(&[7]), stats(&[9, 9])]).is_some());
+        // Two equal samples: a pool of 0, which pulls the ratio down, never below the Poisson floor of 1.
         let flat = stats(&[49, 49]);
-        let zero = prior(&[flat]);
+        let zero = prior(&[flat, stats(&[0, 0])]);
         assert_eq!(zero.pooled.scaled(), 0);
-        assert_eq!(stats(&[30, 60]).spread(Some(&zero)), 180);
+        assert_eq!(stats(&[30, 60]).spread(Some(&zero)), 180); // r = 10/14 < 1: n·S
         assert_eq!(flat.spread(Some(&zero)), 2 * 98);
+        // Under-dispersed hours: the pool (0.1) and the shrunk ratio are below 1; the floor binds.
+        let under = stats(&[9, 10, 11]);
+        assert_eq!(under.spread(Some(&prior(&[under; 24]))), 3 * 30);
     }
 
-    /// Histograms at the limits: 2³² − 1 samples per hour of values in {0, MAX_VALUE}.
+    /// Histograms at the limits: 2³² − 1 samples per hour of values in {0, MAX_VALUE}, and priors up to u16::MAX.
     #[test]
     fn the_pool_and_the_shrink_stay_in_range_at_max_value() {
         let m = MAX_VALUE as u128;
         let n = u32::MAX;
         let half = (n / 2) as u128; // values MAX_VALUE; the rest 0
         let spread_out = HourStats { samples: n, failures: 0, sum: (half * m) as u64, sum_sq: half * m * m };
-        let pair = stats(&[0, MAX_VALUE]); // sample variance MAX_VALUE²/2: the largest a pool can be
+        let pair = stats(&[0, MAX_VALUE]); // SS/mean = MAX_VALUE over one degree of freedom: a pool of MAX_VALUE
         let all_max = HourStats { samples: n, failures: 0, sum: (n as u128 * m) as u64, sum_sq: n as u128 * m * m };
         let crowded = HourStats { samples: n, failures: 0, sum: 1, sum_sq: 1 };
 
-        // The largest pool numerator: every hour at n·MAX²/4.
-        let widest = PooledVariance::of(&[spread_out; 24]).unwrap();
-        let ss = (n as u128 * (spread_out.sum_sq) - (spread_out.sum as u128).pow(2)) / n as u128;
-        assert_eq!(widest.scaled(), (ss << POOL_FRACTION_BITS) / (n as u128 - 1));
-        // The largest pool: MAX_VALUE²/2.
-        let largest = PooledVariance::of(&[pair]).unwrap();
-        assert_eq!(largest.scaled(), (m * m / 2) << POOL_FRACTION_BITS | 1 << (POOL_FRACTION_BITS - 1));
+        // The largest pool numerator: 24 hours of SS/mean = n·(MAX_VALUE − half·MAX_VALUE/n) ≈ 2⁶³.
+        let widest = PooledDispersion::of(&[spread_out; 24]).unwrap();
+        let own = spread_out.scaled_ss_over_mean().unwrap();
+        assert_eq!(widest.scaled(), (24 * own).div_ceil(24 * (n as u128 - 1)));
+        assert_eq!(PooledDispersion::of(&[pair]).unwrap().scaled(), m << RATIO_FRACTION_BITS);
 
         let ks = sampled_thresholds();
-        for pool in [widest, largest, PooledVariance::of(&[crowded]).unwrap()] {
-            for samples in [NonZeroU32::new(12).unwrap(), NonZeroU32::MAX] {
-                let prior = VariancePrior { pooled: pool, samples };
+        for pool in [widest, PooledDispersion::of(&[pair]).unwrap(), PooledDispersion::of(&[crowded]).unwrap()] {
+            for samples in [NonZeroU16::new(12).unwrap(), NonZeroU16::MAX] {
+                let prior = DispersionPrior { pooled: pool, samples };
                 for hour in [spread_out, pair, all_max, crowded, stats(&[1])] {
+                    // Between n·S (the floor) and the larger of the hour's own n²·variance and n·S times the pool's
+                    // ratio, a weighted mean of the two, plus the rounding.
+                    let n_sum = hour.samples as u128 * hour.sum as u128;
                     let spread = hour.spread(Some(&prior));
-                    // Between the hour's own and n² times the pool (a weighted mean of the two), less rounding.
-                    let (own, w) =
-                        (hour.spread(None), (hour.samples as u128).pow(2) * (pool.scaled() >> POOL_FRACTION_BITS));
-                    assert!(
-                        spread + 2 >= own.min(w) && spread <= own.max(w + (hour.samples as u128).pow(2)),
-                        "{hour:?}"
-                    );
+                    let ceiling = hour.n2_variance().max(n_sum * ((pool.scaled() >> RATIO_FRACTION_BITS) + 1));
+                    assert!(spread >= n_sum && spread <= ceiling + (n_sum >> 28) + 2, "{hour:?}");
                     let p: Vec<u16> =
                         ks.iter().map(|&k| hour.exceed_probability_bps(k, Some(&prior)).unwrap()).collect();
                     assert!(p.windows(2).all(|w| w[0] >= w[1]), "{hour:?}");
@@ -434,6 +485,11 @@ pub(crate) mod tests {
                 }
             }
         }
+        // The largest spreads, near 2¹²⁶, pinned against an independent big-integer model of the same arithmetic.
+        let widest_prior = DispersionPrior { pooled: widest, samples: NonZeroU16::MAX };
+        assert_eq!(spread_out.spread(Some(&widest_prior)), 85_070_591_651_006_755_606_092_366_536_704_606_208);
+        let pair_prior = DispersionPrior { pooled: PooledDispersion::of(&[pair]).unwrap(), samples: NonZeroU16::MAX };
+        assert_eq!(all_max.spread(Some(&pair_prior)), 5_192_138_402_209_835_991_654_632_570_486_774);
     }
 
     #[test]

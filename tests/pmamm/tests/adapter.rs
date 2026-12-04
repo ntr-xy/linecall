@@ -20,7 +20,7 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
     let pm = PmAccounts::new(args.market_id);
     let keeper_before = env.lamports(&env.keeper.pubkey());
     let feed: Feed = env.account(&env.feed);
-    let price = oracle::odds::opening_price_bps(&feed, WINDOW_START, K);
+    let price = oracle::odds::FeedPricing::of(&feed).opening_price_bps(WINDOW_START, K);
 
     let meta = env.open_market(&args).unwrap();
 
