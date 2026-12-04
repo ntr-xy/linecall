@@ -1,0 +1,34 @@
+# Parallax
+
+A camera-count oracle and prediction markets on Solana devnet. Independent verifiers each count vehicles crossing a
+line on a public live camera over a fixed window, commit and reveal their counts on-chain, and markets settle on the
+agreed count. Anyone can rerun a reading with one command.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/parallax-core` | Rust, `no_std`: Q48 LMSR, commitment and evidence layouts, spec hash, reading status |
+| `packages/core` | TypeScript mirror (`@parallax/core`): spec and reading schemas, JCS, hashes, MPEG-TS video payload |
+| `vectors/` | golden vectors both implementations must pass, written by an independent reference |
+| `programs/` | Anchor programs (SBPFv3) |
+| `specs/` | content-addressed specs: `specs/<hash>.json`, blobs in `specs/blobs/<sha256>` |
+| `models/` | detector manifest (`manifest.json`); model files are fetched, not committed |
+| `scripts/` | toolchain install, SBF build, model fetch, the full check |
+
+## Setup
+
+```sh
+scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
+bun install
+bun run fetch-models           # models listed in models/manifest.json, sha256-verified
+scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
+```
+
+Programs build with `scripts/build-sbf.sh <name>` (pinned `cargo-build-sbf --arch v3`, then `anchor idl build`).
+
+Verify a spec without any tooling:
+
+```sh
+(printf 'parallax/spec/v1\n'; cat specs/<hash>.json) | shasum -a 256
+```
