@@ -78,33 +78,61 @@ export class SobelOrientationV1 implements ViewCheck {
 
   /** Decodes only the sampled segments, each on its own (each starts with an IDR picture, segment.ts). */
   async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome> {
-    const picks = sampledSegments(segments.length);
-    const scores = new Map<number, number>();
-    for (const i of new Set(picks)) scores.set(i, await this.score(segments[i]!, decoder, deadline));
+    const { width: w, height: h } = this.rung;
+    const pictures = await viewPictures(segments, this.rung, decoder, deadline);
     const view = {
       kind: "sobel_orientation_v1" as const,
-      score: median(picks.map((i) => scores.get(i)!)),
+      score: median(pictures.map((p) => frameScore(features(p, w, h), this.reference, this.mask))),
       threshold: this.threshold,
     };
     return viewMatches(view) ? { matches: true, view } : { matches: false, view };
   }
+}
 
-  /** The score of a segment's first frame. */
-  private async score(segment: FetchedSegment, decoder: Decoder, deadline: Deadline): Promise<number> {
-    const { width: w, height: h, fps } = this.rung;
-    const plan: FramePlan = {
-      firstSampled: 0,
-      // Exactly the segment's first frame.
-      sampleEvery: framesIn(segment.durMs, fps),
-      crop: { x: 0, y: 0, w, h },
-      scale: { w, h },
-      pad: { w, h, gray: 0 },
-      pixelFormat: "luma",
-    };
-    const frames = [];
-    for await (const f of decoder.frames([segment], plan, deadline)) frames.push(f);
-    if (frames.length !== 1 || frames[0]!.index !== 0)
-      throw new Error(`decoded frames [${frames.map((f) => f.index).join(",")}] of sq ${segment.sq}, not [0]`);
-    return frameScore(features(frames[0]!.pixels, w, h), this.reference, this.mask);
+/**
+ * The luma pictures sobel_orientation_v1 scores in a window of `segments` (the tracking range's, ascending sq): the
+ * first frame of each sampled segment, in sampled order, VIEW_FRAMES of them. A segment sampled more than once (a
+ * window of fewer than five segments) is decoded once and appears at each of its positions.
+ */
+export async function viewPictures(
+  segments: readonly FetchedSegment[],
+  rung: Rung,
+  decoder: Decoder,
+  deadline: Deadline,
+): Promise<Uint8Array[]> {
+  const picks = sampledSegments(segments.length);
+  const pictures = new Map<number, Uint8Array>();
+  for (const i of new Set(picks)) {
+    const segment = segments[i]!;
+    pictures.set(i, await firstPicture(segment, framesIn(segment.durMs, rung.fps), rung, decoder, deadline));
   }
+  return picks.map((i) => pictures.get(i)!);
+}
+
+/**
+ * The luma plane of a segment's first frame (its IDR picture, segment.ts), the segment decoded on its own at the
+ * rung's full size. `frames`: the frames the segment holds.
+ */
+export async function firstPicture(
+  segment: FetchedSegment,
+  frames: number,
+  rung: Rung,
+  decoder: Decoder,
+  deadline: Deadline,
+): Promise<Uint8Array> {
+  const { width: w, height: h } = rung;
+  const plan: FramePlan = {
+    firstSampled: 0,
+    // Exactly the segment's first frame.
+    sampleEvery: frames,
+    crop: { x: 0, y: 0, w, h },
+    scale: { w, h },
+    pad: { w, h, gray: 0 },
+    pixelFormat: "luma",
+  };
+  const decoded = [];
+  for await (const f of decoder.frames([segment], plan, deadline)) decoded.push(f);
+  if (decoded.length !== 1 || decoded[0]!.index !== 0)
+    throw new Error(`decoded frames [${decoded.map((f) => f.index).join(",")}] of sq ${segment.sq}, not [0]`);
+  return decoded[0]!.pixels;
 }
