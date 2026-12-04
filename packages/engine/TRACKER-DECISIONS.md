@@ -54,3 +54,51 @@ tracker and this rule the comparator, and the outcome is recorded here.
 - A distinct oncoming vehicle born across the line from a vehicle it overlaps merges with it and is not counted
   separately.
 - A parent whose side is still unknown (it has only been seen inside the band) never takes a birth outside the band.
+
+### Outcome (recorded after the run)
+
+The implementation (a0c24e4) replayed the committed 640x320 dev dumps to exactly the predicted events: w1 39 (28
+down / 11 up) with one error, an extra at 37.82 s (the bus counted by its front box at 37.74 s and its whole box at
+37.82 s); the flatbed counted down at 1.43 s, the box truck counted once, the 4.84 s car counted; w2 52 and night 5,
+event for event as greedy_iou_v1. **The side-ambiguity rule is the primary tracker; greedy_iou_v1 is the comparator.**
+Joins on the dev windows: w1 3 (band at 1.33 s and 22.33 s, opposite_side at 40.43 s), w2 1, night 3.
+
+In-sample freeze check: the replay is pinned event for event (test/golden.json); the one hand-count discrepancy is on
+the known-error list with its cause; per window the errors are no worse than v1 (w1 1 vs 3, w2 0 vs 0, night 0 vs 0)
+and within ±1. On the 640x640 dumps (comparison only) the rule gives w1 40, w2 52, night 5.
+
+Freeze candidate: **a0c24e4**, spec `specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json`
+(unchanged bytes: the v2 schema is the same, only the rule behind the kind changed; no v2 spec was ever registered).
+
+### Freeze bundle
+
+- **Tracker:** greedy_iou_v2 (side-ambiguity joins); band 60 (1e-4 of frame height, ±0.006); iouMin 200; contain 800;
+  maxAgeSamples 4. Comparator: greedy_iou_v1 with the same band, iouMin and maxAgeSamples.
+- **Sampling:** every 3rd frame at 30 fps (10 fps), anchored on the stream's absolute frame number
+  (floor(first PDT × fps / 1000)); window 60 s with 5 s pre- and post-roll; crossings count iff their interpolated time
+  is in [start, start + 60 s).
+- **Geometry:** line [2500, 7600, 8000, 7600]; ROI [2300, 5000, 8200, 9800] (1e-4 frame units, 1280×720 rung,
+  avc1.4d401f, 30 fps).
+- **Detector:** YOLOX-m 640x320, sha256 255ab6b6f02ffd49da9f5d31901060b7de53cd08f2a45c1edd3e4628e84bd074, input
+  [640, 320]; conf 300; classes [2, 5, 7] (car, bus, truck); NMS: IoU > 500 or containment > 800 suppresses, score
+  order; onnxruntime-node 1.31.1, CPU, 8 intra-op threads, graph optimization all; native binaries pinned by sha256
+  (darwin-arm64: binding 95ab5698…, libonnxruntime 9a362365…).
+- **Decode:** ffmpeg 9.0.2 (Homebrew 9.0.2_1, darwin-arm64), SIMD off, one thread, bit-exact, fed the segments' video
+  payloads; convert: accurate rounding, bilinear chroma, no full chroma interpolation, bt709, tv; resize: bilinear;
+  decode self-test sha256 4eee9a0e6f21827109003e486de14a94c8697b2efe7749d1dfa8204ae717d21d.
+- **Dumps (gzip sha256):** tokyo-w1-640x320 86a3e528…ce56e, tokyo-w2-640x320 a0088f48…aabad, tokyo-night-640x320
+  4f74f6b7…369e8; comparison: tokyo-w1-640x640 817b24a7…58378, tokyo-w2-640x640 7592dc5a…ef5e9, tokyo-night-640x640
+  1c76212a…2c6 (full values in test/golden.json).
+- **Scorer:** `src/replay.ts compareToTruth`: each counted event matches the nearest unmatched hand-counted crossing
+  in the same direction within 350 ms; an unmatched event with an unmatched opposite-direction crossing within 350 ms
+  is a wrong direction, otherwise an extra; unmatched crossings are misses.
+- **Pooled error:** (misses + extras) / hand-counted vehicles, over all scored windows; wrong directions reported
+  separately and not gating.
+- **Window exclusion and adjudication (proposed by workstream B, to confirm):** a held-out window is scored iff the
+  engine gives an ok Reading for it (feed failures are reported, not scored); hand counts are blind slit-scan counts of
+  every source frame under models/export/RESULTS.md §3.1's rules (cars, buses, trucks in traffic lanes; motorbikes and
+  kerb pedestrians excluded; direction by lane; a vehicle belongs to the window iff its anchor row is in [0, 60 s));
+  any crossing within ±0.3 s of a window edge, and any blob the counter marks unclear, is adjudicated on the frames
+  before the engine's output is seen; no window is dropped after scoring.
+- **Outcome rule:** primary passes → ship it; primary fails and v1 passes → ship v1, described as "selected on
+  held-out, unconfirmed"; both fail → no accuracy claim.
