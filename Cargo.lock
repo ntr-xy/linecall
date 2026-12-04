@@ -873,6 +873,7 @@ dependencies = [
  "anchor-lang",
  "hex",
  "oracle",
+ "parallax-core",
  "pmamm",
  "serde_json",
 ]
