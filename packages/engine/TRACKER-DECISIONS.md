@@ -866,3 +866,73 @@ identity), rule 4 (identity's mask rule), rule 6 (identity's threshold rule) and
 Rule 7 stands: final only after the last declared calibration capture exists (Jackson 2026-12-05T21:00Z, so the
 final run is about Sat 5 Dec 21:10Z); runs before it are provisional, fix nothing, and write no blobs
 (`--write-blobs` refused unless the manifest says `final`).
+
+## 2026-12-04 — view calibration protocol, amended: the protocol as committed data, before any further score
+
+The review of the amended tool (54c594a..ab141fb, PASS WITH FIXES) found that it did not enforce the protocol it
+declared (HIGH): the target cameras' locations and overlay rectangles came from the operator's manifest, the positives
+were whatever the manifest listed (a manifest could leave out a declared window and still be scored), and the declared
+other-camera negatives were code constants matched against path names. This amendment makes the protocol's data one
+committed file and records its sha256, before any further scored run. The one run under d310ea6 (provisional, at
+ab141fb) is not re-judged: re-run under this amendment it must give the same scores. Everything of d310ea6 stands unless
+changed here.
+
+### The protocol file
+
+`packages/engine/calibration/view-protocol.json` declares:
+
+- **the spec**, by its hash (decodeSpec's): `d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa`;
+- **the target cameras**: name, video id, zone and UTC offset, location and overlay rectangles (as in d310ea6), and
+  **every positive window**, by its capture's window start and label. A positive is `always` (captured before this
+  amendment: Tokyo 2026-12-03 20:29:55Z, 22:43:55Z, 23:36:55Z `C@95+roll2` and 2026-12-04 13:29:55Z, 14:29:55Z,
+  15:29:55Z `C@95+night`; Jackson 2026-12-04 16:43:00Z `C@95+probe` and 17:29:55Z `C@95+dev`) or `final` (the `calib`
+  captures declared in spikes/FINDINGS.md before capture, rounds 1 and 2: Tokyo 2026-12-04 21:30Z, 2026-12-05 01:00Z,
+  04:00Z, 07:00Z, 08:30Z, 10:00Z; Jackson 2026-12-04 21:30Z, 23:30Z, 2026-12-05 00:30Z, 02:30Z, 05:30Z, 14:00Z,
+  16:00Z, 18:30Z, 21:00Z; each `C@95+calib`, its capture window starting at the declared time). No held-out window is
+  declared;
+- **the other-camera negatives** with their camera attribution: exactly the list of d310ea6 (F2), `DoUOrTJbIu4` being
+  the same camera as `3MUS7A8OTXo`;
+- **each check's required and reported negatives**, by name: the sets of d310ea6, with the M2 negative renamed (below).
+  The transforms, the synthetic pictures and each check's pass rule stay the tool's code.
+
+### The binding
+
+- This amendment records the file's sha256 on a line of its own in a fixed form (the last line below), and the tool
+  reads it from here: no copy of the hash exists in code, so there is nothing to drift. A later amendment of the file
+  records its new hash on a line of the same form; the last such line in this log governs. The tool refuses unless the
+  file's sha256, the recorded one and the manifest's `protocol` are one and the same, and a test checks the committed
+  file against the committed record, so a commit changing one without the other fails before any run.
+- **The manifest shrinks** to `protocol` (the sha256), `status`, `spec` (the local path of the declared spec) and
+  `windows`: each declared window's id (`<video> <window start> <capture label>`, or `<video>.ts` for a loose file) to
+  its local path. The tool refuses a manifest that maps an undeclared window, leaves out a declared other-camera
+  negative or an `always` positive, or, if `final`, any declared positive. A provisional manifest may map `final`
+  positives that exist (rule 2: "plus any `calib` capture that exists at run time").
+- **Every window is checked against its declaration** once read: its `report.json` video is the declared video id (a
+  loose file: its name), and a declared capture is a directory of the declared label whose window starts at the
+  declared start. Names, locations and overlays come only from the protocol file. The report embeds the protocol file
+  and its sha256 as it embeds the manifest.
+- Superseded in d310ea6: the manifest's target cameras and other-camera list ("One manifest, every target camera"), and
+  the tool's own list of the declared negatives (now the file's).
+
+### Hard links (F1, continued)
+
+A file input with more than one hard link is refused with the held-out refusal before it is read: another of its names
+may be inside a held-out capture, and no path says which. (A directory cannot be hard-linked.)
+
+### M2: the overlay-mask shift
+
+No synthetic in-mask patch. The negative "overlay-preserving shift" of d310ea6 (each picture shifted by 64 px in each
+direction, the overlay rectangles copied back unshifted) is renamed **overlay-mask shift**, and what it verifies is
+stated: that the declared overlay mask removes the burned-in overlays, the realistic source of static content in a
+moved camera's picture. It is a required aim negative, as before. Static in-scene content attached to the camera and
+covering a majority of the regions is out of scope (physically implausible for a fixed street camera). Consensus stays
+a strict majority of the valid regions; nothing is tuned.
+
+### A risk recorded, not changed: Tokyo's overlay margin
+
+Tokyo's rectangle (0, 0, 24, 20) ends at grid row 20, which is also the lower boundary of cell row 1 (pixel row 160 of
+the 720-px frame). The AccuWeather panel's lower edge is at about pixel row 152: 8 px (one grid pixel) of margin. A
+panel that grows downwards by more than that (another line of text, another layout) reaches cells of row 2, which both
+masks keep, and the overlay-mask shift does not see it, since it pastes back the declared rectangle only.
+
+Recorded: `packages/engine/calibration/view-protocol.json` sha256 `9ef57c4f3b1666aa3d71b42300873e3adff431865ee5ef73651ad860ee05769e`.

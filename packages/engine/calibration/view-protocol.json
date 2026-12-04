@@ -1,0 +1,326 @@
+{
+  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6 and 'the protocol as committed data'). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
+  "spec": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
+  "targets": [
+    {
+      "name": "Tokyo Yasukuni-dori / Kabukicho",
+      "video": "ErHJBXTmm2Q",
+      "zone": "JST",
+      "utcOffsetMinutes": 540,
+      "location": {
+        "lat": 35.694,
+        "lon": 139.703
+      },
+      "overlays": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 20,
+          "what": "AccuWeather panel (place name, clock, temperature, weather icon, humidity and wind, update time): translucent box at about 14-187 x 13-152 px"
+        }
+      ],
+      "positives": [
+        {
+          "start": "2026-12-03T20:29:55.000Z",
+          "capture": "C@95+roll2",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-03T22:43:55.000Z",
+          "capture": "C@95+roll2",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-03T23:36:55.000Z",
+          "capture": "C@95+roll2",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-04T13:29:55.000Z",
+          "capture": "C@95+night",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-04T14:29:55.000Z",
+          "capture": "C@95+night",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-04T15:29:55.000Z",
+          "capture": "C@95+night",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-04T21:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T01:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T04:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T07:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T08:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T10:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        }
+      ]
+    },
+    {
+      "name": "Jackson Town Square",
+      "video": "3MUS7A8OTXo",
+      "zone": "MST",
+      "utcOffsetMinutes": -420,
+      "location": {
+        "lat": 43.4799,
+        "lon": -110.7624
+      },
+      "overlays": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 160,
+          "h": 5,
+          "what": "title bar 'Jackson, Town Square - SeeJH.ai <date> <time>': grey bar over the full width, rows 0-36 px"
+        }
+      ],
+      "positives": [
+        {
+          "start": "2026-12-04T16:43:00.000Z",
+          "capture": "C@95+probe",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-04T17:29:55.000Z",
+          "capture": "C@95+dev",
+          "required": "always"
+        },
+        {
+          "start": "2026-12-04T21:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-04T23:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T00:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T02:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T05:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T14:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T16:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T18:30:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        },
+        {
+          "start": "2026-12-05T21:00:00.000Z",
+          "capture": "C@95+calib",
+          "required": "final"
+        }
+      ]
+    }
+  ],
+  "otherCameras": [
+    {
+      "video": "ZxCeWQ3Lcig",
+      "start": "2026-12-03T20:39:55.000Z",
+      "capture": "C@95+roll2",
+      "note": "NYC"
+    },
+    {
+      "video": "ZxCeWQ3Lcig",
+      "start": "2026-12-03T22:48:00.000Z",
+      "capture": "C@95",
+      "note": "NYC"
+    },
+    {
+      "video": "ZxCeWQ3Lcig",
+      "start": "2026-12-03T23:37:00.000Z",
+      "capture": "A@232",
+      "note": "NYC (itag 232, same 720p rung)"
+    },
+    {
+      "video": "exkU6Rjn0vM",
+      "start": "2026-12-03T22:48:00.000Z",
+      "capture": "C@95",
+      "note": "Boston"
+    },
+    {
+      "video": "YALaT1P39xs",
+      "start": "2026-12-04T16:43:00.000Z",
+      "capture": "C@95+probe",
+      "note": "Jackson North Cache: same square, another camera"
+    },
+    {
+      "video": "B_waF26In9o",
+      "start": "2026-12-04T16:43:00.000Z",
+      "capture": "C@95+probe",
+      "note": "Jackson PTZ"
+    },
+    {
+      "video": "1EiC9bvVGnk",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "AQMaw6OAeHY",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "CXYr04BWvmc",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "GYEdeLtxz6c",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "YALaT1P39xs",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "dMufmNEwXRc",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "eSWxGOZLgCU",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "sTF-6_xinUU",
+      "loose": true,
+      "note": "westframes"
+    },
+    {
+      "video": "DoUOrTJbIu4",
+      "loose": true,
+      "note": "westframes: Jackson Town Square under its previous id",
+      "sameCameraAs": "3MUS7A8OTXo"
+    }
+  ],
+  "policies": {
+    "identity": {
+      "required": [
+        "other cameras",
+        "mirror",
+        "uniform grey 128",
+        "black",
+        "pixel noise",
+        "8 px blocks",
+        "16 px blocks",
+        "16 px checkerboard"
+      ],
+      "reported": [
+        "shift 16 px right",
+        "shift 16 px left",
+        "shift 16 px down",
+        "shift 16 px up",
+        "shift 32 px right",
+        "shift 32 px left",
+        "shift 32 px down",
+        "shift 32 px up",
+        "shift 48 px right",
+        "shift 48 px left",
+        "shift 48 px down",
+        "shift 48 px up",
+        "shift 64 px right",
+        "shift 64 px left",
+        "shift 64 px down",
+        "shift 64 px up",
+        "zoom 1.1x",
+        "zoom 1.25x",
+        "roll +2 deg",
+        "roll -2 deg",
+        "roll +5 deg",
+        "roll -5 deg"
+      ]
+    },
+    "aim": {
+      "required": [
+        "other cameras",
+        "shift 64 px right",
+        "shift 64 px left",
+        "shift 64 px down",
+        "shift 64 px up",
+        "zoom 1.25x",
+        "roll +5 deg",
+        "roll -5 deg",
+        "re-aim mid-window 64 px right",
+        "re-aim mid-window 64 px left",
+        "re-aim mid-window 64 px down",
+        "re-aim mid-window 64 px up",
+        "re-aim mid-window 160 px right",
+        "re-aim mid-window 160 px left",
+        "re-aim mid-window 160 px down",
+        "re-aim mid-window 160 px up",
+        "overlay-mask shift 64 px right",
+        "overlay-mask shift 64 px left",
+        "overlay-mask shift 64 px down",
+        "overlay-mask shift 64 px up"
+      ],
+      "reported": [
+        "shift 16 px right",
+        "shift 16 px left",
+        "shift 16 px down",
+        "shift 16 px up",
+        "shift 32 px right",
+        "shift 32 px left",
+        "shift 32 px down",
+        "shift 32 px up",
+        "shift 48 px right",
+        "shift 48 px left",
+        "shift 48 px down",
+        "shift 48 px up",
+        "zoom 1.1x",
+        "roll +2 deg",
+        "roll -2 deg"
+      ]
+    }
+  }
+}
