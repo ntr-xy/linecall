@@ -45,6 +45,14 @@ describe("a market, end to end", async () => {
   const resolve = async () =>
     chain.send([await pmammIx.resolve({ market, pmAmmMarket, feed, windowStart: BigInt(windowStart) })], [admin]);
 
+  test("an ineligible threshold is refused with the oracle's error name, passed through the adapter", async () => {
+    const ix = await pmammIx.openMarket({ payer: admin.publicKey, feed, round, marketId, threshold: 0n });
+    const err = await chain
+      .send([ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ix], [admin])
+      .catch((e) => e);
+    expect(isProgramError(err, "ineligibleThreshold")).toBe(true);
+  });
+
   test("opens and seeds in one transaction", async () => {
     await env.fund(admin.publicKey, 100n * USDC);
     await chain.send(
