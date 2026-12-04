@@ -206,6 +206,14 @@ describe("cli", () => {
     ).toBe(66);
   });
 
+  test("read refuses a superseded spec by name (exit 78), not as an invalid one", async () => {
+    const superseded = join(ROOT, "specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json");
+    const r = await cli("read", "--spec", superseded, "--start", "2026-12-03T22:44:00Z");
+    expect(r.code).toBe(78);
+    expect(r.out).toBe("");
+    expect(r.err).toMatch(/refusing: spec b779fb27\w+ is superseded: the Tokyo \(Yasukuni\) spec the live feed/);
+  });
+
   test("read rejects a start that is not UTC ISO-8601", async () => {
     const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03 22:44:00");
     expect(r.code).toBe(64);

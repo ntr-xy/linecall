@@ -13,10 +13,11 @@
 //   75  try again later: the window has not finished, this machine could not reach the feed, or a step timed
 //       out; no Reading
 //   78  this machine cannot run the spec as pinned (ffmpeg, ORT, model, unsupported kind, or not the pinned yt-dlp
-//       and deno from scripts/toolchain.env); no Reading
+//       and deno from scripts/toolchain.env), or the spec is superseded (written for an earlier spec schema);
+//       no Reading
 //   1   anything else (a bug); no Reading
 
-import { canonicalize, decodeSpec, encodeSpec } from "@parallax/core";
+import { canonicalize, decodeSpec, encodeSpec, SupersededSpec } from "@parallax/core";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -159,7 +160,7 @@ export async function main(argv: string[]): Promise<number> {
       log(`the capture cannot provide the window (no reading): ${e.message}`);
       return 66;
     }
-    if (e instanceof EngineRefusal) {
+    if (e instanceof EngineRefusal || e instanceof SupersededSpec) {
       log(`refusing: ${e.message}`);
       return 78;
     }

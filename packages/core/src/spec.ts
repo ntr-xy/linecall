@@ -166,8 +166,27 @@ export function encodeSpec(value: unknown): EncodedSpec {
   return { spec, bytes, hash: toHex(sha256(SPEC_TAG, bytes)) };
 }
 
-/** Read a stored spec file: it must be canonical and schema-valid. */
+/**
+ * Specs registered on-chain that this schema cannot read: they were written for an earlier one. They stay in specs/
+ * under their hash, as registered, and decodeSpec refuses them by name (SupersededSpec) rather than as invalid.
+ */
+export const SUPERSEDED_SPECS: Readonly<Record<string, string>> = {
+  b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76:
+    "the Tokyo (Yasukuni) spec the live feed was registered with, written for the schema before tracker kinds and " +
+    "the explicit YUV->BGR conversion (decode.scaler and scalerFlags, a tracker without a kind); its successor is " +
+    "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
+};
+
+/** A spec in SUPERSEDED_SPECS: valid when registered, unreadable by this schema. */
+export class SupersededSpec extends Error {
+  override name = "SupersededSpec";
+}
+
+/** Read a stored spec file: it must be canonical and schema-valid, and not superseded. */
 export function decodeSpec(bytes: Uint8Array): EncodedSpec {
+  const hash = toHex(sha256(SPEC_TAG, bytes));
+  const why = SUPERSEDED_SPECS[hash];
+  if (why !== undefined) throw new SupersededSpec(`spec ${hash} is superseded: ${why}`);
   const spec = SpecV1.parse(parseCanonical(bytes));
-  return { spec, bytes, hash: toHex(sha256(SPEC_TAG, bytes)) };
+  return { spec, bytes, hash };
 }
