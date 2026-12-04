@@ -68,15 +68,11 @@ test("tools whose bytes differ from the pinned sha256 are refused, whatever vers
   await expect(pinnedSourceTools(await fakeRepo(ok, "deno"))).rejects.toThrow(/deno has sha256 .* pins/);
 });
 
-test(
-  "the installed tools match scripts/toolchain.env",
-  async () => {
-    // yt-dlp is a one-file binary that unpacks itself on every start: slow under load.
-    const tools = await pinnedSourceTools(REPO);
-    expect([tools.ytDlpVersion, tools.denoVersion]).toEqual(["2026.10.26", "2.9.8"]);
-  },
-  120_000,
-);
+test("the installed tools match scripts/toolchain.env", async () => {
+  // yt-dlp is a one-file binary that unpacks itself on every start: slow under load.
+  const tools = await pinnedSourceTools(REPO);
+  expect([tools.ytDlpVersion, tools.denoVersion]).toEqual(["2026.10.26", "2.9.8"]);
+}, 120_000);
 
 const saved = process.env.DYLD_INSERT_LIBRARIES;
 afterEach(() => {
