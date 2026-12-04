@@ -43,7 +43,8 @@ const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n]; //
 const hourly = (h: number) => HISTORY.map((v) => v + BigInt(h));
 const HOUR = 3600;
 const MARKET_CONFIG = {
-  markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50", reserveSol: 1 },
+  reserveSol: 1,
+  markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50" },
   alerts: { lowSol: 1, lowUsdc: "10" },
 };
 
@@ -347,6 +348,29 @@ describe("someone else resolves before the keeper takes its liquidity out", asyn
     // No trades: the whole seed came back (10 <= K: NO), but for pm-AMM's fixed-point truncation.
     expect(1000n * USDC - (await usdcOf(h))).toBeLessThanOrEqual(1n);
   });
+
+  test("empty outcome-token accounts are closed although the position keeps its shares", async () => {
+    // The position cannot be closed after resolution, but nothing accrues to it any more: accounts left empty (here
+    // created by anyone, as the residual claim's own idempotent creation would) are closed for their rent.
+    const { market } = await marketOn(h, w);
+    const t = outcomeTokenAccounts(market.pmAmmMarket, h.payer.publicKey);
+    expect((await env.chain.accounts([pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey)]))[0]).not.toBeNull();
+    await env.chain.send(
+      [
+        createAssociatedTokenAccountIdempotentInstruction(env.admin.publicKey, t.userYes, h.payer.publicKey, t.yesMint),
+        createAssociatedTokenAccountIdempotentInstruction(env.admin.publicKey, t.userNo, h.payer.publicKey, t.noMint),
+      ],
+      [env.admin],
+    );
+    const rents = (await env.chain.accounts([t.userYes, t.userNo])).reduce((n, a) => n + a!.lamports, 0);
+    const [before] = await env.chain.accounts([h.payer.publicKey]);
+    const result = await keeper.tick();
+    expect(result.failed).toBe(0);
+    expect(kinds(result)).toEqual(["closeTokenAccounts"]);
+    expect(await env.chain.accounts([t.userYes, t.userNo])).toEqual([null, null]);
+    const [after] = await env.chain.accounts([h.payer.publicKey]);
+    expect(after!.lamports - before!.lamports).toBe(rents - 5000);
+  });
 });
 
 describe("market ids", () => {
@@ -406,6 +430,7 @@ describe("a market side that cannot be read", async () => {
     const h = await marketHarness();
     const { env } = h;
     await h.keeper().tick();
+    await h.keeper().tick(); // the T0 window, opened late (NotOpened) once a round shows the rent
     const failing = overrideChain(env.chain, {
       programAccounts: async (p, f) => {
         if (p.equals(PMAMM_PROGRAM_ID)) throw new Error("rpc: adapter accounts unavailable");
@@ -472,6 +497,39 @@ describe("back after a market's round has settled", async () => {
     const { actions, failed } = await keeper.tick();
     expect(failed).toBe(0);
     expect(actions.filter((a) => a.kind === "finalize" && a.windowStart === BigInt(next)).length).toBe(1);
+  });
+});
+
+describe("the keeper's own market, not yet in a lagging snapshot", () => {
+  test("is found under its id, alerted on and not opened a second time; opens are bounded by trading's end", async () => {
+    const h = await marketHarness({ roundLeadSecs: HOUR });
+    const { env } = h;
+    const deadlines: (number | undefined)[] = [];
+    const recording = overrideChain(env.chain, {
+      send: (ixs, signers, options) => {
+        if (ixs.some((ix) => ix.programId.equals(PMAMM_PROGRAM_ID))) deadlines.push(options?.deadline);
+        return env.chain.send(ixs, signers, options);
+      },
+    });
+    const keeper = h.keeper(recording);
+    await keeper.tick();
+    await keeper.tick();
+    const wA = T0 + HOUR;
+    expect((await markets(h)).length).toBe(1);
+    // pm-AMM wants end_ts (the window start) more than 300 s away when the market opens.
+    expect(deadlines).toEqual([wA - 300]);
+    // A node that does not show adapter Markets yet: the keeper plans the open again.
+    const lagging = overrideChain(recording, {
+      programAccounts: async (p, f) => (p.equals(PMAMM_PROGRAM_ID) ? [] : env.chain.programAccounts(p, f)),
+    });
+    const { actions, alerts, failed } = await h.keeper(lagging).tick();
+    expect(failed).toBe(0);
+    expect(kinds({ actions })).toContain("openMarket");
+    expect(alerts.filter((a) => a.kind === "marketId").map((a) => a.message)).toEqual([
+      expect.stringContaining("already open"),
+    ]);
+    expect((await markets(h)).length).toBe(1);
+    expect(deadlines.length).toBe(1);
   });
 });
 

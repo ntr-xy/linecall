@@ -4,12 +4,15 @@
 //
 // Rounds (every served feed, every feed an unresolved market follows, and every round the keeper paid for):
 //   - open each window on a served Active feed's cadence from now up to the round lead (at most the oracle's
-//     max_open_lead_secs ahead), each send bounded by its window start, earliest window first across feeds;
+//     max_open_lead_secs ahead), earliest window first across feeds;
 //   - open late every window of a served Active feed that started without a round and is still creatable (6 h): it
 //     settles at once as Failed { NotOpened }, so a window nobody opened always counts as a failure in the feed's
-//     statistics (its rent comes back when it closes);
+//     statistics (its rent comes back when it closes). At most `lateOpensPerTick` per tick, oldest first, and only
+//     while the wallet keeps `reserveSol` after them, so coming back from a long outage cannot spend the wallet at once;
 //   - open (late if need be) the window an unresolved market follows on any feed, first of all, so the market rolls on
 //     instead of waiting for absence to become provable;
+//   - every open of a window still in the future is sent with the window start as its deadline: landing later would
+//     create it NotOpened;
 //   - finalize a round once its reveal phase is over and every revealed commit is visible (alert if one stays
 //     settling);
 //   - close each commit of a settled round `commitCloseGraceSecs` after settlement (its verifier normally has by then);
@@ -26,7 +29,8 @@
 //   - resolve when the followed round is settled, or provably never opened; a followed round that cannot be read any
 //     more (RoundExpired) is terminal and alerted;
 //   - redeem the keeper's outcome tokens once resolved, and close its empty outcome-token accounts once nothing more can
-//     arrive in them (their rent comes back); sweep creator fees into the oracle's reward vault;
+//     arrive in them (their rent comes back): resolved with no residuals pending (pm-AMM accrues nothing after
+//     resolution), or unresolved with no liquidity left in it; sweep creator fees into the oracle's reward vault;
 //   - open one market per period (`windowEverySecs`, UTC-aligned) on each rewarded, Active, unpaused served feed, before
 //     the period starts (so every market of the period is still unresolved and visible): on the period's earliest
 //     window within the lead whose round is pending, far enough ahead and not refused by the programs under the feed's
@@ -52,7 +56,14 @@ import type { KeeperConfig } from "./config";
 import type { Holding, MarketEntry, RoundEntry, Snapshot } from "./snapshot";
 
 export type Action =
-  | { kind: "openRound"; feed: PublicKey; windowStart: bigint; why: "cadence" | "late" | "followed" }
+  | {
+      kind: "openRound";
+      feed: PublicKey;
+      windowStart: bigint;
+      why: "cadence" | "late" | "followed";
+      /** Chain time the send must land by: the window start for a window still in the future, else none. */
+      deadline: bigint | null;
+    }
   | { kind: "finalize"; feed: PublicKey; round: PublicKey; windowStart: bigint; revealedCommits: PublicKey[] }
   | { kind: "closeCommit"; feed: PublicKey; round: PublicKey; verifier: PublicKey; payer: PublicKey }
   | { kind: "closeRound"; round: PublicKey; feed: PublicKey; windowStart: bigint; payer: PublicKey }
@@ -76,7 +87,8 @@ export type Alert = {
     | "marketRead"
     | "stuckRound"
     | "statusFile"
-    | "marketId";
+    | "marketId"
+    | "lateOpensDeferred";
   message: string;
 };
 
@@ -97,6 +109,9 @@ const TX_FEE = 5_000n;
 const key = (p: PublicKey) => p.toBase58();
 const roundKey = (feed: PublicKey | string, windowStart: bigint) => `${feed.toString()}:${windowStart}`;
 const floorDiv = (a: bigint, d: bigint) => (a >= 0n ? a / d : -((-a + d - 1n) / d));
+
+/** A send deadline for a window still in the future (its start); none for one that has started. */
+const futureOnly = (w: bigint, now: bigint): bigint | null => (w > now ? w : null);
 
 /** The UTC-aligned period of `period` seconds that `w` falls in. */
 export const periodOf = (w: bigint, period: bigint) => floorDiv(w, period);
@@ -130,7 +145,13 @@ export function plan(s: Snapshot, p: Policy): Plan {
     for (let w = nextWindowAfter(feed, now - BigInt(OPEN_HORIZON_SECS)); w - now <= lead; w += cadence) {
       if (w < feed.registeredAt || rounds.has(roundKey(address, w))) continue;
       const why = w <= now ? "late" : "cadence";
-      toOpen.set(roundKey(address, w), { kind: "openRound", feed: address, windowStart: w, why });
+      toOpen.set(roundKey(address, w), {
+        kind: "openRound",
+        feed: address,
+        windowStart: w,
+        why,
+        deadline: futureOnly(w, now),
+      });
     }
   }
 
@@ -140,22 +161,22 @@ export function plan(s: Snapshot, p: Policy): Plan {
   if (ms?.adapterDeployed) {
     for (const h of ms.holdings) {
       const { pmAmmMarket: pm, position } = h;
-      if (position && position.shares > 0n) {
+      const liquidity = position !== null && position.shares > 0n;
+      const residualsPending =
+        liquidity &&
+        (position.yesPerShareCheckpoint !== pm.cumYesPerShare ||
+          position.noPerShareCheckpoint !== pm.cumNoPerShare ||
+          position.excessYes > 0n ||
+          position.excessNo > 0n);
+      if (liquidity) {
         if (!pm.resolved && now >= pm.endTs) actions.push({ kind: "withdraw", holding: h, shares: position.shares });
-        else if (
-          pm.resolved &&
-          (position.yesPerShareCheckpoint !== pm.cumYesPerShare ||
-            position.noPerShareCheckpoint !== pm.cumNoPerShare ||
-            position.excessYes > 0n ||
-            position.excessNo > 0n)
-        )
-          actions.push({ kind: "claimResiduals", holding: h });
+        else if (pm.resolved && residualsPending) actions.push({ kind: "claimResiduals", holding: h });
       }
       const [yes, no] = [h.yes ?? 0n, h.no ?? 0n];
       if (pm.resolved && (yes > 0n || no > 0n)) actions.push({ kind: "redeem", holding: h });
       else if (!pm.resolved && yes > 0n && no > 0n)
         actions.push({ kind: "redeemPair", holding: h, amount: yes < no ? yes : no });
-      else if (!(position && position.shares > 0n) && (pm.resolved || (yes === 0n && no === 0n))) {
+      else if (pm.resolved ? !residualsPending : !liquidity && yes === 0n && no === 0n) {
         // Nothing more can arrive in them: close the empty token accounts for their rent.
         const empty = (["yes", "no"] as const).filter((side) => h[side] === 0n);
         if (empty.length > 0) actions.push({ kind: "closeTokenAccounts", holding: h, accounts: [...empty] });
@@ -178,6 +199,7 @@ export function plan(s: Snapshot, p: Policy): Plan {
             feed: market.feed,
             windowStart: w,
             why: "followed",
+            deadline: futureOnly(w, now),
           });
       } else {
         alerts.push({
@@ -207,8 +229,6 @@ export function plan(s: Snapshot, p: Policy): Plan {
           ? 1
           : 0,
   );
-  actions.unshift(...opens);
-
   // ---------------------------------------------------------------------------------------------------------------
   // Settling and closing rounds
 
@@ -262,12 +282,35 @@ export function plan(s: Snapshot, p: Policy): Plan {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  // Late opens, bounded by count and by the reserve after everything else this tick sends. Their rent is a Round's,
+  // read from the snapshot: with no round to read it from, none is opened late this tick (the cadence's rounds give
+  // one next tick).
+
+  const roundRent = s.rounds.length > 0 ? BigInt(Math.max(...s.rounds.map((r) => r.lamports))) : null;
+  const urgent = opens.filter((o) => o.why !== "late");
+  const late = opens.filter((o) => o.why === "late");
+  let spent = BigInt(urgent.length) * ((roundRent ?? 0n) + TX_FEE) + BigInt(actions.length) * TX_FEE;
+  const lateTaken: typeof opens = [];
+  for (const o of late) {
+    if (roundRent === null || lateTaken.length >= cfg.lateOpensPerTick) break;
+    if (s.wallet.lamports - spent - roundRent - TX_FEE < cfg.reserveSol) break;
+    spent += roundRent + TX_FEE;
+    lateTaken.push(o);
+  }
+  if (lateTaken.length < late.length)
+    alerts.push({
+      kind: "lateOpensDeferred",
+      message: `${late.length - lateTaken.length} window(s) that started without a round wait for a later tick (at most ${cfg.lateOpensPerTick} per tick, ${roundRent === null ? "no round rent known yet" : `reserve ${sol(cfg.reserveSol)} SOL`})`,
+    });
+  actions.unshift(...urgent, ...lateTaken);
+
+  // ---------------------------------------------------------------------------------------------------------------
   // New markets, while the wallet keeps its reserve after this tick's spending
 
   if (ms?.adapterDeployed) {
-    const roundRent = BigInt(Math.max(0, ...s.rounds.map((r) => r.lamports)));
-    const opened = actions.filter((a) => a.kind === "openRound").length;
-    let solLeft = s.wallet.lamports - BigInt(opened) * roundRent - BigInt(actions.length) * TX_FEE;
+    // Every round open and every other action of this tick is already in `spent`; markets need rounds in the snapshot,
+    // so the round rent in it is known here.
+    let solLeft = s.wallet.lamports - spent;
     let usdcLeft = s.wallet.usdc ?? 0n;
     const period = BigInt(cfg.markets.windowEverySecs);
     for (const { name, address, feed } of s.served) {
@@ -286,7 +329,7 @@ export function plan(s: Snapshot, p: Policy): Plan {
         if (p.refused(r.address, feed)) continue;
         const threshold = hourMean(feed.histogram[hourOfDay(w)]!);
         if (threshold === null) continue; // no history in this hour: nothing to set K from
-        if (solLeft - cfg.markets.costSol - TX_FEE < cfg.markets.reserveSol || usdcLeft < cfg.markets.seedUsdc) break;
+        if (solLeft - cfg.markets.costSol - TX_FEE < cfg.reserveSol || usdcLeft < cfg.markets.seedUsdc) break;
         solLeft -= cfg.markets.costSol + TX_FEE;
         usdcLeft -= cfg.markets.seedUsdc;
         taken.add(periodOf(w, period));
