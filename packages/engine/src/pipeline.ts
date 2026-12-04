@@ -29,16 +29,20 @@ export interface SegmentSource {
 // ---------------------------------------------------------------------------------------------------------------
 // Decoding
 
-/** What a consumer wants decoded: every Nth frame, cropped, scaled, padded, in one pixel format. */
-export type FramePlan = {
-  /** Keep frames whose index (from the first frame of the first segment) is a multiple of this. */
-  sampleEvery: number;
+/** How a consumer wants each frame: cropped, scaled, padded, in one pixel format. */
+export type FrameGeometry = {
   crop: { x: number; y: number; w: number; h: number };
   scale: { w: number; h: number };
   /** Output size; the scaled image sits top-left, the rest is `pad.gray`. */
   pad: { w: number; h: number; gray: number };
   pixelFormat: "bgr24" | "gray";
 };
+
+/**
+ * What to decode: frames firstSampled, firstSampled + sampleEvery, … (counted from the first frame of the first
+ * segment; decode.ts firstSampled anchors them on the stream's absolute frame number), each in the given geometry.
+ */
+export type FramePlan = FrameGeometry & { sampleEvery: number; firstSampled: number };
 
 /** A decoded frame. `index` counts every source frame from the first frame of the first segment. */
 export type Frame = { index: number; pixels: Uint8Array };
@@ -69,7 +73,7 @@ export type Detection = { box: Box; cls: number };
 
 export interface Detector {
   /** How frames must be decoded for this detector. */
-  readonly framePlan: FramePlan;
+  readonly geometry: FrameGeometry;
   detect(pixels: Uint8Array): Promise<Detection[]>;
 }
 

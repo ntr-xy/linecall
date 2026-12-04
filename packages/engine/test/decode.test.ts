@@ -11,7 +11,7 @@ import { validateSegment } from "../src/segment";
 
 const ROOT = join(import.meta.dir, "../../..");
 const { spec } = decodeSpec(
-  await Bun.file(join(ROOT, "specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json")).bytes(),
+  await Bun.file(join(ROOT, "specs/6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43.json")).bytes(),
 );
 // A real whole segment: 2 s at 30 fps, 720p (vectors/mpegts).
 const bytes = await Bun.file(join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts")).bytes();
@@ -19,6 +19,7 @@ const info = { sq: 4849211, pdtMs: 0, durMs: 2000 };
 const segment = { ...info, bytes, payloadHash: validateSegment(bytes, info, spec.source.rung) };
 const plan = {
   sampleEvery: 3,
+  firstSampled: 0,
   crop: { x: 0, y: 0, w: 64, h: 32 },
   scale: { w: 32, h: 16 },
   pad: { w: 32, h: 32, gray: 114 },

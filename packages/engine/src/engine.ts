@@ -21,8 +21,9 @@ import {
   type EncodedSpec,
   type Reading,
 } from "@parallax/core";
+import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { FfmpegDecoder } from "./decode";
+import { FfmpegDecoder, firstSampled, sampledCount } from "./decode";
 import { EngineRefusal, FeedDown, FootageMissing } from "./errors";
 import { viewport } from "./geometry";
 import { LineCrossing } from "./line-crossing";
@@ -33,6 +34,8 @@ import { NoViewCheck } from "./view";
 import { iso } from "./window";
 import { OrtYolox } from "./yolox";
 
+const DEFAULT_SELF_TEST = join(import.meta.dir, "../../../vectors/mpegts/boston-4849211-itag95-whole.mpegts");
+
 /** Semver of this engine (the TypeScript engine; the Rust port will carry its own). */
 export const ENGINE_VERSION: string = pkg.version;
 
@@ -40,6 +43,8 @@ export type EngineOptions = {
   /** Directory holding models/manifest.json and the model files. */
   modelsDir: string;
   ffmpeg?: string;
+  /** The decode self-test segment (decode.ts DECODE_SELF_TEST); defaults to the repository's vector. */
+  decodeSelfTest?: string;
   log?: (line: string) => void;
 };
 
@@ -66,8 +71,14 @@ export class Engine {
   }
 
   static async create(spec: EncodedSpec, opts: EngineOptions): Promise<Engine> {
+    return Engine.assemble(spec, await Engine.parts(spec, opts));
+  }
+
+  /** The stages the spec pins, built and checked against this machine (refusals as in create). */
+  static async parts(spec: EncodedSpec, opts: EngineOptions): Promise<EngineParts> {
     const s = spec.spec;
     const decoder = await FfmpegDecoder.create(s.decode, opts.ffmpeg ? { bin: opts.ffmpeg } : {});
+    await decoder.selfTest(await Bun.file(opts.decodeSelfTest ?? DEFAULT_SELF_TEST).bytes());
     const manifest = await loadModelManifest(opts.modelsDir);
     let detector: Detector;
     switch (s.detector.kind) {
@@ -88,7 +99,7 @@ export class Engine {
       ffmpeg: decoder.version,
       modelSha256: s.detector.sha256,
     };
-    return Engine.assemble(spec, { decoder, detector, viewCheck, identity, ...(opts.log ? { log: opts.log } : {}) });
+    return { decoder, detector, viewCheck, identity, ...(opts.log ? { log: opts.log } : {}) };
   }
 
   /**
@@ -142,14 +153,19 @@ export class Engine {
 
     const clock: FrameClock = { offsetMs: fetched[0]!.pdtMs - startMs, fps: spec.source.rung.fps, lengthMs };
     const metric = this.metric(clock);
+    const every = spec.decode.sampleEvery;
+    const plan = {
+      ...detector.geometry,
+      sampleEvery: every,
+      firstSampled: firstSampled(fetched[0]!.pdtMs, clock.fps, every),
+    };
     const t0 = performance.now();
     let step = 0;
-    for await (const f of decoder.frames(fetched, detector.framePlan))
+    for await (const f of decoder.frames(fetched, plan))
       metric.observe({ step: step++, frame: f.index, detections: await detector.detect(f.pixels) });
     // Frame times assume every frame of every segment was decoded (sources check each segment's access units).
-    const sampled = Math.ceil(
-      fetched.reduce((n, s) => n + framesIn(s.durMs, clock.fps), 0) / detector.framePlan.sampleEvery,
-    );
+    const frames = fetched.reduce((n, s) => n + framesIn(s.durMs, clock.fps), 0);
+    const sampled = sampledCount(frames, plan.firstSampled, every);
     if (step !== sampled) throw new Error(`decoded ${step} sampled frames, the segments hold ${sampled}`);
     const { value, metric: result } = metric.finish();
     this.log(`${step} frames detected in ${((performance.now() - t0) / 1000).toFixed(1)} s; value ${value}`);

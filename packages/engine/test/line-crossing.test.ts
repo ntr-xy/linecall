@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 const { spec } = decodeSpec(
   await Bun.file(
-    join(import.meta.dir, "../../../specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json"),
+    join(import.meta.dir, "../../../specs/6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43.json"),
   ).bytes(),
 );
 if (spec.metric.kind !== "line_crossing") throw new Error("tokyo spec is line_crossing");

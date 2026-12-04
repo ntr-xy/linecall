@@ -1,21 +1,29 @@
 // The decoder stage: the pinned ffmpeg turns a window's segments into raw frames for one FramePlan.
 //
-// Decoding is single-threaded, bit-exact and SIMD-free (`-cpuflags 0`), and reads the segments' bytes on stdin, so no
-// file layout is involved. SIMD must be off: with only the bitexact flags, ffmpeg 9.0.2 on arm64 produces different
-// pixels with SIMD on than off (measured on the Tokyo window 1 capture), and SIMD code differs between CPU families,
-// while the C path is the same everywhere. The engine refuses to run unless ffmpeg's major.minor equals the spec's.
-//
-// The decoder is paced by its consumer (the detector reads frames as it goes), so its deadline is generous; it is
-// killed as soon as the consumer stops early or throws.
+// - What is decoded is the evidence itself: each segment's video payload (core's videoPayload, the bytes its payload
+//   hash covers) as an H.264 elementary stream, not the container. Decoding the payload gives the same pixels and
+//   frame count as decoding the TS (measured on the Tokyo captures), and nothing outside the evidence can reach ffmpeg.
+// - Single-threaded, bit-exact and SIMD-free (`-cpuflags 0`). SIMD must be off: ffmpeg 9.0.2 on arm64 produces
+//   different pixels with SIMD on than off, SIMD code differs between CPU families, and the C path is the same
+//   everywhere. On the C path `bitexact` and `full_chroma_inp` change nothing, so specs cannot carry them.
+// - The YUV→BGR conversion is explicit: the spec's matrix and range, with the spec's scaler and flags, at full
+//   resolution before cropping (so an odd crop offset never lands inside a chroma-subsampled block). Nothing is left
+//   to ffmpeg's defaults or the stream's metadata.
+// - Frames are sampled on the stream's absolute frame number (first segment's PDT × fps, plus the frame's position):
+//   two windows that share a segment sample the same frames of it.
+// - Engine.create runs a decode self-test against a pinned hash, so a build of ffmpeg that decodes or converts
+//   differently is refused before any read.
+// The engine refuses to run unless ffmpeg's major.minor equals the spec's. The decoder is paced by its consumer (the
+// detector), so its deadline is generous; it is killed as soon as the consumer stops early or throws.
+
+import { videoPayload, type Spec } from "@parallax/core";
+import { EngineRefusal, ReadTimedOut } from "./errors";
+import type { Decoder, Frame, FramePlan } from "./pipeline";
+import { runTool, ToolFailure } from "./proc";
+import type { FetchedSegment } from "./segment";
 
 /** Default bound on one window's decode, consumer time included (detection of a window takes minutes under load). */
 export const DECODE_DEADLINE_MS = 30 * 60_000;
-
-import type { Spec } from "@parallax/core";
-import { EngineRefusal, ReadTimedOut } from "./errors";
-import { runTool, ToolFailure } from "./proc";
-import type { Decoder, Frame, FramePlan } from "./pipeline";
-import type { FetchedSegment } from "./segment";
 
 /** The version of the ffmpeg-suite binary `bin`, as major.minor.patch ("9.0" is reported as "9.0.0"). */
 export async function toolVersion(bin: string): Promise<string> {
@@ -34,11 +42,48 @@ export async function toolVersion(bin: string): Promise<string> {
 
 const majorMinor = (v: string) => v.split(".").slice(0, 2).join(".");
 
+/**
+ * The first sampled frame of a run of segments, counted from its first frame: the stream's absolute frame number of
+ * that frame is floor(pdtMs × fps / 1000), and a frame is sampled iff its absolute number is a multiple of `every`.
+ */
+export function firstSampled(firstPdtMs: number, fps: number, every: number): number {
+  const absolute = Math.floor((firstPdtMs * fps) / 1000);
+  return (every - (absolute % every)) % every;
+}
+
+/** The number of sampled frames among `frames` frames whose first sampled one is `first`. */
+export const sampledCount = (frames: number, first: number, every: number) =>
+  frames > first ? Math.ceil((frames - first) / every) : 0;
+
+type Recipe = Pick<Spec["decode"], "scaler" | "scalerFlags" | "colorMatrix" | "colorRange">;
+
+/** The decode self-test: a fixed recipe over a pinned segment, with the hash every correct build must give. */
+export const DECODE_SELF_TEST = {
+  /** vectors/mpegts/boston-4849211-itag95-whole.mpegts: 2 s of 720p30 H.264. */
+  segmentSha256: "b0c187316c9822861fbf1068ea4070274cabd0766e66197ae777ae0e5150922a",
+  plan: {
+    firstSampled: 0,
+    sampleEvery: 1,
+    crop: { x: 0, y: 0, w: 1280, h: 720 },
+    scale: { w: 320, h: 180 },
+    pad: { w: 320, h: 192, gray: 114 },
+    pixelFormat: "bgr24",
+  } satisfies FramePlan,
+  recipe: {
+    scaler: "bilinear",
+    scalerFlags: ["accurate_rnd"],
+    colorMatrix: "bt709",
+    colorRange: "tv",
+  } satisfies Recipe,
+  frames: 60,
+  /** sha256 of all 60 output frames, ffmpeg 9.0.2 (darwin arm64, C path). */
+  sha256: "4eee9a0e6f21827109003e486de14a94c8697b2efe7749d1dfa8204ae717d21d",
+};
+
 export class FfmpegDecoder implements Decoder {
   private constructor(
     readonly version: string,
-    /** libswscale flags: the scaler, then its modifier flags. */
-    private readonly swsFlags: string,
+    private readonly recipe: Recipe,
     private readonly bin: string,
     private readonly deadlineMs: number,
   ) {}
@@ -52,34 +97,54 @@ export class FfmpegDecoder implements Decoder {
     const version = await toolVersion(bin);
     if (majorMinor(version) !== decode.ffmpeg)
       throw new EngineRefusal(`ffmpeg ${version} does not match the spec's ffmpeg ${decode.ffmpeg}`);
-    return new FfmpegDecoder(
-      version,
-      [decode.scaler, ...decode.scalerFlags].join("+"),
-      bin,
-      opts.deadlineMs ?? DECODE_DEADLINE_MS,
-    );
+    return new FfmpegDecoder(version, decode, bin, opts.deadlineMs ?? DECODE_DEADLINE_MS);
+  }
+
+  /** Refuses (EngineRefusal) unless this ffmpeg decodes the pinned self-test segment to the pinned pixels. */
+  async selfTest(segmentBytes: Uint8Array): Promise<void> {
+    const t = DECODE_SELF_TEST;
+    const sha = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+    if (sha(segmentBytes) !== t.segmentSha256) throw new EngineRefusal("decode self-test segment has the wrong sha256");
+    const self = new FfmpegDecoder(this.version, t.recipe, this.bin, 60_000);
+    const h = new Bun.CryptoHasher("sha256");
+    let n = 0;
+    for await (const f of self.frames(
+      [{ sq: 0, pdtMs: 0, durMs: 2000, bytes: segmentBytes, payloadHash: new Uint8Array(32) }],
+      t.plan,
+    )) {
+      h.update(f.pixels);
+      n++;
+    }
+    const got = h.digest("hex");
+    if (n !== t.frames || got !== t.sha256)
+      throw new EngineRefusal(
+        `ffmpeg ${this.version} decodes the self-test segment to ${n} frames with sha256 ${got}; the engine pins ${t.frames} frames, ${t.sha256}`,
+      );
   }
 
   async *frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncGenerator<Frame> {
     const { crop, scale, pad } = plan;
+    const { scaler, scalerFlags, colorMatrix, colorRange } = this.recipe;
+    const sws = [scaler, ...scalerFlags].join("+");
     const gray = pad.gray.toString(16).padStart(2, "0");
+    const every = plan.sampleEvery;
     const vf = [
-      `select='not(mod(n\\,${plan.sampleEvery}))'`,
-      // Convert before cropping, so an odd crop offset never lands inside a chroma-subsampled block.
+      `select='not(mod(n+${(every - plan.firstSampled) % every}\\,${every}))'`,
+      `scale=flags=${sws}:in_color_matrix=${colorMatrix}:in_range=${colorRange}`,
       `format=${plan.pixelFormat}`,
       `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`,
-      `scale=${scale.w}:${scale.h}:flags=${this.swsFlags}`,
+      `scale=${scale.w}:${scale.h}:flags=${sws}`,
       `pad=${pad.w}:${pad.h}:0:0:color=0x${gray.repeat(3)}`,
     ].join(",");
     const proc = Bun.spawn(
       [
         this.bin,
         ...["-nostdin", "-v", "error", "-cpuflags", "0", "-threads", "1", "-fflags", "+bitexact"],
-        ...["-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough"],
+        ...["-f", "h264", "-i", "pipe:0", "-map", "0:v:0", "-vf", vf, "-fps_mode", "passthrough"],
         ...["-flags", "+bitexact", "-f", "rawvideo", "-pix_fmt", plan.pixelFormat, "pipe:1"],
       ],
       {
-        stdin: new Blob(segments.map((s) => s.bytes)),
+        stdin: new Blob(segments.map((s) => videoPayload(s.bytes).payload)),
         stdout: "pipe",
         stderr: "pipe",
         timeout: this.deadlineMs,
@@ -101,7 +166,7 @@ export class FfmpegDecoder implements Decoder {
           filled += n;
           at += n;
           if (filled === frameBytes) {
-            yield { index: k++ * plan.sampleEvery, pixels: frame };
+            yield { index: plan.firstSampled + k++ * every, pixels: frame };
             frame = new Uint8Array(frameBytes);
             filled = 0;
           }

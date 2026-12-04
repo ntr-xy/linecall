@@ -16,13 +16,13 @@ import {
   SourceUnreachable,
   WindowNotReady,
 } from "../src/errors";
-import type { Decoder, Detector, FramePlan, SegmentSource, ViewCheck } from "../src/pipeline";
+import type { Decoder, Detector, FrameGeometry, SegmentSource, ViewCheck } from "../src/pipeline";
 import { validateSegment } from "../src/segment";
 import { selectWindow, type SegmentInfo } from "../src/window";
 
 const ROOT = join(import.meta.dir, "../../..");
 const MODELS = join(ROOT, "models");
-const SPEC_FILE = join(ROOT, "specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json");
+const SPEC_FILE = join(ROOT, "specs/6c666928e9364665ca8544897f008ef48b5eea47c2fb138240d85036aede0c43.json");
 const tokyo = decodeSpec(await Bun.file(SPEC_FILE).bytes());
 const variant = (edit: (s: Spec) => unknown) => encodeSpec(edit(structuredClone(tokyo.spec)));
 const tmp = () => mkdtemp(join(tmpdir(), "parallax-engine-"));
@@ -127,14 +127,13 @@ describe("only positive evidence about the feed becomes a failed reading", async
 describe("assembled engines", () => {
   const identity = { version: "0.1.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
   const noView: ViewCheck = { check: async () => ({ matches: true, view: { kind: "none" } }) };
-  const plan: FramePlan = {
-    sampleEvery: 3,
+  const geometry: FrameGeometry = {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     scale: { w: 1, h: 1 },
     pad: { w: 1, h: 1, gray: 0 },
     pixelFormat: "gray",
   };
-  const detector: Detector = { framePlan: plan, detect: async () => [] };
+  const detector: Detector = { geometry, detect: async () => [] };
   /** A decoder yielding `n` sampled frames whatever it is given. */
   const decoder = (n: number): Decoder => ({
     async *frames() {
