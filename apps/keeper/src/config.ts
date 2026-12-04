@@ -43,13 +43,14 @@ export const KeeperConfigSchema = z.strictObject({
       seedUsdc: usdc.prefault("50"),
       /**
        * Markets open on the first window of each period of this many seconds (UTC-aligned), not on every window:
-       * each market costs ~0.045 SOL of rent that pm-AMM never returns.
+       * each market locks ~0.0278 SOL that pm-AMM never returns (its market, mints and vault, two Metaplex metadata
+       * accounts holding Metaplex's 0.01 SOL fee each, and the adapter's Market).
        */
       windowEverySecs: z
         .number()
         .int()
         .positive()
-        .default(4 * 3600),
+        .default(12 * 3600),
       /**
        * Open a market only on a window at least this far ahead: time to trade, and pm-AMM refuses an end_ts less
        * than 300 s away.
