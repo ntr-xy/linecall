@@ -385,3 +385,30 @@ fn sweep_fees_rejects_accounts_that_are_not_pda_collateral_or_the_reward_vault()
     assert_fails(env.sweep_fees(fee_account, treasury_address(&COLLATERAL_MINT)), &pmamm::ID, not_pool);
     assert_eq!(env.token_balance(&fee_account), 50_000);
 }
+
+/// Logs are cut at the runtime's byte limit, so whatever a transaction logs first can push a program's log events out
+/// of them. The adapter's events travel in inner instructions, which are not cut.
+#[test]
+fn log_padding_before_open_market_does_not_lose_market_opened() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    // SPL Memo, which LiteSVM loads: 36 memos log about 9 kB of the 10 kB limit, and pm-AMM and Metaplex the rest.
+    // With open_market's own 21 inner instructions the transaction stays within the 64-instruction trace.
+    let memo = anchor_lang::pubkey!("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+    let mut ixs: Vec<Instruction> =
+        (0..36).map(|_| Instruction { program_id: memo, accounts: vec![], data: b"padding".to_vec() }).collect();
+    ixs.push(env.open_market_ix(&args));
+    let keeper = env.keeper.insecure_clone();
+
+    let meta = env.send(&ixs, &[&keeper]).unwrap();
+    // Cut before open_market finished, so before anything it could have logged last.
+    let cut = meta.logs.iter().position(|l| l == "Log truncated").expect("the logs were cut");
+    let finished = format!("Program {} success", pmamm::ID);
+    assert!(!meta.logs[..cut].contains(&finished), "cut before open_market finished");
+    let [opened] = env.events::<MarketOpened>(&meta).try_into().unwrap();
+    let market = adapter_market(&PmAccounts::new(args.market_id).market);
+    assert_eq!(
+        (opened.market, opened.market_id, opened.round, opened.window_start, opened.threshold),
+        (market, args.market_id, args.round, WINDOW_START, K)
+    );
+}
