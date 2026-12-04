@@ -8,6 +8,7 @@
 import { toHex, type Spec } from "@parallax/core";
 import * as ort from "onnxruntime-node";
 import { EngineRefusal } from "./errors";
+import { checkOrt } from "./ort";
 import { FRAME_UNITS, containedAbove, iouAbove, type Box, type Viewport } from "./geometry";
 import type { Detection, Detector, FramePlan } from "./pipeline";
 
@@ -15,9 +16,6 @@ type YoloxSpec = Extract<Spec["detector"], { kind: "yolox" }>;
 
 const LETTERBOX_GRAY = 114;
 const STRIDES = [8, 16, 32] as const;
-
-/** The onnxruntime-node release this process runs. */
-export const ORT_VERSION: string = ort.env.versions.node ?? "unknown";
 
 export class OrtYolox implements Detector {
   readonly framePlan: FramePlan;
@@ -45,8 +43,7 @@ export class OrtYolox implements Detector {
   /** Refuses (EngineRefusal) unless ORT and the model file are exactly the spec's. */
   static async create(spec: Spec, vp: Viewport, modelFile: string): Promise<OrtYolox> {
     const det = spec.detector;
-    if (ORT_VERSION !== det.ort)
-      throw new EngineRefusal(`onnxruntime-node ${ORT_VERSION} does not match the spec's ORT ${det.ort}`);
+    await checkOrt(det.ort);
     const bytes = await Bun.file(modelFile).bytes();
     const sha = toHex(new Bun.CryptoHasher("sha256").update(bytes).digest());
     if (sha !== det.sha256)
@@ -114,13 +111,24 @@ export class OrtYolox implements Detector {
       const box: Box = [toUnitsX(cx - bw / 2), toUnitsY(cy - bh / 2), toUnitsX(cx + bw / 2), toUnitsY(cy + bh / 2)];
       cands.push({ score, det: { box, cls } });
     }
-    // Highest score first; equal scores keep anchor order (stable sort).
-    cands.sort((a, b) => b.score - a.score);
-    const keep: Detection[] = [];
-    for (const { det } of cands)
-      if (keep.every((k) => !iouAbove(k.box, det.box, nms) && !containedAbove(k.box, det.box, contain))) keep.push(det);
-    return keep;
+    return suppress(cands, nms, contain);
   }
+}
+
+/**
+ * Class-agnostic NMS with containment suppression, on integer boxes: candidates in descending score (equal scores
+ * keep their order: anchor order), each kept unless its IoU with a kept box is above `nms` or more than `contain` of
+ * the smaller box lies inside a kept one (all in 1e-3).
+ */
+export function suppress(
+  cands: readonly { score: number; det: Detection }[],
+  nms: number,
+  contain: number,
+): Detection[] {
+  const keep: Detection[] = [];
+  for (const { det } of [...cands].sort((a, b) => b.score - a.score))
+    if (keep.every((k) => !iouAbove(k.box, det.box, nms) && !containedAbove(k.box, det.box, contain))) keep.push(det);
+  return keep;
 }
 
 /** Per anchor: grid x, grid y, stride; strides 8, 16, 32, rows then columns. */
