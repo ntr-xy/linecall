@@ -256,3 +256,70 @@ from w1's six; no mask (all 144 cells). Frame scores: w1 913–928, w2 818–829
   check separates cameras; whether it separates a degraded or slightly moved view of the same camera from the
   reference view depends on slice 3's reference (many frames), mask and threshold, and must be shown on declared
   negatives before the threshold is frozen.
+
+## 2026-12-04 — view calibration protocol (declared before any calibration score)
+
+How sobel_orientation_v1's mask, reference and threshold are calibrated for a camera (source-locator slice 3). Written
+and committed before any calibration score was computed; no held-out window has been read. The rules are those of
+`scripts/calibrate-view.ts` (its pure parts in `src/view-calibration.ts`, unit-tested on synthetic features). Nothing
+below is tuned on the results of either run (rule 7). Integer arithmetic throughout, like the kind.
+
+0. **Held-out data is refused by name.** Capture directories are `<session>@<itag>[+<tag>]`. The tool refuses any
+   input whose path has a component tagged `heldout` (or containing `heldout` at all) before touching the filesystem,
+   and it never lists a directory: a capture's segments are read by sq from its own `report.json`.
+1. **Frames.** Each window contributes exactly the frames the engine's view check uses, through the engine's own
+   functions (`view.ts`, the same code `SobelOrientationV1.check` runs): of the window's N segments, positions
+   floor((2k + 1) × N / 10), k = 0..4, each segment's first frame decoded on its own as the luma plane through the
+   pinned decoder (after the decoder's self-test), at the rung's full size. A window's segments are core's
+   `selectWindow` over the capture's own segment list for the capture's span; each is validated as a source validates
+   it (`validateSegment` at the rung). For a 70 s capture starting 5 s before its window that span is exactly the
+   engine's tracking range; for a 20 s `calib` capture (4 segments) or the 10 s Jackson probe (2), the same formula
+   is applied to its N segments (repeats allowed, as in the engine for N < 5). A loose `.ts` file (westframes) is a
+   window of one segment: five copies of its first frame. A window's five frames are its five sampled positions,
+   repeats included, so every window weighs five frames wherever frames are pooled.
+2. **Positives** of a camera = every non-held-out capture window of that camera (Tokyo `ErHJBXTmm2Q`; Jackson Town
+   Square `3MUS7A8OTXo`), one capture directory per window, listed in the report with its local time of day (JST,
+   MST). When a window was captured more than once, the capture used is session C itag 95 whose span is the window's
+   full tracking range (70 s from 5 s before the window), the first by tag name if several; a 60 s capture of the
+   same window is the same window and is not used. Provisional Tokyo positives: 2026-12-03 20:30Z, 22:44Z, 23:37Z
+   (`C@95+roll` of 20:29:55, 22:43:55, 23:36:55), 2026-12-04 13:30Z, 14:30Z, 15:30Z (`C@95+night`). Provisional
+   Jackson positives: 16:43Z (`C@95+probe`, 2 segments) and 17:30Z (`C@95+dev`), plus any `calib` capture that exists
+   at run time.
+3. **Generalization score** of a positive window = its window score (median of its five frame scores, the kind's
+   aggregation) against the reference built by `buildReference` from the frames of all OTHER positive windows of that
+   camera (leave one window out), under the mask built by rule 4 from those same other windows. At least two positive
+   windows are needed; with two, each score rests on a single other window, which is weak evidence and is reported as
+   such. The final reference and mask are built the same way from all positives.
+4. **Mask rule** (automatic, no hand-editing). Given the reference frames and their reference R: a cell's per-frame
+   similarity is Σ_b min(frame[c][b], R[c][b]) (0..Q; 0 when the frame has no edges in c). A cell is in the mask iff
+   (a) it has edges in a strict majority of the reference frames (equivalently, R has edges in it), and (b) its
+   stability, the median over the reference frames of its per-frame similarity, is ≥ the median of the stability of
+   all cells satisfying (a). The median of an even count is the lower one (element floor((n - 1) / 2) ascending). This
+   drops overlay text that changes every second and road with moving traffic without drawn regions. A mask of fewer
+   than 36 cells (MIN_MASK_CELLS) is reported; nothing is lowered. A leave-one-out mask under 36 cells still scores
+   (it is reported); a final mask under 36 cells makes the camera's verdict **insufficient** (the engine refuses it).
+5. **Negatives**, all scored against the camera's final reference and mask (a transformed positive is thus scored
+   against a reference that includes its own untransformed frames: the harder case). Required to FAIL:
+   (a) every other camera available, every window of it captured, one capture per window (session C itag 95 where
+   it exists): NYC `ZxCeWQ3Lcig` (20:40Z C@95+roll2, 22:48Z C@95, 23:37Z A@232, the same 720p rung), Boston
+   `exkU6Rjn0vM` (22:48Z C@95), Jackson North Cache `YALaT1P39xs` (probe; the same square from another camera, the hard case), Jackson PTZ
+   `B_waF26In9o` (probe), every `.ts` in spikes/scratch/westframes/ that is another camera, and each target camera's
+   positive windows scored against the other target camera's reference. **Correction to the brief, declared here:**
+   westframes/`DoUOrTJbIu4.ts` is the Jackson Town Square camera under its previous video id (spikes/FINDINGS.md,
+   "Jackson Hole windows": same camera, identical framing), so it is not another camera for Jackson; for Jackson it is
+   scored and reported (expected to match), for Tokyo it is a required negative.
+   (b) transforms of every frame of every positive window, applied to the luma plane before features, each transform
+   of a window being one negative window: translation by 64 px in each of 4 directions (the picture content moves by
+   64 px; vacated pixels repeat the nearest source edge pixel), zoom 1.25× about the centre (nearest neighbour: source
+   x = floor((W × n + (2x + 1 - W) × d) / (2n)) for zoom n/d, likewise y), horizontal mirror.
+   (c) synthetic pictures at the rung's size, five frames each: uniform grey (128), black (0), per-pixel noise (each
+   pixel a uniform level 0..255), random block textures of 8 px and 16 px blocks (each block one uniform random
+   level), a 16 px checkerboard (0/255). Random levels come from xorshift32 with a fixed seed per picture.
+   **Reported, not required to fail:** translation by 16, 32 and 48 px (4 directions each) and zoom 1.1×.
+6. **Threshold rule.** P = the minimum generalization score over the positives; N = the maximum window score over the
+   required negatives. Pass iff P - N ≥ 100 milli, and then threshold = floor((P + N) / 2). If P - N < 100,
+   sobel_orientation_v1 is declared insufficient for that camera: it is reported and calibration stops for that
+   camera; no constant, mask or rule is tuned.
+7. **Provisional and final.** The final reference, mask and threshold are produced only once every declared
+   calibration capture exists (the last, Jackson 2026-12-05T21:00Z; run about 21:10Z). The run of 2026-12-04 is
+   PROVISIONAL: it informs whether v1 is adequate; its blobs are not committed and its numbers fix nothing.
