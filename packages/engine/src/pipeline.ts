@@ -1,0 +1,97 @@
+// The engine's extension points (architecture §3.2):
+//
+//   SegmentSource ──> Evidence ──> Decoder ──> ViewCheck ──> Detector ──> Metric ──> Reading
+//
+// Each stage is an interface chosen by the spec's `kind` fields (see engine.ts); new detectors, metrics and view
+// checks are new implementations plus a new spec, never changes here.
+
+import type { Reading } from "@parallax/core";
+import type { Box } from "./geometry";
+import type { FetchedSegment } from "./segment";
+import type { SegmentInfo, TimeRange } from "./window";
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sources
+
+export interface SegmentSource {
+  /** For diagnostics. */
+  readonly description: string;
+  /**
+   * The segments the source can serve, ascending sq, including all it has around `range`.
+   * Throws FeedUnavailable or WindowNotReady.
+   */
+  index(range: TimeRange): Promise<SegmentInfo[]>;
+  /** A segment's validated bytes (segment.ts) and payload hash. Throws SegmentUnavailable. */
+  fetch(segment: SegmentInfo): Promise<FetchedSegment>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Decoding
+
+/** What a consumer wants decoded: every Nth frame, cropped, scaled, padded, in one pixel format. */
+export type FramePlan = {
+  /** Keep frames whose index (from the first frame of the first segment) is a multiple of this. */
+  sampleEvery: number;
+  crop: { x: number; y: number; w: number; h: number };
+  scale: { w: number; h: number };
+  /** Output size; the scaled image sits top-left, the rest is `padGray`. */
+  pad: { w: number; h: number; gray: number };
+  pixelFormat: "bgr24" | "gray";
+};
+
+/** A decoded frame. `index` counts every source frame from the first frame of the first segment. */
+export type Frame = { index: number; pixels: Uint8Array };
+
+export interface Decoder {
+  frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncIterable<Frame>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// View check
+
+type OkReading = Extract<Reading, { status: "ok" }>;
+type MismatchReading = Extract<Reading, { status: "view_mismatch" }>;
+
+export type ViewOutcome =
+  { matches: true; view: OkReading["view"] } | { matches: false; view: MismatchReading["view"] };
+
+export interface ViewCheck {
+  /** Whether the window shows the spec's reference view. May decode the segments itself, at any plan it needs. */
+  check(segments: readonly FetchedSegment[], decoder: Decoder): Promise<ViewOutcome>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Detection
+
+/** One detected object. Integers: everything after the detector is exact. */
+export type Detection = { box: Box; cls: number };
+
+export interface Detector {
+  /** How frames must be decoded for this detector. */
+  readonly framePlan: FramePlan;
+  detect(pixels: Uint8Array): Promise<Detection[]>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Metric
+
+/** One detector pass: `step` counts sampled frames from 0, `frame` is the source frame index. */
+export type Sample = { step: number; frame: number; detections: readonly Detection[] };
+
+export type MetricResult = { value: number; metric: OkReading["metric"] };
+
+export interface Metric {
+  observe(sample: Sample): void;
+  finish(): MetricResult;
+}
+
+/**
+ * Maps source frame indices to window time. Frame k of the window's first segment is at
+ * firstPdtMs + k * 1000 / fps; times are reported relative to the window start, in ms.
+ */
+export type FrameClock = {
+  /** First segment's PDT minus window start, ms (≤ 0 when there is preroll). */
+  offsetMs: number;
+  fps: number;
+  lengthMs: number;
+};

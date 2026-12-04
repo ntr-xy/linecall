@@ -1,0 +1,22 @@
+{
+  "name": "@parallax/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax reading engine: turns one window of a camera feed into a Reading (the `parallax` CLI)",
+  "bin": {
+    "parallax": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@parallax/core": "workspace:*",
+    "onnxruntime-node": "1.31.1",
+    "zod": "^4.6.7"
+  }
+}
