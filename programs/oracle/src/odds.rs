@@ -133,6 +133,19 @@ mod tests {
     }
 
     #[test]
+    fn thresholds_at_or_above_max_value_are_ineligible() {
+        // Traffic near MAX_VALUE: by history alone a threshold of MAX_VALUE is a coin flip, but no final value can
+        // exceed MAX_VALUE, so the market would be decided.
+        let near_max = [MAX_VALUE - 6, MAX_VALUE - 2, MAX_VALUE, MAX_VALUE - 4];
+        let f = feed(12, &near_max);
+        let p = f.hour_stats(NINE_AM).exceed_probability_bps(MAX_VALUE).unwrap();
+        assert!((MIN_PRICE_BPS..=MAX_PRICE_BPS).contains(&p), "{p}");
+        assert!(check_eligible(&f, NINE_AM, MAX_VALUE - 1).is_ok());
+        let err = code(check_eligible(&f, NINE_AM, MAX_VALUE).unwrap_err());
+        assert_eq!(err, anchor_lang::error::ERROR_CODE_OFFSET + OracleError::IneligibleThreshold as u32);
+    }
+
+    #[test]
     fn price_and_eligibility_agree_over_the_whole_range() {
         let f = feed(12, &[35, 57, 41, 47, 52, 38]);
         let stats = f.hour_stats(NINE_AM);

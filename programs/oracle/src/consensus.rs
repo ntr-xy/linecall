@@ -119,6 +119,24 @@ mod tests {
             tally_outcome(&[ok(10, A), ok(11, A), ok(1000, B), ok(12, A)], 2, &TOL),
             Outcome::Final { value: 11, evidence_root: A }
         );
+        // The median is over the majority root only: over all ok reveals it would be 10.
+        assert_eq!(
+            tally_outcome(&[ok(10, A), ok(0, B), ok(11, A), ok(0, B), ok(12, A)], 2, &TOL),
+            Outcome::Final { value: 11, evidence_root: A }
+        );
+    }
+
+    #[test]
+    fn agreeing_reveals_must_be_a_strict_majority_of_ok_reveals() {
+        // Median 10: two agree, meeting the quorum of 2, but two of four is not a strict majority.
+        assert_eq!(
+            tally_outcome(&[ok(10, A), ok(10, A), ok(30, A), ok(30, A)], 2, &TOL),
+            failed(FailReason::ValueSpread)
+        );
+        assert_eq!(
+            tally_outcome(&[ok(10, A), ok(10, A), ok(11, A), ok(30, A)], 2, &TOL),
+            Outcome::Final { value: 10, evidence_root: A }
+        );
     }
 
     #[test]
