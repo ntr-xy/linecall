@@ -8,7 +8,7 @@
 
 import type { Spec } from "@parallax/core";
 import { z } from "zod";
-import { LineCrossing } from "./line-crossing";
+import { LineCrossing, type TrackerExperiment } from "./line-crossing";
 import type { MetricResult } from "./pipeline";
 import { suppress } from "./yolox";
 
@@ -68,6 +68,7 @@ export function replay(
   dump: Dump,
   spec: Spec,
   config: ReplayConfig = configOf(spec),
+  experiment: TrackerExperiment = {},
 ): MetricResult & { joins: string[] } {
   const { header } = dump;
   if (spec.metric.kind !== "line_crossing") throw new Error("replay scores line_crossing specs");
@@ -75,6 +76,7 @@ export function replay(
     { ...spec.metric, tracker: config.tracker },
     { w: spec.source.rung.width, h: spec.source.rung.height },
     { offsetMs: header.firstPdtMs - header.startMs, fps: header.fps, lengthMs: spec.window.lengthS * 1000 },
+    experiment,
   );
   dump.rows.forEach((r, step) => {
     const cands = r.c.map(([x1, y1, x2, y2, cls, score]) => ({ score, det: { box: [x1, y1, x2, y2] as const, cls } }));

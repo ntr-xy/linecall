@@ -71,3 +71,19 @@ describe("w1 long vehicles (640x320 dump): boxes of one vehicle feeding several 
     expect(at(w1("greedy_iou_v2"), "extra", 40000, 41000)).toBe(0);
   });
 });
+
+test("the experiment hook is neutral: allowing every join is v2, vetoing every join is v1", async () => {
+  // scripts/evaluate.ts evaluates candidate join rules through this hook; it must not change anything by itself.
+  for (const w of golden.windows) {
+    const file = `${w.name}-640x320.jsonl.gz`;
+    const dump = await loadDump(dumpFile(file));
+    const spec = specOfDump(file);
+    const base = { nms: spec.detector.nms, contain: spec.detector.contain };
+    const events = (tracker: ReplayConfig["tracker"], joinPolicy?: () => boolean) =>
+      replay(dump, spec, { ...base, tracker }, joinPolicy ? { joinPolicy } : {}).metric.events.map(
+        ({ tMs, dir, cls }) => ({ tMs, dir, cls }),
+      );
+    expect(events(v2, () => true)).toEqual(events(v2));
+    expect(events(v2, () => false)).toEqual(events(trackers.greedy_iou_v1));
+  }
+});

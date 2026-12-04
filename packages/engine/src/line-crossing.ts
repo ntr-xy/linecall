@@ -23,7 +23,7 @@ import { compareFractions, containedAtLeast, containment, iou, iouAtLeast, type 
 import type { Detection, FrameClock, Metric, MetricResult, Sample } from "./pipeline";
 
 type LineCrossingSpec = Extract<Spec["metric"], { kind: "line_crossing" }>;
-type Side = -1 | 0 | 1;
+export type Side = -1 | 0 | 1;
 
 /** An exact frame position num / den (den > 0). */
 type FramePos = { num: bigint; den: bigint };
@@ -43,6 +43,23 @@ type Track = {
 };
 
 type Event = { tMs: number; track: number; dir: 1 | -1; cls: number };
+
+/** A join greedy_iou_v2 would make, as an experimental join policy sees it. */
+export type JoinCandidate = {
+  /** Side of the line the new detection's own anchor is on (0: inside the band). */
+  birthSide: Side;
+  /** The vehicle it would join: its current known side and whether it has counted. */
+  vehicleSide: Side;
+  vehicleCounted: boolean;
+  /** The anchor's signed distance from the line, 1e-4 of frame height (positive: below a left-to-right line). */
+  distance: number;
+};
+
+/**
+ * Experiments only (scripts/evaluate.ts replays candidate tracker rules over detection dumps): a policy that may veto
+ * a greedy_iou_v2 join. A read never sets one; the spec alone decides the tracker.
+ */
+export type TrackerExperiment = { joinPolicy?: (c: JoinCandidate) => boolean };
 
 export class LineCrossing implements Metric {
   private tracks: Track[] = [];
@@ -66,6 +83,7 @@ export class LineCrossing implements Metric {
     private readonly spec: LineCrossingSpec,
     frame: { w: number; h: number },
     private readonly clock: FrameClock,
+    private readonly experiment: TrackerExperiment = {},
   ) {
     const [x1, y1, x2, y2] = spec.line.map(BigInt) as [bigint, bigint, bigint, bigint];
     this.w = BigInt(frame.w);
@@ -103,7 +121,20 @@ export class LineCrossing implements Metric {
     }
     detections.forEach((d, di) => {
       if (usedD.has(di)) return;
-      const parent = this.parentOf(d.box, before);
+      let parent = this.parentOf(d.box, before);
+      const policy = this.experiment.joinPolicy;
+      if (parent && policy) {
+        const { cross, side } = this.anchorOf(d.box);
+        if (
+          !policy({
+            birthSide: side,
+            vehicleSide: parent.vehicle.side,
+            vehicleCounted: parent.vehicle.counted,
+            distance: this.distance(cross),
+          })
+        )
+          parent = null;
+      }
       const t: Track = {
         id: this.nextId++,
         box: d.box,
@@ -145,13 +176,25 @@ export class LineCrossing implements Metric {
 
   /** The join census: one line per join (time from window start, distance of the anchor from the line). */
   diagnostics(): string[] {
-    const len = Math.sqrt(Number(this.lenSq));
-    const h = Number(this.h);
-    return this.joins.map((j) => {
-      // Signed distance in 1e-4 of frame height (positive: below a left-to-right line).
-      const d = Math.round(Number(j.cross) / (len * 2 * h));
-      return `join t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${d}`;
-    });
+    return this.joins.map(
+      (j) =>
+        `join t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${this.distance(j.cross)}`,
+    );
+  }
+
+  /** A signed cross product as a distance from the line in 1e-4 of frame height (diagnostics only: rounded). */
+  private distance(cross: bigint): number {
+    return Math.round(Number(cross) / (Math.sqrt(Number(this.lenSq)) * 2 * Number(this.h)));
+  }
+
+  /** A box's anchor: its signed cross product and its side (0 inside the band). */
+  private anchorOf(box: Box): { ax: bigint; ay: bigint; cross: bigint; side: Side } {
+    // Anchor = bottom-centre, doubled: (x1 + x2, 2 * y2), in square units.
+    const ax = BigInt(box[0] + box[2]) * this.w - this.px;
+    const ay = 2n * BigInt(box[3]) * this.h - this.py;
+    const cross = this.dx * ay - this.dy * ax; // > 0: right of P→Q in image coordinates (below a left-to-right line)
+    const side: Side = cross * cross <= this.bandSqLenSq ? 0 : cross > 0n ? 1 : -1;
+    return { ax, ay, cross, side };
   }
 
   finish(): MetricResult {
@@ -163,10 +206,7 @@ export class LineCrossing implements Metric {
   private update(t: Track, d: Detection, step: number, frame: number): bigint {
     t.box = d.box;
     t.lastStep = step;
-    // Anchor = bottom-centre, doubled: (x1 + x2, 2 * y2), in square units.
-    const ax = BigInt(d.box[0] + d.box[2]) * this.w - this.px;
-    const ay = 2n * BigInt(d.box[3]) * this.h - this.py;
-    const cross = this.dx * ay - this.dy * ax; // > 0: right of P→Q in image coordinates (below a left-to-right line)
+    const { ax, ay, cross, side } = this.anchorOf(d.box);
     // The anchor reached the line since the last observation: it changed side, or (integer coordinates make this
     // possible) it lies exactly on the line, in which case the zero crossing is this frame. A start on the line was
     // already recorded as the previous observation's zero.
@@ -177,8 +217,6 @@ export class LineCrossing implements Metric {
       t.zero = den > 0n ? { num, den } : { num: -num, den: -den };
     }
     t.prev = { cross, frame };
-    const outside = cross * cross > this.bandSqLenSq;
-    const side: Side = !outside ? 0 : cross > 0n ? 1 : -1;
     if (side === 0) return cross; // inside the band: keep the last known side
     const v = t.vehicle;
     if (v.side !== 0 && side !== v.side && !v.counted && this.withinSegment(ax, ay)) {
