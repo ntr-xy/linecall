@@ -1,36 +1,18 @@
-// Materialize fixtures/programs.json into fixtures/programs/: dump every listed on-chain program that is missing or
-// whose bytes don't match its sha256, verifying before the file is put in place. LiteSVM tests load these binaries.
+// Materialize fixtures/programs.json into fixtures/programs/<name>.so for the LiteSVM tests. Bytes come from the
+// content-addressed cache (scripts/lib/programs.ts: CACHE_DIR/<sha256>); only a program never cached on this machine is
+// dumped from its cluster, and only bytes matching the pin are admitted. Once cached, this never touches the network.
 // Dumps are gitignored; their hashes, and the hashes of the IDLs vendored next to them, are not.
 //
 //   bun scripts/fetch-programs.ts
 
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { toHex } from "@parallax/core";
+import { admitToCache, cachePath, dumpLive, loadManifest, ROOT, sha256File } from "./lib/programs";
 
-const ROOT = join(import.meta.dir, "..");
 const OUT = join(ROOT, "fixtures/programs");
-const SOLANA = join(ROOT, ".tools/bin/solana");
-
-type Entry = {
-  programId: string;
-  cluster: "devnet" | "mainnet-beta";
-  sha256: string;
-  description: string;
-  idl?: { path: string; sha256: string };
-};
-const manifest: Record<string, Entry> = await Bun.file(join(ROOT, "fixtures/programs.json")).json();
-
-async function sha256File(path: string): Promise<string | null> {
-  const f = Bun.file(path);
-  if (!(await f.exists())) return null;
-  const h = new Bun.CryptoHasher("sha256");
-  for await (const chunk of f.stream()) h.update(chunk);
-  return toHex(h.digest());
-}
-
 await mkdir(OUT, { recursive: true });
-for (const [name, entry] of Object.entries(manifest)) {
+
+for (const [name, entry] of Object.entries(await loadManifest())) {
   if (entry.idl) {
     const got = await sha256File(join(ROOT, entry.idl.path));
     if (got !== entry.idl.sha256)
@@ -41,18 +23,17 @@ for (const [name, entry] of Object.entries(manifest)) {
     console.log(`ok       ${name}.so`);
     continue;
   }
-  console.log(`dumping  ${name} ${entry.programId} from ${entry.cluster}`);
-  const tmp = `${dest}.part`;
-  const dump = Bun.spawnSync([SOLANA, "program", "dump", "-u", entry.cluster, entry.programId, tmp], {
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (dump.exitCode !== 0) throw new Error(`solana program dump ${entry.programId} exited ${dump.exitCode}`);
-  const got = await sha256File(tmp);
-  if (got !== entry.sha256) {
-    await rm(tmp, { force: true });
-    throw new Error(`${name}: dumped sha256 ${got}, manifest says ${entry.sha256} (was the program upgraded?)`);
+  if ((await sha256File(cachePath(entry.sha256))) !== entry.sha256) {
+    console.log(`dumping  ${name} ${entry.programId} from ${entry.cluster} (not in ${cachePath(entry.sha256)})`);
+    const dump = await dumpLive(entry);
+    if (dump.sha256 !== entry.sha256)
+      throw new Error(
+        `${name}: live ${entry.cluster} bytes are ${dump.sha256}, pinned ${entry.sha256}; the pinned bytes are not ` +
+          `cached on this machine (run bun run verify-programs)`,
+      );
+    await admitToCache(dump.path, entry.sha256);
   }
-  await rename(tmp, dest);
-  console.log(`ok       ${name}.so`);
+  await Bun.write(`${dest}.part`, Bun.file(cachePath(entry.sha256)));
+  await rename(`${dest}.part`, dest);
+  console.log(`ok       ${name}.so (from cache)`);
 }

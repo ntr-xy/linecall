@@ -15,6 +15,7 @@ use anchor_lang::{system_program, AccountDeserialize, Discriminator, Instruction
 use base64::Engine;
 use litesvm::LiteSVM;
 use pmamm::{AUTHORITY_SEED, COLLATERAL_MINT, MARKET_SEED};
+use sha2::{Digest, Sha256};
 use solana_account::Account;
 use solana_compute_budget_interface::ComputeBudgetInstruction;
 use solana_keypair::Keypair;
@@ -56,6 +57,22 @@ fn repo(rel: &str) -> PathBuf {
 pub fn load(rel: &str, hint: &str) -> Vec<u8> {
     let path = repo(rel);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} ({hint})", path.display()))
+}
+
+/// A program binary pinned in `fixtures/programs.json`, checked against its pinned id and sha256 before use.
+pub fn pinned_program(name: &str, id: &Pubkey) -> Vec<u8> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&load("fixtures/programs.json", "the pin manifest")).unwrap();
+    let pin = &manifest[name];
+    assert_eq!(pin["programId"].as_str(), Some(id.to_string().as_str()), "fixtures/programs.json: {name} id");
+    let bytes = load(&format!("fixtures/programs/{name}.so"), "materialize it with bun scripts/fetch-programs.ts");
+    let sha256: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        Some(sha256.as_str()),
+        pin["sha256"].as_str(),
+        "fixtures/programs/{name}.so is not the pinned binary (rerun bun scripts/fetch-programs.ts)"
+    );
+    bytes
 }
 
 /// The adapter's SBF binary, rebuilt once per test process with the only supported build route, so a test never runs
@@ -143,9 +160,8 @@ impl Default for Env {
     fn default() -> Self {
         let mut svm = LiteSVM::new();
         svm.add_program(pmamm::ID, &adapter_program()).unwrap();
-        let fetch = "fetch it with bun scripts/fetch-programs.ts";
-        svm.add_program(pm_amm::ID, &load("fixtures/programs/pm_amm.so", fetch)).unwrap();
-        svm.add_program(METADATA_PROGRAM, &load("fixtures/programs/mpl_token_metadata.so", fetch)).unwrap();
+        svm.add_program(pm_amm::ID, &pinned_program("pm_amm", &pm_amm::ID)).unwrap();
+        svm.add_program(METADATA_PROGRAM, &pinned_program("mpl_token_metadata", &METADATA_PROGRAM)).unwrap();
 
         let mut clock: Clock = svm.get_sysvar();
         clock.unix_timestamp = NOW;

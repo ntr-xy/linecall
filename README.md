@@ -25,9 +25,12 @@ agreed count. Anyone can rerun a reading with one command.
 scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
 bun install
 bun run fetch-models           # models listed in models/manifest.json, sha256-verified
-bun run fetch-programs         # devnet program binaries listed in fixtures/programs.json, sha256-verified
+bun run fetch-programs         # pinned program binaries (fixtures/programs.json) from the local sha256 cache; devnet on first use
 scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
 ```
+
+Before a deploy, `bun run verify-programs` checks that the devnet programs we CPI still run the pinned bytes (sha256
+and deploy slot).
 
 Programs build with `scripts/build-sbf.sh <name>` (pinned `cargo-build-sbf --arch v3`, then `anchor idl build`).
 
