@@ -1,0 +1,22 @@
+[package]
+name = "parallax-core"
+version = "0.1.0"
+description = "Parallax shared contracts: Q48 LMSR, commitment and evidence layouts, spec hash, reading status"
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["alloc"]
+# Evidence roots need a buffer; on-chain programs depend with default-features = false.
+alloc = []
+
+[dependencies]
+solana-sha256-hasher.workspace = true
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
