@@ -8,6 +8,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=toolchain.env
 source "$ROOT/scripts/toolchain.env"
+# Toolchains come from rust-toolchain.toml (host) and the pinned platform tools (SBF). An inherited RUSTUP_TOOLCHAIN
+# (set when this runs under cargo, e.g. from a test harness) breaks the `+toolchain` selection anchor-cli makes.
+unset RUSTUP_TOOLCHAIN
 [[ $# -eq 1 ]] || { echo "usage: $0 <program name under programs/>" >&2; exit 2; }
 PROGRAM_DIR="$ROOT/programs/$1"
 [[ -f "$PROGRAM_DIR/Cargo.toml" ]] || { echo "build-sbf: no program at $PROGRAM_DIR" >&2; exit 2; }

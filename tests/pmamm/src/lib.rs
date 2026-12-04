@@ -4,7 +4,9 @@
 // Helpers pass LiteSVM's own `TransactionResult` through.
 #![allow(clippy::result_large_err)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Once;
 
 use anchor_lang::prelude::{Clock, Pubkey};
 use anchor_lang::solana_program::instruction::Instruction;
@@ -47,9 +49,29 @@ pub const WINDOW_START: i64 = NOW + 600;
 pub const USDC: u64 = 1_000_000;
 pub const AUTHORITY_FLOAT: u64 = 1_000_000_000;
 
+fn repo(rel: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
+}
+
 pub fn load(rel: &str, hint: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel);
+    let path = repo(rel);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} ({hint})", path.display()))
+}
+
+/// The adapter's SBF binary, rebuilt once per test process with the only supported build route, so a test never runs
+/// a stale `.so` (cargo-build-sbf is incremental: a fresh build is quick).
+pub fn adapter_program() -> Vec<u8> {
+    static BUILD: Once = Once::new();
+    BUILD.call_once(|| {
+        let out = Command::new(repo("scripts/build-sbf.sh")).arg("pmamm").output().expect("run scripts/build-sbf.sh");
+        assert!(
+            out.status.success(),
+            "scripts/build-sbf.sh pmamm failed:\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    });
+    load("target/deploy/pmamm.so", "written by scripts/build-sbf.sh pmamm")
 }
 
 pub fn authority() -> Pubkey {
@@ -120,8 +142,7 @@ impl Default for Env {
     /// keeper.
     fn default() -> Self {
         let mut svm = LiteSVM::new();
-        svm.add_program(pmamm::ID, &load("target/deploy/pmamm.so", "build it with scripts/build-sbf.sh pmamm"))
-            .unwrap();
+        svm.add_program(pmamm::ID, &adapter_program()).unwrap();
         let fetch = "fetch it with bun scripts/fetch-programs.ts";
         svm.add_program(pm_amm::ID, &load("fixtures/programs/pm_amm.so", fetch)).unwrap();
         svm.add_program(METADATA_PROGRAM, &load("fixtures/programs/mpl_token_metadata.so", fetch)).unwrap();
