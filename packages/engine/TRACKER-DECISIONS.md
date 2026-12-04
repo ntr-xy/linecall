@@ -333,3 +333,85 @@ capture that holds the full tracking range, so the Tokyo positives of 3 Dec are 
 must hold its whole span (the tool refuses one that does not). A negative capture that does not hold its whole span (the
 60 s captures of 3 Dec 22:48Z and 23:37Z start up to 1.4 s late) is read as its own segments overlapping the span (one
 unbroken run), rule 1's formula applied to them, and is marked partial in the report.
+
+## 2026-12-04 — edge_alignment_v1, the aim check, declared before any measurement on real captures
+
+The view check splits into **identity** (`sobel_orientation_v1`: "the same camera?") and **aim** (`edge_alignment_v1`:
+"pointed the same way, at the same zoom?"; architecture §12, "View check split into identity and aim"). The
+provisional calibration showed why: v1's per-cell orientation histograms are shift-tolerant by design, so a 64 px
+re-aim of Tokyo scored 791 against own-camera windows at 830. A re-aimed or re-zoomed camera moves the counting line
+against the road and silently corrupts counts, so aim measures displacement and scale directly. Its definition is the
+header of `src/edge-alignment.ts`, pinned by the kind name: a spec will supply only the reference blob's sha256 and the
+two tolerances (wired in slice 4); any change below is a new kind. This entry is committed before the kind has been run
+on any real capture; every figure in it comes from synthetic pictures (`test/edge-alignment.test.ts`).
+
+### The definition, in brief
+
+- **Frames and pixels:** the same five pictures as identity (`viewPictures`), the same 160×90 grid, Sobel, magnitude
+  floor and orientation bins (`downscale` and `forEachEdge`, exported from sobel-orientation.ts without changing it;
+  its pinned features hash did not move). An edge map holds 1 + bin per interior edge pixel.
+- **Reference:** pixel p is a reference edge iff its 16×9 cell is in the aim mask and it is an edge in a strict
+  majority of the reference frames; its bin is its commonest bin among them (lowest on a tie). Moving traffic drops out
+  by the majority.
+- **Match:** a reference edge matches a frame edge at the shifted position whose bin is the same or a neighbour (±1,
+  cyclic): orientation near a bin boundary wanders with lighting; position is what is measured.
+- **Scale steps:** the reference is also tried zoomed about the grid's centre by σ ∈ {-300, -200, ..., +300} permille
+  (nearest pixel). Added after the suggested design failed on synthetic 1.25× zooms: without them a zoom smears each
+  region's shift by 10 grid pixels across the region and no region stays distinct (all 12 invalid); with them 1.25×
+  measures 250 and 1.1× 100.
+- **Regions:** 4 × 3 regions of 40 × 30 grid pixels (4 × 3 cells each). Per frame, step and region, the shift in
+  [-12, 12]² (S = 12 grid pixels, 96 px at 720p; a 64 px re-aim is 8) landing the most of the region's reference edges
+  on a matching frame edge; ties to the smallest |dx| + |dy|, then dx, then dy. **Valid** iff peak ≥ 32 matched edges
+  and 4 × rival ≤ 3 × peak, the rival being the best count 3 or more grid pixels (Chebyshev) from the peak. A
+  distinctness test rather than a fraction of the reference: at night fewer reference edges are visible at all, which
+  must not by itself void a region, whereas noise, one dominant orientation (the aperture problem) or a repeating
+  facade leaves rivals as high as the peak.
+- **Frame fit:** the step with the most valid regions (ties: smallest |σ|, then smallest σ); measured iff ≥ 4 valid
+  regions. tx, ty = lower medians of the valid regions' shifts (grid pixels, +x right, +y down). scalePermille = the
+  lower median over pairs of valid regions in one row (σ + round(1000 Δdx / Δx)) or one column (σ + round(1000 Δdy /
+  Δy)), rounded half up; same row or column only, so a small roll is not read as zoom.
+- **Window:** measured iff a strict majority of its frames (3 of 5) is measured; tx, ty and scale are each the lower
+  median of the measured frames' values. Grid pixels rather than frame fractions: the grid is 160×90 at every rung, so
+  a grid pixel already is a fixed fraction of the frame (1/160 of its width, 1/90 of its height), and integers stay
+  exact.
+- **Match:** measured, |tx| ≤ maxShift, |ty| ≤ maxShift and |scale| ≤ maxScale. A spec may pin maxShift 0..6 and
+  maxScale 0..150 (the inner half of each search): on synthetic scenes a re-aim beyond S (13 to 32 grid pixels)
+  measured either at least 8 on the moved axis or not at all, so a tolerance of half the reach keeps it failing. The
+  reference must have ≥ 4 regions of ≥ 32 edges. Refusals exit 78 like identity's.
+- **Blob:** `parallax/view/edge_alignment_v1/reference/v1\n`, u8 160, u8 90, u8 8, then 14 400 bytes (0 or 1 + bin).
+  One encoding: wrong tag, dimensions, bins or length, a value above 8 or an edge on the grid's border is refused.
+  Stored and loaded by sha256 exactly as identity's blobs (`storeBlob`, `loadBlob`).
+
+### Decisions
+
+- **The aim mask is its own, and is baked into the reference.** Identity's mask keeps the most stable cells, which
+  include a burned-in clock or logo: stable appearance, rightly evidence of identity, but it does not move when the
+  camera does and would vote "unmoved". So aim has its own mask, applied when the reference is built: the reference
+  blob is exactly the set of pixels that vote, one blob instead of two, and it cannot disagree with a separate mask.
+  Only the reference is masked, not the frame: after a re-aim, scenery moves into what were masked cells and must still
+  be found there. How the aim mask is drawn is calibration's rule (slice 3a').
+- **Not enough evidence does not match.** An unmeasured window is exactly the case in which a moved camera cannot be
+  ruled out (a large re-aim, or a view showing new structure, leaves no region distinct), and a reading that should not
+  have been counted is worse than one not counted. The cost is availability, not correctness; calibration measures how
+  often night falls here, and if it is often, that is a finding about the kind, not a reason to let unmeasured windows
+  pass.
+
+### Synthetic evidence (before any real capture)
+
+On a scene of 400 random rectangles (1280×720), against a reference of that one picture: every shift of whole grid
+pixels up to the boundary (±8, ±12, mixed) is recovered exactly with scale 0; zoom 1.1× → 100, 1.25× → 250; black,
+flat, per-pixel noise, 8 and 16 px block textures and an unrelated scene → unmeasured. An overlay over half the
+regions that stays put while the scene moves 8 grid pixels measures 0 unmasked and 8 masked. About 100 ms of CPU per
+frame on this dense scene (7 steps × 12 regions × 625 shifts); real frames have fewer edges.
+
+### Known limits
+
+- It proves aim relative to the reference's scenery, not identity: it runs alongside sobel_orientation_v1, not
+  instead of it.
+- A re-aim beyond S is not measured faithfully (see the tolerances above); a rotation (roll) is not measured at all.
+- Scenes with little stable structure, or nights that hide it, leave windows unmeasured, which fail.
+
+### Sanity probe
+
+To be run after this entry is committed, on dev captures only (never a `heldout` directory), with no constant changed
+afterwards; recorded below.
