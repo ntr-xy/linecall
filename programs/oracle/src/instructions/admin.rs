@@ -9,8 +9,8 @@ use super::vault;
 use crate::constants::*;
 use crate::error::OracleError;
 use crate::events::{
-    AuthorityChanged, AuthorityProposed, ConfigUpdated, FeedRewardedSet, FeedSourceOperatorSet, FeedTermsUpdated,
-    TreasuryWithdrawn, VerifierStatusChanged,
+    AuthorityChanged, AuthorityProposed, ConfigUpdated, FeedRewardedSet, FeedTermsUpdated, TreasuryWithdrawn,
+    VerifierStatusChanged,
 };
 use crate::program::Oracle;
 use crate::state::{Config, ConfigParams, Feed, RewardPool, Tolerance, Verifier, VerifierStatus};
@@ -186,21 +186,10 @@ pub fn handle_update_feed_terms(ctx: Context<FeedByConfigAuthority>, quorum: u8,
     Ok(())
 }
 
-/// Whether the feed's Final rounds are allocated rewards (from the next finalize on). This also decides the feed's
-/// custodian (`Feed::custodian`). When the custodian changes, the source operator becomes the new custodian: an
-/// operator is always one the current custodian named, so a creator that named itself (or anyone) cannot keep
-/// steering a vetted feed's source, which would fail its windows and push its markets towards NO.
+/// Whether the feed's Final rounds are allocated rewards (from the next finalize on).
 pub fn handle_set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
-    let config = &ctx.accounts.config;
     let feed = &mut ctx.accounts.feed;
-    let custodian = feed.custodian(config);
     feed.rewarded = rewarded;
     emit!(FeedRewardedSet { feed: feed.key(), rewarded });
-    let new_custodian = feed.custodian(config);
-    if new_custodian != custodian {
-        let previous = feed.source_operator;
-        feed.source_operator = new_custodian;
-        emit!(FeedSourceOperatorSet { feed: feed.key(), previous, operator: new_custodian });
-    }
     Ok(())
 }

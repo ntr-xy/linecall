@@ -205,8 +205,7 @@ pub struct Feed {
     /// whose window has not started.
     pub source: SourceLocatorParts,
     /// The only key that may call `set_feed_source`. Set by the custodian (`set_feed_source_operator`), so an
-    /// unattended source watcher never holds the custodian's key; reset to the new custodian when custody changes
-    /// (`set_feed_rewarded`), so it is always one the current custodian named.
+    /// unattended source watcher never holds the custodian's key.
     pub source_operator: Pubkey,
     #[max_len(MAX_FEED_NAME)]
     pub name: String,

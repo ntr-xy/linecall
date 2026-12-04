@@ -116,45 +116,28 @@ fn the_source_operator_is_named_by_the_custodian_only() {
     assert_eq!(env.get::<Feed>(&feed).source_operator, creator.pubkey());
     let admin = env.admin.insecure_clone();
     let stranger = env.funded();
-    let first = env.funded();
-    let second = Pubkey::new_unique();
+    let (first, second) = (Pubkey::new_unique(), Pubkey::new_unique());
 
     // Unrewarded: the creator is the custodian, not the config authority.
-    assert_err(env.set_feed_source_operator(&stranger, feed, second), OracleError::NotCustodian);
-    assert_err(env.set_feed_source_operator(&admin, feed, second), OracleError::NotCustodian);
+    assert_err(env.set_feed_source_operator(&stranger, feed, first), OracleError::NotCustodian);
+    assert_err(env.set_feed_source_operator(&admin, feed, first), OracleError::NotCustodian);
     assert_err(env.set_feed_source_operator(&creator, feed, Pubkey::default()), OracleError::InvalidSourceOperator);
-    let meta = assert_ok(env.set_feed_source_operator(&creator, feed, first.pubkey()));
+    let meta = assert_ok(env.set_feed_source_operator(&creator, feed, first));
     let set = one::<FeedSourceOperatorSet>(&meta);
-    assert_eq!((set.feed, set.previous, set.operator), (feed, creator.pubkey(), first.pubkey()));
-    assert_eq!(env.get::<Feed>(&feed).source_operator, first.pubkey());
+    assert_eq!((set.feed, set.previous, set.operator), (feed, creator.pubkey(), first));
+    assert_eq!(env.get::<Feed>(&feed).source_operator, first);
 
-    // Rewarded: custody passes to the config authority, which becomes the source operator, so the operator the
-    // creator named can no longer steer the vetted feed's source.
-    let meta = assert_ok(env.set_feed_rewarded(&admin, feed, true));
-    let set = one::<FeedSourceOperatorSet>(&meta);
-    assert_eq!((set.feed, set.previous, set.operator), (feed, first.pubkey(), admin.pubkey()));
-    assert_eq!(env.get::<Feed>(&feed).source_operator, admin.pubkey());
-    assert_err(env.try_set_feed_source(&first, feed, source(JACKSON), &[]), OracleError::NotSourceOperator);
-    // Only the config authority names the operator now.
+    // Rewarded: only the config authority.
+    assert_ok(env.set_feed_rewarded(&admin, feed, true));
     assert_err(env.set_feed_source_operator(&creator, feed, second), OracleError::NotCustodian);
     assert_ok(env.set_feed_source_operator(&admin, feed, second));
     assert_eq!(env.get::<Feed>(&feed).source_operator, second);
-    // Rewarded again: custody does not change, nor does the operator.
-    let meta = assert_ok(env.set_feed_rewarded(&admin, feed, true));
-    assert!(events::<FeedSourceOperatorSet>(&meta).is_empty());
-    assert_eq!(env.get::<Feed>(&feed).source_operator, second);
 
-    // Unrewarded again: custody, and with it the source operator, goes back to the creator.
-    let meta = assert_ok(env.set_feed_rewarded(&admin, feed, false));
-    let set = one::<FeedSourceOperatorSet>(&meta);
-    assert_eq!((set.previous, set.operator), (second, creator.pubkey()));
-    assert_err(env.set_feed_source_operator(&admin, feed, second), OracleError::NotCustodian);
-    assert_ok(env.set_feed_source_operator(&creator, feed, first.pubkey()));
-    assert_eq!(env.get::<Feed>(&feed).source_operator, first.pubkey());
-    // The creator changes the source only as its operator.
-    assert_err(env.try_set_feed_source(&creator, feed, source(JACKSON), &[]), OracleError::NotSourceOperator);
+    // Unrewarded again: custody goes back to the creator.
+    assert_ok(env.set_feed_rewarded(&admin, feed, false));
+    assert_err(env.set_feed_source_operator(&admin, feed, first), OracleError::NotCustodian);
     assert_ok(env.set_feed_source_operator(&creator, feed, creator.pubkey()));
-    assert_ok(env.try_set_feed_source(&creator, feed, source(JACKSON), &[]));
+    assert_eq!(env.get::<Feed>(&feed).source_operator, creator.pubkey());
 }
 
 #[test]
@@ -194,9 +177,7 @@ fn only_the_source_operator_changes_the_source_of_an_active_feed() {
 #[test]
 fn set_feed_source_repoints_exactly_the_rounds_passed() {
     let mut env = Env::new(PARAMS);
-    let (feed, _) = env.feed("jackson-hole", CADENCE, 0);
-    // Rewarded, so the config authority is its custodian and source operator.
-    let operator = env.admin.insecure_clone();
+    let (feed, operator) = env.feed("jackson-hole", CADENCE, 0);
     let rounds: Vec<Pubkey> = (1..=3).map(|k| env.open_round(feed, T0 + k * CADENCE as i64)).collect();
     let before: Vec<Vec<u8>> = rounds.iter().map(|r| round_bytes(&env, r)).collect();
 
@@ -224,9 +205,7 @@ fn set_feed_source_repoints_exactly_the_rounds_passed() {
 #[test]
 fn set_feed_source_refuses_anything_but_this_feed_s_pending_unstarted_rounds() {
     let mut env = Env::new(PARAMS);
-    let (feed, _) = env.feed("jackson-hole", CADENCE, 0);
-    // Rewarded, so the config authority is its custodian and source operator.
-    let operator = env.admin.insecure_clone();
+    let (feed, operator) = env.feed("jackson-hole", CADENCE, 0);
     let (other_feed, _) = env.feed("tokyo-yasukuni", CADENCE, 0);
     // Opened at its window start: settled at once (NotOpened).
     let settled = env.open_round(feed, T0);
@@ -273,9 +252,7 @@ fn set_feed_source_refuses_anything_but_this_feed_s_pending_unstarted_rounds() {
 #[test]
 fn open_round_snapshots_the_feed_s_source_and_a_started_round_keeps_it() {
     let mut env = Env::new(PARAMS);
-    let (feed, _) = env.feed("jackson-hole", CADENCE, 0);
-    // Rewarded, so the config authority is its custodian and source operator.
-    let operator = env.admin.insecure_clone();
+    let (feed, operator) = env.feed("jackson-hole", CADENCE, 0);
     let w1 = T0 + CADENCE as i64;
 
     // A round opened ahead of its window.
