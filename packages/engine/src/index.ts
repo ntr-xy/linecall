@@ -9,6 +9,7 @@ export * from "./ort";
 export * from "./pipeline";
 export * from "./proc";
 export * from "./segment";
+export * from "./sobel-orientation";
 export * from "./sps";
 export * from "./time";
 export * from "./toolchain";

@@ -193,3 +193,52 @@ above stands except:
   test/golden.json).
 - **Superseded spec:** specs/b779fb27….json (the spec the live Tokyo feed is registered with) is kept under its
   hash; this engine refuses it by name (exit 78). The switch to d69b3146… is a re-registration after merge.
+
+## 2026-12-04 — sobel_orientation_v1, declared before calibration
+
+The view check that proves a stream is the spec's camera once the video id leaves the spec (source-locator slice 2).
+Its definition is the header of `src/sobel-orientation.ts`, pinned by the kind name: a spec supplies only a mask, a
+reference and a threshold, and any change to the definition is a new kind. This entry is written before any
+calibration (slice 3: the Tokyo and Jackson references, masks and thresholds); no held-out window was decoded.
+
+### The definition, in brief
+
+- **Pixels:** the decoded luma (Y) plane as coded, through the pinned decoder (`pixelFormat: "luma"`:
+  `extractplanes=y`, no conversion). Not ffmpeg's gray conversion: on the Boston vector its pixels depend on the
+  spec's matrix and range (bt709/tv and bt601/pc give different bytes; only bt601/pc equals the Y plane). A sixth
+  decode self-test pins the luma plane (ddc9f586…, the same bytes as raw `yuv420p`'s first plane).
+- **Frames:** the first frame (an IDR picture) of five segments evenly spaced over the window's fetched segments
+  (positions floor((2k + 1) × N / 10)), each decoded on its own; a segment decodes to the same frames alone as within
+  the window. Five, not more: each costs a decode of its whole segment (decoding cannot start mid-segment), and with
+  Tokyo's 5 s segments nine would re-decode 9 of 14. Frame scores within a window varied by under 15 milli on dev.
+- **Features:** 160×90 grid by b×b box means rounded half up (160b × 90b pictures only); integer Sobel on the
+  interior; weight |gx| + |gy|, floor 32 (a step of 8 grid levels; well above the residue of H.264's 8×8 blocking,
+  whose steps sit exactly on grid-pixel boundaries at 720p); 8 sign-agnostic orientation bins centred on 0°, 22.5°, …
+  (so horizontal and vertical structure, the commonest in street scenes, sits mid-bin rather than on a boundary), by
+  integer comparison with round(4096 × tan) of the boundaries; 16×9 cells of 10×10 grid pixels, each normalized to sum
+  4096 by largest remainder, or all zero (no edges).
+- **Score:** histogram intersection over the mask's cells, milli; a cell with no edges in the frame scores 0 (a black
+  frame scores 0). Window score: the median of the five. Match iff score ≥ threshold (core's viewMatches).
+- **Reference rule** (`buildReference`): a cell with edges in a strict majority of the frames is the renormalized sum
+  of those frames' histograms; other cells have no edges. Every mask cell must have edges in the reference.
+- **Blobs:** `specs/blobs/<sha256>.bin`, tagged binary formats (`parallax/view/sobel_orientation_v1/mask/v1`,
+  `…/reference/v1`), one encoding each; missing, altered or malformed blobs refuse the spec (exit 78).
+
+### A sanity probe, not a calibration
+
+Run once, before this entry, to check the shape works at all (dev captures only: Tokyo w1 22:44Z, w2 23:37Z and
+night 20:30Z of 3 Dec; NYC `ZxCeWQ3Lcig` and Boston `exkU6Rjn0vM` 22:48Z). Six segment-first frames each; reference
+from w1's six; no mask (all 144 cells). Frame scores: w1 913–928, w2 818–829, night 797–802, NYC 455–620, Boston
+386–393; w2 shifted 32 px 765–773, shifted (80, 40) px 654–664, zoomed 1.15× 734–739; a black frame 0. Floors 16 and
+64 moved every figure by under 40 milli and kept the order; the floor stayed 32. Nothing else was tried.
+
+### Known limits
+
+- It proves the camera, not the time: a time-shifted restream of the same camera passes.
+- A small re-aim (32 px at 720p, 4 grid pixels) still scores near the dev night windows' level; whether a moved view
+  fails is decided by slice 3's threshold, mask and margin, measured on declared negatives.
+- Scenes whose structure goes dark (unlit night, snow cover) lose cells to "no edges", which score 0: the reference
+  and threshold must be calibrated across the lighting the feed runs in.
+- Cost: on Tokyo w1 (5 s segments) the check took 1.8 s CPU per window (five single-segment decodes; features about
+  5 ms a frame), against 8.4 s for the detection decode of the same 12 segments (model load included), before
+  inference. Measured with the machine under load (load average about 17).
