@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
-import { FfmpegDecoder, toolVersion } from "../src/decode";
+import { FfmpegDecoder, firstSampled, sampledCount, toolVersion } from "../src/decode";
 import { EngineRefusal, ReadTimedOut } from "../src/errors";
 import { runTool, ToolFailure } from "../src/proc";
 import { validateSegment } from "../src/segment";
@@ -26,6 +26,27 @@ const plan = {
   pad: { w: 32, h: 32, gray: 114 },
   pixelFormat: "bgr24" as const,
 };
+
+test("sampling phase: the first sampled frame makes its absolute frame number a multiple of sampleEvery", () => {
+  // Absolute frame number floor(pdtMs × fps / 1000): 30, 31, 32 at 1000, 1034, 1067 ms.
+  expect([1000, 1034, 1067].map((pdt) => firstSampled(pdt, 30, 3))).toEqual([0, 2, 1]);
+  for (let pdt = 1_796_337_834_000; pdt < 1_796_337_834_000 + 200; pdt += 7) {
+    const first = firstSampled(pdt, 30, 3);
+    expect(first).toBeLessThan(3);
+    expect((Math.floor((pdt * 30) / 1000) + first) % 3).toBe(0);
+    // A window whose footage starts 5 s (150 frames) later samples the same absolute frames.
+    expect(firstSampled(pdt + 5000, 30, 3)).toBe(first);
+  }
+  expect(firstSampled(1000, 30, 1)).toBe(0);
+});
+
+test("sampledCount: the sampled frames among a run, for each phase", () => {
+  expect([0, 1, 2].map((first) => sampledCount(60, first, 3))).toEqual([20, 20, 20]);
+  expect([0, 1, 2].map((first) => sampledCount(59, first, 3))).toEqual([20, 20, 19]);
+  expect([sampledCount(2, 2, 3), sampledCount(3, 2, 3), sampledCount(0, 0, 3), sampledCount(150, 0, 1)]).toEqual([
+    0, 1, 0, 150,
+  ]);
+});
 
 test("ffmpeg's version is reported as major.minor.patch", async () => {
   expect(await toolVersion("ffmpeg")).toMatch(/^9\.0\.\d+$/);

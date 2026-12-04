@@ -194,6 +194,33 @@ describe("parents and thresholds", () => {
   });
 });
 
+describe("parent selection: best IoU, then containment, then the lowest track id", () => {
+  // Two tracks are born at step 0 (ids in detection order) and matched by identical boxes at step 1, when a 100 × 100
+  // box born on the line (in the band) overlaps both of their step-0 boxes. It joins the one ranked first.
+  const N = det(5000, 7500, 5100, 7600);
+  const parentOf = (a: Detection, b: Detection) => {
+    const lines = joins([
+      [a, b],
+      [a, b, N],
+    ]);
+    expect(lines).toEqual([expect.stringMatching(/^join band t=100ms track 3 -> [12] distance 0$/)]);
+    return Number(lines[0]!.match(/-> (\d)/)![1]);
+  };
+  const third = det(5000, 7450, 5100, 7550); // IoU with N 5000 / 15000 = 1/3; containment 1/2
+  test("a higher IoU wins over a lower id", () => {
+    expect(parentOf(third, det(5000, 7520, 5100, 7620))).toBe(2); // IoU 8000 / 12000 = 2/3
+  });
+  test("equal IoU: the higher containment wins", () => {
+    // 100 × 60, 4000 inside N: IoU 4000 / 12000 = 1/3 (equal), containment 4000 / 6000 = 2/3 > 1/2.
+    expect(parentOf(third, det(5000, 7560, 5100, 7620))).toBe(2);
+  });
+  test("equal IoU and containment: the lower track id wins, whichever box it is", () => {
+    const below = det(5000, 7550, 5100, 7650); // 5000 inside N, like `third`
+    expect(parentOf(third, below)).toBe(1);
+    expect(parentOf(below, third)).toBe(1);
+  });
+});
+
 describe("known failure modes", () => {
   test("same-side whole/part doubles remain (the w1 bus at 37.82 s)", () => {
     // A bus's whole box (track 1) and a box on its front (track 2), both born above the line: no join, two counts.
