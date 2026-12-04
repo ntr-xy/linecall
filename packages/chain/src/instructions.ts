@@ -132,8 +132,8 @@ export const oracleIx = {
       .instruction(),
 
   /**
-   * Retires the feed. `authority` is its custodian (`Feed::custodian`): the creator, or the config authority once the
-   * feed is rewarded. `destination` is a token account of the feed's creator (the bond goes back to the creator).
+   * Retires the feed. Signed by its custodian (`Feed::custodian`): the creator, or the config authority once the feed
+   * is rewarded. `destination` is a token account of the feed's creator (the bond goes back to the creator).
    */
   retireFeed: (a: { authority: PublicKey; mint: PublicKey; feed: PublicKey; destination: PublicKey }) =>
     m
@@ -148,7 +148,7 @@ export const oracleIx = {
       })
       .instruction(),
 
-  /** A new spec version. `authority` is the feed's custodian (see `retireFeed`). */
+  /** Signed by the feed's custodian: its creator, or the config authority once the feed is rewarded. */
   updateFeedSpec: (a: { authority: PublicKey; feed: PublicKey; specHash: Uint8Array; specUri: string }) =>
     m
       .updateFeedSpec(bytes32(a.specHash, "spec hash"), a.specUri)
@@ -344,11 +344,11 @@ const pm = pmammProgram.methods;
 
 export const pmammIx = {
   /**
-   * Opens a pm-AMM market with threshold K on `round` of `feed`, with the adapter PDA as its authority (the adapter
-   * reads the window, spec and opening price from the Round and Feed accounts). `marketId` is pm-AMM's market seed
-   * (caller-chosen); the pm-AMM market, its mints, vault and metadata are derived from it.
+   * Opens the market "value > `threshold`" on the feed's `round` (pending, before its window), with the adapter PDA as
+   * its pm-AMM authority. `marketId` is pm-AMM's market seed (caller-chosen); the pm-AMM market, its mints, vault and
+   * metadata are derived from it. `payer` pays the Market account and fronts pm-AMM's rent through the PDA.
    */
-  openMarket: (a: { payer: PublicKey; marketId: bigint; feed: PublicKey; round: PublicKey; threshold: bigint }) => {
+  openMarket: (a: { payer: PublicKey; feed: PublicKey; round: PublicKey; marketId: bigint; threshold: bigint }) => {
     const market = pmAmmPda.market(a.marketId);
     const yesMint = pmAmmPda.yesMint(market);
     const noMint = pmAmmPda.noMint(market);
@@ -377,10 +377,10 @@ export const pmammIx = {
   },
 
   /**
-   * Resolves an adapter market from the round it follows (or rolls it to the feed's next window). Takes the Market
-   * account's own fields: `market.feed`, `market.windowStart` (the followed round) and `market.pmAmmMarket`.
+   * Settles an adapter market from the round it follows now (`Market.windowStart` on `Market.feed`), or moves it to
+   * the feed's next window. Permissionless.
    */
-  resolve: (a: { market: PublicKey; feed: PublicKey; windowStart: bigint; pmAmmMarket: PublicKey }) =>
+  resolve: (a: { market: PublicKey; pmAmmMarket: PublicKey; feed: PublicKey; windowStart: bigint }) =>
     pm
       .resolve()
       .accountsStrict({
@@ -393,7 +393,10 @@ export const pmammIx = {
       })
       .instruction(),
 
-  /** Moves every creator fee in `feeAccount` (a collateral account the adapter PDA owns) to the oracle's reward vault. */
+  /**
+   * Moves every creator fee in `feeAccount` (a collateral account the adapter PDA owns) to the oracle's reward vault,
+   * the only destination the adapter accepts. Permissionless.
+   */
   sweepFees: (a: { feeAccount: PublicKey }) =>
     pm
       .sweepFees()

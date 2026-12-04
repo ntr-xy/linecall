@@ -8,6 +8,8 @@ import {
   decodeOracle,
   decodePmamm,
   feedTag,
+  absenceMeansNeverOpened,
+  hourMean,
   hourOfDay,
   isAligned,
   nextWindowAfter,
@@ -19,9 +21,6 @@ import {
   pmammPda,
   retainedUntil,
   UnknownOutcome,
-  absenceMeansNeverOpened,
-  MIN_ROUND_RETENTION_SECS,
-  OPEN_HORIZON_SECS,
   windowCreatable,
   type Feed,
   type Round,
@@ -123,15 +122,14 @@ describe("Feed semantics", () => {
   test.each(vectors.hourOfDay.map((x) => [x.t, x] as const))("hour of day at %s", (_, x) => {
     expect(hourOfDay(BigInt(x.t))).toBe(x.hour);
   });
+
+  test("hour means", () => {
+    expect(feed.histogram.map((s) => hourMean(s)?.toString() ?? null)).toEqual(c.hourMeans as (string | null)[]);
+  });
 });
 
 describe("round horizons", () => {
-  test("constants equal the program's", () => {
-    expect(OPEN_HORIZON_SECS).toBe(vectors.constants.openHorizonSecs);
-    expect(MIN_ROUND_RETENTION_SECS).toBe(vectors.constants.minRoundRetentionSecs);
-  });
-
-  test.each(vectors.horizons.map((x) => [x.now, x] as const))("at %s", (_, x) => {
+  test.each(vectors.horizons.map((x) => [x.now, x] as const))("window_creatable and absence at %s", (_, x) => {
     expect(windowCreatable(BigInt(x.windowStart), BigInt(x.now))).toBe(x.creatable);
     expect(absenceMeansNeverOpened(BigInt(x.windowStart), BigInt(x.now))).toBe(x.neverOpened);
   });

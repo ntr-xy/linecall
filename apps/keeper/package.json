@@ -1,0 +1,25 @@
+{
+  "name": "@parallax/keeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax keeper: opens oracle rounds on each feed's cadence, finalizes and closes them, and opens, seeds, resolves and unwinds pm-AMM markets on rewarded feeds; writes a status file for the API",
+  "bin": {
+    "parallax-keeper": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@parallax/chain": "workspace:*",
+    "@parallax/core": "workspace:*",
+    "@solana/spl-token": "^0.4.13",
+    "@solana/web3.js": "^1.98.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "litesvm": "1.6.3",
+    "@solana/kit": "^8.0.0"
+  }
+}

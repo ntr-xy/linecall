@@ -14,9 +14,11 @@ export type PmammErrorName = (typeof pmammProgram.idl)["errors"][number]["name"]
 
 const byCode = (errors: readonly { code: number; name: string }[]) => new Map(errors.map((e) => [e.code, e.name]));
 const ANCHOR_ERRORS = new Map(Object.entries(LangErrorCode).map(([name, code]) => [code, name]));
+// The adapter links the oracle crate and passes its errors through unchanged (open_market runs
+// oracle::odds::check_eligible), so its codes are its own (from 7000) plus the oracle's (from 6000).
 const PROGRAM_ERRORS = new Map<string, Map<number, string>>([
   [ORACLE_PROGRAM_ID.toBase58(), byCode(oracleProgram.idl.errors)],
-  [PMAMM_PROGRAM_ID.toBase58(), byCode(pmammProgram.idl.errors)],
+  [PMAMM_PROGRAM_ID.toBase58(), byCode([...oracleProgram.idl.errors, ...pmammProgram.idl.errors])],
 ]);
 
 /** A program returned an error. `errorName` is set for our programs' own errors (camelCase, as in the IDL types) and Anchor's framework errors (as in `LangErrorCode`). */

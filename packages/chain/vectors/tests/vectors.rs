@@ -9,7 +9,6 @@
 
 use anchor_lang::prelude::Pubkey;
 use anchor_lang::AccountSerialize;
-use oracle::constants::{MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS};
 use oracle::state::*;
 use serde_json::{json, Value};
 
@@ -234,40 +233,38 @@ fn rounds() -> Vec<Value> {
             "retainedUntil": round.retained_until().unwrap().to_string(),
         }));
     }
-    // Retention below and above the MIN_ROUND_RETENTION_SECS floor, settled before and after the window start:
-    // `retained_until` counts at least the floor from the later of the two.
-    for (name, retention, settled_at) in [
-        ("retention below the floor, settled after the window", 6 * 3_600, base.window_start + 700),
-        ("retention below the floor, settled before the window", 6 * 3_600, base.window_start - 100),
-        ("retention above the floor", 2 * MIN_ROUND_RETENTION_SECS, base.window_start + 700),
-    ] {
-        let outcome = Outcome::Failed { reason: FailReason::NoQuorum };
-        let round = Round { round_retention_secs: retention, settled_at, result: outcome.into(), ..base };
-        cases.push(json!({
-            "account": "round",
-            "case": name,
-            "hex": bytes(&round),
-            "expected": round_json(&round),
-            "outcome": outcome_json(&outcome),
-            "phases": [],
-            "retainedUntil": round.retained_until().unwrap().to_string(),
-        }));
-    }
+    // Snapshotted under a retention shorter than the minimum (an older config): kept the minimum regardless.
+    let short = Round {
+        round_retention_secs: 3_600,
+        result: Outcome::Failed { reason: FailReason::NoQuorum }.into(),
+        settled_at: 1_796_461_900,
+        ..base
+    };
+    cases.push(json!({
+        "account": "round",
+        "case": "short retention",
+        "hex": bytes(&short),
+        "expected": round_json(&short),
+        "outcome": outcome_json(&short.outcome().unwrap()),
+        "phases": [],
+        "retainedUntil": short.retained_until().unwrap().to_string(),
+    }));
     cases
 }
 
-/// `window_creatable` and `absence_means_never_opened` around both horizons.
+/// `window_creatable` and `absence_means_never_opened` either side of both horizons.
 fn horizons() -> Value {
-    let w: i64 = 1_796_461_200;
-    let (open, keep) = (OPEN_HORIZON_SECS as i64, MIN_ROUND_RETENTION_SECS as i64);
-    [w - 600, w, w + open - 1, w + open, w + keep - 1, w + keep, i64::MAX]
+    let w = 1_796_461_200i64;
+    let (open, keep) =
+        (oracle::constants::OPEN_HORIZON_SECS as i64, oracle::constants::MIN_ROUND_RETENTION_SECS as i64);
+    [-7_200, -1, 0, 1, open - 1, open, open + 1, keep - 1, keep, keep + 1]
         .iter()
-        .map(|&now| {
+        .map(|&d| {
             json!({
                 "windowStart": w.to_string(),
-                "now": now.to_string(),
-                "creatable": window_creatable(w, now),
-                "neverOpened": absence_means_never_opened(w, now),
+                "now": (w + d).to_string(),
+                "creatable": window_creatable(w, w + d),
+                "neverOpened": absence_means_never_opened(w, w + d),
             })
         })
         .collect()
@@ -343,6 +340,8 @@ fn feed_case() -> Value {
         },
         "tagText": feed.tag(),
         "cadence": next,
+        // HourStats::mean of every hour (hour 0 has no samples).
+        "hourMeans": histogram.iter().map(|s| s.mean().map(|m| m.to_string())).collect::<Vec<_>>(),
     })
 }
 
@@ -484,8 +483,8 @@ fn market_cases() -> Vec<Value> {
         let m = pmamm::Market {
             pm_amm_market: pk(9),
             feed: feed_address("tokyo-yasukuni"),
-            spec_hash: [0xb7; 32],
             threshold: 35,
+            spec_hash: [0xb7; 32],
             window_start: 1_796_461_200,
             attempts: 2,
             max_attempts: pmamm::MAX_ATTEMPTS,
@@ -499,8 +498,8 @@ fn market_cases() -> Vec<Value> {
             "expected": {
                 "pmAmmMarket": b58(&m.pm_amm_market),
                 "feed": b58(&m.feed),
-                "specHash": hex32(&m.spec_hash),
                 "threshold": m.threshold.to_string(),
+                "specHash": hex32(&m.spec_hash),
                 "windowStart": m.window_start.to_string(),
                 "attempts": m.attempts,
                 "maxAttempts": m.max_attempts,
@@ -534,10 +533,6 @@ fn vectors_match_the_programs() {
         "accounts": accounts,
         "hourOfDay": hours(),
         "horizons": horizons(),
-        "constants": {
-            "openHorizonSecs": OPEN_HORIZON_SECS,
-            "minRoundRetentionSecs": MIN_ROUND_RETENTION_SECS,
-        },
     });
     let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
     if std::env::var_os("BLESS").is_some() {

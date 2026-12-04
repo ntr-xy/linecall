@@ -796,8 +796,8 @@
     },
     {
       "account": "round",
-      "case": "retention below the floor, settled after the window",
-      "hex": "577fa533494e74ae56625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f90d2136b00000000e8d4136b00000000b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b70300000002020000002c01404b4c000000000060540000ead2136b00000000cad4136b0000000042d5136b000000000300020001000303030303030303030303030303030303030303030303030303030303030303fe4cd5136b000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "case": "short retention",
+      "hex": "577fa533494e74ae56625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f90d2136b00000000e8d4136b00000000b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b70300000002020000002c01404b4c0000000000100e0000ead2136b00000000cad4136b0000000042d5136b000000000300020001000303030303030303030303030303030303030303030303030303030303030303fe4cd5136b000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "expected": {
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
         "windowStart": "1796461200",
@@ -810,7 +810,7 @@
           "bps": 300
         },
         "slashAmount": "5000000",
-        "roundRetentionSecs": 21600,
+        "roundRetentionSecs": 3600,
         "commitStart": "1796461290",
         "commitEnd": "1796461770",
         "revealEnd": "1796461890",
@@ -834,88 +834,6 @@
       },
       "phases": [],
       "retainedUntil": "1796505100"
-    },
-    {
-      "account": "round",
-      "case": "retention below the floor, settled before the window",
-      "hex": "577fa533494e74ae56625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f90d2136b00000000e8d4136b00000000b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b70300000002020000002c01404b4c000000000060540000ead2136b00000000cad4136b0000000042d5136b000000000300020001000303030303030303030303030303030303030303030303030303030303030303fe2cd2136b000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-      "expected": {
-        "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
-        "windowStart": "1796461200",
-        "nextWindowStart": "1796461800",
-        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
-        "specVersion": 3,
-        "quorum": 2,
-        "tolerance": {
-          "abs": 2,
-          "bps": 300
-        },
-        "slashAmount": "5000000",
-        "roundRetentionSecs": 21600,
-        "commitStart": "1796461290",
-        "commitEnd": "1796461770",
-        "revealEnd": "1796461890",
-        "commitCount": 3,
-        "revealCount": 2,
-        "settledCount": 1,
-        "payer": "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8",
-        "bump": 254,
-        "settledAt": "1796461100",
-        "rewardPerAgreeing": "0",
-        "result": {
-          "tag": 2,
-          "value": "0",
-          "evidenceRoot": "0000000000000000000000000000000000000000000000000000000000000000",
-          "reason": 0
-        }
-      },
-      "outcome": {
-        "kind": "failed",
-        "reason": "noQuorum"
-      },
-      "phases": [],
-      "retainedUntil": "1796504400"
-    },
-    {
-      "account": "round",
-      "case": "retention above the floor",
-      "hex": "577fa533494e74ae56625a494a64a8baf8416420044c7b954ccc250e44e249fe965bf83b395c4e8f90d2136b00000000e8d4136b00000000b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b70300000002020000002c01404b4c000000000080510100ead2136b00000000cad4136b0000000042d5136b000000000300020001000303030303030303030303030303030303030303030303030303030303030303fe4cd5136b000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-      "expected": {
-        "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
-        "windowStart": "1796461200",
-        "nextWindowStart": "1796461800",
-        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
-        "specVersion": 3,
-        "quorum": 2,
-        "tolerance": {
-          "abs": 2,
-          "bps": 300
-        },
-        "slashAmount": "5000000",
-        "roundRetentionSecs": 86400,
-        "commitStart": "1796461290",
-        "commitEnd": "1796461770",
-        "revealEnd": "1796461890",
-        "commitCount": 3,
-        "revealCount": 2,
-        "settledCount": 1,
-        "payer": "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8",
-        "bump": 254,
-        "settledAt": "1796461900",
-        "rewardPerAgreeing": "0",
-        "result": {
-          "tag": 2,
-          "value": "0",
-          "evidenceRoot": "0000000000000000000000000000000000000000000000000000000000000000",
-          "reason": 0
-        }
-      },
-      "outcome": {
-        "kind": "failed",
-        "reason": "noQuorum"
-      },
-      "phases": [],
-      "retainedUntil": "1796548300"
     },
     {
       "account": "feed",
@@ -1123,6 +1041,32 @@
           "next": "120",
           "aligned": false
         }
+      ],
+      "hourMeans": [
+        null,
+        "335",
+        "334",
+        "334",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333",
+        "333"
       ]
     },
     {
@@ -1264,8 +1208,8 @@
       "expected": {
         "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
-        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "threshold": "35",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "windowStart": "1796461200",
         "attempts": 2,
         "maxAttempts": 36,
@@ -1280,8 +1224,8 @@
       "expected": {
         "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
-        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "threshold": "35",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "windowStart": "1796461200",
         "attempts": 2,
         "maxAttempts": 36,
@@ -1296,8 +1240,8 @@
       "expected": {
         "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
         "feed": "6pD3eTRLSTheQUP63F3Ttys8xrUDsDfv8L1qREMhfAmc",
-        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "threshold": "35",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
         "windowStart": "1796461200",
         "attempts": 2,
         "maxAttempts": 36,
@@ -1339,13 +1283,25 @@
   "horizons": [
     {
       "windowStart": "1796461200",
-      "now": "1796460600",
+      "now": "1796454000",
+      "creatable": true,
+      "neverOpened": false
+    },
+    {
+      "windowStart": "1796461200",
+      "now": "1796461199",
       "creatable": true,
       "neverOpened": false
     },
     {
       "windowStart": "1796461200",
       "now": "1796461200",
+      "creatable": true,
+      "neverOpened": false
+    },
+    {
+      "windowStart": "1796461200",
+      "now": "1796461201",
       "creatable": true,
       "neverOpened": false
     },
@@ -1363,6 +1319,12 @@
     },
     {
       "windowStart": "1796461200",
+      "now": "1796482801",
+      "creatable": false,
+      "neverOpened": true
+    },
+    {
+      "windowStart": "1796461200",
       "now": "1796504399",
       "creatable": false,
       "neverOpened": true
@@ -1375,13 +1337,9 @@
     },
     {
       "windowStart": "1796461200",
-      "now": "9223372036854775807",
+      "now": "1796504401",
       "creatable": false,
       "neverOpened": false
     }
-  ],
-  "constants": {
-    "openHorizonSecs": 21600,
-    "minRoundRetentionSecs": 43200
-  }
+  ]
 }

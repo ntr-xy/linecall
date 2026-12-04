@@ -16,6 +16,24 @@
         "typescript": "^7.0.2",
       },
     },
+    "apps/keeper": {
+      "name": "@parallax/keeper",
+      "version": "0.1.0",
+      "bin": {
+        "parallax-keeper": "./src/main.ts",
+      },
+      "dependencies": {
+        "@parallax/chain": "workspace:*",
+        "@parallax/core": "workspace:*",
+        "@solana/spl-token": "^0.4.13",
+        "@solana/web3.js": "^1.98.4",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@solana/kit": "^8.0.0",
+        "litesvm": "1.6.3",
+      },
+    },
     "apps/verifier": {
       "name": "@parallax/verifier",
       "version": "0.1.0",
@@ -91,6 +109,8 @@
     "@parallax/core": ["@parallax/core@workspace:packages/core"],
 
     "@parallax/engine": ["@parallax/engine@workspace:packages/engine"],
+
+    "@parallax/keeper": ["@parallax/keeper@workspace:apps/keeper"],
 
     "@parallax/verifier": ["@parallax/verifier@workspace:apps/verifier"],
 
