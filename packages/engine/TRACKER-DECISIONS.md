@@ -624,3 +624,70 @@ own lighting. The day/night problem is not solved by sparse, lighting-normalised
 majority reference serves both. That is the trigger the lead named for appearance-specific (day/night) references;
 whether to take it is the lead's decision, not this slice's. 1.25× zoom and 5° roll are unmeasured on real frames
 (fail safe), unlike the synthetic scene.
+
+## 2026-12-04 — amendment to edge_alignment_v1: appearance-specific references, before any probe of them
+
+The probe above met the lead's trigger: against a mixed reference, daylight keeps 2 valid regions and is unmeasured,
+while against a reference of its own lighting every Tokyo window measures exactly. Lead decision: the reference holds
+up to three appearances now. Written and committed before any code or probe of this change. The name stays
+`edge_alignment_v1` (still unregistered); the blob tag becomes `reference/v3`.
+
+### The definition change
+
+- **Reference = K appearance maps, 1 ≤ K ≤ 3, in order.** Each map is exactly the old reference (the majority rule
+  over one group of frames, masked). The kind does not know what an appearance is: it has K maps. `buildAimReference`
+  takes the groups of frames (one group per appearance, each non-empty, 1..3 groups) and returns the K maps in the
+  groups' order; how frames are grouped is calibration's rule (below).
+- **Per window**, the five frames' edge maps are computed once and each frame is measured against every map. The
+  window then uses **one** map (`chooseReference`): the one against which the most frames are measured; on a tie the
+  one whose measured frames have the most consensus regions in total (the consensus of an unmeasured frame is a
+  minority by definition and counts nothing); on a tie the lowest index. Every window rule (strict majority of
+  measured frames, pairwise agreement, the extreme of each component, the tolerances) is then applied to that map's
+  frames alone. Frames are never measured against one map and aggregated with frames measured against another.
+- **K = 1 is exactly the single-reference kind of the amendment above** (same measurement, same window rule).
+- **Blob:** `parallax/view/edge_alignment_v1/reference/v3\n`, u8 160, u8 90, u8 8, u8 K, then K × 14 400 bytes, each
+  map as before (0 or 1 + bin, no edge on the border). Refused (exit 78): another tag (v2 included), other
+  dimensions or bins, K outside 1..3, a missing or trailing byte, a value above 8, a border edge, and two identical
+  maps (a duplicate is no second appearance; refusing it keeps one encoding per set of appearances). `checkAim`
+  requires **every** map to hold at least 4 regions of at least 32 edges: a map that cannot measure would only cost
+  CPU.
+
+### Why best-of-K adds no false pass
+
+The selection never looks at the measured values, only at how many frames measured and with how much consensus, so it
+cannot prefer the map that makes a moved view look aligned. And every map is a map of the same static scene taken
+from the reference pose: appearance changes which edges are present, not where they are. If the camera moved by d,
+the scene's static edges stand at d against every map, so any frame measured against any map measures d (within the
+1-pixel consensus), never 0. A pass therefore needs, against the chosen map, a strict majority of frames each with a
+strict-majority consensus of regions on one similarity within tolerance; that a moved view could reach that against
+some map but not another would need structure in that map that matches the moved view at the unmoved position — an
+alias, which the rival reach voids, or something anchored to the frame rather than the scene, which the aim mask
+removes. What K adds is at most K tries at that coincidence (a union bound: at most K × the single-map rate, K ≤ 3).
+Tests pin it: a moved scene against two maps (the scene and another, in either order) measures the move and fails.
+
+### Calibration's grouping (declared here; slice 3a' implements exactly this)
+
+- A capture window's appearance is the **sun's elevation at the window's midpoint** (the midpoint of the capture's
+  window span, UTC) at the camera's location: **day** > 0°, **twilight** −6°..0° (inclusive at both ends), **night**
+  < −6°. Groups in the order day, twilight, night; an empty group is omitted, so K is the number of non-empty groups.
+  The window's five frames go to its group.
+- **Algorithm:** NOAA Global Monitoring Laboratory, "General Solar Position Calculations" (the Spencer Fourier series),
+  in IEEE double precision: γ = 2π / N × (day-of-year − 1 + (UTC hour − 12) / 24) with N = 365 or 366; equation of
+  time (minutes) = 229.18 × (0.000075 + 0.001868 cos γ − 0.032077 sin γ − 0.014615 cos 2γ − 0.040849 sin 2γ);
+  declination δ = 0.006918 − 0.399912 cos γ + 0.070257 sin γ − 0.006758 cos 2γ + 0.000907 sin 2γ − 0.002697 cos 3γ +
+  0.00148 sin 3γ (radians); true solar time (minutes) = UTC minutes of the day + equation of time + 4 × longitude
+  (degrees east); hour angle h = true solar time / 4 − 180 (degrees); elevation = 90° − acos(sin φ sin δ + cos φ cos
+  δ cos h) (geometric, no refraction). **Precision:** the series' declination error is about 0.035° and its equation
+  of time error about half a minute (0.15° of hour angle), so elevation is good to about 0.2°. The report prints each
+  window's elevation and flags any within 0.5° of a boundary; it is still grouped by the computed value.
+- **Camera location** is fixed in the calibration manifest (decimal degrees, three places, about 100 m: elevation
+  moves well under 0.01°). This probe uses Tokyo Kabukicho / Yasukuni-dori at 35.694 N, 139.703 E.
+- The grouping only decides how a blob is built, and the blob is pinned by its sha256, so the last-ulp platform
+  dependence of `Math.sin` cannot reach a verifier.
+
+### Known limits added
+
+- CPU grows with K: each frame is measured against every map (about K × the single-map cost; the edge maps and the
+  decodes are shared).
+- A window at an appearance no map covers (dusk, if no twilight window was calibrated) is measured against the
+  nearest map's edges or not at all: unmeasured, which fails.
