@@ -28,6 +28,7 @@ fn checked(sum: Option<i64>) -> Result<i64> {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(window_start: i64)]
 pub struct OpenRound<'info> {
@@ -104,7 +105,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
     }
     feed.rounds_opened = feed.rounds_opened.checked_add(1).ok_or(OracleError::Overflow)?;
     let round = ctx.accounts.round.key();
-    emit!(RoundOpened {
+    emit_cpi!(RoundOpened {
         round,
         feed: feed.key(),
         window_start,
@@ -115,7 +116,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
         source: feed.source,
     });
     if not_opened {
-        emit!(RoundFinalized {
+        emit_cpi!(RoundFinalized {
             round,
             feed: feed.key(),
             window_start,
@@ -131,6 +132,7 @@ pub fn handle_open_round(ctx: Context<OpenRound>, window_start: i64) -> Result<(
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SyncRoundSource<'info> {
     #[account(address = round.feed @ OracleError::WrongFeed)]
@@ -152,12 +154,13 @@ pub fn handle_sync_round_source(ctx: Context<SyncRoundSource>) -> Result<()> {
     require!(round.source != feed.source, OracleError::RoundSourceInSync);
     let previous = round.source;
     round.source = feed.source;
-    emit!(RoundSourceSynced { round: round.key(), feed: feed.key(), previous, source: feed.source });
+    emit_cpi!(RoundSourceSynced { round: round.key(), feed: feed.key(), previous, source: feed.source });
     Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct CommitReading<'info> {
     #[account(mut)]
@@ -201,12 +204,13 @@ pub fn handle_commit(ctx: Context<CommitReading>, commitment: [u8; 32]) -> Resul
         bump: ctx.bumps.commit,
         reveal: None,
     });
-    emit!(Committed { round: round.key(), verifier: verifier.key(), commitment });
+    emit_cpi!(Committed { round: round.key(), verifier: verifier.key(), commitment });
     Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RevealReading<'info> {
     pub operator: Signer<'info>,
@@ -245,7 +249,7 @@ pub fn handle_reveal(
 
     commit.reveal = Some(Revealed { value, evidence_root, status: status.code() });
     round.reveal_count += 1;
-    emit!(CommitRevealed {
+    emit_cpi!(CommitRevealed {
         round: round.key(),
         verifier: ctx.accounts.verifier.key(),
         value,
@@ -257,6 +261,7 @@ pub fn handle_reveal(
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Finalize<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -318,7 +323,7 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
     round.reward_per_agreeing = reward_per_agreeing;
     round.result = outcome.into();
     round.settled_at = now;
-    emit!(RoundFinalized {
+    emit_cpi!(RoundFinalized {
         round: round.key(),
         feed: feed.key(),
         window_start: round.window_start,
@@ -333,6 +338,7 @@ pub fn handle_finalize(ctx: Context<Finalize>) -> Result<()> {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct CloseCommit<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -393,7 +399,7 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
             slashed,
         )?;
     }
-    emit!(CommitSettled {
+    emit_cpi!(CommitSettled {
         round: ctx.accounts.round.key(),
         verifier: ctx.accounts.verifier.key(),
         agreed: settlement == Settlement::Reward,
@@ -406,6 +412,7 @@ pub fn handle_close_commit(ctx: Context<CloseCommit>) -> Result<()> {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct CloseRound<'info> {
     #[account(mut, close = payer, has_one = payer @ OracleError::WrongPayer)]
@@ -422,6 +429,6 @@ pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     require!(round.settled_count == round.commit_count, OracleError::CommitsOpen);
     let retained_until = checked(round.retained_until())?;
     require!(now()? >= retained_until, OracleError::RetentionNotOver);
-    emit!(RoundClosed { round: round.key() });
+    emit_cpi!(RoundClosed { round: round.key() });
     Ok(())
 }

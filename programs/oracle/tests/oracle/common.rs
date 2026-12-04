@@ -2,16 +2,17 @@
 //! config and a stake mint, and wraps every instruction. Token accounts are written directly as SPL Token state; everything else goes through
 //! the program.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Once;
 
+use anchor_lang::event::EVENT_IX_TAG_LE;
 use anchor_lang::prelude::{AccountDeserialize, Clock, Pubkey};
 use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
 use anchor_lang::solana_program::program_pack::Pack;
 use anchor_lang::{AccountSerialize, AnchorDeserialize, Discriminator, InstructionData, Space, ToAccountMetas};
 use anchor_spl::token::spl_token;
-use base64::Engine;
 use litesvm::types::{FailedTransactionMetadata, TransactionMetadata};
 use litesvm::LiteSVM;
 use oracle::error::OracleError;
@@ -24,7 +25,7 @@ use solana_account::Account;
 use solana_keypair::Keypair;
 use solana_message::Message;
 use solana_signer::Signer;
-use solana_transaction::Transaction;
+use solana_transaction::{Signature, Transaction};
 
 /// The oracle's SBF build, made once per test process with the only supported build route (`scripts/build-sbf.sh`;
 /// incremental, so quick when fresh), so a test never runs a stale binary. In a target dir of its own: the IDL step
@@ -93,21 +94,31 @@ pub fn tokyo_source() -> SourceLocatorParts {
     source("youtube:ErHJBXTmm2Q")
 }
 
-/// The events `E` the transaction emitted, in order.
-pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> Vec<E> {
-    meta.logs
-        .iter()
-        .filter_map(|l| l.strip_prefix("Program data: "))
-        .map(|b64| base64::engine::general_purpose::STANDARD.decode(b64).unwrap())
-        .filter_map(|data| data.strip_prefix(E::DISCRIMINATOR).map(|mut body| E::deserialize(&mut body).unwrap()))
-        .collect()
-}
+/// The oracle's event authority: Anchor's `["__event_authority"]` PDA, which signs every event self-CPI.
+pub const ORACLE_EVENT_AUTHORITY: Pubkey = oracle::EVENT_AUTHORITY_AND_BUMP.0;
 
-/// The one event `E` the transaction emitted.
-pub fn one<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> E {
-    let mut all = events::<E>(meta);
-    assert_eq!(all.len(), 1, "expected exactly one event");
-    all.pop().unwrap()
+/// The events `E` the oracle emitted in this transaction's inner instructions, in order, whether or not the
+/// transaction succeeded (that is the caller's to check: see `Env::events`). An event is an inner instruction of the
+/// oracle whose only account is its event authority and whose data is Anchor's event tag (`EVENT_IX_TAG_LE`), the
+/// event's discriminator and its fields. `account_keys` are the transaction's, which the inner instructions index.
+pub fn inner_events<E: Discriminator + AnchorDeserialize>(
+    account_keys: &[Pubkey],
+    meta: &TransactionMetadata,
+) -> Vec<E> {
+    let key = |index: u8| account_keys[index as usize];
+    meta.inner_instructions
+        .iter()
+        .flatten()
+        .map(|inner| &inner.instruction)
+        .filter(|ix| key(ix.program_id_index) == oracle::ID)
+        .filter_map(|ix| {
+            let event = ix.data.strip_prefix(EVENT_IX_TAG_LE)?;
+            let accounts: Vec<Pubkey> = ix.accounts.iter().map(|&i| key(i)).collect();
+            assert_eq!(accounts, [ORACLE_EVENT_AUTHORITY], "an oracle event not by its event authority");
+            let body = event.strip_prefix(E::DISCRIMINATOR)?;
+            Some(E::deserialize(&mut &body[..]).unwrap())
+        })
+        .collect()
 }
 
 pub fn hex32(s: &str) -> [u8; 32] {
@@ -207,6 +218,8 @@ pub struct Env {
     pub svm: LiteSVM,
     pub admin: Keypair,
     pub mint: Pubkey,
+    /// The account keys of every transaction sent, by signature: inner instructions index them.
+    sent: HashMap<Signature, Vec<Pubkey>>,
 }
 
 pub fn program_data_address() -> Pubkey {
@@ -248,7 +261,7 @@ impl Env {
         svm.set_account(mint, Account { lamports, data, owner: spl_token::ID, executable: false, rent_epoch: 0 })
             .unwrap();
 
-        let mut env = Self { svm, admin, mint };
+        let mut env = Self { svm, admin, mint, sent: HashMap::new() };
         env.warp_to(T0);
         env
     }
@@ -264,7 +277,7 @@ impl Env {
     pub fn init_config(&mut self, authority: &Keypair, params: ConfigParams) -> TxResult {
         let accounts = oracle::accounts::InitConfig {
             authority: authority.pubkey(),
-            program: oracle::ID,
+            oracle_program: oracle::ID,
             program_data: program_data_address(),
             config: config_address(),
             pool: pool_address(),
@@ -274,23 +287,39 @@ impl Env {
             treasury: treasury_address(&self.mint),
             token_program: spl_token::ID,
             system_program: anchor_lang::system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[ix(accounts, oracle::instruction::InitConfig { params })], authority, &[])
     }
 
     pub fn update_config(&mut self, authority: &Keypair, params: ConfigParams) -> TxResult {
-        let accounts = oracle::accounts::ConfigAuthority { authority: authority.pubkey(), config: config_address() };
+        let accounts = oracle::accounts::ConfigAuthority {
+            authority: authority.pubkey(),
+            config: config_address(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::UpdateConfig { params })], authority, &[])
     }
 
     pub fn propose_authority(&mut self, authority: &Keypair, new_authority: Option<Pubkey>) -> TxResult {
-        let accounts = oracle::accounts::ConfigAuthority { authority: authority.pubkey(), config: config_address() };
+        let accounts = oracle::accounts::ConfigAuthority {
+            authority: authority.pubkey(),
+            config: config_address(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::ProposeAuthority { new_authority })], authority, &[])
     }
 
     pub fn accept_authority(&mut self, new_authority: &Keypair) -> TxResult {
-        let accounts =
-            oracle::accounts::AcceptAuthority { new_authority: new_authority.pubkey(), config: config_address() };
+        let accounts = oracle::accounts::AcceptAuthority {
+            new_authority: new_authority.pubkey(),
+            config: config_address(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::AcceptAuthority {})], new_authority, &[])
     }
 
@@ -301,20 +330,35 @@ impl Env {
         quorum: u8,
         tolerance: Tolerance,
     ) -> TxResult {
-        let accounts =
-            oracle::accounts::FeedByConfigAuthority { authority: authority.pubkey(), config: config_address(), feed };
+        let accounts = oracle::accounts::FeedByConfigAuthority {
+            authority: authority.pubkey(),
+            config: config_address(),
+            feed,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::UpdateFeedTerms { quorum, tolerance })], authority, &[])
     }
 
     pub fn set_feed_rewarded(&mut self, authority: &Keypair, feed: Pubkey, rewarded: bool) -> TxResult {
-        let accounts =
-            oracle::accounts::FeedByConfigAuthority { authority: authority.pubkey(), config: config_address(), feed };
+        let accounts = oracle::accounts::FeedByConfigAuthority {
+            authority: authority.pubkey(),
+            config: config_address(),
+            feed,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::SetFeedRewarded { rewarded })], authority, &[])
     }
 
     fn set_verifier_status(&mut self, authority: &Keypair, verifier: Pubkey, approve: bool) -> TxResult {
-        let accounts =
-            oracle::accounts::SetVerifierStatus { authority: authority.pubkey(), config: config_address(), verifier };
+        let accounts = oracle::accounts::SetVerifierStatus {
+            authority: authority.pubkey(),
+            config: config_address(),
+            verifier,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         let instruction = if approve {
             ix(accounts, oracle::instruction::ApproveVerifier {})
         } else {
@@ -330,6 +374,8 @@ impl Env {
             treasury: treasury_address(&self.mint),
             destination,
             token_program: spl_token::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[ix(accounts, oracle::instruction::WithdrawTreasury { amount })], authority, &[])
     }
@@ -349,9 +395,27 @@ impl Env {
         all.extend_from_slice(signers);
         let message = Message::new(ixs, Some(&payer.pubkey()));
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
+        self.sent.insert(tx.signatures[0], tx.message.account_keys.clone());
         let result = self.svm.send_transaction(tx).map_err(Box::new);
         self.svm.expire_blockhash();
         result
+    }
+
+    /// The account keys of a transaction this Env sent.
+    pub fn account_keys(&self, meta: &TransactionMetadata) -> &[Pubkey] {
+        self.sent.get(&meta.signature).expect("a transaction sent by this Env")
+    }
+
+    /// The events `E` the oracle emitted in a successful transaction, in order (`inner_events`).
+    pub fn events<E: Discriminator + AnchorDeserialize>(&self, meta: &TransactionMetadata) -> Vec<E> {
+        inner_events(self.account_keys(meta), meta)
+    }
+
+    /// The one event `E` the oracle emitted in a successful transaction.
+    pub fn one<E: Discriminator + AnchorDeserialize>(&self, meta: &TransactionMetadata) -> E {
+        let mut all = self.events::<E>(meta);
+        assert_eq!(all.len(), 1, "expected exactly one event");
+        all.pop().unwrap()
     }
 
     pub fn now(&self) -> i64 {
@@ -476,6 +540,8 @@ impl Env {
             stake_vault: stake_vault_address(&self.mint),
             token_program: spl_token::ID,
             system_program: anchor_lang::system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let data = oracle::instruction::RegisterFeed {
             name: name.to_string(),
@@ -518,7 +584,13 @@ impl Env {
     }
 
     pub fn set_feed_hours(&mut self, authority: &Keypair, feed: Pubkey, hours: u32) -> TxResult {
-        let accounts = oracle::accounts::SetFeedHours { config: config_address(), feed, authority: authority.pubkey() };
+        let accounts = oracle::accounts::SetFeedHours {
+            config: config_address(),
+            feed,
+            authority: authority.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::SetFeedHours { hours })], authority, &[])
     }
 
@@ -532,8 +604,13 @@ impl Env {
     }
 
     pub fn update_feed_spec(&mut self, authority: &Keypair, feed: Pubkey, spec_hash: [u8; 32]) -> TxResult {
-        let accounts =
-            oracle::accounts::UpdateFeedSpec { config: config_address(), feed, authority: authority.pubkey() };
+        let accounts = oracle::accounts::UpdateFeedSpec {
+            config: config_address(),
+            feed,
+            authority: authority.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         let data = oracle::instruction::UpdateFeedSpec {
             spec_hash,
             spec_uri: format!("https://parallax.example/v1/specs/{}", hex::encode(spec_hash)),
@@ -549,24 +626,42 @@ impl Env {
             stake_vault: stake_vault_address(&self.mint),
             token_program: spl_token::ID,
             authority: authority.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[ix(accounts, oracle::instruction::RetireFeed {})], authority, &[])
     }
 
     pub fn set_feed_source_operator(&mut self, authority: &Keypair, feed: Pubkey, operator: Pubkey) -> TxResult {
-        let accounts =
-            oracle::accounts::SetFeedSourceOperator { config: config_address(), feed, authority: authority.pubkey() };
+        let accounts = oracle::accounts::SetFeedSourceOperator {
+            config: config_address(),
+            feed,
+            authority: authority.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::SetFeedSourceOperator { operator })], authority, &[])
     }
 
     pub fn try_set_feed_source(&mut self, operator: &Keypair, feed: Pubkey, source: SourceLocatorParts) -> TxResult {
-        let accounts = oracle::accounts::SetFeedSource { config: config_address(), feed, operator: operator.pubkey() };
+        let accounts = oracle::accounts::SetFeedSource {
+            config: config_address(),
+            feed,
+            operator: operator.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::SetFeedSource { source })], operator, &[])
     }
 
     /// `sync_round_source` for `round` with `feed` as given, cranked by a fresh key.
     pub fn try_sync_round_source_with(&mut self, feed: Pubkey, round: Pubkey) -> TxResult {
-        let accounts = oracle::accounts::SyncRoundSource { feed, round };
+        let accounts = oracle::accounts::SyncRoundSource {
+            feed,
+            round,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         let cranker = self.funded();
         self.send(&[ix(accounts, oracle::instruction::SyncRoundSource {})], &cranker, &[])
     }
@@ -577,7 +672,12 @@ impl Env {
     }
 
     pub fn set_feed_spec_uri(&mut self, creator: &Keypair, feed: Pubkey, spec_uri: &str) -> TxResult {
-        let accounts = oracle::accounts::SetFeedSpecUri { creator: creator.pubkey(), feed };
+        let accounts = oracle::accounts::SetFeedSpecUri {
+            creator: creator.pubkey(),
+            feed,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         let data = oracle::instruction::SetFeedSpecUri { spec_uri: spec_uri.to_string() };
         self.send(&[ix(accounts, data)], creator, &[])
     }
@@ -597,6 +697,8 @@ impl Env {
             stake_vault: stake_vault_address(&self.mint),
             token_program: spl_token::ID,
             system_program: anchor_lang::system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let data = oracle::instruction::RegisterVerifier { operator: operator.pubkey(), stake };
         let result = self.send(&[ix(accounts, data)], &authority, &[]);
@@ -628,6 +730,8 @@ impl Env {
             authority_token: v.token,
             stake_vault: stake_vault_address(&self.mint),
             token_program: spl_token::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         }
     }
 
@@ -642,7 +746,12 @@ impl Env {
     }
 
     pub fn set_operator(&mut self, v: &TestVerifier, operator: Pubkey) -> TxResult {
-        let accounts = oracle::accounts::SetOperator { authority: v.authority.pubkey(), verifier: v.address };
+        let accounts = oracle::accounts::SetOperator {
+            authority: v.authority.pubkey(),
+            verifier: v.address,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[ix(accounts, oracle::instruction::SetOperator { operator })], &v.authority, &[])
     }
 
@@ -656,6 +765,8 @@ impl Env {
             feed,
             round: round_address(&feed, window_start),
             system_program: anchor_lang::system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[ix(accounts, oracle::instruction::OpenRound { window_start })], &payer, &[])
     }
@@ -679,6 +790,8 @@ impl Env {
             round,
             commit: commit_address(&round, &verifier),
             system_program: anchor_lang::system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[ix(accounts, oracle::instruction::Commit { commitment })], operator, &[])
     }
@@ -694,6 +807,8 @@ impl Env {
             verifier,
             round,
             commit: commit_address(&round, &verifier),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let data =
             oracle::instruction::Reveal { value: r.value, evidence_root: r.root, status: r.status, salt: r.salt };
@@ -718,6 +833,8 @@ impl Env {
             reward_vault: reward_vault_address(&self.mint),
             feed,
             round,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let mut instruction = ix(accounts, oracle::instruction::Finalize {});
         instruction.accounts.extend(commits.iter().map(|c| AccountMeta::new_readonly(*c, false)));
@@ -759,6 +876,8 @@ impl Env {
             stake_vault: stake_vault_address(&self.mint),
             treasury: treasury_address(&self.mint),
             token_program: spl_token::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let cranker = self.admin.insecure_clone();
         self.send(&[ix(accounts, oracle::instruction::CloseCommit {})], &cranker, &[])
@@ -770,7 +889,8 @@ impl Env {
     }
 
     pub fn try_close_round_with(&mut self, round: Pubkey, payer: Pubkey) -> TxResult {
-        let accounts = oracle::accounts::CloseRound { round, payer };
+        let accounts =
+            oracle::accounts::CloseRound { round, payer, event_authority: ORACLE_EVENT_AUTHORITY, program: oracle::ID };
         let cranker = self.funded();
         self.send(&[ix(accounts, oracle::instruction::CloseRound {})], &cranker, &[])
     }
@@ -813,6 +933,8 @@ impl Env {
             depositor_token,
             reward_vault: reward_vault_address(&self.mint),
             token_program: spl_token::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[ix(accounts, oracle::instruction::DepositRewards { amount })], &depositor, &[])
     }
@@ -830,6 +952,8 @@ impl Env {
             reward_vault: reward_vault_address(&self.mint),
             destination,
             token_program: spl_token::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let authority = v.authority.insecure_clone();
         self.send(&[ix(accounts, oracle::instruction::ClaimRewards {})], &authority, &[])

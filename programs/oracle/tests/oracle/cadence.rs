@@ -166,7 +166,7 @@ fn a_spec_version_has_its_own_history() {
     assert_err(env.update_feed_spec(&creator, feed, v2), OracleError::NotCustodian);
     assert_err(env.update_feed_spec(&admin, feed, v1), OracleError::SpecUnchanged);
     let meta = assert_ok(env.update_feed_spec(&admin, feed, v2));
-    assert_eq!(one::<FeedStatsEpochStarted>(&meta).stats_epoch, 2);
+    assert_eq!(env.one::<FeedStatsEpochStarted>(&meta).stats_epoch, 2);
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.spec_hash, f.spec_version, f.stats_epoch), (v2, 2, 2));
     assert!(f.spec_uri.ends_with(&hex::encode(v2)));
@@ -188,7 +188,8 @@ fn a_spec_version_has_its_own_history() {
         assert_ok(env.try_reveal(v, early, &reading));
     }
     env.warp_to(e.reveal_end);
-    assert!(!one::<RoundFinalized>(&assert_ok(env.try_finalize(early, &both))).recorded);
+    let finalized = assert_ok(env.try_finalize(early, &both));
+    assert!(!env.one::<RoundFinalized>(&finalized).recorded);
     assert!(matches!(env.get::<Round>(&early).outcome().unwrap(), Outcome::Final { .. }));
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.clean_rounds, f.histogram[9]), (0, HourStats::default()));

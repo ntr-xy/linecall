@@ -35,12 +35,14 @@ impl ConfigParams {
     }
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct InitConfig<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
-    #[account(constraint = program.programdata_address()? == Some(program_data.key()))]
-    pub program: Program<'info, Oracle>,
+    /// This program, whose program data names its upgrade authority. Not `program`: `#[event_cpi]` appends that name.
+    #[account(constraint = oracle_program.programdata_address()? == Some(program_data.key()))]
+    pub oracle_program: Program<'info, Oracle>,
     #[account(constraint = program_data.upgrade_authority_address == Some(authority.key()) @ OracleError::NotUpgradeAuthority)]
     pub program_data: Account<'info, ProgramData>,
     #[account(init, payer = authority, space = 8 + Config::INIT_SPACE, seeds = [CONFIG_SEED], bump)]
@@ -71,10 +73,11 @@ pub fn handle_init_config(ctx: Context<InitConfig>, params: ConfigParams) -> Res
         pending_authority: None,
     });
     ctx.accounts.pool.set_inner(RewardPool { allocated: 0, claimed: 0, bump: ctx.bumps.pool });
-    emit!(ConfigUpdated { params });
+    emit_cpi!(ConfigUpdated { params });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ConfigAuthority<'info> {
     pub authority: Signer<'info>,
@@ -85,17 +88,18 @@ pub struct ConfigAuthority<'info> {
 pub fn handle_update_config(ctx: Context<ConfigAuthority>, params: ConfigParams) -> Result<()> {
     params.validate()?;
     ctx.accounts.config.params = params;
-    emit!(ConfigUpdated { params });
+    emit_cpi!(ConfigUpdated { params });
     Ok(())
 }
 
 /// Step one of handing over the config: the authority names its successor (or `None` to cancel).
 pub fn handle_propose_authority(ctx: Context<ConfigAuthority>, new_authority: Option<Pubkey>) -> Result<()> {
     ctx.accounts.config.pending_authority = new_authority;
-    emit!(AuthorityProposed { authority: ctx.accounts.config.authority, proposed: new_authority });
+    emit_cpi!(AuthorityProposed { authority: ctx.accounts.config.authority, proposed: new_authority });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct AcceptAuthority<'info> {
     pub new_authority: Signer<'info>,
@@ -110,10 +114,11 @@ pub fn handle_accept_authority(ctx: Context<AcceptAuthority>) -> Result<()> {
     let previous = config.authority;
     config.authority = ctx.accounts.new_authority.key();
     config.pending_authority = None;
-    emit!(AuthorityChanged { previous, authority: config.authority });
+    emit_cpi!(AuthorityChanged { previous, authority: config.authority });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct WithdrawTreasury<'info> {
     pub authority: Signer<'info>,
@@ -137,10 +142,11 @@ pub fn handle_withdraw_treasury(ctx: Context<WithdrawTreasury>, amount: u64) -> 
         &ctx.accounts.config,
         amount,
     )?;
-    emit!(TreasuryWithdrawn { destination: ctx.accounts.destination.key(), amount });
+    emit_cpi!(TreasuryWithdrawn { destination: ctx.accounts.destination.key(), amount });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetVerifierStatus<'info> {
     pub authority: Signer<'info>,
@@ -153,7 +159,7 @@ pub struct SetVerifierStatus<'info> {
 fn set_verifier_status(ctx: Context<SetVerifierStatus>, status: VerifierStatus) -> Result<()> {
     let verifier = &mut ctx.accounts.verifier;
     verifier.status = status;
-    emit!(VerifierStatusChanged { verifier: verifier.key(), status });
+    emit_cpi!(VerifierStatusChanged { verifier: verifier.key(), status });
     Ok(())
 }
 
@@ -167,6 +173,7 @@ pub fn handle_revoke_verifier(ctx: Context<SetVerifierStatus>) -> Result<()> {
     set_verifier_status(ctx, VerifierStatus::Revoked)
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct FeedByConfigAuthority<'info> {
     pub authority: Signer<'info>,
@@ -182,7 +189,7 @@ pub fn handle_update_feed_terms(ctx: Context<FeedByConfigAuthority>, quorum: u8,
     let feed = &mut ctx.accounts.feed;
     feed.quorum = quorum;
     feed.tolerance = tolerance;
-    emit!(FeedTermsUpdated { feed: feed.key(), quorum, tolerance });
+    emit_cpi!(FeedTermsUpdated { feed: feed.key(), quorum, tolerance });
     Ok(())
 }
 
@@ -190,6 +197,6 @@ pub fn handle_update_feed_terms(ctx: Context<FeedByConfigAuthority>, quorum: u8,
 pub fn handle_set_feed_rewarded(ctx: Context<FeedByConfigAuthority>, rewarded: bool) -> Result<()> {
     let feed = &mut ctx.accounts.feed;
     feed.rewarded = rewarded;
-    emit!(FeedRewardedSet { feed: feed.key(), rewarded });
+    emit_cpi!(FeedRewardedSet { feed: feed.key(), rewarded });
     Ok(())
 }

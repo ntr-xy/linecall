@@ -10,15 +10,17 @@ use crate::error::OracleError;
 use crate::events::VerifierStakeChanged;
 use crate::state::{Config, Verifier, VerifierStatus};
 
-fn emit_stake(verifier: &Account<Verifier>) {
-    emit!(VerifierStakeChanged {
+/// What every verifier instruction emits: the verifier's identity, keys and stake as they now are.
+fn stake_changed(verifier: &Account<Verifier>) -> VerifierStakeChanged {
+    VerifierStakeChanged {
         verifier: verifier.key(),
         authority: verifier.authority,
         operator: verifier.operator,
         stake: verifier.stake,
-    });
+    }
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RegisterVerifier<'info> {
     #[account(mut)]
@@ -59,10 +61,11 @@ pub fn handle_register_verifier(ctx: Context<RegisterVerifier>, operator: Pubkey
         claimed: 0,
         bump: ctx.bumps.verifier,
     });
-    emit_stake(&ctx.accounts.verifier);
+    emit_cpi!(stake_changed(&ctx.accounts.verifier));
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ChangeStake<'info> {
     pub authority: Signer<'info>,
@@ -88,7 +91,7 @@ pub fn handle_add_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<()> {
     )?;
     let verifier = &mut ctx.accounts.verifier;
     verifier.stake = verifier.stake.checked_add(amount).ok_or(OracleError::Overflow)?;
-    emit_stake(verifier);
+    emit_cpi!(stake_changed(verifier));
     Ok(())
 }
 
@@ -108,10 +111,11 @@ pub fn handle_withdraw_stake(ctx: Context<ChangeStake>, amount: u64) -> Result<(
         &ctx.accounts.config,
         amount,
     )?;
-    emit_stake(&ctx.accounts.verifier);
+    emit_cpi!(stake_changed(&ctx.accounts.verifier));
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetOperator<'info> {
     pub authority: Signer<'info>,
@@ -121,6 +125,6 @@ pub struct SetOperator<'info> {
 
 pub fn handle_set_operator(ctx: Context<SetOperator>, operator: Pubkey) -> Result<()> {
     ctx.accounts.verifier.operator = operator;
-    emit_stake(&ctx.accounts.verifier);
+    emit_cpi!(stake_changed(&ctx.accounts.verifier));
     Ok(())
 }

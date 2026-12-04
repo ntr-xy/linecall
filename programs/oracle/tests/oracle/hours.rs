@@ -33,7 +33,7 @@ fn registration_takes_a_valid_hour_mask() {
     }
     let daylight = (13..=23).fold(0, |m, h| m | 1 << h);
     let meta = assert_ok(register(&mut env, "jackson-hole", daylight));
-    let registered = events::<FeedRegistered>(&meta);
+    let registered = env.events::<FeedRegistered>(&meta);
     assert_eq!(registered.len(), 1);
     assert_eq!(registered[0].hours, daylight);
     assert_eq!(env.get::<Feed>(&feed_address("jackson-hole")).hours, daylight);
@@ -53,7 +53,7 @@ fn set_feed_hours_is_the_custodian_s_and_follows_the_rewarded_handoff() {
     assert_err(env.set_feed_hours(&admin, feed, mask(&[9])), OracleError::NotCustodian);
     assert_err(env.set_feed_hours(&stranger, feed, mask(&[9])), OracleError::NotCustodian);
     let meta = assert_ok(env.set_feed_hours(&creator, feed, mask(&[9])));
-    let set = events::<FeedHoursSet>(&meta);
+    let set = env.events::<FeedHoursSet>(&meta);
     assert_eq!(set.len(), 1);
     assert_eq!((set[0].feed, set[0].previous, set[0].hours), (feed, ALL_HOURS, mask(&[9])));
     assert_err(env.set_feed_hours(&creator, feed, mask(&[9])), OracleError::HoursUnchanged);
@@ -150,7 +150,7 @@ fn a_round_open_in_an_hour_that_stops_operating_still_settles_unrecorded() {
     let round = env.open_round(feed, T0 + 600);
     let admin = env.admin.insecure_clone();
     let meta = assert_ok(env.set_feed_hours(&admin, feed, ALL_HOURS & !mask(&[9, 11])));
-    assert_eq!(one::<FeedStatsEpochStarted>(&meta).stats_epoch, 2);
+    assert_eq!(env.one::<FeedStatsEpochStarted>(&meta).stats_epoch, 2);
 
     // No new 09:xx round, but the open one, of epoch 1, runs to the end; the feed's epoch-2 history does not record it.
     assert_err(env.try_open_round(feed, T0 + 1_200), OracleError::WindowOutsideHours);
@@ -168,7 +168,7 @@ fn a_round_open_in_an_hour_that_stops_operating_still_settles_unrecorded() {
     }
     env.warp_to(r.reveal_end);
     let meta = assert_ok(env.try_finalize(round, &[&vs[0], &vs[1]]));
-    assert!(!one::<RoundFinalized>(&meta).recorded);
+    assert!(!env.one::<RoundFinalized>(&meta).recorded);
     assert!(matches!(env.get::<Round>(&round).outcome().unwrap(), Outcome::Final { value: 35, .. }));
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.stats_epoch, f.clean_rounds, f.failures, f.histogram[9].samples), (2, 0, 0, 0));

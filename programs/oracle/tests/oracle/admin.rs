@@ -2,6 +2,7 @@
 
 use oracle::constants::MIN_ROUND_RETENTION_SECS;
 use oracle::error::OracleError;
+use oracle::events::{AuthorityChanged, AuthorityProposed};
 use oracle::state::*;
 use solana_signer::Signer;
 
@@ -70,13 +71,15 @@ fn the_config_authority_hands_over_in_two_steps() {
     assert_err(env.propose_authority(&stranger, Some(stranger.pubkey())), OracleError::NotConfigAuthority);
     assert_err(env.accept_authority(&successor), OracleError::NotPendingAuthority);
     let proposed = assert_ok(env.propose_authority(&admin, Some(successor.pubkey())));
-    assert!(proposed.logs.iter().any(|l| l.starts_with("Program data: ")), "AuthorityProposed event");
+    let event = env.one::<AuthorityProposed>(&proposed);
+    assert_eq!((event.authority, event.proposed), (admin.pubkey(), Some(successor.pubkey())));
     assert_eq!(env.get::<Config>(&config_address()).pending_authority, Some(successor.pubkey()));
     // Proposing changes nothing yet; only the proposed key can accept.
     assert_ok(env.update_config(&admin, PARAMS));
     assert_err(env.accept_authority(&stranger), OracleError::NotPendingAuthority);
     let accepted = assert_ok(env.accept_authority(&successor));
-    assert!(accepted.logs.iter().any(|l| l.starts_with("Program data: ")), "AuthorityChanged event");
+    let event = env.one::<AuthorityChanged>(&accepted);
+    assert_eq!((event.previous, event.authority), (admin.pubkey(), successor.pubkey()));
     let config = env.get::<Config>(&config_address());
     assert_eq!((config.authority, config.pending_authority), (successor.pubkey(), None));
     assert_err(env.update_config(&admin, PARAMS), OracleError::NotConfigAuthority);

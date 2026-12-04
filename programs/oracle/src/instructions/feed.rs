@@ -31,6 +31,7 @@ fn validate_spec_uri(uri: &str) -> Result<()> {
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(name: String)]
 pub struct RegisterFeed<'info> {
@@ -110,7 +111,7 @@ pub fn handle_register_feed(
         name: name.clone(),
         spec_uri: spec_uri.clone(),
     });
-    emit!(FeedRegistered {
+    emit_cpi!(FeedRegistered {
         feed: feed.key(),
         creator: feed.creator,
         name,
@@ -127,6 +128,7 @@ pub fn handle_register_feed(
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct UpdateFeedSpec<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -138,6 +140,7 @@ pub struct UpdateFeedSpec<'info> {
     pub authority: Signer<'info>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetFeedSpecUri<'info> {
     pub creator: Signer<'info>,
@@ -155,8 +158,8 @@ pub fn handle_update_feed_spec(ctx: Context<UpdateFeedSpec>, spec_hash: [u8; 32]
     feed.spec_version = feed.spec_version.checked_add(1).ok_or(OracleError::Overflow)?;
     feed.spec_uri = spec_uri.clone();
     feed.start_stats_epoch()?;
-    emit!(FeedSpecUpdated { feed: feed.key(), spec_hash, spec_version: feed.spec_version, spec_uri });
-    emit!(FeedStatsEpochStarted { feed: feed.key(), stats_epoch: feed.stats_epoch });
+    emit_cpi!(FeedSpecUpdated { feed: feed.key(), spec_hash, spec_version: feed.spec_version, spec_uri });
+    emit_cpi!(FeedStatsEpochStarted { feed: feed.key(), stats_epoch: feed.stats_epoch });
     Ok(())
 }
 
@@ -165,10 +168,16 @@ pub fn handle_set_feed_spec_uri(ctx: Context<SetFeedSpecUri>, spec_uri: String) 
     validate_spec_uri(&spec_uri)?;
     let feed = &mut ctx.accounts.feed;
     feed.spec_uri = spec_uri.clone();
-    emit!(FeedSpecUpdated { feed: feed.key(), spec_hash: feed.spec_hash, spec_version: feed.spec_version, spec_uri });
+    emit_cpi!(FeedSpecUpdated {
+        feed: feed.key(),
+        spec_hash: feed.spec_hash,
+        spec_version: feed.spec_version,
+        spec_uri
+    });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RetireFeed<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -202,10 +211,11 @@ pub fn handle_retire_feed(ctx: Context<RetireFeed>) -> Result<()> {
             bond,
         )?;
     }
-    emit!(FeedRetired { feed: ctx.accounts.feed.key(), bond_returned: bond });
+    emit_cpi!(FeedRetired { feed: ctx.accounts.feed.key(), bond_returned: bond });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetFeedHours<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -232,11 +242,12 @@ pub fn handle_set_feed_hours(ctx: Context<SetFeedHours>, hours: u32) -> Result<(
     let previous = feed.hours;
     feed.hours = hours;
     feed.start_stats_epoch()?;
-    emit!(FeedHoursSet { feed: feed.key(), previous, hours });
-    emit!(FeedStatsEpochStarted { feed: feed.key(), stats_epoch: feed.stats_epoch });
+    emit_cpi!(FeedHoursSet { feed: feed.key(), previous, hours });
+    emit_cpi!(FeedStatsEpochStarted { feed: feed.key(), stats_epoch: feed.stats_epoch });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetFeedSourceOperator<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -256,10 +267,11 @@ pub fn handle_set_feed_source_operator(ctx: Context<SetFeedSourceOperator>, oper
     let previous = feed.source_operator;
     feed.source_operator = operator;
     feed.source_operator_appointer = appointer;
-    emit!(FeedSourceOperatorSet { feed: feed.key(), previous, operator, appointer });
+    emit_cpi!(FeedSourceOperatorSet { feed: feed.key(), previous, operator, appointer });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetFeedSource<'info> {
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
@@ -285,6 +297,6 @@ pub fn handle_set_feed_source(ctx: Context<SetFeedSource>, source: SourceLocator
     require!(source != feed.source, OracleError::SourceUnchanged);
     let previous = feed.source;
     feed.source = source;
-    emit!(FeedSourceUpdated { feed: feed.key(), previous, source });
+    emit_cpi!(FeedSourceUpdated { feed: feed.key(), previous, source });
     Ok(())
 }

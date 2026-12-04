@@ -1,4 +1,10 @@
 //! Events: the indexer's source of truth. Append-only, like the account layouts.
+//!
+//! Every event is emitted with `emit_cpi!`, never `emit!`: as the data of a self-CPI signed by the event authority PDA
+//! (`anchor_lang::event::EVENT_IX_TAG_LE`, then the event's discriminator and fields), so it is read from the
+//! transaction's inner instructions. Program logs can be truncated by whatever else the transaction logs first;
+//! inner instructions cannot. Whether the transaction succeeded is the reader's to check: a failed transaction's
+//! inner instructions still record the CPIs that ran before it failed.
 
 use anchor_lang::prelude::*;
 

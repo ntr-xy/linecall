@@ -56,7 +56,7 @@ fn registration_stores_a_valid_source_and_refuses_every_invalid_vector() {
         let meta = assert_ok(env.try_register_feed_with(&creator, &name, "t", spec, CADENCE, 0, parts, operator));
         let f = env.get::<Feed>(&feed_address(&name));
         assert_eq!((encode(&f.source), f.source_operator), (bytes, operator), "{}", case["name"]);
-        let registered = one::<FeedRegistered>(&meta);
+        let registered = env.one::<FeedRegistered>(&meta);
         assert_eq!((registered.source, registered.source_operator), (parts, operator));
     }
 
@@ -122,7 +122,7 @@ fn the_source_operator_is_appointed_by_the_custodian_only() {
     assert_err(env.set_feed_source_operator(&admin, feed, first), OracleError::NotCustodian);
     assert_err(env.set_feed_source_operator(&creator, feed, Pubkey::default()), OracleError::InvalidSourceOperator);
     let meta = assert_ok(env.set_feed_source_operator(&creator, feed, first));
-    let set = one::<FeedSourceOperatorSet>(&meta);
+    let set = env.one::<FeedSourceOperatorSet>(&meta);
     assert_eq!(
         (set.feed, set.previous, set.operator, set.appointer),
         (feed, creator.pubkey(), first, creator.pubkey())
@@ -134,7 +134,7 @@ fn the_source_operator_is_appointed_by_the_custodian_only() {
     assert_ok(env.set_feed_rewarded(&admin, feed, true));
     assert_err(env.set_feed_source_operator(&creator, feed, second), OracleError::NotCustodian);
     let meta = assert_ok(env.set_feed_source_operator(&admin, feed, second));
-    assert_eq!(one::<FeedSourceOperatorSet>(&meta).appointer, admin.pubkey());
+    assert_eq!(env.one::<FeedSourceOperatorSet>(&meta).appointer, admin.pubkey());
     let f = env.get::<Feed>(&feed);
     assert_eq!((f.source_operator, f.source_operator_appointer), (second, admin.pubkey()));
 }
@@ -204,7 +204,7 @@ fn only_the_source_operator_changes_the_source_of_an_active_feed() {
     assert_err(env.try_set_feed_source(&operator, feed, tokyo_source()), OracleError::SourceUnchanged);
 
     let meta = assert_ok(env.try_set_feed_source(&operator, feed, source(JACKSON_OLD)));
-    let updated = one::<FeedSourceUpdated>(&meta);
+    let updated = env.one::<FeedSourceUpdated>(&meta);
     assert_eq!((updated.feed, updated.previous, updated.source), (feed, tokyo_source(), source(JACKSON_OLD)));
     assert_eq!(env.get::<Feed>(&feed).source, source(JACKSON_OLD));
 
@@ -242,7 +242,7 @@ fn sync_round_source_brings_a_round_opened_before_a_change_up_to_date() {
     env.warp_to(w1 - 1);
     let bytes = round_bytes(&env, &before);
     let meta = assert_ok(env.try_sync_round_source(before));
-    let synced = one::<RoundSourceSynced>(&meta);
+    let synced = env.one::<RoundSourceSynced>(&meta);
     assert_eq!(
         (synced.round, synced.feed, synced.previous, synced.source),
         (before, feed, tokyo_source(), source(JACKSON))
@@ -338,7 +338,7 @@ fn open_round_snapshots_the_feed_s_source_and_a_started_round_keeps_it() {
     let meta = assert_ok(env.try_open_round(feed, w1));
     let opened = round_address(&feed, w1);
     assert_eq!(env.get::<Round>(&opened).source, tokyo_source());
-    let event = one::<RoundOpened>(&meta);
+    let event = env.one::<RoundOpened>(&meta);
     assert_eq!((event.round, event.source), (opened, tokyo_source()));
 
     // The window starts; the operator then follows the stream to a new id. The started round keeps its snapshot.
@@ -353,7 +353,7 @@ fn open_round_snapshots_the_feed_s_source_and_a_started_round_keeps_it() {
     let missed = round_address(&feed, T0);
     let r = env.get::<Round>(&missed);
     assert_eq!((r.outcome().unwrap(), r.source), (Outcome::Failed { reason: FailReason::NotOpened }, source(JACKSON)));
-    let event = one::<RoundOpened>(&meta);
+    let event = env.one::<RoundOpened>(&meta);
     assert_eq!((event.round, event.source), (missed, source(JACKSON)));
 
     // And so does the next round opened ahead of its window.

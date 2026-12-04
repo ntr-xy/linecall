@@ -257,7 +257,7 @@ impl Env {
 
         let accounts = oracle::accounts::InitConfig {
             authority: self.keeper.pubkey(),
-            program: oracle::ID,
+            oracle_program: oracle::ID,
             program_data,
             config: config_address(),
             pool: pool_address(),
@@ -267,6 +267,8 @@ impl Env {
             treasury: treasury_address(&COLLATERAL_MINT),
             token_program: TOKEN_PROGRAM,
             system_program: system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let ix = oracle_ix(accounts, oracle::instruction::InitConfig { params: ORACLE_PARAMS });
         let keeper = self.keeper.insecure_clone();
@@ -317,6 +319,8 @@ impl Env {
             stake_vault: stake_vault_address(&COLLATERAL_MINT),
             token_program: TOKEN_PROGRAM,
             system_program: system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         let data = oracle::instruction::RegisterFeed {
             name: name.into(),
@@ -336,8 +340,13 @@ impl Env {
     /// The oracle's `set_feed_rewarded` (the keeper is the config authority here).
     pub fn set_feed_rewarded(&mut self, feed: Pubkey, rewarded: bool) {
         let keeper = self.keeper.insecure_clone();
-        let accounts =
-            oracle::accounts::FeedByConfigAuthority { authority: keeper.pubkey(), config: config_address(), feed };
+        let accounts = oracle::accounts::FeedByConfigAuthority {
+            authority: keeper.pubkey(),
+            config: config_address(),
+            feed,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         let ix = oracle_ix(accounts, oracle::instruction::SetFeedRewarded { rewarded });
         self.send(&[ix], &[&keeper]).unwrap();
     }
@@ -345,14 +354,26 @@ impl Env {
     /// The oracle's `set_feed_hours`, by the keeper: the config authority, so the custodian of any rewarded feed.
     pub fn set_feed_hours(&mut self, feed: Pubkey, hours: u32) {
         let keeper = self.keeper.insecure_clone();
-        let accounts = oracle::accounts::SetFeedHours { config: config_address(), feed, authority: keeper.pubkey() };
+        let accounts = oracle::accounts::SetFeedHours {
+            config: config_address(),
+            feed,
+            authority: keeper.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[oracle_ix(accounts, oracle::instruction::SetFeedHours { hours })], &[&keeper]).unwrap();
     }
 
     /// The oracle's `update_feed_spec`, by the keeper: the config authority, so the custodian of any rewarded feed.
     pub fn update_feed_spec(&mut self, feed: Pubkey, spec_hash: [u8; 32]) {
         let keeper = self.keeper.insecure_clone();
-        let accounts = oracle::accounts::UpdateFeedSpec { config: config_address(), feed, authority: keeper.pubkey() };
+        let accounts = oracle::accounts::UpdateFeedSpec {
+            config: config_address(),
+            feed,
+            authority: keeper.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         let data =
             oracle::instruction::UpdateFeedSpec { spec_hash, spec_uri: "https://parallax.example/v1/specs/new".into() };
         self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
@@ -369,6 +390,8 @@ impl Env {
             stake_vault: stake_vault_address(&COLLATERAL_MINT),
             token_program: TOKEN_PROGRAM,
             authority: keeper.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[oracle_ix(accounts, oracle::instruction::RetireFeed {})], &[&keeper]).unwrap();
     }
@@ -376,7 +399,12 @@ impl Env {
     /// The oracle's `close_round` (permissionless; the rent goes to the round's payer, the keeper here).
     pub fn try_close_round(&mut self, round: Pubkey) -> TransactionResult {
         let keeper = self.keeper.insecure_clone();
-        let accounts = oracle::accounts::CloseRound { round, payer: keeper.pubkey() };
+        let accounts = oracle::accounts::CloseRound {
+            round,
+            payer: keeper.pubkey(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        };
         self.send(&[oracle_ix(accounts, oracle::instruction::CloseRound {})], &[&keeper])
     }
 
@@ -390,6 +418,8 @@ impl Env {
             feed,
             round: round_address(&feed, window_start),
             system_program: system_program::ID,
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
         };
         self.send(&[oracle_ix(accounts, oracle::instruction::OpenRound { window_start })], &[&keeper])
     }
@@ -671,6 +701,9 @@ pub fn assert_fails(result: TransactionResult, program: &Pubkey, code: u32) {
     let raised = format!("Program {program} failed: custom program error: {code:#x}");
     assert_eq!(first_failure, Some(&raised), "logs: {:#?}", failed.meta.logs);
 }
+
+/// The oracle's event authority, an account of every oracle instruction.
+pub const ORACLE_EVENT_AUTHORITY: Pubkey = oracle::EVENT_AUTHORITY_AND_BUMP.0;
 
 pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) -> Vec<E> {
     meta.logs

@@ -10,6 +10,7 @@ use crate::error::OracleError;
 use crate::events::{RewardsClaimed, RewardsDeposited};
 use crate::state::{Config, RewardPool, Verifier};
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct DepositRewards<'info> {
     pub depositor: Signer<'info>,
@@ -32,10 +33,11 @@ pub fn handle_deposit_rewards(ctx: Context<DepositRewards>, amount: u64) -> Resu
         &ctx.accounts.depositor,
         amount,
     )?;
-    emit!(RewardsDeposited { depositor: ctx.accounts.depositor.key(), amount });
+    emit_cpi!(RewardsDeposited { depositor: ctx.accounts.depositor.key(), amount });
     Ok(())
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ClaimRewards<'info> {
     pub authority: Signer<'info>,
@@ -64,6 +66,6 @@ pub fn handle_claim_rewards(ctx: Context<ClaimRewards>) -> Result<()> {
         &ctx.accounts.config,
         amount,
     )?;
-    emit!(RewardsClaimed { verifier: ctx.accounts.verifier.key(), amount });
+    emit_cpi!(RewardsClaimed { verifier: ctx.accounts.verifier.key(), amount });
     Ok(())
 }
