@@ -2,7 +2,8 @@
 // normalized for TypeScript: u64/i64/u128 → bigint, byte arrays → Uint8Array, unit enums → their camelCase variant
 // name. On top of that, the few semantics consumers need off-chain mirror the Rust they are named after:
 // `outcome` (Round::outcome), `phase` (Round::phase), `retainedUntil` (Round::retained_until), `feedTag`
-// (Feed::tag), `isAligned` / `nextWindowAfter` (Feed), `hourOfDay`. test/vectors.json, written by the Rust code
+// (Feed::tag), `isAligned` / `nextWindowAfter` (Feed), `hourMean` (HourStats::mean), `hourOfDay`, and the round
+// horizons `windowCreatable` / `absenceMeansNeverOpened` (oracle::state). test/vectors.json, written by the Rust code
 // itself, pins every one of them.
 
 import { BN, type IdlAccounts, type IdlTypes } from "@anchor-lang/core";
@@ -180,9 +181,33 @@ export function phase(round: Round, now: bigint | number): Phase {
 /** Final or Failed. */
 export const isSettled = (round: Round): boolean => outcome(round).kind !== "pending";
 
-/** The earliest time the round may be closed: retention after the later of its settlement and its window start. */
-export const retainedUntil = (round: Round): bigint =>
-  (round.settledAt > round.windowStart ? round.settledAt : round.windowStart) + BigInt(round.roundRetentionSecs);
+/**
+ * `oracle::constants::OPEN_HORIZON_SECS`: a round can be created until this long after its window starts (opened at
+ * or after the start it is `Failed { NotOpened }`). Pinned with the functions below by test/vectors.json.
+ */
+export const OPEN_HORIZON_SECS = 6 * 3_600;
+/** `oracle::constants::MIN_ROUND_RETENTION_SECS`: no round is closed earlier than this after its window starts. */
+export const MIN_ROUND_RETENTION_SECS = 12 * 3_600;
+
+/**
+ * The earliest time the round may be closed: its retention (at least MIN_ROUND_RETENTION_SECS, whatever it
+ * snapshotted) after the later of its settlement and its window start.
+ */
+export function retainedUntil(round: Round): bigint {
+  const retention = Math.max(round.roundRetentionSecs, MIN_ROUND_RETENTION_SECS);
+  return (round.settledAt > round.windowStart ? round.settledAt : round.windowStart) + BigInt(retention);
+}
+
+/** Whether a round can still be created for the window, as far as time goes (`oracle::state::window_creatable`). */
+export const windowCreatable = (windowStart: bigint | number, now: bigint | number): boolean =>
+  BigInt(now) - BigInt(windowStart) < BigInt(OPEN_HORIZON_SECS);
+
+/**
+ * Whether a missing round account proves the window never had one (`oracle::state::absence_means_never_opened`):
+ * no longer creatable, and not yet past the retention horizon (before which no round of the window can be closed).
+ */
+export const absenceMeansNeverOpened = (windowStart: bigint | number, now: bigint | number): boolean =>
+  !windowCreatable(windowStart, now) && BigInt(now) - BigInt(windowStart) < BigInt(MIN_ROUND_RETENTION_SECS);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Feed semantics (mirrors of oracle::state::Feed)
@@ -203,6 +228,10 @@ export function nextWindowAfter(feed: Feed, t: bigint | number): bigint {
   const cadence = BigInt(feed.cadenceSecs);
   return time - remEuclid(time - BigInt(feed.offsetSecs), cadence) + cadence;
 }
+
+/** Mean of an hour's finalized values, rounded down (`HourStats::mean`); null without samples. */
+export const hourMean = (stats: HourStats): bigint | null =>
+  stats.samples > 0 ? stats.sum / BigInt(stats.samples) : null;
 
 /** UTC hour of day (0..24) of a unix timestamp: the feed histogram's index. */
 export const hourOfDay = (unixSecs: bigint | number): number => Number(remEuclid(BigInt(unixSecs), 86_400n) / 3_600n);

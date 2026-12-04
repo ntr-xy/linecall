@@ -233,7 +233,41 @@ fn rounds() -> Vec<Value> {
             "retainedUntil": round.retained_until().unwrap().to_string(),
         }));
     }
+    // Snapshotted under a retention shorter than the minimum (an older config): kept the minimum regardless.
+    let short = Round {
+        round_retention_secs: 3_600,
+        result: Outcome::Failed { reason: FailReason::NoQuorum }.into(),
+        settled_at: 1_796_461_900,
+        ..base
+    };
+    cases.push(json!({
+        "account": "round",
+        "case": "short retention",
+        "hex": bytes(&short),
+        "expected": round_json(&short),
+        "outcome": outcome_json(&short.outcome().unwrap()),
+        "phases": [],
+        "retainedUntil": short.retained_until().unwrap().to_string(),
+    }));
     cases
+}
+
+/// `window_creatable` and `absence_means_never_opened` either side of both horizons.
+fn horizons() -> Value {
+    let w = 1_796_461_200i64;
+    let (open, keep) =
+        (oracle::constants::OPEN_HORIZON_SECS as i64, oracle::constants::MIN_ROUND_RETENTION_SECS as i64);
+    [-7_200, -1, 0, 1, open - 1, open, open + 1, keep - 1, keep, keep + 1]
+        .iter()
+        .map(|&d| {
+            json!({
+                "windowStart": w.to_string(),
+                "now": (w + d).to_string(),
+                "creatable": window_creatable(w, w + d),
+                "neverOpened": absence_means_never_opened(w, w + d),
+            })
+        })
+        .collect()
 }
 
 fn feed_case() -> Value {
@@ -306,6 +340,8 @@ fn feed_case() -> Value {
         },
         "tagText": feed.tag(),
         "cadence": next,
+        // HourStats::mean of every hour (hour 0 has no samples).
+        "hourMeans": histogram.iter().map(|s| s.mean().map(|m| m.to_string())).collect::<Vec<_>>(),
     })
 }
 
@@ -496,6 +532,7 @@ fn vectors_match_the_programs() {
         "pdas": pdas(),
         "accounts": accounts,
         "hourOfDay": hours(),
+        "horizons": horizons(),
     });
     let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
     if std::env::var_os("BLESS").is_some() {

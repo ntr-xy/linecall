@@ -8,6 +8,8 @@ import {
   decodeOracle,
   decodePmamm,
   feedTag,
+  absenceMeansNeverOpened,
+  hourMean,
   hourOfDay,
   isAligned,
   nextWindowAfter,
@@ -19,6 +21,7 @@ import {
   pmammPda,
   retainedUntil,
   UnknownOutcome,
+  windowCreatable,
   type Feed,
   type Round,
 } from "../src";
@@ -118,5 +121,16 @@ describe("Feed semantics", () => {
 
   test.each(vectors.hourOfDay.map((x) => [x.t, x] as const))("hour of day at %s", (_, x) => {
     expect(hourOfDay(BigInt(x.t))).toBe(x.hour);
+  });
+
+  test("hour means", () => {
+    expect(feed.histogram.map((s) => hourMean(s)?.toString() ?? null)).toEqual(c.hourMeans as (string | null)[]);
+  });
+});
+
+describe("round horizons", () => {
+  test.each(vectors.horizons.map((x) => [x.now, x] as const))("window_creatable and absence at %s", (_, x) => {
+    expect(windowCreatable(BigInt(x.windowStart), BigInt(x.now))).toBe(x.creatable);
+    expect(absenceMeansNeverOpened(BigInt(x.windowStart), BigInt(x.now))).toBe(x.neverOpened);
   });
 });
