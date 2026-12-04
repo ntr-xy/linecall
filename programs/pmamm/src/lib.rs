@@ -10,6 +10,8 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 use anchor_spl::token::{self, Token, TokenAccount};
+use oracle::constants::MIN_ROUND_RETENTION_SECS;
+use oracle::state::{feed_address, round_address, Feed, Phase, Round};
 
 pub mod cost;
 pub mod name;
@@ -36,32 +38,49 @@ pub const MARKET_SEED: &[u8] = b"market";
 pub const COLLATERAL_MINT: Pubkey = pubkey!("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 /// Metaplex Token Metadata, which pm-AMM's `initialize_market` CPIs with the authority PDA as payer.
 pub const TOKEN_METADATA_PROGRAM: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
-/// Failed windows after which a market resolves NO: three hours of windows at the 10-minute cadence.
-pub const MAX_ATTEMPTS: u16 = 18;
+/// How long an outage of a feed a market rides out before it resolves NO: it follows the feed's windows starting
+/// within this long of its first one.
+pub const OUTAGE_HORIZON_SECS: u32 = 3 * 3_600;
+// Every followed window must still have its round when the market reads it: the oracle creates a missed window's
+// round (as Failed) only within MIN_ROUND_RETENTION_SECS of the window start, and keeps settled rounds that long.
+const _: () = assert!(OUTAGE_HORIZON_SECS < MIN_ROUND_RETENTION_SECS);
+
+/// Windows a market follows on a feed with this cadence: as many as start within [`OUTAGE_HORIZON_SECS`] of the
+/// first, so `ceil(OUTAGE_HORIZON_SECS / cadence_secs)`. `cadence_secs` is at least 1, so this is at most
+/// `OUTAGE_HORIZON_SECS` and fits a u16.
+pub fn max_attempts(cadence_secs: u32) -> u16 {
+    const _: () = assert!(OUTAGE_HORIZON_SECS <= u16::MAX as u32);
+    OUTAGE_HORIZON_SECS.div_ceil(cadence_secs) as u16
+}
+
+/// The cadence a round's feed runs at: the round's next window minus its own.
+fn round_cadence(round: &Round) -> Result<u32> {
+    u32::try_from(round.next_window_start - round.window_start)
+        .ok()
+        .filter(|&cadence| cadence > 0)
+        .ok_or_else(|| error!(AdapterError::InvalidRoundCadence))
+}
 
 #[program]
 pub mod pmamm {
     use super::*;
 
-    /// Open a pm-AMM market on an oracle round. `market_id` is pm-AMM's market PDA seed (caller-chosen, so a squatted
-    /// id costs only a retry). pm-AMM's `end_ts` is the round's window start, so trading stops when counting starts;
-    /// pm-AMM requires it to be more than 300 s away.
+    /// Open the market "value > `threshold`" on an oracle round. Permissionless.
     ///
-    /// The round's identity (`round`, `feed`, `feed_tag`, `window_start`) and `initial_price_bps` are arguments until
-    /// the oracle's Round and Feed layouts land; then they are read from those accounts and the price comes from the
-    /// feed's hour-of-day histogram.
-    #[allow(clippy::too_many_arguments)]
-    pub fn open_market(
-        ctx: Context<OpenMarket>,
-        market_id: u64,
-        round: Pubkey,
-        feed: Pubkey,
-        feed_tag: String,
-        window_start: i64,
-        threshold: u64,
-        initial_price_bps: u16,
-    ) -> Result<()> {
-        let name = name::market_name(&feed_tag, threshold, window_start)?;
+    /// The round must be accepting markets: still `Phase::Open` (pending, before its window starts). The feed must be
+    /// eligible for the threshold at that window and the market opens at the feed's opening price
+    /// (`oracle::odds::{check_eligible, opening_price_bps}`). pm-AMM's `end_ts` is the window start, so trading stops
+    /// when counting starts; pm-AMM requires it to be more than 300 s away. `market_id` is pm-AMM's market PDA seed
+    /// (caller-chosen, so a squatted id costs only a retry).
+    pub fn open_market(ctx: Context<OpenMarket>, market_id: u64, threshold: u64) -> Result<()> {
+        let (feed, round) = (&ctx.accounts.feed, &ctx.accounts.round);
+        require!(round.phase(Clock::get()?.unix_timestamp) == Phase::Open, AdapterError::RoundNotAcceptingMarkets);
+        let window_start = round.window_start;
+        oracle::odds::check_eligible(feed, window_start, threshold)?;
+        let initial_price_bps = oracle::odds::opening_price_bps(feed, window_start, threshold);
+        let name = name::market_name(feed.tag(), threshold, window_start)?;
+        let max_attempts = max_attempts(round_cadence(round)?);
+
         let a = &ctx.accounts;
         let authority_seeds: &[&[&[u8]]] = &[&[AUTHORITY_SEED, &[ctx.bumps.authority]]];
         let baseline = a.authority.lamports();
@@ -110,15 +129,14 @@ pub mod pmamm {
             left - baseline,
         )?;
 
-        let pm_amm_market = a.pm_amm_market.key();
+        let (pm_amm_market, feed, round) = (a.pm_amm_market.key(), a.feed.key(), a.round.key());
         ctx.accounts.market.set_inner(Market {
             pm_amm_market,
             feed,
             threshold,
-            round,
             window_start,
             attempts: 1,
-            max_attempts: MAX_ATTEMPTS,
+            max_attempts,
             status: MarketStatus::Unresolved,
             bump: ctx.bumps.market,
         });
@@ -130,7 +148,7 @@ pub mod pmamm {
             round,
             window_start,
             threshold,
-            max_attempts: MAX_ATTEMPTS,
+            max_attempts,
             initial_price_bps,
             rent_paid,
         });
@@ -170,6 +188,12 @@ pub struct OpenMarket<'info> {
     pub payer: Signer<'info>,
     #[account(mut, seeds = [AUTHORITY_SEED], bump)]
     pub authority: SystemAccount<'info>,
+    /// The oracle feed (owner checked by `Account`).
+    #[account(address = feed_address(&feed.name) @ AdapterError::WrongFeed)]
+    pub feed: Box<Account<'info, Feed>>,
+    /// The feed's round the market opens on (owner checked by `Account`).
+    #[account(address = round_address(&feed.key(), round.window_start) @ AdapterError::WrongRound)]
+    pub round: Box<Account<'info, Round>>,
     #[account(
         init,
         payer = payer,
@@ -229,10 +253,12 @@ pub struct MarketOpened {
     pub pm_amm_market: Pubkey,
     pub market_id: u64,
     pub feed: Pubkey,
+    /// The round it opened on, and its window start (the pm-AMM `end_ts`).
     pub round: Pubkey,
     pub window_start: i64,
     pub threshold: u64,
     pub max_attempts: u16,
+    /// From the feed's hour-of-day histogram (`oracle::odds::opening_price_bps`).
     pub initial_price_bps: u16,
     /// Lamports pm-AMM's `initialize_market` took, paid by the opener through the authority PDA.
     pub rent_paid: u64,
@@ -246,12 +272,33 @@ pub struct FeesSwept {
     pub amount: u64,
 }
 
-#[error_code]
+/// Numbered from 7000, clear of the oracle's codes (from 6000), which open_market passes through from
+/// `oracle::odds::check_eligible`.
+#[error_code(offset = 7000)]
 pub enum AdapterError {
     #[msg("the fee account holds no creator fees")]
     NothingToSweep,
-    #[msg("a feed tag is 1 to 8 ASCII letters, digits or '-'")]
-    InvalidFeedTag,
     #[msg("the threshold is above name::MAX_THRESHOLD")]
     ThresholdTooLarge,
+    #[msg("the round is not accepting markets: it is no longer pending before its window")]
+    RoundNotAcceptingMarkets,
+    #[msg("the feed is not at its oracle address")]
+    WrongFeed,
+    #[msg("the round is not the market's round on this feed")]
+    WrongRound,
+    #[msg("the round's next window is not after its own")]
+    InvalidRoundCadence,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_attempts_covers_the_outage_horizon_in_whole_windows() {
+        let cases = [(600, 18), (4_000, 3), (7, 1_543), (1, 10_800), (10_800, 1), (86_400, 1)];
+        for (cadence, attempts) in cases {
+            assert_eq!(max_attempts(cadence), attempts, "cadence {cadence}");
+        }
+    }
 }

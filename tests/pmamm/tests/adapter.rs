@@ -1,12 +1,14 @@
-//! The adapter in LiteSVM: open_market, third-party trading through pm-AMM, sweep_fees.
+//! The adapter in LiteSVM: open_market on oracle rounds, third-party trading through pm-AMM, sweep_fees.
 
 use anchor_lang::prelude::Pubkey;
 use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::{system_program, InstructionData, Space, ToAccountMetas};
+use oracle::error::OracleError;
+use oracle::state::{FailReason, Feed, Outcome};
 use pm_amm::error::PmAmmError;
 use pmamm::cost::open_cost_bound;
 use pmamm::name::MAX_THRESHOLD;
-use pmamm::{AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, MARKET_SEED, MAX_ATTEMPTS};
+use pmamm::{AdapterError, Market, MarketOpened, MarketStatus, COLLATERAL_MINT, MARKET_SEED};
 use pmamm_tests::*;
 use solana_account::Account;
 use solana_signer::Signer;
@@ -15,9 +17,11 @@ use spl_associated_token_account_interface::address::get_associated_token_addres
 #[test]
 fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for() {
     let mut env = Env::default();
-    let args = OpenArgs::default();
+    let args = env.open_args();
     let pm = PmAccounts::new(args.market_id);
     let keeper_before = env.lamports(&env.keeper.pubkey());
+    let feed: Feed = env.account(&env.feed);
+    let price = oracle::odds::opening_price_bps(&feed, WINDOW_START, K);
 
     let meta = env.open_market(&args).unwrap();
 
@@ -26,13 +30,13 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
     assert_eq!(market.market_id, args.market_id);
     assert_eq!(market.collateral_mint, COLLATERAL_MINT);
     assert_eq!(market.end_ts, WINDOW_START);
-    assert_eq!(market.initial_price_bps, args.initial_price_bps);
-    let name = b"SHJ1 >35 at 14:20Z: cars, buses, trucks (or next window)";
+    assert_eq!(market.initial_price_bps, price);
+    let name = b"SHJ1 >45 at 14:20Z: cars, buses, trucks (or next window)";
     assert_eq!(&market.name[..name.len()], name);
     assert!(market.name[name.len()..].iter().all(|&b| b == 0));
     // Wallets show the outcome tokens' Metaplex names, cut to 32 bytes; the feed tag, K and window start survive.
     let token_names =
-        [(pm.yes_metadata, "YES - SHJ1 >35 at 14:20Z: cars, "), (pm.no_metadata, "NO - SHJ1 >35 at 14:20Z: cars, b")];
+        [(pm.yes_metadata, "YES - SHJ1 >45 at 14:20Z: cars, "), (pm.no_metadata, "NO - SHJ1 >45 at 14:20Z: cars, b")];
     for (metadata, token_name) in token_names {
         let account = env.svm.get_account(&metadata).unwrap();
         assert_eq!(account.owner, METADATA_PROGRAM);
@@ -46,11 +50,11 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
         Market {
             pm_amm_market: pm.market,
             feed: args.feed,
-            threshold: args.threshold,
-            round: args.round,
+            threshold: K,
             window_start: WINDOW_START,
             attempts: 1,
-            max_attempts: MAX_ATTEMPTS,
+            // Three hours of 10-minute windows.
+            max_attempts: 18,
             status: MarketStatus::Unresolved,
             bump: Pubkey::find_program_address(&[MARKET_SEED, pm.market.as_ref()], &pmamm::ID).1,
         }
@@ -70,14 +74,14 @@ fn open_market_creates_a_pm_amm_market_the_pda_controls_and_the_opener_pays_for(
     );
     assert_eq!(
         (opened.window_start, opened.threshold, opened.max_attempts, opened.initial_price_bps),
-        (WINDOW_START, args.threshold, MAX_ATTEMPTS, args.initial_price_bps)
+        (WINDOW_START, K, 18, price)
     );
 }
 
 #[test]
 fn third_party_trades_pay_the_creator_fee_into_the_pda_and_sweep_fees_moves_it_to_the_pool() {
     let mut env = Env::default();
-    let args = OpenArgs::default();
+    let args = env.open_args();
     env.open_market(&args).unwrap();
     env.seed(args.market_id, 50 * USDC);
     let fee_account = env.ata(&authority(), &COLLATERAL_MINT);
@@ -104,7 +108,7 @@ fn third_party_trades_pay_the_creator_fee_into_the_pda_and_sweep_fees_moves_it_t
 #[test]
 fn trades_cannot_route_the_creator_fee_away_from_the_pda() {
     let mut env = Env::default();
-    let args = OpenArgs::default();
+    let args = env.open_args();
     env.open_market(&args).unwrap();
     env.seed(args.market_id, 50 * USDC);
     let (trader, trader_usdc) = env.wallet(10 * USDC);
@@ -121,7 +125,7 @@ fn trades_cannot_route_the_creator_fee_away_from_the_pda() {
 #[test]
 fn nobody_but_the_adapter_can_resolve_its_markets() {
     let mut env = Env::default();
-    let args = OpenArgs::default();
+    let args = env.open_args();
     env.open_market(&args).unwrap();
     env.clock_to(WINDOW_START + 1);
     let pm = PmAccounts::new(args.market_id);
@@ -138,32 +142,85 @@ fn nobody_but_the_adapter_can_resolve_its_markets() {
 #[test]
 fn open_market_rejects_a_window_less_than_five_minutes_away() {
     let mut env = Env::default();
-    let args = OpenArgs { window_start: NOW + 300, ..OpenArgs::default() };
+    let args = env.open_args();
+    // Still accepting markets (before the window), but pm-AMM needs its end_ts more than 300 s ahead.
+    env.clock_to(WINDOW_START - 300);
     assert_fails(env.open_market(&args), &pm_amm::ID, PmAmmError::InvalidDuration.into());
-    env.open_market(&OpenArgs { window_start: NOW + 301, ..args }).unwrap();
+    env.clock_to(WINDOW_START - 301);
+    env.open_market(&args).unwrap();
 }
 
 #[test]
-fn open_market_rejects_an_opening_price_pm_amm_does_not_accept() {
+fn open_market_rejects_a_round_that_is_no_longer_accepting_markets() {
     let mut env = Env::default();
-    let args = OpenArgs { initial_price_bps: 99, ..OpenArgs::default() };
-    assert_fails(env.open_market(&args), &pm_amm::ID, PmAmmError::InvalidPrice.into());
+    let args = env.open_args();
+    let not_accepting = AdapterError::RoundNotAcceptingMarkets.into();
+    // The window has started (Observing).
+    env.clock_to(WINDOW_START);
+    assert_fails(env.open_market(&args), &pmamm::ID, not_accepting);
+    // Settled before its window (as a retired feed's rounds are).
+    env.clock_to(NOW);
+    let round = env.round;
+    env.settle_round(&round, Outcome::Failed { reason: FailReason::NotOpened });
+    assert_fails(env.open_market(&args), &pmamm::ID, not_accepting);
 }
 
 #[test]
-fn open_market_rejects_a_name_whose_lead_would_not_survive_the_token_name_cut() {
+fn open_market_rejects_a_feed_not_eligible_for_the_threshold() {
     let mut env = Env::default();
-    let long_tag = OpenArgs { feed_tag: "ABCDEFGHI".into(), ..OpenArgs::default() };
-    assert_fails(env.open_market(&long_tag), &pmamm::ID, AdapterError::InvalidFeedTag.into());
-    let big_k = OpenArgs { threshold: MAX_THRESHOLD + 1, ..OpenArgs::default() };
-    assert_fails(env.open_market(&big_k), &pmamm::ID, AdapterError::ThresholdTooLarge.into());
+    // History decides "> 200" (no hour has seen more than 57).
+    let decided = OpenArgs { threshold: 200, ..env.open_args() };
+    assert_fails(env.open_market(&decided), &pmamm::ID, OracleError::IneligibleThreshold.into());
+    // A feed without history.
+    let fresh = env.register_feed("fresh", "FRSH", CADENCE, 0);
+    let round = env.open_round(fresh, WINDOW_START);
+    let args = OpenArgs { feed: fresh, round, ..env.open_args() };
+    assert_fails(env.open_market(&args), &pmamm::ID, OracleError::IneligibleFeedHistory.into());
+}
+
+#[test]
+fn open_market_rejects_a_threshold_whose_name_lead_would_not_survive_the_token_name_cut() {
+    let mut env = Env::default();
+    // Six-digit traffic: K = 100000 is eligible, but its name would lose the window start in wallets.
+    let busy = env.feed_with_history("busy", "BUSY", CADENCE, 0, &[99_990, 100_020, 100_005, 99_995]);
+    let round = env.open_round(busy, WINDOW_START);
+    let args = OpenArgs { feed: busy, round, threshold: MAX_THRESHOLD + 1, ..env.open_args() };
+    assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::ThresholdTooLarge.into());
+}
+
+#[test]
+fn open_market_rejects_a_round_of_another_feed() {
+    let mut env = Env::default();
+    let other = env.feed_with_history("other", "OTHR", CADENCE, 0, &HISTORY);
+    let round = env.open_round(other, WINDOW_START);
+    let args = OpenArgs { round, ..env.open_args() };
+    assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::WrongRound.into());
+}
+
+#[test]
+fn open_market_rejects_feed_and_round_accounts_the_oracle_does_not_own_or_did_not_create() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    // The oracle's own bytes, under another owner.
+    for address in [env.feed, env.round] {
+        let genuine = env.svm.get_account(&address).unwrap();
+        env.svm.set_account(address, Account { owner: system_program::ID, ..genuine.clone() }).unwrap();
+        assert_fails(env.open_market(&args), &pmamm::ID, ErrorCode::AccountOwnedByWrongProgram.into());
+        env.svm.set_account(address, genuine).unwrap();
+    }
+    // A copy of the feed, owned by the oracle but not at the feed's address.
+    let copy = Pubkey::new_unique();
+    env.svm.set_account(copy, env.svm.get_account(&env.feed).unwrap()).unwrap();
+    let args = OpenArgs { feed: copy, ..args };
+    assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::WrongFeed.into());
 }
 
 #[test]
 fn open_market_rejects_another_collateral_mint() {
     let mut env = Env::default();
-    let mut ix = env.open_market_ix(&OpenArgs::default());
-    ix.accounts[4].pubkey = Pubkey::new_unique();
+    let mut ix = env.open_market_ix(&env.open_args());
+    assert_eq!(ix.accounts[6].pubkey, COLLATERAL_MINT);
+    ix.accounts[6].pubkey = Pubkey::new_unique();
     let keeper = env.keeper.insecure_clone();
     assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, ErrorCode::ConstraintAddress.into());
 }
@@ -171,9 +228,9 @@ fn open_market_rejects_another_collateral_mint() {
 #[test]
 fn open_market_rejects_a_metadata_program_other_than_metaplex() {
     let mut env = Env::default();
-    let mut ix = env.open_market_ix(&OpenArgs::default());
-    assert_eq!(ix.accounts[10].pubkey, METADATA_PROGRAM);
-    ix.accounts[10].pubkey = TOKEN_PROGRAM;
+    let mut ix = env.open_market_ix(&env.open_args());
+    assert_eq!(ix.accounts[12].pubkey, METADATA_PROGRAM);
+    ix.accounts[12].pubkey = TOKEN_PROGRAM;
     let keeper = env.keeper.insecure_clone();
     assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, ErrorCode::ConstraintAddress.into());
 }
@@ -181,7 +238,7 @@ fn open_market_rejects_a_metadata_program_other_than_metaplex() {
 #[test]
 fn open_market_rejects_an_authority_that_is_not_the_pda() {
     let mut env = Env::default();
-    let mut ix = env.open_market_ix(&OpenArgs::default());
+    let mut ix = env.open_market_ix(&env.open_args());
     ix.accounts[1].pubkey = Pubkey::new_unique();
     let keeper = env.keeper.insecure_clone();
     assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, ErrorCode::ConstraintSeeds.into());
@@ -190,11 +247,11 @@ fn open_market_rejects_an_authority_that_is_not_the_pda() {
 #[test]
 fn open_market_rejects_a_pm_amm_market_that_is_not_the_pda_of_market_id() {
     let mut env = Env::default();
-    let args = OpenArgs::default();
+    let args = env.open_args();
     let mut ix = env.open_market_ix(&args);
     let other = PmAccounts::new(args.market_id + 1).market;
-    ix.accounts[2].pubkey = adapter_market(&other);
-    ix.accounts[3].pubkey = other;
+    ix.accounts[4].pubkey = adapter_market(&other);
+    ix.accounts[5].pubkey = other;
     let keeper = env.keeper.insecure_clone();
     assert_fails(env.send(&[ix], &[&keeper]), &pm_amm::ID, ErrorCode::ConstraintSeeds.into());
 }
@@ -202,21 +259,21 @@ fn open_market_rejects_a_pm_amm_market_that_is_not_the_pda_of_market_id() {
 #[test]
 fn open_market_rejects_a_market_id_already_used() {
     let mut env = Env::default();
-    env.open_market(&OpenArgs::default()).unwrap();
+    env.open_market(&env.open_args()).unwrap();
     // System program: "account already in use", at the adapter Market (created before the CPI).
-    assert_fails(env.open_market(&OpenArgs::default()), &system_program::ID, 0);
+    assert_fails(env.open_market(&env.open_args()), &system_program::ID, 0);
 }
 
 #[test]
 fn open_market_needs_no_standing_float_and_leaves_any_pda_balance_as_it_was() {
     let mut env = Env::default();
     assert!(env.svm.get_account(&authority()).is_none());
-    env.open_market(&OpenArgs::default()).unwrap();
+    env.open_market(&env.open_args()).unwrap();
     assert_eq!(env.lamports(&authority()), 0);
 
     // Lamports someone sent the PDA are neither spent nor taken by the next open.
     env.svm.airdrop(&authority(), 2_000_000_000).unwrap();
-    env.open_market(&OpenArgs { market_id: 8, ..OpenArgs::default() }).unwrap();
+    env.open_market(&OpenArgs { market_id: 8, ..env.open_args() }).unwrap();
     assert_eq!(env.lamports(&authority()), 2_000_000_000);
 }
 
@@ -227,13 +284,13 @@ fn open_market_fails_when_the_opener_cannot_front_the_cost_bound() {
     let keeper = env.keeper.pubkey();
     env.svm.set_account(keeper, Account { lamports: bound / 2, ..Account::default() }).unwrap();
     // System program: insufficient lamports, on the transfer that fronts the bound to the PDA.
-    assert_fails(env.open_market(&OpenArgs::default()), &system_program::ID, 1);
+    assert_fails(env.open_market(&env.open_args()), &system_program::ID, 1);
 }
 
 #[test]
 fn sweep_fees_rejects_accounts_that_are_not_pda_collateral_or_pool_collateral() {
     let mut env = Env::default();
-    let args = OpenArgs::default();
+    let args = env.open_args();
     env.open_market(&args).unwrap();
     env.seed(args.market_id, 50 * USDC);
     let fee_account = env.ata(&authority(), &COLLATERAL_MINT);

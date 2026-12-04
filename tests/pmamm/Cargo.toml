@@ -10,6 +10,7 @@ publish = false
 # idl-build feature of pmamm never decides what they see.
 [dependencies]
 pmamm = { path = "../../programs/pmamm" }
+oracle = { path = "../../programs/oracle", features = ["no-entrypoint"] }
 anchor-lang.workspace = true
 anchor-spl.workspace = true
 # 0.16 is the newest LiteSVM whose Agave crates (4.2) build on the pinned host Rust 1.95.

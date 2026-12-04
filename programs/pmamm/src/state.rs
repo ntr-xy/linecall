@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-/// One adapter market: a pm-AMM market whose authority is the adapter PDA, bound to the oracle round it follows.
+/// One adapter market: a pm-AMM market whose authority is the adapter PDA, decided by the oracle round it follows.
 /// PDA `[MARKET_SEED, pm_amm_market]`, so the trading side (which knows the pm-AMM market) finds it directly.
 #[account]
 #[derive(InitSpace, Debug, PartialEq, Eq)]
@@ -11,10 +11,9 @@ pub struct Market {
     pub feed: Pubkey,
     /// K: the market resolves YES iff the verifiers' final value is more than K.
     pub threshold: u64,
-    /// The oracle round the market follows now. Starts at the round it opened on; moves to the feed's next scheduled
-    /// round each time the followed one fails.
-    pub round: Pubkey,
-    /// `window_start` of `round` (unix seconds). The pm-AMM market's `end_ts` is the first round's window start.
+    /// Window start (unix seconds) of the round the market follows now: `oracle::state::round_address(feed,
+    /// window_start)`. Starts at the round it opened on (the pm-AMM market's `end_ts`) and moves to the feed's next
+    /// window each time the followed round fails.
     pub window_start: i64,
     /// Windows followed so far, counting the current one (1 at open).
     pub attempts: u16,

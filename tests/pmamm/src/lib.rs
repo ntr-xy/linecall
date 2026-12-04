@@ -1,20 +1,32 @@
-//! LiteSVM harness for the pmamm adapter: its SBF build plus the pm-AMM and Metaplex Token Metadata binaries dumped
-//! from devnet (`fixtures/programs.json`, fetched by `bun scripts/fetch-programs.ts`). The tests are in `tests/`.
+//! LiteSVM harness for the pmamm adapter: the adapter's and the oracle's SBF builds, plus the pm-AMM and Metaplex
+//! Token Metadata binaries dumped from devnet (`fixtures/programs.json`, fetched by `bun scripts/fetch-programs.ts`).
+//! The tests are in `tests/`.
+//!
+//! The oracle runs for real: its config, a feed and rounds are created by its instructions. Two things are written
+//! directly as fixtures, because producing them through the oracle would mean running hundreds of verified rounds:
+//! a feed's history (clean rounds and hour-of-day statistics, via the oracle's own `HourStats::record`), and the
+//! outcome a round settles with (via the oracle's own `OutcomeRecord::from`).
 
 // Helpers pass LiteSVM's own `TransactionResult` through.
 #![allow(clippy::result_large_err)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Once;
+use std::sync::Mutex;
 
 use anchor_lang::prelude::{AccountInfo, Clock, Pubkey, Rent, Sysvar};
 use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::solana_program::sysvar::SysvarId;
 use anchor_lang::AnchorDeserialize;
-use anchor_lang::{system_program, AccountDeserialize, Discriminator, InstructionData, ToAccountMetas};
+use anchor_lang::{
+    system_program, AccountDeserialize, AccountSerialize, Discriminator, InstructionData, ToAccountMetas,
+};
 use base64::Engine;
 use litesvm::LiteSVM;
+use oracle::state::{
+    config_address, feed_address, pool_address, reward_vault_address, round_address, stake_vault_address,
+    treasury_address, ConfigParams, Feed, Outcome, OutcomeRecord, PhaseDurations, Round, Tolerance,
+};
 use pmamm::{AUTHORITY_SEED, COLLATERAL_MINT, MARKET_SEED};
 use sha2::{Digest, Sha256};
 use solana_account::Account;
@@ -50,6 +62,27 @@ pub const NOW: i64 = 1_796_479_800;
 pub const WINDOW_START: i64 = NOW + 600;
 pub const USDC: u64 = 1_000_000;
 
+/// The oracle's parameters here: no bond or penalties (verifiers don't take part), the Parallax phase timing.
+pub const ORACLE_PARAMS: ConfigParams = ConfigParams {
+    min_stake: 1,
+    feed_bond: 0,
+    slash_amount: 0,
+    quorum: 2,
+    tolerance: Tolerance { abs: 2, bps: 0 },
+    phases: PhaseDurations { observe_secs: 180, commit_secs: 60, reveal_secs: 60 },
+    round_retention_secs: 21_600,
+    max_open_lead_secs: 7_200,
+    allocation_bps: 10_000,
+};
+/// The default feed: a 10-minute cadence, tagged SHJ1.
+pub const FEED_NAME: &str = "shinjuku-1";
+pub const FEED_TAG: &str = "SHJ1";
+pub const CADENCE: u32 = 600;
+/// Each hour of the default feed's history: final values with mean 45.
+pub const HISTORY: [u64; 4] = [35, 57, 41, 47];
+/// A threshold the default feed is eligible for.
+pub const K: u64 = 45;
+
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
 }
@@ -75,20 +108,30 @@ pub fn pinned_program(name: &str, id: &Pubkey) -> Vec<u8> {
     bytes
 }
 
-/// The adapter's SBF binary, rebuilt once per test process with the only supported build route, so a test never runs
-/// a stale `.so` (cargo-build-sbf is incremental: a fresh build is quick).
-pub fn adapter_program() -> Vec<u8> {
-    static BUILD: Once = Once::new();
-    BUILD.call_once(|| {
-        let out = Command::new(repo("scripts/build-sbf.sh")).arg("pmamm").output().expect("run scripts/build-sbf.sh");
+const HARNESS_TARGET: &str = "target/sbf-harness";
+
+/// The SBF binary of `programs/<name>`, rebuilt once per test process with the only supported build route, so a test
+/// never runs a stale `.so` (cargo-build-sbf is incremental: a fresh build is quick).
+pub fn sbf_program(name: &str) -> Vec<u8> {
+    static BUILT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut built = BUILT.lock().unwrap_or_else(|poisoned| panic!("an earlier build failed: {poisoned}"));
+    if !built.iter().any(|b| b == name) {
+        // In a target dir of its own: the IDL step compiles the program crates for the host with other features,
+        // which in this cargo's target dir would replace rlibs this test run still links (doctests).
+        let out = Command::new(repo("scripts/build-sbf.sh"))
+            .arg(name)
+            .env("CARGO_TARGET_DIR", repo(HARNESS_TARGET))
+            .output()
+            .expect("run scripts/build-sbf.sh");
         assert!(
             out.status.success(),
-            "scripts/build-sbf.sh pmamm failed:\n{}{}",
+            "scripts/build-sbf.sh {name} failed:\n{}{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-    });
-    load("target/deploy/pmamm.so", "written by scripts/build-sbf.sh pmamm")
+        built.push(name.to_string());
+    }
+    load(&format!("{HARNESS_TARGET}/deploy/{name}.so"), "written by scripts/build-sbf.sh")
 }
 
 pub fn authority() -> Pubkey {
@@ -125,43 +168,32 @@ impl PmAccounts {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct OpenArgs {
     pub market_id: u64,
-    pub round: Pubkey,
-    pub feed: Pubkey,
-    pub feed_tag: String,
-    pub window_start: i64,
     pub threshold: u64,
-    pub initial_price_bps: u16,
-}
-
-impl Default for OpenArgs {
-    fn default() -> Self {
-        Self {
-            market_id: 7,
-            round: Pubkey::new_unique(),
-            feed: Pubkey::new_unique(),
-            feed_tag: "SHJ1".into(),
-            window_start: WINDOW_START,
-            threshold: 35,
-            initial_price_bps: 4_000,
-        }
-    }
+    pub feed: Pubkey,
+    pub round: Pubkey,
 }
 
 pub struct Env {
     pub svm: LiteSVM,
-    /// Keeper: opens markets and seeds liquidity.
+    /// Keeper: opens rounds and markets, seeds liquidity, resolves.
     pub keeper: Keypair,
     pub usdc_authority: Keypair,
+    /// The default feed (with history) and its round for `WINDOW_START` (pending).
+    pub feed: Pubkey,
+    pub round: Pubkey,
 }
 
 impl Default for Env {
-    /// A fresh SVM with the three programs loaded, the clock at `NOW`, collateral at `COLLATERAL_MINT` and a funded
-    /// keeper.
+    /// A fresh SVM with the four programs loaded and the clock at `NOW`: collateral at `COLLATERAL_MINT`, a funded
+    /// keeper, the oracle configured on that mint, the default feed with `HISTORY` in every hour, and its round for
+    /// `WINDOW_START` opened.
     fn default() -> Self {
         let mut svm = LiteSVM::new();
-        svm.add_program(pmamm::ID, &adapter_program()).unwrap();
+        svm.add_program(pmamm::ID, &sbf_program("pmamm")).unwrap();
+        svm.add_program(oracle::ID, &sbf_program("oracle")).unwrap();
         svm.add_program(pm_amm::ID, &pinned_program("pm_amm", &pm_amm::ID)).unwrap();
         svm.add_program(METADATA_PROGRAM, &pinned_program("mpl_token_metadata", &METADATA_PROGRAM)).unwrap();
 
@@ -188,11 +220,137 @@ impl Default for Env {
 
         let keeper = Keypair::new();
         svm.airdrop(&keeper.pubkey(), 10_000_000_000).unwrap();
-        Self { svm, keeper, usdc_authority }
+        let mut env = Self { svm, keeper, usdc_authority, feed: Pubkey::default(), round: Pubkey::default() };
+        env.configure_oracle();
+        env.feed = env.feed_with_history(FEED_NAME, FEED_TAG, CADENCE, 0, &HISTORY);
+        env.round = env.open_round(env.feed, WINDOW_START);
+        env
     }
 }
 
 impl Env {
+    /// Default arguments for opening a market on the default feed's pending round.
+    pub fn open_args(&self) -> OpenArgs {
+        OpenArgs { market_id: 7, threshold: K, feed: self.feed, round: self.round }
+    }
+
+    // -- oracle ------------------------------------------------------------------------------------------------------
+
+    /// `init_config` with `ORACLE_PARAMS` on `COLLATERAL_MINT`, signed by the keeper as the oracle's upgrade authority.
+    fn configure_oracle(&mut self) {
+        // LiteSVM deploys with no upgrade authority; record the keeper as upgrade authority, as a real deploy would.
+        // UpgradeableLoaderState::ProgramData: u32 tag 3, u64 slot, Option<Pubkey>.
+        let program_data = Pubkey::find_program_address(
+            &[oracle::ID.as_ref()],
+            &anchor_lang::solana_program::bpf_loader_upgradeable::ID,
+        )
+        .0;
+        let mut pd = self.svm.get_account(&program_data).unwrap();
+        assert_eq!(pd.data[..4], 3u32.to_le_bytes());
+        pd.data[12] = 1;
+        pd.data[13..45].copy_from_slice(self.keeper.pubkey().as_ref());
+        self.svm.set_account(program_data, pd).unwrap();
+
+        let accounts = oracle::accounts::InitConfig {
+            authority: self.keeper.pubkey(),
+            program: oracle::ID,
+            program_data,
+            config: config_address(),
+            pool: pool_address(),
+            mint: COLLATERAL_MINT,
+            stake_vault: stake_vault_address(&COLLATERAL_MINT),
+            reward_vault: reward_vault_address(&COLLATERAL_MINT),
+            treasury: treasury_address(&COLLATERAL_MINT),
+            token_program: TOKEN_PROGRAM,
+            system_program: system_program::ID,
+        };
+        let ix = oracle_ix(accounts, oracle::instruction::InitConfig { params: ORACLE_PARAMS });
+        let keeper = self.keeper.insecure_clone();
+        self.send(&[ix], &[&keeper]).unwrap();
+    }
+
+    /// Registers a feed (no bond) and gives it `history` as the final values of every hour of the day, as if that many
+    /// days of rounds had settled: eligible for thresholds inside the history's spread.
+    pub fn feed_with_history(&mut self, name: &str, tag: &str, cadence: u32, offset: u32, history: &[u64]) -> Pubkey {
+        let feed = self.register_feed(name, tag, cadence, offset);
+        let mut state: Feed = self.account(&feed);
+        for hour in state.histogram.iter_mut() {
+            for &value in history {
+                hour.record(value).unwrap();
+            }
+        }
+        state.clean_rounds = (history.len() * state.histogram.len()) as u64;
+        self.put_oracle_account(&feed, &state);
+        feed
+    }
+
+    /// Registers a feed with no history.
+    pub fn register_feed(&mut self, name: &str, tag: &str, cadence: u32, offset: u32) -> Pubkey {
+        let keeper = self.keeper.insecure_clone();
+        let creator_token = self.ata(&keeper.pubkey(), &COLLATERAL_MINT);
+        let accounts = oracle::accounts::RegisterFeed {
+            creator: keeper.pubkey(),
+            config: config_address(),
+            feed: feed_address(name),
+            creator_token,
+            stake_vault: stake_vault_address(&COLLATERAL_MINT),
+            token_program: TOKEN_PROGRAM,
+            system_program: system_program::ID,
+        };
+        let data = oracle::instruction::RegisterFeed {
+            name: name.into(),
+            tag: tag.into(),
+            spec_hash: [7; 32],
+            spec_uri: "https://parallax.example/v1/specs/0707".into(),
+            cadence_secs: cadence,
+            offset_secs: offset,
+        };
+        self.send(&[oracle_ix(accounts, data)], &[&keeper]).unwrap();
+        feed_address(name)
+    }
+
+    /// The oracle's `open_round` (permissionless). A window that has already started gets a round that is
+    /// `Failed { NotOpened }` at once.
+    pub fn try_open_round(&mut self, feed: Pubkey, window_start: i64) -> TransactionResult {
+        let keeper = self.keeper.insecure_clone();
+        let accounts = oracle::accounts::OpenRound {
+            payer: keeper.pubkey(),
+            config: config_address(),
+            feed,
+            round: round_address(&feed, window_start),
+            system_program: system_program::ID,
+        };
+        self.send(&[oracle_ix(accounts, oracle::instruction::OpenRound { window_start })], &[&keeper])
+    }
+
+    pub fn open_round(&mut self, feed: Pubkey, window_start: i64) -> Pubkey {
+        self.try_open_round(feed, window_start).unwrap();
+        round_address(&feed, window_start)
+    }
+
+    /// Settles `round` with `outcome`, as the oracle's finalize would (fixture: see the crate docs).
+    pub fn settle_round(&mut self, round: &Pubkey, outcome: Outcome) {
+        let mut state: Round = self.account(round);
+        assert_eq!(state.outcome(), Outcome::Pending, "settling a settled round");
+        state.result = OutcomeRecord::from(outcome);
+        state.settled_at = self.now();
+        self.put_oracle_account(round, &state);
+    }
+
+    /// Rewrites an oracle account in place (same size, lamports and owner).
+    pub fn put_oracle_account<T: AccountSerialize>(&mut self, address: &Pubkey, value: &T) {
+        let mut account = self.svm.get_account(address).unwrap();
+        assert_eq!(account.owner, oracle::ID);
+        let mut data = Vec::with_capacity(account.data.len());
+        value.try_serialize(&mut data).unwrap();
+        assert!(data.len() <= account.data.len());
+        data.resize(account.data.len(), 0);
+        account.data = data;
+        self.svm.set_account(*address, account).unwrap();
+    }
+
+    // -- transactions ------------------------------------------------------------------------------------------------
+
     pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TransactionResult {
         let mut all = vec![ComputeBudgetInstruction::set_compute_unit_limit(1_400_000)];
         all.extend_from_slice(ixs);
@@ -223,6 +381,10 @@ impl Env {
         let mut account = self.svm.get_account(&id).expect("rent sysvar");
         let info = AccountInfo::new(&id, false, false, &mut account.lamports, &mut account.data, &account.owner, false);
         Rent::clone(&Sysvar::<Rent>::from_account_info(&info).unwrap())
+    }
+
+    pub fn now(&self) -> i64 {
+        self.svm.get_sysvar::<Clock>().unix_timestamp
     }
 
     pub fn clock_to(&mut self, unix_timestamp: i64) {
@@ -269,6 +431,8 @@ impl Env {
             accounts: pmamm::accounts::OpenMarket {
                 payer: self.keeper.pubkey(),
                 authority: authority(),
+                feed: args.feed,
+                round: args.round,
                 market: Pubkey::find_program_address(&[MARKET_SEED, pm.market.as_ref()], &pmamm::ID).0,
                 pm_amm_market: pm.market,
                 collateral_mint: COLLATERAL_MINT,
@@ -284,16 +448,7 @@ impl Env {
                 rent: <anchor_lang::prelude::Rent as anchor_lang::solana_program::sysvar::SysvarId>::id(),
             }
             .to_account_metas(None),
-            data: pmamm::instruction::OpenMarket {
-                market_id: args.market_id,
-                round: args.round,
-                feed: args.feed,
-                feed_tag: args.feed_tag.clone(),
-                window_start: args.window_start,
-                threshold: args.threshold,
-                initial_price_bps: args.initial_price_bps,
-            }
-            .data(),
+            data: pmamm::instruction::OpenMarket { market_id: args.market_id, threshold: args.threshold }.data(),
         }
     }
 
@@ -411,6 +566,10 @@ pub fn events<E: Discriminator + AnchorDeserialize>(meta: &TransactionMetadata) 
         .map(|b64| base64::engine::general_purpose::STANDARD.decode(b64).unwrap())
         .filter_map(|data| data.strip_prefix(E::DISCRIMINATOR).map(|mut body| E::deserialize(&mut body).unwrap()))
         .collect()
+}
+
+pub fn oracle_ix(accounts: impl ToAccountMetas, data: impl InstructionData) -> Instruction {
+    Instruction { program_id: oracle::ID, accounts: accounts.to_account_metas(None), data: data.data() }
 }
 
 pub fn adapter_market(pm_amm_market: &Pubkey) -> Pubkey {

@@ -14,18 +14,12 @@ use crate::AdapterError;
 pub const MAX_NAME_LEN: usize = 64;
 /// Metaplex's limit on a token name (bytes); pm-AMM truncates "YES - <name>" to it.
 pub const MAX_TOKEN_NAME_LEN: usize = 32;
-/// Longest feed tag: ASCII letters, digits and '-'.
-pub const MAX_FEED_TAG_LEN: usize = 8;
 /// Largest K: five digits, so the lead "<tag> >K at HH:MMZ" survives the token-name cut for every feed tag.
 pub const MAX_THRESHOLD: u64 = 99_999;
 
-/// "<tag> >K at HH:MMZ: cars, buses, trucks (or next window)", HH:MM being the window start in UTC.
+/// "<tag> >K at HH:MMZ: cars, buses, trucks (or next window)", HH:MM being the window start in UTC. `feed_tag` is a
+/// valid oracle feed tag (`oracle::state::Feed::tag`: at most `oracle::constants::MAX_FEED_TAG` bytes).
 pub fn market_name(feed_tag: &str, threshold: u64, window_start: i64) -> Result<String> {
-    require!(
-        (1..=MAX_FEED_TAG_LEN).contains(&feed_tag.len())
-            && feed_tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
-        AdapterError::InvalidFeedTag
-    );
     require!(threshold <= MAX_THRESHOLD, AdapterError::ThresholdTooLarge);
     let secs_of_day = window_start.rem_euclid(86_400);
     let (hh, mm) = (secs_of_day / 3600, secs_of_day % 3600 / 60);
@@ -35,6 +29,8 @@ pub fn market_name(feed_tag: &str, threshold: u64, window_start: i64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oracle::constants::MAX_FEED_TAG;
+    use oracle::state::is_valid_tag;
 
     /// 2026-12-05T14:20:00Z
     const WINDOW: i64 = 1_796_480_400;
@@ -52,7 +48,7 @@ mod tests {
     #[test]
     fn the_lead_survives_the_token_name_cut_and_the_name_fits_pm_amm() {
         let tag = "ABCD-FGH";
-        assert_eq!(tag.len(), MAX_FEED_TAG_LEN);
+        assert!(tag.len() == MAX_FEED_TAG && is_valid_tag(tag));
         let name = market_name(tag, MAX_THRESHOLD, 86_399).unwrap();
         assert!(name.len() <= MAX_NAME_LEN, "{} bytes", name.len());
         for side in ["YES", "NO"] {
@@ -62,11 +58,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_feed_tags_and_thresholds_that_would_not_survive() {
-        let tag_error = Err(AdapterError::InvalidFeedTag.into());
-        for tag in ["", "ABCDEFGHI", "SH J", "SHJ:", "é"] {
-            assert_eq!(market_name(tag, 35, WINDOW), tag_error, "{tag:?}");
-        }
+    fn rejects_thresholds_whose_lead_would_not_survive() {
+        assert!(market_name("SHJ1", MAX_THRESHOLD, WINDOW).is_ok());
         assert_eq!(market_name("SHJ1", MAX_THRESHOLD + 1, WINDOW), Err(AdapterError::ThresholdTooLarge.into()));
     }
 }
