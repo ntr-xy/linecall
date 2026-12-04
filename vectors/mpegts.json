@@ -1,14 +1,22 @@
 {
   "fixtures": [
     {
+      "file": "mpegts/boston-4849211-itag95-whole.mpegts",
+      "sha256": "b0c187316c9822861fbf1068ea4070274cabd0766e66197ae777ae0e5150922a",
+      "payloadSha256": "f3d3caf7b1614bf3295cc71371476b86b7fe10ef762a23e7de23849c8d81fa98",
+      "accessUnits": 60
+    },
+    {
       "file": "mpegts/tokyo-4612030-itag232-video.mpegts",
       "sha256": "58e173065e3c6fab5754e9e783104e3778e70ec6f295ea27be39f6f6ec57aa49",
-      "payloadSha256": "c18f1e9d6dc655fc1da727c5e28eff9c9c84f31665d9c9bffc73718bc7bad520"
+      "payloadSha256": "c18f1e9d6dc655fc1da727c5e28eff9c9c84f31665d9c9bffc73718bc7bad520",
+      "accessUnits": 3
     },
     {
       "file": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
       "sha256": "21f19de552ceaf6084501e6baaaaa7a941643c91b3750e8bf9a74183a5c48d09",
-      "payloadSha256": "c18f1e9d6dc655fc1da727c5e28eff9c9c84f31665d9c9bffc73718bc7bad520"
+      "payloadSha256": "c18f1e9d6dc655fc1da727c5e28eff9c9c84f31665d9c9bffc73718bc7bad520",
+      "accessUnits": 3
     }
   ],
   "reject": [
@@ -42,6 +50,14 @@
       "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
       "mutation": {
         "kind": "drop_packet",
+        "index": 3
+      }
+    },
+    {
+      "name": "repeated video packet",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "duplicate_packet",
         "index": 3
       }
     },
@@ -95,6 +111,50 @@
         "offset": 567,
         "mask": 128
       }
+    },
+    {
+      "name": "PES length disagrees with its payload",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 385,
+        "mask": 1
+      }
+    },
+    {
+      "name": "adaptation-only packet with a short adaptation field",
+      "base": "mpegts/tokyo-4612030-itag95-muxed.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 3,
+        "mask": 16
+      }
+    },
+    {
+      "name": "adaptation field overruns the packet",
+      "base": "mpegts/boston-4849211-itag95-whole.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 472072,
+        "mask": 15
+      }
+    },
+    {
+      "name": "discontinuity indicator on video",
+      "base": "mpegts/boston-4849211-itag95-whole.mpegts",
+      "mutation": {
+        "kind": "xor_byte",
+        "offset": 145517,
+        "mask": 128
+      }
+    },
+    {
+      "name": "lost packet inside an unbounded IDR PES",
+      "base": "mpegts/boston-4849211-itag95-whole.mpegts",
+      "mutation": {
+        "kind": "drop_packet",
+        "index": 6
+      }
     }
   ],
   "samePayload": [
@@ -106,6 +166,18 @@
         "offset": 6,
         "mask": 15
       }
+    }
+  ],
+  "fewerAccessUnits": [
+    {
+      "name": "truncated at a PES boundary",
+      "base": "mpegts/boston-4849211-itag95-whole.mpegts",
+      "mutation": {
+        "kind": "truncate",
+        "length": 466804
+      },
+      "accessUnits": 59,
+      "payloadSha256": "0d9d0641b18f95f849beff1c7a9e1f4a38d3512d01ae16b2f930386bd7b17bef"
     }
   ]
 }

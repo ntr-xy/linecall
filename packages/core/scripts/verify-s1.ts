@@ -1,6 +1,7 @@
 // Cross-session evidence check on captured windows (spike S1 layout: <window>/<session>/{report.json,<sq>.ts}).
 // Every session of a window must give the same evidence root from our demuxer: A and B (same rendition, different
-// network paths and CDN nodes) and C (the muxed audio+video rendition of the same 720p rung).
+// network paths and CDN nodes) and C (the muxed audio+video rendition of the same 720p rung). Every segment must also
+// hold exactly fps x EXTINF access units (30 fps feeds).
 //
 //   bun packages/core/scripts/verify-s1.ts <window-dir>...
 // Exits non-zero if any window's sessions disagree or any segment fails to demux.
@@ -8,9 +9,10 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { toHex } from "../src/bytes";
-import { evidenceRoot, payloadHash } from "../src/evidence";
+import { evidenceRoot, segmentEvidence } from "../src/evidence";
 
-type Report = { label: string; segments: { sq: number; videoHash: string }[] };
+type Report = { label: string; segments: { sq: number; durationS: number; videoHash: string }[] };
+const FPS = 30;
 
 let failed = false;
 for (const dir of process.argv.slice(2)) {
@@ -21,8 +23,12 @@ for (const dir of process.argv.slice(2)) {
   for (const s of sessions) {
     const report: Report = await Bun.file(join(dir, s, "report.json")).json();
     const segs = [];
-    for (const { sq, videoHash } of report.segments) {
-      const h = payloadHash(await Bun.file(join(dir, s, `${sq}.ts`)).bytes());
+    for (const { sq, durationS, videoHash } of report.segments) {
+      const { payloadHash: h, accessUnits } = segmentEvidence(await Bun.file(join(dir, s, `${sq}.ts`)).bytes());
+      if (accessUnits !== FPS * durationS) {
+        failed = true;
+        console.log(`  ${s} sq ${sq}: ${accessUnits} access units, expected ${FPS * durationS}`);
+      }
       segs.push({ sq, payloadHash: h });
       total++;
       if (toHex(h) === videoHash) ffmpegAgree++;

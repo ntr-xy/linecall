@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { ascii, sha256, toHex } from "./bytes";
 import { canonicalBytes, parseCanonical } from "./jcs";
-import { ascending, frameUnit, milli, nat, pos, semver, sha256Hex } from "./schema";
+import { ascending, frameUnit, milli, nat, pos, semver, sha256Hex, sortedUnique } from "./schema";
 
 export const SPEC_TAG = ascii("parallax/spec/v1\n");
 
@@ -41,10 +41,31 @@ const window = z.strictObject({
   postrollS: nat,
 });
 
+/** libswscale scaling algorithms. */
+export const SCALERS = [
+  "area",
+  "bicubic",
+  "bicublin",
+  "bilinear",
+  "fast_bilinear",
+  "gauss",
+  "lanczos",
+  "neighbor",
+  "sinc",
+  "spline",
+] as const;
+/** libswscale modifier flags that affect output and may be pinned. */
+export const SCALER_FLAGS = ["accurate_rnd", "bitexact", "full_chroma_inp", "full_chroma_int"] as const;
+
 const decode = z.strictObject({
   /** ffmpeg major.minor the engine must run. */
   ffmpeg: z.string().regex(/^\d+\.\d+$/, "major.minor"),
-  swsFlags: z.string().min(1),
+  /**
+   * The frame scaler, as typed values the engine maps to libswscale itself: a spec never supplies raw filter text,
+   * and equal recipes have one spelling (flags sorted, unique).
+   */
+  scaler: z.enum(SCALERS),
+  scalerFlags: z.array(z.enum(SCALER_FLAGS)).refine(sortedUnique, "scalerFlags must be sorted and unique"),
   /** Run the detector on every Nth frame, counted from the window's first frame. */
   sampleEvery: pos,
 });
@@ -102,12 +123,6 @@ export const SpecV1 = z.strictObject({
 
 export type Spec = z.infer<typeof SpecV1>;
 export type EncodedSpec = { spec: Spec; bytes: Uint8Array; hash: string };
-
-/** Hash of canonical JSON bytes under the spec tag. Throws JcsError unless the bytes are canonical. */
-export function specHash(bytes: Uint8Array): string {
-  parseCanonical(bytes);
-  return toHex(sha256(SPEC_TAG, bytes));
-}
 
 /** Validate a spec value and produce its stored bytes and hash. */
 export function encodeSpec(value: unknown): EncodedSpec {
