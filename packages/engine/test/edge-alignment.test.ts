@@ -634,6 +634,25 @@ describe("the frame's similarity fit and consensus", () => {
     expect(fitRegions(moved, 0)).toEqual({ fit: { tx: 2, ty: -1, scalePermille: 0, rollPermille: 0 }, consensus: 9 });
   });
 
+  test("the inlier radius is 1 grid pixel in each component: a region 2 off the model does not count", () => {
+    const still = { tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 };
+    const oneOff = (d: [number, number]) => regions(byRegion((c, r) => (r * 4 + c === 5 ? d : [0, 0])));
+    for (const d of [
+      [2, 0],
+      [-2, 0],
+      [0, 2],
+      [0, -2],
+      [2, 1],
+    ] as [number, number][])
+      expect([d, fitRegions(oneOff(d), 0)]).toEqual([d, { fit: still, consensus: 11 }]);
+    for (const d of [
+      [1, 0],
+      [-1, 1],
+      [1, -1],
+    ] as [number, number][])
+      expect([d, fitRegions(oneOff(d), 0).consensus]).toEqual([d, 12]);
+  });
+
   test("the cross terms: a roll's shifts measure as roll, not as shift or zoom", () => {
     // Roll by tan 50 ‰ about the centre, rounded to whole grid pixels: dy = 0.05 X across the columns (X = -60, -20, 20, 60), dx = -0.05 Y down the
     // rows (Y = -30, 0, 30), rounded. The fit of slice 2b discarded exactly these terms and read (0, 0, 0).
