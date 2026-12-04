@@ -25,6 +25,7 @@
         "parallax-keeper": "./src/main.ts",
       },
       "dependencies": {
+        "@noble/hashes": "^2.4.0",
         "@parallax/chain": "workspace:*",
         "@parallax/core": "workspace:*",
         "@solana/spl-token": "^0.4.13",

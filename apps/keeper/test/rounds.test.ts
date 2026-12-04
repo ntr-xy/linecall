@@ -1,8 +1,17 @@
 // The keeper's round duties against the oracle's SBF build in LiteSVM: opening on the cadence within the lead,
-// finalizing, closing commits and rounds, and the horizons. Every lifecycle runs twice: with one keeper process, and
-// with a fresh process (same key and status file) before every tick, which is a restart in every state.
+// backfilling windows nobody opened (NotOpened) inside the open horizon, finalizing, closing commits and rounds. Every
+// lifecycle runs twice: with one keeper process, and with a fresh process (same key and status file) before every
+// tick, which is a restart in every state.
 
-import { fetchOracleAccount, oraclePda, outcome, retainedUntil } from "@parallax/chain";
+import {
+  fetchOracleAccount,
+  oracleIx,
+  oraclePda,
+  outcome,
+  retainedUntil,
+  type Chain,
+  type SendOptions,
+} from "@parallax/chain";
 import { T0 } from "@parallax/chain/testing";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -11,21 +20,35 @@ import { commitsOf, FEED, harness, liveWindows, round, verify, type Harness } fr
 
 const CADENCE = 600;
 const LEAD = 7200; // TEST_PARAMS.maxOpenLeadSecs
+const HOUR = 3600;
+const OPEN_HORIZON = 6 * HOUR;
 const windowsAhead = (now: number, lead = LEAD) =>
   Array.from({ length: lead / CADENCE }, (_, i) => Math.floor(now / CADENCE) * CADENCE + (i + 1) * CADENCE);
+/** Windows that started in (now - span, now]. */
+const windowsBehind = (now: number, span: number) =>
+  Array.from(
+    { length: span / CADENCE },
+    (_, i) => Math.floor(now / CADENCE) * CADENCE - (span / CADENCE - 1 - i) * CADENCE,
+  );
 
 for (const mode of ["one process", "restarted before every tick"] as const) {
   describe(`round lifecycle (${mode})`, async () => {
     const h = await harness();
     const { env } = h;
     const process = h.keeper();
-    const tick = () => (mode === "one process" ? process : h.keeper()).tick();
+    const tick = async () => {
+      const result = await (mode === "one process" ? process : h.keeper()).tick();
+      expect(result.failed).toBe(0);
+      return result;
+    };
     const verifiers = [await env.addVerifier(), await env.addVerifier(), await env.addVerifier()];
     const w1 = T0 + CADENCE;
 
     test("opens every window up to max_open_lead ahead, and nothing on a second tick", async () => {
       await tick();
-      expect(await liveWindows(h)).toEqual(windowsAhead(T0));
+      // The feed registered at T0, so its window at T0 has started: it is opened late (NotOpened).
+      expect(await liveWindows(h)).toEqual([T0, ...windowsAhead(T0)]);
+      expect(outcome((await round(h, T0))!)).toEqual({ kind: "failed", reason: "notOpened" });
       const again = await tick();
       expect(again.actions).toEqual([]);
     });
@@ -38,7 +61,6 @@ for (const mode of ["one process", "restarted before every tick"] as const) {
       env.chain.setTime(Number(r.revealEnd));
       await tick();
       expect(outcome((await round(h, w1))!)).toMatchObject({ kind: "final", value: 57n });
-      // The windows that passed without verifiers settle too (NoQuorum), and the lead keeps moving.
       expect(outcome((await round(h, w1 + CADENCE))!).kind).toBe("pending");
       expect((await liveWindows(h)).at(-1)).toBe(windowsAhead(Number(r.revealEnd)).at(-1)!);
     });
@@ -72,23 +94,29 @@ for (const mode of ["one process", "restarted before every tick"] as const) {
       const [after] = await env.chain.accounts([h.payer.publicKey]);
       // Rent back, minus this tick's fees and the rent of the rounds it opened.
       const opened = result.actions.filter((a) => a.kind === "openRound").length;
+      const closed = result.actions.filter((a) => a.kind === "closeRound").length;
       const fees = 5000 * result.actions.length;
-      expect(after!.lamports - before!.lamports).toBe(rent!.lamports * (1 - opened) - fees);
+      expect(after!.lamports - before!.lamports).toBe(rent!.lamports * (closed - opened) - fees);
     });
 
-    test("never opens a window that has started, nor one beyond max_open_lead", async () => {
-      const now = (await env.chain.now()) + 3 * 3600; // the keeper was away for three hours
+    test("back after three hours: opens the windows it missed late (NotOpened) and the lead, never beyond it", async () => {
+      const now = (await env.chain.now()) + 3 * HOUR;
       env.chain.setTime(now);
       const result = await tick();
-      for (const a of result.actions.filter((a) => a.kind === "openRound"))
+      for (const a of result.actions)
         if (a.kind === "openRound") {
-          expect(Number(a.windowStart)).toBeGreaterThan(now);
           expect(Number(a.windowStart) - now).toBeLessThanOrEqual(LEAD);
+          expect(a.why).toBe(Number(a.windowStart) <= now ? "late" : "cadence");
         }
       const live = await liveWindows(h);
       expect(live.filter((w) => w > now)).toEqual(windowsAhead(now));
-      // The three hours it missed have no rounds.
-      expect(live.filter((w) => w > now - 3 * 3600 + LEAD && w <= now)).toEqual([]);
+      for (const w of windowsBehind(now, 3 * HOUR)) {
+        expect(live).toContain(w);
+        const r = (await round(h, w))!;
+        // Opened before the keeper left, or now: either way settled or pending, never missing.
+        if (r.payer.equals(h.payer.publicKey) && w > now - 3 * HOUR + LEAD)
+          expect(outcome(r)).toEqual({ kind: "failed", reason: "notOpened" });
+      }
     });
 
     test("keeps its counters across restarts", async () => {
@@ -96,22 +124,63 @@ for (const mode of ["one process", "restarted before every tick"] as const) {
       const counts = status.counts[FEED]!;
       expect(counts.closeCommit).toBe(3);
       expect(counts.closeRound).toBeGreaterThanOrEqual(1);
+      expect(counts.openRoundLate).toBeGreaterThan(0);
       // Every round it opened is either still there or closed by it.
-      expect(counts.openRound! - counts.closeRound!).toBe((await liveWindows(h)).length);
+      expect(counts.openRound! + counts.openRoundLate! - counts.closeRound!).toBe((await liveWindows(h)).length);
       expect(status.feeds[0]).toMatchObject({ name: FEED, exists: true, status: "active" });
       expect(status.alerts).toEqual([]);
     });
   });
 }
 
+describe("the open horizon", async () => {
+  test("back after eight hours: only the windows of the last six hours are opened late", async () => {
+    const h = await harness({ config: { roundLeadSecs: 600 } });
+    await h.keeper().tick();
+    const now = T0 + 8 * HOUR;
+    h.env.chain.setTime(now);
+    const { actions, failed } = await h.keeper().tick();
+    expect(failed).toBe(0);
+    const late = actions.flatMap((a) => (a.kind === "openRound" && a.why === "late" ? [Number(a.windowStart)] : []));
+    expect(late).toEqual(windowsBehind(now, OPEN_HORIZON));
+    const live = await liveWindows(h);
+    expect(live.filter((w) => w > T0 + 600 && w <= now - OPEN_HORIZON)).toEqual([]);
+  });
+
+  test("upcoming windows are sent with their window start as deadline, earliest first", async () => {
+    const h = await harness();
+    const sent: { options: SendOptions | undefined }[] = [];
+    const recording: Chain = {
+      accounts: (a) => h.env.chain.accounts(a),
+      programAccounts: (p, f) => h.env.chain.programAccounts(p, f),
+      now: () => h.env.chain.now(),
+      send: (ixs, signers, options) => {
+        sent.push({ options });
+        return h.env.chain.send(ixs, signers);
+      },
+    };
+    const { actions } = await h.keeper(recording).tick();
+    const starts = actions.flatMap((a) =>
+      a.kind === "openRound" && a.why === "cadence" ? [Number(a.windowStart)] : [],
+    );
+    expect(starts).toEqual(windowsAhead(T0));
+    expect(sent.map((s) => s.options?.deadline)).toEqual([...starts, undefined]); // then T0, late: no deadline
+  });
+});
+
 describe("penalties and scope", async () => {
   const h = await harness({ config: { roundLeadSecs: 1800 } });
   const { env } = h;
   const keeper = h.keeper();
+  const tick = async () => {
+    const result = await keeper.tick();
+    expect(result.failed).toBe(0);
+    return result;
+  };
 
   test("roundLeadSecs below max_open_lead bounds how far ahead rounds open", async () => {
-    await keeper.tick();
-    expect(await liveWindows(h)).toEqual(windowsAhead(T0, 1800));
+    await tick();
+    expect(await liveWindows(h)).toEqual([T0, ...windowsAhead(T0, 1800)]);
   });
 
   test("an unrevealed commit is closed after the grace period and penalized", async () => {
@@ -121,10 +190,10 @@ describe("penalties and scope", async () => {
     await verify(h, [a, b], w, [57n, 57n]);
     const r = (await round(h, w))!;
     env.chain.setTime(Number(r.revealEnd));
-    await keeper.tick();
+    await tick();
     const settled = (await round(h, w))!;
     env.chain.setTime(Number(settled.settledAt) + h.config.commitCloseGraceSecs);
-    await keeper.tick();
+    await tick();
     expect(await commitsOf(h, w)).toEqual([]);
     const v = (await fetchOracleAccount(env.chain, "verifier", silent.verifier))!;
     expect([v.slashes, v.exposure]).toEqual([1n, 0n]);
@@ -137,9 +206,71 @@ describe("penalties and scope", async () => {
     await env.openRound(other, w);
     const r = (await fetchOracleAccount(env.chain, "round", oraclePda.round(other, w)))!;
     env.chain.setTime(Number(r.revealEnd));
-    const { actions } = await keeper.tick();
+    const { actions } = await tick();
     expect(actions.filter((a) => "feed" in a && a.feed.equals(other))).toEqual([]);
     expect(outcome((await fetchOracleAccount(env.chain, "round", oraclePda.round(other, w)))!).kind).toBe("pending");
+  });
+
+  test("a round stuck settling is alerted on", async () => {
+    // A round of the served feed whose reveals the snapshot never shows: finalize cannot be planned.
+    const now = await env.chain.now();
+    const pending = (await liveWindows(h)).filter((w) => w > now);
+    const w = pending[0]!;
+    const r = (await round(h, w))!;
+    const [v] = [await env.addVerifier()];
+    await verify(h, [v], w, [57n]);
+    env.chain.setTime(Number(r.revealEnd) + h.config.alerts.stuckSettlingSecs + 1);
+    const hiding: Chain = {
+      accounts: (a) => env.chain.accounts(a),
+      programAccounts: async (p, f) => {
+        const found = await env.chain.programAccounts(p, f);
+        // Every commit of this round is invisible.
+        return f.some((x) => "memcmp" in x && x.memcmp.bytes === oraclePda.round(h.feed, w).toBase58()) ? [] : found;
+      },
+      now: () => env.chain.now(),
+      send: (ixs, s, o) => env.chain.send(ixs, s, o),
+    };
+    const { actions, alerts } = await h.keeper(hiding).tick();
+    expect(actions.filter((a) => a.kind === "finalize" && a.windowStart === BigInt(w))).toEqual([]);
+    expect(alerts.filter((a) => a.kind === "stuckRound").length).toBe(1);
+  });
+});
+
+describe("feeds that stop being served or active", async () => {
+  test("its own rounds are still closed after the keeper stops serving the feed, returning the rent", async () => {
+    const h = await harness({ config: { roundLeadSecs: 600 } });
+    await h.keeper().tick();
+    const w = T0 + CADENCE;
+    h.config.feeds.length = 0;
+    h.config.feeds.push("not-registered");
+    const r = (await round(h, w))!;
+    h.env.chain.setTime(Number(r.revealEnd));
+    await h.keeper().tick(); // finalize (NoQuorum): the keeper paid for it
+    const settled = (await round(h, w))!;
+    expect(outcome(settled).kind).toBe("failed");
+    h.env.chain.setTime(Number(retainedUntil(settled)));
+    // Both rounds it paid for (T0's, opened late, and w's) are past retention.
+    const own = [oraclePda.round(h.feed, T0), oraclePda.round(h.feed, w)];
+    const [before, ...rents] = await h.env.chain.accounts([h.payer.publicKey, ...own]);
+    const { actions, failed } = await h.keeper().tick();
+    expect(failed).toBe(0);
+    expect(actions.map((a) => a.kind)).toEqual(["closeRound", "closeRound"]);
+    expect(await h.env.chain.accounts(own)).toEqual([null, null]);
+    const [after] = await h.env.chain.accounts([h.payer.publicKey]);
+    expect(after!.lamports - before!.lamports).toBe(rents.reduce((n, r) => n + r!.lamports, 0) - 2 * 5000);
+  });
+
+  test("a retired feed gets no new rounds", async () => {
+    const h = await harness();
+    const { env } = h;
+    const destination = await env.fund(env.admin.publicKey, 0n);
+    await env.chain.send(
+      [await oracleIx.retireFeed({ authority: env.admin.publicKey, mint: env.mint, feed: h.feed, destination })],
+      [env.admin],
+    );
+    const { actions, failed } = await h.keeper().tick();
+    expect(failed).toBe(0);
+    expect(actions.filter((a) => a.kind === "openRound")).toEqual([]);
   });
 });
 

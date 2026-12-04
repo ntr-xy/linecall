@@ -2,10 +2,11 @@
 // A failed action is logged with its decoded error and recorded in the status; it never stops the others, and the next
 // tick plans again from the chain, so a transaction that failed, raced another keeper or never landed is simply
 // re-decided. The only state kept between ticks is the status file's counters and recent transactions (status.ts),
-// which are reporting, and an in-memory record of market opens the programs refused (see `#refused`).
+// which are reporting, and an in-memory record of market opens the programs refused (see `#refusals`).
 
 import {
   COLLATERAL_MINT,
+  decodePmamm,
   decodePmAmmMarket,
   explorerTx,
   feedTag,
@@ -18,34 +19,47 @@ import {
   ProgramError,
   type Chain,
   type Feed,
+  type SendOptions,
 } from "@parallax/chain";
 import { ascii, sha256 } from "@parallax/core";
-import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ComputeBudgetProgram, PublicKey, type Keypair, type TransactionInstruction } from "@solana/web3.js";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 as nobleSha256 } from "@noble/hashes/sha2.js";
+import {
+  createAssociatedTokenAccountIdempotentInstruction,
+  createCloseAccountInstruction,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
+import { ComputeBudgetProgram, type Keypair, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { KeeperConfig } from "./config";
 import type { Logger } from "./log";
 import { iso, plan, type Action, type Alert } from "./plan";
 import { readSnapshot, type Snapshot } from "./snapshot";
-import { StatusBook } from "./status";
+import type { StatusBook } from "./status";
 
 /** pm-AMM instructions are heavy (opening and seeding a market takes ~400k CU); fees do not depend on the limit. */
 const PM_AMM_CU = ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 });
 /** Distinct pm-AMM market ids tried per round before giving up (each squatted id costs a squatter a market's rent). */
-const MARKET_ID_ATTEMPTS = 4;
-const MARKET_ID_TAG = ascii("parallax/keeper/market-id/v1\n");
+export const MARKET_ID_ATTEMPTS = 4;
+const MARKET_ID_KEY_TAG = ascii("parallax/keeper/market-id-key/v1\n");
 
-/** The pm-AMM market id the keeper uses for a market on `round`, attempt `k`: deterministic, so a retry after an
- *  unknown outcome finds the market it may already have opened instead of opening a second one. */
-export function marketId(round: PublicKey, k: number): bigint {
-  const h = sha256(MARKET_ID_TAG, round.toBytes(), Uint8Array.of(k));
-  return new DataView(h.buffer, h.byteOffset, 8).getBigUint64(0, true);
+/**
+ * The pm-AMM market ids the keeper uses for a market on `round`: HMAC-SHA256 under a key derived from the keeper's
+ * secret key, so nobody else can compute them ahead of time to squat them, and deterministic, so a retry after an
+ * unknown outcome finds the market it may already have opened instead of opening a second one.
+ */
+export function marketIds(keeper: Keypair, round: PublicKey): bigint[] {
+  const key = sha256(MARKET_ID_KEY_TAG, keeper.secretKey.slice(0, 32));
+  return Array.from({ length: MARKET_ID_ATTEMPTS }, (_, k) => {
+    const h = hmac(nobleSha256, key, Uint8Array.of(...round.toBytes(), k));
+    return new DataView(h.buffer, h.byteOffset, 8).getBigUint64(0, true);
+  });
 }
 
 export type KeeperOptions = {
   chain: Chain;
   payer: Keypair;
   config: KeeperConfig;
-  /** The pause list now (re-read every tick). Throws if unreadable: no new markets then. */
+  /** The pause list now (re-read every tick). Throws if missing or unreadable: every feed is paused then. */
   paused: () => Set<string>;
   status: StatusBook;
   log: Logger;
@@ -53,45 +67,58 @@ export type KeeperOptions = {
 
 export type TickResult = { snapshot: Snapshot; actions: Action[]; alerts: Alert[]; failed: number };
 
+/** What a market's eligibility depends on in its feed (not, say, `roundsOpened`, which every open round bumps). */
+function eligibilityState(feed: Feed): string {
+  const { status, rewarded, specVersion, cadenceSecs, cleanRounds, failures, histogram } = feed;
+  return JSON.stringify({ status, rewarded, specVersion, cadenceSecs, cleanRounds, failures, histogram }, (_k, v) =>
+    typeof v === "bigint" ? v.toString() : v,
+  );
+}
+
 export class Keeper {
   readonly #o: KeeperOptions;
-  /** Market opens the programs refused, keyed by round and the feed's state when refused: retried once it changes. */
+  /** Market opens the programs refused, keyed by round and the feed's eligibility state: retried once it changes. */
   readonly #refusals = new Set<string>();
 
   constructor(options: KeeperOptions) {
     this.#o = options;
   }
 
-  #refusalKey(round: PublicKey, feed: Feed): string {
-    return `${round.toBase58()}:${JSON.stringify(feed, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}`;
-  }
-
   async tick(): Promise<TickResult> {
     const { chain, payer, config, status, log } = this.#o;
     const started = Date.now();
-    const snapshot = await readSnapshot(chain, config.feeds, payer.publicKey);
+    const snapshot = await readSnapshot(chain, {
+      feedNames: config.feeds,
+      keeper: payer.publicKey,
+    });
+    const extra: Alert[] = [...status.takeAlerts()];
     let paused: Set<string>;
-    let pauseError: string | null = null;
     try {
       paused = this.#o.paused();
+      const unknown = [...paused].filter((n) => !config.feeds.includes(n));
+      if (unknown.length > 0)
+        extra.push({
+          kind: "pauseList",
+          message: `pause list names feeds this keeper does not serve: ${unknown.join(", ")}`,
+        });
     } catch (e) {
-      // Fail closed: an unreadable pause list pauses every feed.
-      pauseError = `pause list unreadable, no new markets: ${message(e)}`;
       paused = new Set(config.feeds);
+      extra.push({ kind: "pauseList", message: `pause list unreadable, every feed paused: ${message(e)}` });
     }
+    const refusalKey = (round: PublicKey, feed: Feed) => `${round.toBase58()}:${eligibilityState(feed)}`;
     const { actions, alerts } = plan(snapshot, {
       config,
       keeper: payer.publicKey,
       paused,
-      refused: (round, feed) => this.#refusals.has(this.#refusalKey(round, feed)),
+      refused: (round, feed) => this.#refusals.has(refusalKey(round, feed)),
     });
-    if (pauseError) alerts.push({ kind: "pauseList", message: pauseError });
+    alerts.push(...extra);
 
     let failed = 0;
     for (const action of actions) {
       const what = describe(action, snapshot);
       try {
-        const signature = await this.#take(action, snapshot);
+        const signature = await this.#take(action, snapshot, alerts);
         if (signature === null) continue;
         log.info(`${what}: ${explorerTx(signature)}`);
         status.record(action, snapshot, { signature });
@@ -99,7 +126,7 @@ export class Keeper {
         failed++;
         if (action.kind === "openMarket" && e instanceof ProgramError) {
           const feed = snapshot.feeds.get(action.feed.toBase58())!;
-          this.#refusals.add(this.#refusalKey(action.round, feed));
+          this.#refusals.add(refusalKey(action.round, feed));
         }
         log.warn(`${what} failed: ${message(e)}`);
         status.record(action, snapshot, { error: message(e) });
@@ -111,13 +138,16 @@ export class Keeper {
   }
 
   /** Sends one action's transaction; returns its signature, or null when there turned out to be nothing to send. */
-  async #take(action: Action, s: Snapshot): Promise<string | null> {
+  async #take(action: Action, s: Snapshot, alerts: Alert[]): Promise<string | null> {
     const { chain, payer } = this.#o;
     const me = payer.publicKey;
-    const send = (ixs: TransactionInstruction[]) => chain.send(ixs, [payer]);
+    const send = (ixs: TransactionInstruction[], options?: SendOptions) => chain.send(ixs, [payer], options);
     switch (action.kind) {
-      case "openRound":
-        return send([await oracleIx.openRound({ payer: me, feed: action.feed, windowStart: action.windowStart })]);
+      case "openRound": {
+        const ix = await oracleIx.openRound({ payer: me, feed: action.feed, windowStart: action.windowStart });
+        // An upcoming window's round must exist before the window starts: later, it would be created NotOpened.
+        return send([ix], action.why === "cadence" ? { deadline: Number(action.windowStart) } : undefined);
+      }
       case "finalize":
         return send([
           await oracleIx.finalize({
@@ -139,7 +169,7 @@ export class Keeper {
       case "closeRound":
         return send([await oracleIx.closeRound({ round: action.round, payer: action.payer })]);
       case "withdraw": {
-        const pm = action.market.market.pmAmmMarket;
+        const pm = action.holding.pmAmmMarketAddress;
         return send([
           PM_AMM_CU,
           ...this.#outcomeAccounts(pm),
@@ -147,12 +177,30 @@ export class Keeper {
         ]);
       }
       case "claimResiduals": {
-        const pm = action.market.market.pmAmmMarket;
+        const pm = action.holding.pmAmmMarketAddress;
         return send([
           PM_AMM_CU,
           ...this.#outcomeAccounts(pm),
           await pmAmmIx.claimLpResiduals({ signer: me, pmAmmMarket: pm }),
         ]);
+      }
+      case "redeemPair": {
+        const pm = action.holding.pmAmmMarketAddress;
+        return send([PM_AMM_CU, await pmAmmIx.redeemPair({ signer: me, pmAmmMarket: pm, amount: action.amount })]);
+      }
+      case "redeem": {
+        const pm = action.holding.pmAmmMarketAddress;
+        return send([
+          PM_AMM_CU,
+          ...this.#outcomeAccounts(pm),
+          await pmAmmIx.claimWinnings({ signer: me, pmAmmMarket: pm }),
+        ]);
+      }
+      case "closeTokenAccounts": {
+        const t = outcomeTokenAccounts(action.holding.pmAmmMarketAddress, me);
+        return send(
+          action.accounts.map((side) => createCloseAccountInstruction(side === "yes" ? t.userYes : t.userNo, me, me)),
+        );
       }
       case "resolve": {
         const { address, market } = action.market;
@@ -166,14 +214,6 @@ export class Keeper {
           }),
         ]);
       }
-      case "redeem": {
-        const pm = action.market.market.pmAmmMarket;
-        return send([
-          PM_AMM_CU,
-          ...this.#outcomeAccounts(pm),
-          await pmAmmIx.claimWinnings({ signer: me, pmAmmMarket: pm }),
-        ]);
-      }
       case "sweepFees":
         return send([
           await pmammIx.sweepFees({
@@ -181,23 +221,27 @@ export class Keeper {
           }),
         ]);
       case "openMarket": {
-        const id = await this.#freeMarketId(action.round);
+        const id = await this.#freeMarketId(action, alerts);
         if (id === null) return null;
-        return send([
-          PM_AMM_CU,
-          await pmammIx.openMarket({
-            payer: me,
-            feed: action.feed,
-            round: action.round,
-            marketId: id,
-            threshold: action.threshold,
-          }),
-          await pmAmmIx.depositLiquidity({
-            signer: me,
-            pmAmmMarket: pmAmmPda.market(id),
-            amount: this.#o.config.markets.seedUsdc,
-          }),
-        ]);
+        return send(
+          [
+            PM_AMM_CU,
+            await pmammIx.openMarket({
+              payer: me,
+              feed: action.feed,
+              round: action.round,
+              marketId: id,
+              threshold: action.threshold,
+            }),
+            await pmAmmIx.depositLiquidity({
+              signer: me,
+              pmAmmMarket: pmAmmPda.market(id),
+              amount: this.#o.config.markets.seedUsdc,
+            }),
+          ],
+          // Trading ends at the window start; pm-AMM wants it more than 300 s away when the market opens.
+          { deadline: Number(action.windowStart) - 300 },
+        );
       }
     }
   }
@@ -213,21 +257,40 @@ export class Keeper {
   }
 
   /**
-   * The first of the round's market ids whose pm-AMM market does not exist yet. Null if one of them already is an
-   * adapter market (the keeper's own earlier open, not yet visible as an adapter Market in the snapshot); throws if all
-   * are taken by others.
+   * The first of the round's market ids whose pm-AMM market does not exist yet. Null, with an alert, if one of them is
+   * already an adapter market on this round (the keeper's own earlier open, not yet visible in the snapshot); ids taken
+   * by anything else are skipped (alerted), and throws once all are taken.
    */
-  async #freeMarketId(round: PublicKey): Promise<bigint | null> {
-    const ids = Array.from({ length: MARKET_ID_ATTEMPTS }, (_, k) => marketId(round, k));
-    const infos = await this.#o.chain.accounts(ids.map((id) => pmAmmPda.market(id)));
-    for (const [k, info] of infos.entries()) {
-      if (!info) return ids[k]!;
-      if (decodePmAmmMarket(info).authority.equals(pmammPda.authority())) {
-        this.#o.log.warn(`round ${round.toBase58()}: market id ${ids[k]} is already an adapter market; waiting`);
+  async #freeMarketId(action: Action & { kind: "openMarket" }, alerts: Alert[]): Promise<bigint | null> {
+    const ids = marketIds(this.#o.payer, action.round);
+    const pms = ids.map((id) => pmAmmPda.market(id));
+    const infos = await this.#o.chain.accounts([...pms, ...pms.map((pm) => pmammPda.market(pm))]);
+    for (const [k, id] of ids.entries()) {
+      const pm = infos[k];
+      if (!pm) return id;
+      const adapter = infos[ids.length + k];
+      const ours =
+        adapter &&
+        decodePmAmmMarket(pm).authority.equals(pmammPda.authority()) &&
+        (() => {
+          const m = decodePmamm("market", adapter);
+          return m.feed.equals(action.feed) && m.windowStart === action.windowStart;
+        })();
+      if (ours) {
+        alerts.push({
+          kind: "marketId",
+          message: `round ${action.round.toBase58()}: a market is already open on it (id ${id}) but not yet visible; waiting`,
+        });
         return null;
       }
+      alerts.push({
+        kind: "marketId",
+        message: `round ${action.round.toBase58()}: market id ${id} is taken by another pm-AMM market; trying the next`,
+      });
     }
-    throw new Error(`round ${round.toBase58()}: all ${MARKET_ID_ATTEMPTS} market ids are taken by other markets`);
+    throw new Error(
+      `round ${action.round.toBase58()}: all ${MARKET_ID_ATTEMPTS} market ids are taken by other markets`,
+    );
   }
 }
 
@@ -242,7 +305,7 @@ function feedName(s: Snapshot, feed: PublicKey): string {
 export function describe(a: Action, s: Snapshot): string {
   switch (a.kind) {
     case "openRound":
-      return `open round ${feedName(s, a.feed)} ${iso(a.windowStart)}${a.why === "followed" ? " (followed by a market)" : ""}`;
+      return `open round ${feedName(s, a.feed)} ${iso(a.windowStart)}${a.why === "cadence" ? "" : ` (${a.why === "late" ? "late: NotOpened" : "followed by a market"})`}`;
     case "finalize":
       return `finalize ${feedName(s, a.feed)} ${iso(a.windowStart)} (${a.revealedCommits.length} reveals)`;
     case "closeCommit":
@@ -250,13 +313,17 @@ export function describe(a: Action, s: Snapshot): string {
     case "closeRound":
       return `close round ${feedName(s, a.feed)} ${iso(a.windowStart)}`;
     case "withdraw":
-      return `withdraw liquidity from market ${a.market.address.toBase58()}`;
+      return `withdraw liquidity from pm-AMM market ${a.holding.pmAmmMarketAddress.toBase58()}`;
     case "claimResiduals":
-      return `claim residuals of market ${a.market.address.toBase58()}`;
+      return `claim residuals of pm-AMM market ${a.holding.pmAmmMarketAddress.toBase58()}`;
+    case "redeemPair":
+      return `redeem ${a.amount} YES+NO pairs of pm-AMM market ${a.holding.pmAmmMarketAddress.toBase58()}`;
+    case "closeTokenAccounts":
+      return `close the empty ${a.accounts.join(" and ")} token account(s) of pm-AMM market ${a.holding.pmAmmMarketAddress.toBase58()}`;
+    case "redeem":
+      return `redeem outcome tokens of pm-AMM market ${a.holding.pmAmmMarketAddress.toBase58()}`;
     case "resolve":
       return `resolve market ${a.market.address.toBase58()} from ${iso(a.market.market.windowStart)}`;
-    case "redeem":
-      return `redeem outcome tokens of market ${a.market.address.toBase58()}`;
     case "sweepFees":
       return `sweep ${(Number(a.amount) / 1e6).toFixed(6)} mUSDC of creator fees to the reward vault`;
     case "openMarket": {

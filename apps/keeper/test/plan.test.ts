@@ -1,64 +1,111 @@
 // The planner on snapshots read from LiteSVM and then altered the way a lagging RPC node or an empty wallet would
-// alter them, plus the keeper's refusal and pause-list handling.
+// alter them; the keeper's refusal handling and period fallback; the pause list, configuration paths and status file.
 
 import { T0 } from "@parallax/chain/testing";
+import { oraclePda } from "@parallax/chain";
 import { describe, expect, test } from "bun:test";
-import { firstOfPeriod, plan, type Policy } from "../src/plan";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig, readPauseList } from "../src/config";
+import { periodOf, plan, type Action, type Policy } from "../src/plan";
 import { readSnapshot } from "../src/snapshot";
-import { FEED, harness, round, verify } from "./helpers";
+import { StatusBook, type Status } from "../src/status";
+import { FEED, harness, liveWindows, round, verify, type Harness } from "./helpers";
 
 const USDC = 1_000_000n;
+const HOUR = 3600;
 const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n];
+const MARKETS = { markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50", reserveSol: 1, costSol: 0.03 } };
 
-describe("firstOfPeriod", () => {
-  test("marks the first window of each UTC-aligned period, whatever the feed's offset", () => {
-    const hour = 3600n;
-    expect(firstOfPeriod(0n, 600n, hour)).toBe(true);
-    expect(firstOfPeriod(600n, 600n, hour)).toBe(false);
-    expect(firstOfPeriod(3000n, 600n, hour)).toBe(false);
-    expect(firstOfPeriod(3600n, 600n, hour)).toBe(true);
-    // Offset 420: windows at …, 3420, 4020, …: 4020 is the first in [3600, 7200).
-    expect(firstOfPeriod(3420n, 600n, hour)).toBe(false);
-    expect(firstOfPeriod(4020n, 600n, hour)).toBe(true);
-    expect(firstOfPeriod(-3600n, 600n, hour)).toBe(true);
-    expect(firstOfPeriod(-3000n, 600n, hour)).toBe(false);
+async function marketHarness(history: readonly bigint[] | ((hour: number) => readonly bigint[]) = HISTORY) {
+  const h = await harness({ markets: true, config: MARKETS });
+  await h.env.setFeedRewarded(h.feed);
+  await h.env.recordHistory(h.feed, history);
+  await h.env.fund(h.payer.publicKey, 1000n * USDC);
+  return h;
+}
+
+const snapshotOf = (h: Harness) =>
+  readSnapshot(h.env.chain, {
+    feedNames: h.config.feeds,
+    keeper: h.payer.publicKey,
+  });
+const policyOf = (h: Harness): Policy => ({
+  config: h.config,
+  keeper: h.payer.publicKey,
+  paused: new Set(),
+  refused: () => false,
+});
+const opensOf = (actions: Action[]) => actions.filter((a) => a.kind === "openMarket");
+const startsOf = (actions: Action[]) => actions.flatMap((a) => (a.kind === "openMarket" ? [a.windowStart] : []));
+
+describe("periods", () => {
+  test("are UTC-aligned, negative times included", () => {
+    expect([0n, 3599n, 3600n, -1n, -3600n, -3601n].map((w) => periodOf(w, 3600n))).toEqual([0n, 0n, 1n, -1n, -1n, -2n]);
   });
 });
 
 describe("planning on an altered snapshot", async () => {
-  const h = await harness({
-    markets: true,
-    config: { markets: { windowEverySecs: 3600, minLeadSecs: 900, seedUsdc: "50", reserveSol: 1 } },
-  });
+  const h = await marketHarness();
   const { env } = h;
-  await env.setFeedRewarded(h.feed);
-  await env.recordHistory(h.feed, HISTORY);
-  await env.fund(h.payer.publicKey, 100n * USDC);
   const keeper = h.keeper();
   await keeper.tick();
-  const policy: Policy = { config: h.config, keeper: h.payer.publicKey, paused: new Set(), refused: () => false };
-  const snapshot = () => readSnapshot(env.chain, h.config.feeds, h.payer.publicKey);
+  const policy = policyOf(h);
 
-  test("a market is planned when the wallet can pay for it", async () => {
-    const kinds = plan(await snapshot(), policy).actions.map((a) => a.kind);
-    expect(kinds.filter((k) => k === "openMarket").length).toBe(2);
+  test("a market is planned on each period that has not started, when the wallet can pay for it", async () => {
+    const s = await snapshotOf(h);
+    expect(startsOf(plan(s, policy).actions)).toEqual([BigInt(T0 + HOUR), BigInt(T0 + 2 * HOUR)]);
   });
 
-  test("no market below the SOL reserve or without the seed", async () => {
-    const s = await snapshot();
-    const poor = { ...s, wallet: { ...s.wallet, lamports: h.config.markets.reserveSol - 1n } };
-    expect(plan(poor, policy).actions.filter((a) => a.kind === "openMarket")).toEqual([]);
-    const dry = { ...s, wallet: { ...s.wallet, usdc: h.config.markets.seedUsdc - 1n } };
-    expect(plan(dry, policy).actions.filter((a) => a.kind === "openMarket")).toEqual([]);
+  test("markets keep the SOL reserve after the tick's own spending", async () => {
+    const s = await snapshotOf(h);
+    const { reserveSol, costSol } = h.config.markets;
+    const fee = 5_000n;
+    // Exactly enough for both markets and their fees on top of the reserve: both open.
+    const exact = { ...s, wallet: { ...s.wallet, lamports: reserveSol + 2n * (costSol + fee) } };
+    expect(opensOf(plan(exact, policy).actions).length).toBe(2);
+    // One lamport less: only one.
+    const short = { ...s, wallet: { ...s.wallet, lamports: reserveSol + 2n * (costSol + fee) - 1n } };
+    expect(opensOf(plan(short, policy).actions).length).toBe(1);
+    // Rounds to open this tick come first: their rent and fees count against the reserve.
+    const fewer = { ...s, rounds: s.rounds.slice(0, -1) };
+    const rent = BigInt(s.rounds[0]!.lamports);
+    const withRound = { ...fewer, wallet: { ...s.wallet, lamports: reserveSol + 2n * (costSol + fee) + rent } };
+    expect(plan(withRound, policy).actions.filter((a) => a.kind === "openRound").length).toBe(1);
+    expect(opensOf(plan(withRound, policy).actions).length).toBe(1);
+    const dry = { ...s, wallet: { ...s.wallet, usdc: h.config.markets.seedUsdc * 2n - 1n } };
+    expect(opensOf(plan(dry, policy).actions).length).toBe(1);
   });
 
-  test("no market on a paused feed, an unrewarded one, or a round the programs refused", async () => {
-    const s = await snapshot();
-    const none = (p: Policy, snap = s) => plan(snap, p).actions.filter((a) => a.kind === "openMarket");
+  test("no market on a paused feed, an unrewarded or inactive one, or a round the programs refused", async () => {
+    const s = await snapshotOf(h);
+    const none = (p: Policy, snap = s) => opensOf(plan(snap, p).actions);
     expect(none({ ...policy, paused: new Set([FEED]) })).toEqual([]);
     expect(none({ ...policy, refused: () => true })).toEqual([]);
-    const unrewarded = { ...s, served: s.served.map((f) => ({ ...f, feed: { ...f.feed!, rewarded: false } })) };
-    expect(none(policy, unrewarded)).toEqual([]);
+    const alter = (f: object) => ({ ...s, served: s.served.map((x) => ({ ...x, feed: { ...x.feed!, ...f } })) });
+    expect(none(policy, alter({ rewarded: false }))).toEqual([]);
+    expect(none(policy, alter({ status: "retired" }))).toEqual([]);
+    expect(plan(alter({ status: "retired" }), policy).actions.filter((a) => a.kind === "openRound")).toEqual([]);
+  });
+
+  test("a market opens only on a pending round at least minLeadSecs ahead, else on the period's next window", async () => {
+    const s = await snapshotOf(h);
+    const tenOClock = BigInt(T0 + HOUR);
+    // 10:00's round already settled (as on a feed retired after opening it): the period moves on to 10:10.
+    const settled = {
+      ...s,
+      rounds: s.rounds.map((r) =>
+        r.round.windowStart === tenOClock
+          ? { ...r, round: { ...r.round, result: { ...r.round.result, tag: 2, reason: 5 } } }
+          : r,
+      ),
+    };
+    expect(startsOf(plan(settled, policy).actions)[0]).toBe(tenOClock + 600n);
+    // Ten minutes before 10:00 (its period has not started), 10:00 is closer than minLeadSecs: 10:10 it is.
+    const close = { ...s, now: T0 + HOUR - 600 };
+    expect(startsOf(plan(close, policy).actions)[0]).toBe(tenOClock + 600n);
+    expect(startsOf(plan({ ...s, now: T0 + HOUR - 900 }, policy).actions)[0]).toBe(tenOClock);
   });
 
   test("finalize waits until the snapshot shows every reveal", async () => {
@@ -66,56 +113,150 @@ describe("planning on an altered snapshot", async () => {
     const w = T0 + 600;
     await verify(h, [a, b], w, [57n, 57n]);
     env.chain.setTime(Number((await round(h, w))!.revealEnd));
-    const s = await snapshot();
+    const s = await snapshotOf(h);
     expect(plan(s, policy).actions.filter((x) => x.kind === "finalize").length).toBe(1);
-    const lagging = { ...s, commits: s.commits.slice(1) };
+    const key = oraclePda.round(h.feed, w).toBase58();
+    const lagging = { ...s, commits: new Map([[key, s.commits.get(key)!.slice(1)]]) };
     expect(plan(lagging, policy).actions.filter((x) => x.kind === "finalize")).toEqual([]);
   });
 });
 
-describe("refusals and the pause list", async () => {
-  // One sample in every hour, fewer than the oracle's eligibility needs (IneligibleHourHistory): open_market is refused.
-  const h = await harness({
-    markets: true,
-    config: { markets: { windowEverySecs: 3600, minLeadSecs: 900, seedUsdc: "50", reserveSol: 1 } },
+describe("the order of round opens", async () => {
+  test("a window a market follows comes first, then upcoming windows earliest first, then late ones", async () => {
+    const h = await marketHarness();
+    const keeper = h.keeper();
+    await keeper.tick();
+    await keeper.tick(); // markets on 10:00 and 11:00
+    const s = await snapshotOf(h);
+    expect(s.markets.ok && s.markets.unresolved.length).toBe(2);
+    // As if the 11:00 round, two upcoming ones and two started ones had never been opened.
+    const drop = new Set([T0 + 2 * HOUR, T0 + 1200, T0 + 3000, T0, T0 - 600].map(String));
+    h.env.chain.setTime(T0 + 300);
+    const now = { ...s, now: T0 + 300, rounds: s.rounds.filter((r) => !drop.has(r.round.windowStart.toString())) };
+    const opens = plan(now, policyOf(h)).actions.flatMap((a) =>
+      a.kind === "openRound" ? [[a.why, Number(a.windowStart) - T0]] : [],
+    );
+    expect(opens).toEqual([
+      ["followed", 2 * HOUR],
+      ["cadence", 1200],
+      ["cadence", 3000],
+      ["late", 0],
+    ]);
   });
-  const { env } = h;
-  await env.setFeedRewarded(h.feed);
-  await env.recordHistory(h.feed, [45n]);
-  await env.fund(h.payer.publicKey, 100n * USDC);
+
+  test("upcoming windows of several feeds interleave by window start", async () => {
+    const h = await harness({ config: { roundLeadSecs: 1800 } });
+    await h.env.registerFeed({ name: "second", specHash: new Uint8Array(32).fill(2), offsetSecs: 300 });
+    h.config.feeds.push("second");
+    const { actions, failed } = await h.keeper().tick();
+    expect(failed).toBe(0);
+    const cadence = actions.flatMap((a) =>
+      a.kind === "openRound" && a.why === "cadence" ? [Number(a.windowStart) - T0] : [],
+    );
+    expect(cadence).toEqual([300, 600, 900, 1200, 1500, 1800]);
+  });
+});
+
+describe("refused market opens", async () => {
+  // Hour 10 has one sample, fewer than the oracle's eligibility needs (IneligibleHourHistory); hour 11 is eligible.
+  const h = await marketHarness((hour) => (hour === 10 ? [45n] : HISTORY));
+  h.config.markets.windowEverySecs = 2 * HOUR; // one period, 10:00 to 12:00
   const keeper = h.keeper();
   await keeper.tick();
 
-  test("a refused market open is not retried while the feed is unchanged", async () => {
+  test("pass the period on to its next window, one refusal per tick", async () => {
     const first = await keeper.tick();
-    expect(first.actions.filter((a) => a.kind === "openMarket").length).toBe(2);
-    expect(first.failed).toBe(2);
+    expect(startsOf(first.actions)).toEqual([BigInt(T0 + HOUR)]);
+    expect(first.failed).toBe(1);
     expect(h.logs.some((l) => l.startsWith("WARN open market") && l.includes("ineligibleHourHistory"))).toBe(true);
     const second = await keeper.tick();
-    expect(second.actions.filter((a) => a.kind === "openMarket")).toEqual([]);
+    expect(startsOf(second.actions)).toEqual([BigInt(T0 + HOUR + 600)]);
   });
 
-  test("it is retried once the feed's state changes", async () => {
-    await env.recordHistory(h.feed, HISTORY);
-    const third = await keeper.tick();
-    expect(third.actions.filter((a) => a.kind === "openMarket").length).toBe(2);
-    expect(third.failed).toBe(0);
+  test("are not retried while what eligibility depends on is unchanged, even as rounds open", async () => {
+    // A window later a new round opens (rounds_opened changes); nothing eligibility reads does.
+    const before = (await liveWindows(h)).length;
+    h.env.chain.setTime(T0 + 600);
+    const tried: bigint[] = [];
+    for (let i = 0; i < 8; i++) tried.push(...startsOf((await keeper.tick()).actions));
+    expect((await liveWindows(h)).length).toBeGreaterThan(before);
+    // The rest of hour 10, each once, then 11:00, which is eligible; then nothing (the period has its market).
+    expect(tried).toEqual([2, 3, 4, 5, 6].map((i) => BigInt(T0 + HOUR + i * 600)));
   });
+});
 
-  test("an unreadable pause list pauses every feed and raises an alert", async () => {
+describe("a refused market open", () => {
+  test("is retried once the feed's history changes", async () => {
+    const h = await marketHarness((hour) => (hour === 10 ? [45n] : []));
+    h.config.markets.windowEverySecs = 2 * HOUR;
+    const k = h.keeper();
+    await k.tick();
+    const refused = await k.tick();
+    expect([startsOf(refused.actions), refused.failed]).toEqual([[BigInt(T0 + HOUR)], 1]);
+    // A failed action is in the recent transactions, never in the counters.
+    const status = JSON.parse(readFileSync(h.config.statusPath, "utf8")) as Status;
+    expect(status.counts.markets).toBeUndefined();
+    expect(status.recent[0]).toMatchObject({ action: "openMarket", error: expect.stringContaining("ineligible") });
+    await h.env.recordHistory(h.feed, HISTORY);
+    const again = await k.tick();
+    expect([startsOf(again.actions), again.failed]).toEqual([[BigInt(T0 + HOUR)], 0]);
+  });
+});
+
+describe("the pause list", async () => {
+  test("unreadable: every feed is paused and alerted on, where markets would otherwise open", async () => {
+    const h = await marketHarness();
+    await h.keeper().tick();
     const broken = new (await import("../src/keeper")).Keeper({
-      chain: env.chain,
+      chain: h.env.chain,
       payer: h.payer,
       config: h.config,
-      paused: () => {
-        throw new Error("pause.json: Unexpected token");
-      },
-      status: new (await import("../src/status")).StatusBook(h.config.statusPath, h.payer.publicKey),
+      paused: () => readPauseList(join(mkdtempSync(join(tmpdir(), "keeper-")), "missing.json")),
+      status: new StatusBook(h.config.statusPath, h.payer.publicKey),
       log: { info: () => {}, warn: () => {}, error: () => {} },
     });
-    env.chain.setTime(T0 + 3 * 3600);
     const { actions, alerts } = await broken.tick();
-    expect(actions.filter((a) => a.kind === "openMarket")).toEqual([]);
+    expect(opensOf(actions)).toEqual([]);
     expect(alerts.map((a) => a.kind)).toContain("pauseList");
+    // The control: the same chain with a readable, empty pause list opens them.
+    expect(startsOf((await h.keeper().tick()).actions).length).toBe(2);
+  });
+
+  test("names that match no served feed are alerted on", async () => {
+    const h = await harness();
+    h.paused.add("tokyo-yasukun");
+    const { alerts } = await h.keeper().tick();
+    expect(alerts.filter((a) => a.kind === "pauseList").map((a) => a.message)).toEqual([
+      "pause list names feeds this keeper does not serve: tokyo-yasukun",
+    ]);
+  });
+
+  test("is read from its file, relative to the configuration", () => {
+    const dir = mkdtempSync(join(tmpdir(), "keeper-config-"));
+    writeFileSync(
+      join(dir, "keeper.json"),
+      JSON.stringify({ feeds: [FEED], statusPath: "s.json", pauseListPath: "p.json" }),
+    );
+    const config = loadConfig(join(dir, "keeper.json"));
+    expect([config.statusPath, config.pauseListPath]).toEqual([join(dir, "s.json"), join(dir, "p.json")]);
+    expect(() => readPauseList(config.pauseListPath)).toThrow(/ENOENT/);
+    writeFileSync(config.pauseListPath, JSON.stringify({ paused: [FEED] }));
+    expect(readPauseList(config.pauseListPath)).toEqual(new Set([FEED]));
+    writeFileSync(config.pauseListPath, JSON.stringify({ paused: FEED }));
+    expect(() => readPauseList(config.pauseListPath)).toThrow();
+  });
+});
+
+describe("the status file", () => {
+  test("an unreadable one is moved aside and alerted on, and the keeper runs", async () => {
+    const h = await harness();
+    writeFileSync(h.config.statusPath, "{ not json");
+    const { alerts, failed } = await h.keeper().tick();
+    expect(failed).toBe(0);
+    expect(alerts.map((a) => a.kind)).toContain("statusFile");
+    const dir = join(h.config.statusPath, "..");
+    expect(readdirSync(dir).filter((f) => f.startsWith("status.json.unreadable-")).length).toBe(1);
+    // The next process finds a good file and raises nothing.
+    expect((await h.keeper().tick()).alerts).toEqual([]);
   });
 });

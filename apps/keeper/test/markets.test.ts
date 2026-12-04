@@ -1,44 +1,57 @@
 // The keeper's market duties against the adapter's SBF build and the pinned pm-AMM and Metaplex binaries in LiteSVM:
-// opening and seeding on rewarded feeds, the pause list, liquidity out before resolution, resolution (final, rolled,
-// never opened, expired), redemption, fee sweeping, and rounds a market follows. The lifecycle runs with one keeper
-// process and with a fresh process before every tick.
+// opening and seeding on rewarded feeds at the window's own hour mean, the pause list, liquidity out before
+// resolution and pairs redeemed, resolution (final, rolled, never opened, expired), redemption, the residual path when
+// someone else resolved first, squatted market ids, fee sweeping, and rounds a market follows. The lifecycle runs with
+// one keeper process and with a fresh process before every tick.
 
 import {
   allMarkets,
   COLLATERAL_MINT,
   fetchOracleAccount,
   hourMean,
+  oracleIx,
   oraclePda,
   outcome,
   outcomeTokenAccounts,
+  PMAMM_PROGRAM_ID,
+  pmAmmIx,
   pmAmmPda,
+  pmAmmProgram,
+  pmammIx,
   pmammPda,
   retainedUntil,
+  TOKEN_METADATA_PROGRAM_ID,
   tokenBalance,
+  type Chain,
   type Market,
 } from "@parallax/chain";
 import { T0 } from "@parallax/chain/testing";
+import { BN } from "@anchor-lang/core";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
   getAssociatedTokenAddressSync,
+  TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
-import type { PublicKey } from "@solana/web3.js";
+import { ComputeBudgetProgram, Keypair, SystemProgram, SYSVAR_RENT_PUBKEY, type PublicKey } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
+import { marketIds } from "../src/keeper";
 import { harness, liveWindows, round, verify, type Harness } from "./helpers";
 
 const USDC = 1_000_000n;
-const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n]; // mean 45.17: K = 45
+const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n]; // mean 45.17
+/** A different history in every hour: hour h has mean 45.17 + h, so K = 45 + h. */
+const hourly = (h: number) => HISTORY.map((v) => v + BigInt(h));
 const HOUR = 3600;
 const MARKET_CONFIG = {
   markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50", reserveSol: 1 },
   alerts: { lowSol: 1, lowUsdc: "10" },
 };
 
-async function marketHarness(): Promise<Harness> {
-  const h = await harness({ markets: true, config: MARKET_CONFIG });
+async function marketHarness(config: Record<string, unknown> = {}): Promise<Harness> {
+  const h = await harness({ markets: true, config: { ...MARKET_CONFIG, ...config } });
   await h.env.setFeedRewarded(h.feed);
-  await h.env.recordHistory(h.feed, HISTORY);
+  await h.env.recordHistory(h.feed, hourly);
   await h.env.fund(h.payer.publicKey, 1000n * USDC);
   return h;
 }
@@ -52,53 +65,75 @@ const marketOn = async (h: Harness, windowStart: number): Promise<{ address: Pub
 };
 const usdcOf = async (h: Harness) =>
   (await tokenBalance(h.env.chain, getAssociatedTokenAddressSync(COLLATERAL_MINT, h.payer.publicKey)))!;
+const kinds = (r: { actions: { kind: string }[] }) => r.actions.map((a) => a.kind);
 
 for (const mode of ["one process", "restarted before every tick"] as const) {
   describe(`market lifecycle (${mode})`, async () => {
     const h = await marketHarness();
     const { env } = h;
     const process = h.keeper();
-    const tick = () => (mode === "one process" ? process : h.keeper()).tick();
+    const tick = async () => {
+      const result = await (mode === "one process" ? process : h.keeper()).tick();
+      expect(result.failed).toBe(0);
+      return result;
+    };
     const verifiers = [await env.addVerifier(), await env.addVerifier()];
-    const wA = T0 + HOUR; // first window of 10:00
-    const wB = T0 + 2 * HOUR; // first window of 11:00
+    const wA = T0 + HOUR; // 10:00 (09:00's period has started: no market on it)
+    const wB = T0 + 2 * HOUR; // 11:00
 
-    test("opens a seeded market on the first window of each period, at K = floor(hour mean)", async () => {
+    test("opens one seeded market per period, at K = floor(mean) of the window's own hour", async () => {
       await tick(); // rounds first: a market opens on a round the snapshot shows
       expect(await markets(h)).toEqual([]);
       await tick();
       const ms = await markets(h);
       expect(ms.map((m) => [Number(m.market.windowStart), m.market.threshold, m.market.status])).toEqual([
-        [wA, 45n, "unresolved"],
-        [wB, 45n, "unresolved"],
+        [wA, 55n, "unresolved"],
+        [wB, 56n, "unresolved"],
       ]);
       const feed = (await fetchOracleAccount(env.chain, "feed", h.feed))!;
-      expect(hourMean(feed.histogram[10]!)).toBe(45n);
+      expect([10, 11].map((hr) => hourMean(feed.histogram[hr]!))).toEqual([55n, 56n]);
       expect(await usdcOf(h)).toBe(900n * USDC);
       expect((await tick()).actions).toEqual([]);
+      // No more markets until the pause test lifts this, so the collateral below is these two markets' alone.
+      h.paused.add("tokyo-yasukuni");
     });
 
-    test("once trading ends, takes its liquidity out before resolving", async () => {
+    test("once trading ends, takes its liquidity out, then turns equal YES and NO back into collateral", async () => {
       env.chain.setTime(wA);
-      const { actions } = await tick();
-      expect(actions.map((a) => a.kind)).toContain("withdraw");
+      const first = await tick();
+      expect(kinds(first)).toContain("withdraw");
       const { market } = await marketOn(h, wA);
       expect((await env.chain.accounts([pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey)]))[0]).toBeNull();
+      const t = outcomeTokenAccounts(market.pmAmmMarket, h.payer.publicKey);
+      const [yes, no] = [(await tokenBalance(env.chain, t.userYes))!, (await tokenBalance(env.chain, t.userNo))!];
+      expect(yes > 0n && no > 0n).toBe(true);
+      const before = await usdcOf(h);
+      expect(kinds(await tick())).toContain("redeemPair");
+      const pair = yes < no ? yes : no;
+      expect([(await tokenBalance(env.chain, t.userYes))!, (await tokenBalance(env.chain, t.userNo))!]).toEqual([
+        yes - pair,
+        no - pair,
+      ]);
+      expect((await usdcOf(h)) - before).toBe(pair);
     });
 
-    test("resolves from the final value, then redeems the winning side", async () => {
+    test("resolves from the final value, and leaves no outcome tokens or token accounts behind", async () => {
+      const { market } = await marketOn(h, wA);
+      const t = outcomeTokenAccounts(market.pmAmmMarket, h.payer.publicKey);
+      const [yes, no] = [(await tokenBalance(env.chain, t.userYes))!, (await tokenBalance(env.chain, t.userNo))!];
       await verify(h, verifiers, wA, [57n, 57n]);
       const r = (await round(h, wA))!;
       env.chain.setTime(Number(r.revealEnd));
-      await tick(); // finalize
-      await tick(); // resolve
-      const { market } = await marketOn(h, wA);
-      expect(market.status).toBe("yes");
-      await tick(); // redeem
-      const t = outcomeTokenAccounts(market.pmAmmMarket, h.payer.publicKey);
+      const seen = [...kinds(await tick()), ...kinds(await tick()), ...kinds(await tick())];
+      expect(seen).toContain("finalize");
+      expect(seen).toContain("resolve");
+      expect((await marketOn(h, wA)).market.status).toBe("yes"); // 57 > 55
+      // The remainder after the pairs went back: a YES remainder is redeemed; empty accounts are closed for their rent.
+      if (yes > 0n) expect(seen).toContain("redeem");
+      if (yes === 0n || no === 0n) expect(seen).toContain("closeTokenAccounts");
       expect(await env.chain.accounts([t.userYes, t.userNo])).toEqual([null, null]);
       // No trades: the 50 mUSDC seed came back, but for pm-AMM's fixed-point truncation (at most a base unit).
-      expect(900n * USDC - (await usdcOf(h))).toBeLessThanOrEqual(1n);
+      expect(950n * USDC - (await usdcOf(h))).toBeLessThanOrEqual(1n);
     });
 
     test("a failed window rolls the market to the next one", async () => {
@@ -154,12 +189,9 @@ for (const mode of ["one process", "restarted before every tick"] as const) {
 }
 
 describe("the window a market follows, across the oracle's horizons", async () => {
-  // Rounds open only one hour ahead, and once the market is open the keeper serves no feed: the windows the market
+  // Rounds open only an hour ahead, and once the market is open the keeper serves no feed: the windows the market
   // rolls onto have no round unless the keeper opens them because the market follows them.
-  const h = await harness({ markets: true, config: { ...MARKET_CONFIG, roundLeadSecs: HOUR } });
-  await h.env.setFeedRewarded(h.feed);
-  await h.env.recordHistory(h.feed, HISTORY);
-  await h.env.fund(h.payer.publicKey, 1000n * USDC);
+  const h = await marketHarness({ roundLeadSecs: HOUR });
   const { env } = h;
   const keeper = h.keeper();
   const wA = T0 + HOUR;
@@ -184,9 +216,12 @@ describe("the window a market follows, across the oracle's horizons", async () =
   test("within the open horizon the keeper opens it late (NotOpened) and the market rolls on", async () => {
     const w = wA + 600;
     env.chain.setTime(w + OPEN_HORIZON - 1);
-    const { actions } = await keeper.tick();
+    const { actions, alerts, failed } = await keeper.tick();
+    expect(failed).toBe(0);
     expect(actions.filter((a) => a.kind === "openRound")).toMatchObject([{ why: "followed", windowStart: BigInt(w) }]);
     expect(outcome((await round(h, w))!)).toEqual({ kind: "failed", reason: "notOpened" });
+    // Unresolved for hours after its window: alerted.
+    expect(alerts.filter((a) => a.kind === "unresolvedMarket").length).toBe(1);
     await keeper.tick();
     expect(await market()).toMatchObject({ windowStart: BigInt(w + 600), attempts: 3 });
   });
@@ -194,7 +229,8 @@ describe("the window a market follows, across the oracle's horizons", async () =
   test("past the open horizon a missing round proves the window never had one: resolve rolls without opening", async () => {
     const w = wA + 1200;
     env.chain.setTime(w + OPEN_HORIZON);
-    const { actions } = await keeper.tick();
+    const { actions, failed } = await keeper.tick();
+    expect(failed).toBe(0);
     expect(actions.filter((a) => a.kind === "openRound")).toEqual([]);
     expect(resolveOf(actions).length).toBe(1);
     expect(await market()).toMatchObject({ windowStart: BigInt(w + 600), attempts: 4 });
@@ -206,6 +242,21 @@ describe("the window a market follows, across the oracle's horizons", async () =
     const { actions, alerts } = await keeper.tick();
     expect(resolveOf(actions)).toEqual([]);
     expect(alerts.map((a) => a.kind)).toContain("expiredMarket");
+    const m = (await markets(h))[0]!;
+    const sent = await env.chain
+      .send(
+        [
+          await pmammIx.resolve({
+            market: m.address,
+            pmAmmMarket: m.market.pmAmmMarket,
+            feed: m.market.feed,
+            windowStart: m.market.windowStart,
+          }),
+        ],
+        [env.admin],
+      )
+      .catch((e) => e);
+    expect((sent as { errorName?: string }).errorName).toBe("roundExpired");
     // One second earlier it was still provably never opened.
     env.chain.setTime(w + RETENTION - 1);
     const earlier = await keeper.tick();
@@ -226,7 +277,6 @@ describe("a round a market follows is never closed under it", async () => {
     // The round settles (NoQuorum) while the keeper is away; it returns after the round's retention.
     const r = (await round(h, wA))!;
     env.chain.setTime(Number(r.revealEnd));
-    const { oracleIx } = await import("@parallax/chain");
     await env.chain.send(
       [
         await oracleIx.finalize({
@@ -240,10 +290,221 @@ describe("a round a market follows is never closed under it", async () => {
     );
     env.chain.setTime(Number(retainedUntil((await round(h, wA))!)) + 60);
     const first = await keeper.tick();
-    expect(first.actions.filter((a) => a.kind === "resolve").length).toBe(1);
+    expect(first.actions.filter((a) => a.kind === "resolve" && a.market.market.windowStart === BigInt(wA)).length).toBe(
+      1,
+    );
     expect(first.actions.filter((a) => a.kind === "closeRound" && a.windowStart === BigInt(wA))).toEqual([]);
     const second = await keeper.tick();
     expect(second.actions.filter((a) => a.kind === "closeRound" && a.windowStart === BigInt(wA)).length).toBe(1);
     expect(await round(h, wA)).toBeNull();
+  });
+});
+
+describe("someone else resolves before the keeper takes its liquidity out", async () => {
+  const h = await marketHarness({ roundLeadSecs: HOUR });
+  const { env } = h;
+  const keeper = h.keeper();
+  const w = T0 + HOUR;
+
+  test("the keeper recovers its tokens through the residual path and redeems them", async () => {
+    await keeper.tick();
+    await keeper.tick();
+    h.paused.add("tokyo-yasukuni"); // this market only
+    const { address, market } = await marketOn(h, w);
+    // The keeper is away from the window start until after a third party has finalized and resolved.
+    const verifiers = [await env.addVerifier(), await env.addVerifier()];
+    await verify(h, verifiers, w, [10n, 10n]);
+    env.chain.setTime(Number((await round(h, w))!.revealEnd));
+    const commits = (await import("@parallax/chain")).commitsOfRound;
+    await env.chain.send(
+      [
+        await oracleIx.finalize({
+          mint: env.mint,
+          feed: h.feed,
+          round: oraclePda.round(h.feed, w),
+          revealedCommits: (await commits(env.chain, oraclePda.round(h.feed, w))).map((c) => c.address),
+        }),
+        await pmammIx.resolve({
+          market: address,
+          pmAmmMarket: market.pmAmmMarket,
+          feed: h.feed,
+          windowStart: BigInt(w),
+        }),
+      ],
+      [env.admin],
+    );
+    expect((await allMarkets(env.chain)).find((x) => x.address.equals(address))!.market.status).toBe("no");
+    const position = pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey);
+    expect((await env.chain.accounts([position]))[0]).not.toBeNull();
+
+    const first = await keeper.tick();
+    expect(first.failed).toBe(0);
+    expect(kinds(first)).toContain("claimResiduals");
+    expect(kinds(first)).not.toContain("withdraw");
+    const second = await keeper.tick();
+    expect(second.failed).toBe(0);
+    expect(kinds(second)).toContain("redeem");
+    expect(kinds(await keeper.tick())).not.toContain("claimResiduals");
+    // No trades: the whole seed came back (10 <= K: NO), but for pm-AMM's fixed-point truncation.
+    expect(1000n * USDC - (await usdcOf(h))).toBeLessThanOrEqual(1n);
+  });
+});
+
+describe("market ids", () => {
+  test("are derived from the keeper's secret: deterministic for one keeper, unrelated across keepers", () => {
+    const round = Keypair.generate().publicKey;
+    const [a, b] = [Keypair.generate(), Keypair.generate()];
+    expect(marketIds(a, round)).toEqual(marketIds(a, round));
+    expect(new Set([...marketIds(a, round), ...marketIds(b, round)]).size).toBe(8);
+  });
+
+  test("a squatted id is skipped with an alert, and the market opens under the next", async () => {
+    const h = await marketHarness({ roundLeadSecs: HOUR });
+    const { env } = h;
+    const keeper = h.keeper();
+    await keeper.tick();
+    const w = T0 + HOUR;
+    const r = oraclePda.round(h.feed, w);
+    // A squatter who knows the first id (here: the test does) creates a pm-AMM market under it first.
+    const [first, second] = marketIds(h.payer, r);
+    const squatter = Keypair.generate();
+    env.chain.airdrop(squatter.publicKey, 10);
+    const pm = pmAmmPda.market(first!);
+    const yesMint = pmAmmPda.yesMint(pm);
+    const noMint = pmAmmPda.noMint(pm);
+    await env.chain.send(
+      [
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        await pmAmmProgram.methods.initializeMarket!(new BN(first!.toString()), new BN(w), "squat", 5000)
+          .accountsStrict({
+            authority: squatter.publicKey,
+            market: pm,
+            collateralMint: COLLATERAL_MINT,
+            yesMint,
+            noMint,
+            vault: pmAmmPda.vault(pm),
+            yesMetadata: pmAmmPda.metadata(yesMint),
+            noMetadata: pmAmmPda.metadata(noMint),
+            tokenMetadataProgram: TOKEN_METADATA_PROGRAM_ID,
+            systemProgram: SystemProgram.programId,
+            tokenProgram: TOKEN_PROGRAM_ID,
+            rent: SYSVAR_RENT_PUBKEY,
+          })
+          .instruction(),
+      ],
+      [squatter],
+    );
+    const { alerts, failed } = await keeper.tick();
+    expect(failed).toBe(0);
+    expect(alerts.filter((a) => a.kind === "marketId").length).toBe(1);
+    const { market } = await marketOn(h, w);
+    expect(market.pmAmmMarket.equals(pmAmmPda.market(second!))).toBe(true);
+  });
+});
+
+describe("a market side that cannot be read", async () => {
+  test("is alerted; rounds still open and finalize, but none closes and no market opens", async () => {
+    const h = await marketHarness();
+    const { env } = h;
+    await h.keeper().tick();
+    const failing: Chain = {
+      accounts: (a) => env.chain.accounts(a),
+      programAccounts: async (p, f) => {
+        if (p.equals(PMAMM_PROGRAM_ID)) throw new Error("rpc: adapter accounts unavailable");
+        return env.chain.programAccounts(p, f);
+      },
+      now: () => env.chain.now(),
+      send: (ixs, s, o) => env.chain.send(ixs, s, o),
+    };
+    // Far enough on that the T0 round (NotOpened at once) is past retention and windows are settling.
+    env.chain.setTime(T0 + 13 * HOUR);
+    const { actions, alerts, failed } = await h.keeper(failing).tick();
+    expect(failed).toBe(0);
+    expect(alerts.map((a) => a.kind)).toContain("marketRead");
+    expect(kinds({ actions })).toContain("openRound");
+    expect(kinds({ actions })).toContain("finalize");
+    expect(kinds({ actions }).filter((k) => k === "closeRound" || k === "openMarket" || k === "resolve")).toEqual([]);
+    // With the market side back, the closable rounds close.
+    expect(kinds(await h.keeper().tick())).toContain("closeRound");
+  });
+});
+
+describe("back after a market's round has settled", async () => {
+  const h = await marketHarness({ roundLeadSecs: HOUR });
+  const { env } = h;
+  const keeper = h.keeper();
+  const wA = T0 + HOUR;
+  // Someone else opens the window after wA before the keeper does.
+  await env.chain.send(
+    [await oracleIx.openRound({ payer: env.admin.publicKey, feed: h.feed, windowStart: BigInt(wA + 600) })],
+    [env.admin],
+  );
+  await keeper.tick();
+  await keeper.tick();
+  h.paused.add("tokyo-yasukuni");
+
+  test("the keeper's liquidity comes out before its resolve, in the same tick", async () => {
+    const { market } = await marketOn(h, wA);
+    // Away from before the window until its round has settled (finalized by someone else).
+    env.chain.setTime(Number((await round(h, wA))!.revealEnd));
+    await env.chain.send(
+      [
+        await oracleIx.finalize({
+          mint: env.mint,
+          feed: h.feed,
+          round: oraclePda.round(h.feed, wA),
+          revealedCommits: [],
+        }),
+      ],
+      [env.admin],
+    );
+    const result = await keeper.tick();
+    expect(result.failed).toBe(0);
+    const order = kinds(result);
+    expect(order.indexOf("withdraw")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("withdraw")).toBeLessThan(order.indexOf("resolve"));
+    expect((await env.chain.accounts([pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey)]))[0]).toBeNull();
+  });
+
+  test("a round a market follows is cranked on a feed the keeper no longer serves and did not open", async () => {
+    // The market rolled to wA + 600, whose round someone else opened; the keeper stops serving the feed.
+    const next = wA + 600;
+    expect((await marketOn(h, next)).market.attempts).toBe(2);
+    expect((await round(h, next))!.payer.equals(env.admin.publicKey)).toBe(true);
+    h.config.feeds.length = 0;
+    env.chain.setTime(Number((await round(h, next))!.revealEnd));
+    const { actions, failed } = await keeper.tick();
+    expect(failed).toBe(0);
+    expect(actions.filter((a) => a.kind === "finalize" && a.windowStart === BigInt(next)).length).toBe(1);
+  });
+});
+
+describe("an adapter market already at the keeper's id", () => {
+  test("is the keeper's only if it is on the same round; on another round the id is skipped", async () => {
+    const h = await marketHarness({ roundLeadSecs: HOUR });
+    const { env } = h;
+    const keeper = h.keeper();
+    await keeper.tick();
+    const wA = T0 + HOUR;
+    const [first, second] = marketIds(h.payer, oraclePda.round(h.feed, wA));
+    // Someone who learned the keeper's first id for wA opens an adapter market under it on another round.
+    const other = T0 + 3000;
+    await env.chain.send(
+      [
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        await pmammIx.openMarket({
+          payer: env.admin.publicKey,
+          feed: h.feed,
+          round: oraclePda.round(h.feed, other),
+          marketId: first!,
+          threshold: 54n,
+        }),
+      ],
+      [env.admin],
+    );
+    const { alerts, failed } = await keeper.tick();
+    expect(failed).toBe(0);
+    expect(alerts.filter((a) => a.kind === "marketId").length).toBe(1);
+    expect((await marketOn(h, wA)).market.pmAmmMarket.equals(pmAmmPda.market(second!))).toBe(true);
   });
 });
