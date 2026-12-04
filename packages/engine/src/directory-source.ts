@@ -24,7 +24,7 @@ export class DirectorySource implements SegmentSource {
   private constructor(
     private readonly dir: string,
     private readonly captured: CaptureIndex,
-    private readonly fps: number,
+    private readonly rung: Spec["source"]["rung"],
   ) {
     this.description = `capture ${dir}`;
   }
@@ -34,7 +34,7 @@ export class DirectorySource implements SegmentSource {
     const captured = CaptureIndex.parse(await Bun.file(join(dir, "index.json")).json());
     if (captured.video !== source.video)
       throw new Error(`${dir} is a capture of ${captured.video}, not ${source.video}`);
-    return new DirectorySource(dir, captured, source.rung.fps);
+    return new DirectorySource(dir, captured, source.rung);
   }
 
   async index(): Promise<SegmentInfo[]> {
@@ -46,7 +46,7 @@ export class DirectorySource implements SegmentSource {
     if (!(await file.exists())) throw new SegmentUnavailable(`sq ${segment.sq}: ${file.name} is not in the capture`);
     const bytes = await file.bytes();
     try {
-      return { ...segment, bytes, payloadHash: validateSegment(bytes, segment, this.fps) };
+      return { ...segment, bytes, payloadHash: validateSegment(bytes, segment, this.rung) };
     } catch (e) {
       if (e instanceof SegmentDefect) throw new SegmentUnavailable(`sq ${segment.sq}: ${e.message}`);
       throw e;

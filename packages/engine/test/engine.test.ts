@@ -61,7 +61,7 @@ const fake = (opts: { index?: () => SegmentInfo[]; failAt?: number }): SegmentSo
   index: async () => (opts.index ?? (() => INDEX))(),
   fetch: async (s) => {
     if (s.sq === opts.failAt) throw new SegmentUnavailable(`sq ${s.sq}: HTTP 404`);
-    return { ...s, bytes: SEGMENT, payloadHash: validateSegment(SEGMENT, s, 30) };
+    return { ...s, bytes: SEGMENT, payloadHash: validateSegment(SEGMENT, s, tokyo.spec.source.rung) };
   },
 });
 

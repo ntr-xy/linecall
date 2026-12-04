@@ -197,7 +197,7 @@ export class YouTubeSource implements SegmentSource {
     }
     if (res.status !== 200) return { ok: false, problem: `HTTP ${res.status}`, refused: res.status === 403 };
     try {
-      return { ok: true, bytes: res.body, payloadHash: validateSegment(res.body, seg, this.rung.fps) };
+      return { ok: true, bytes: res.body, payloadHash: validateSegment(res.body, seg, this.rung) };
     } catch (e) {
       if (e instanceof SegmentDefect) return { ok: false, problem: e.message, refused: false };
       throw e;
