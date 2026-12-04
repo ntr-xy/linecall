@@ -8,11 +8,11 @@
 // The decoder is paced by its consumer (the detector reads frames as it goes), so its deadline is generous; it is
 // killed as soon as the consumer stops early or throws.
 
-/** Upper bound on one window's decode, consumer time included (detection of a window takes minutes under load). */
-const DECODE_TIMEOUT_MS = 30 * 60_000;
+/** Default bound on one window's decode, consumer time included (detection of a window takes minutes under load). */
+export const DECODE_DEADLINE_MS = 30 * 60_000;
 
 import type { Spec } from "@parallax/core";
-import { EngineRefusal } from "./errors";
+import { EngineRefusal, ReadTimedOut } from "./errors";
 import { runTool, ToolFailure } from "./proc";
 import type { Decoder, Frame, FramePlan } from "./pipeline";
 import type { FetchedSegment } from "./segment";
@@ -40,14 +40,24 @@ export class FfmpegDecoder implements Decoder {
     /** libswscale flags: the scaler, then its modifier flags. */
     private readonly swsFlags: string,
     private readonly bin: string,
+    private readonly deadlineMs: number,
   ) {}
 
   /** Refuses (EngineRefusal) unless ffmpeg's major.minor is the spec's. */
-  static async create(decode: Spec["decode"], bin = "ffmpeg"): Promise<FfmpegDecoder> {
+  static async create(
+    decode: Spec["decode"],
+    opts: { bin?: string; deadlineMs?: number } = {},
+  ): Promise<FfmpegDecoder> {
+    const bin = opts.bin ?? "ffmpeg";
     const version = await toolVersion(bin);
     if (majorMinor(version) !== decode.ffmpeg)
       throw new EngineRefusal(`ffmpeg ${version} does not match the spec's ffmpeg ${decode.ffmpeg}`);
-    return new FfmpegDecoder(version, [decode.scaler, ...decode.scalerFlags].join("+"), bin);
+    return new FfmpegDecoder(
+      version,
+      [decode.scaler, ...decode.scalerFlags].join("+"),
+      bin,
+      opts.deadlineMs ?? DECODE_DEADLINE_MS,
+    );
   }
 
   async *frames(segments: readonly FetchedSegment[], plan: FramePlan): AsyncGenerator<Frame> {
@@ -72,7 +82,7 @@ export class FfmpegDecoder implements Decoder {
         stdin: new Blob(segments.map((s) => s.bytes)),
         stdout: "pipe",
         stderr: "pipe",
-        timeout: DECODE_TIMEOUT_MS,
+        timeout: this.deadlineMs,
         killSignal: "SIGKILL",
       },
     );
@@ -100,7 +110,8 @@ export class FfmpegDecoder implements Decoder {
       const code = await proc.exited;
       finished = true;
       // Bun sets `killed` on any exit; only the signal says the deadline (or someone) killed ffmpeg.
-      if (proc.signalCode === "SIGKILL") throw new Error(`ffmpeg decode was killed (deadline ${DECODE_TIMEOUT_MS} ms)`);
+      if (proc.signalCode === "SIGKILL")
+        throw new ReadTimedOut(`ffmpeg decode was killed (deadline ${this.deadlineMs} ms)`);
       if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${(await stderr).trim()}`);
       if (filled !== 0) throw new Error(`ffmpeg output ends with a partial frame (${filled} of ${frameBytes} bytes)`);
     } finally {

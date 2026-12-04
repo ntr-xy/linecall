@@ -1,12 +1,14 @@
 // How a read can end other than with an ok Reading: a closed set.
 //
 // Only positive evidence about the feed becomes a failed Reading, because a verifier commits to it:
-//   FeedDown        -> feed_down         the feed itself says it is down: YouTube resolved the video and reports it
-//                                        not live, without the rung, or without PDT; the stream ended; or its
-//                                        timeline breaks inside the window.
-//   FootageMissing  -> missing_segments  the feed positively lacks footage the window needs: segments aged out of
-//                                        every client's DVR, absent from a freshly resolved playlist, answered with
-//                                        404/410, or not available in the spec's rung from any client.
+//   FeedDown        -> feed_down         the feed's own timestamps place an outage over the window: the broadcast
+//                                        had not started by the window's end or had ended before its start, the
+//                                        stream ended (ENDLIST) before the window ended, or consecutive segments
+//                                        leave a hole in time that overlaps the window.
+//   FootageMissing  -> missing_segments  the feed positively no longer has footage the window needs: it is below the
+//                                        DVR head of every client's fresh playlist, or no client serves it in the
+//                                        spec's rung.
+// A present-tense status (private, removed, not live now) says nothing about a past window on its own.
 // Everything else says nothing about the feed and must not be committed to; the CLI exits without a Reading
 // (cli.ts maps each class to an exit code): this machine could not reach YouTube or read a local capture, the
 // window has not finished, the feed contradicts itself, or this engine cannot run the spec.
@@ -39,6 +41,11 @@ export class WindowNotReady extends Error {
   ) {
     super(message);
   }
+}
+
+/** This machine took longer than the engine allows for a step (decoding under load). Retryable; not a reading. */
+export class ReadTimedOut extends Error {
+  override name = "ReadTimedOut";
 }
 
 /** The feed contradicts itself: two clients place the same sq at different times. */

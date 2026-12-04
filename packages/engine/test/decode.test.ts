@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
 import { FfmpegDecoder, toolVersion } from "../src/decode";
+import { ReadTimedOut } from "../src/errors";
 import { runTool, ToolFailure } from "../src/proc";
 import { validateSegment } from "../src/segment";
 
@@ -50,6 +51,27 @@ test("a tool past its deadline is killed and reported", async () => {
   await expect(runTool(["sleep", "5"], { timeoutMs: 200 })).rejects.toThrow(ToolFailure);
   await expect(runTool(["no-such-tool-parallax"], { timeoutMs: 1000 })).rejects.toThrow(/could not start/);
   expect((await runTool(["sh", "-c", "exit 3"], { timeoutMs: 5000 })).code).toBe(3);
+});
+
+test("the deadline kills every process the tool forked, and returns on time", async () => {
+  // Like the PyInstaller yt-dlp: a parent that forks a long-lived child holding the same stdout.
+  const marker = `${30 + Math.random()}`.slice(0, 8);
+  const t0 = performance.now();
+  await expect(
+    runTool(["sh", "-c", `(sleep ${marker}; echo late) & sleep ${marker}`], { timeoutMs: 300 }),
+  ).rejects.toThrow(/did not finish within 300 ms/);
+  expect(performance.now() - t0).toBeLessThan(300 + 1500);
+  await Bun.sleep(100);
+  const left = await runTool(["pgrep", "-f", `sleep ${marker}`], { timeoutMs: 5000 });
+  expect(new TextDecoder().decode(left.stdout).trim()).toBe("");
+});
+
+test("a decode past its deadline is a retryable timeout, not a failure", async () => {
+  const decoder = await FfmpegDecoder.create(spec.decode, { deadlineMs: 1 });
+  const run = async () => {
+    for await (const _ of decoder.frames([segment, segment, segment], plan)) await Bun.sleep(50);
+  };
+  await expect(run()).rejects.toThrow(ReadTimedOut);
 });
 
 /** ffmpeg processes that are children of this test process. */
