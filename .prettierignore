@@ -10,3 +10,6 @@ specs/
 idls/
 *.md
 bun.lock
+# byte-for-byte copies of build output (scripts/check.sh compares them) and generated vectors
+packages/chain/idl/
+packages/chain/test/vectors.json

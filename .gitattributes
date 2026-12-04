@@ -3,3 +3,5 @@ specs/** -text
 vectors/** -text
 vectors/mpegts/*.mpegts binary
 idls/** -text
+packages/chain/idl/** -text
+packages/chain/test/vectors.json -text

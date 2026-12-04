@@ -1,0 +1,17 @@
+[package]
+name = "chain-vectors"
+version = "0.1.0"
+description = "Cross-check vectors for @parallax/chain: PDAs and account bytes produced by the programs' own Rust code"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dev-dependencies]
+anchor-lang.workspace = true
+oracle = { path = "../../../programs/oracle", features = ["no-entrypoint"] }
+pmamm = { path = "../../../programs/pmamm", features = ["no-entrypoint"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+hex = "0.4"
