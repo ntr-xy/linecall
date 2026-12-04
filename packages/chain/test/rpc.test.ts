@@ -3,21 +3,33 @@
 
 import { Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { afterAll, describe, expect, test } from "bun:test";
-import { isProgramError, ORACLE_PROGRAM_ID, RpcChain, RpcUnavailable, TransactionNotLanded } from "../src";
+import {
+  DeadlineReached,
+  DEVNET_GENESIS_HASH,
+  isProgramError,
+  ORACLE_PROGRAM_ID,
+  ProgramError,
+  RpcChain,
+  RpcUnavailable,
+  TransactionNotLanded,
+  transactionError,
+} from "../src";
 
 type Handler = (method: string, params: unknown[]) => unknown;
-type Fake = { url: string; calls: string[]; stop: () => void };
+type Fake = { url: string; calls: string[]; params: unknown[][]; stop: () => void };
 const servers: Fake[] = [];
 afterAll(() => servers.forEach((s) => s.stop()));
 
 /** A JSON-RPC endpoint answering with `handler`; a thrown "hang" never answers, any other throw is HTTP 503. */
 function fake(handler: Handler): Fake {
   const calls: string[] = [];
+  const params: unknown[][] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
       const body = (await req.json()) as { id: unknown; method: string; params: unknown[] };
       calls.push(body.method);
+      params.push(body.params ?? []);
       try {
         return Response.json({ jsonrpc: "2.0", id: body.id, result: handler(body.method, body.params ?? []) });
       } catch (e) {
@@ -26,7 +38,7 @@ function fake(handler: Handler): Fake {
       }
     },
   });
-  const f = { url: `http://127.0.0.1:${server.port}`, calls, stop: () => server.stop(true) };
+  const f = { url: `http://127.0.0.1:${server.port}`, calls, params, stop: () => server.stop(true) };
   servers.push(f);
   return f;
 }
@@ -81,17 +93,33 @@ describe("reads", () => {
     expect(a.calls.length + b.calls.length).toBe(options.attempts);
   });
 
-  test("now() reads Clock::unix_timestamp", async () => {
-    const clock = Buffer.alloc(40);
+  test("now() is Clock::unix_timestamp (offset 32), extrapolated by local time until the next read", async () => {
+    const clock = Buffer.alloc(40, 0xff);
     clock.writeBigInt64LE(1_796_461_234n, 32);
     const a = fake((method, params) => {
       expect(method).toBe("getAccountInfo");
       expect(params[0]).toBe(SYSVAR_CLOCK_PUBKEY.toBase58());
       return { ...ctx, value: account(clock) };
     });
-    const chain = new RpcChain({ endpoints: [a.url], ...options });
-    const now = await chain.now();
-    expect(now - 1_796_461_234).toBeLessThanOrEqual(1);
+    let local = 1_000_000;
+    const chain = new RpcChain({ endpoints: [a.url], ...options, clock: () => local, clockRefreshMs: 20_000 });
+    expect(await chain.now()).toBe(1_796_461_234);
+    local += 12_999;
+    expect(await chain.now()).toBe(1_796_461_246);
+    expect(a.calls.length).toBe(1);
+    // Past the refresh interval the sysvar is read again (and the new value used as is).
+    clock.writeBigInt64LE(1_796_461_300n, 32);
+    local += 7_002;
+    expect(await chain.now()).toBe(1_796_461_300);
+    expect(a.calls.length).toBe(2);
+  });
+
+  test("checkCluster refuses an endpoint of another cluster", async () => {
+    const devnet = fake(() => DEVNET_GENESIS_HASH);
+    const other = fake(() => "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
+    await new RpcChain({ endpoints: [devnet.url], ...options }).checkCluster(DEVNET_GENESIS_HASH);
+    const both = new RpcChain({ endpoints: [devnet.url, other.url], ...options });
+    expect(both.checkCluster(DEVNET_GENESIS_HASH)).rejects.toThrow(/not the expected/);
   });
 });
 
@@ -156,5 +184,109 @@ describe("send", () => {
     expect(chain.send([ix], [payer])).rejects.toBeInstanceOf(TransactionNotLanded);
     await Bun.sleep(300);
     expect(a.calls.filter((m) => m === "getLatestBlockhash").length).toBe(2);
+  });
+
+  const status = (confirmationStatus: string, err: unknown = null) => ({
+    ...ctx,
+    value: [{ slot: 99, confirmations: 1, err, confirmationStatus }],
+  });
+
+  test("a transaction that executed and failed is an error, not a signature", async () => {
+    const a = fake((method) => {
+      if (method === "getLatestBlockhash") return blockhash;
+      if (method === "simulateTransaction") return simulated;
+      if (method === "sendTransaction") return "sig";
+      if (method === "getSignatureStatuses") return status("confirmed", { InstructionError: [0, { Custom: 6013 }] });
+      if (method === "getTransaction") return null;
+      throw new Error(`unexpected ${method}`);
+    });
+    const err = await new RpcChain({ endpoints: [a.url], ...options }).send([ix], [payer]).catch((e) => e);
+    expect(err).toBeInstanceOf(ProgramError);
+    expect(err.code).toBe(6013);
+  });
+
+  test("'processed' is not landed: at expiry the history is searched once, and a processed status there still is not", async () => {
+    const a = fake((method) => {
+      if (method === "getLatestBlockhash") return blockhash;
+      if (method === "simulateTransaction") return simulated;
+      if (method === "sendTransaction") return "sig";
+      if (method === "getBlockHeight") return 51;
+      if (method === "getSignatureStatuses") return status("processed");
+      throw new Error(`unexpected ${method}`);
+    });
+    const chain = new RpcChain({ endpoints: [a.url], ...options, sendAttempts: 1 });
+    expect(await chain.send([ix], [payer]).catch((e) => e)).toBeInstanceOf(TransactionNotLanded);
+    const lookups = a.params.filter((_, i) => a.calls[i] === "getSignatureStatuses");
+    expect(lookups.map((p) => (p[1] as { searchTransactionHistory: boolean }).searchTransactionHistory)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  test("a transaction found only in the history at expiry has landed", async () => {
+    const a = fake((method, params) => {
+      if (method === "getLatestBlockhash") return blockhash;
+      if (method === "simulateTransaction") return simulated;
+      if (method === "sendTransaction") return "sig";
+      if (method === "getBlockHeight") return 51;
+      if (method === "getSignatureStatuses")
+        return (params[1] as { searchTransactionHistory: boolean }).searchTransactionHistory
+          ? status("finalized")
+          : { ...ctx, value: [null] };
+      throw new Error(`unexpected ${method}`);
+    });
+    const sig = await new RpcChain({ endpoints: [a.url], ...options, sendAttempts: 1 }).send([ix], [payer]);
+    expect(sig.length).toBeGreaterThan(80);
+  });
+
+  test("a send never outlives its deadline: none started after it, and one in flight stops at it", async () => {
+    const clock = Buffer.alloc(40);
+    clock.writeBigInt64LE(1_000n, 32);
+    const a = fake((method) => {
+      if (method === "getAccountInfo") return { ...ctx, value: account(clock) };
+      if (method === "getLatestBlockhash") return blockhash;
+      if (method === "simulateTransaction") return simulated;
+      if (method === "sendTransaction") return "sig";
+      if (method === "getBlockHeight") return 10;
+      if (method === "getSignatureStatuses") return { ...ctx, value: [null] };
+      throw new Error(`unexpected ${method}`);
+    });
+    const late = new RpcChain({ endpoints: [a.url], ...options });
+    const before = await late.send([ix], [payer], { deadline: 1_000 }).catch((e) => e);
+    expect(before).toBeInstanceOf(DeadlineReached);
+    expect(before.signature).toBeNull();
+    expect(a.calls).not.toContain("getLatestBlockhash");
+
+    const inFlight = new RpcChain({ endpoints: [a.url], ...options, pollMs: 50 });
+    const started = Date.now();
+    const err = await inFlight.send([ix], [payer], { deadline: 1_001 }).catch((e) => e);
+    expect(err).toBeInstanceOf(DeadlineReached);
+    expect(err.signature).not.toBeNull();
+    expect(Date.now() - started).toBeLessThan(2_500);
+  });
+});
+
+describe("error names", () => {
+  test("Anchor framework errors of our programs are named as in LangErrorCode", () => {
+    const err = transactionError(
+      { InstructionError: [0, { Custom: 3012 }] },
+      [],
+      [`Program ${ORACLE_PROGRAM_ID.toBase58()} failed: custom program error: 0xbc4`],
+    );
+    expect(isProgramError(err, "AccountNotInitialized")).toBe(true);
+  });
+
+  test("a CPI'd program's error is attributed to the innermost failing program, unnamed if not ours", () => {
+    const token = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+    const err = transactionError(
+      { InstructionError: [0, { Custom: 1 }] },
+      [],
+      [
+        `Program ${token} failed: custom program error: 0x1`,
+        `Program ${ORACLE_PROGRAM_ID.toBase58()} failed: custom program error: 0x1`,
+      ],
+    ) as ProgramError;
+    expect(err.programId.toBase58()).toBe(token);
+    expect(err.errorName).toBeUndefined();
   });
 });

@@ -12,8 +12,8 @@ import {
 } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { FailedTransactionMetadata, LiteSVM } from "litesvm";
-import type { AccountData, Chain } from "../chain";
-import { transactionError } from "../errors";
+import type { AccountData, Chain, SendOptions } from "../chain";
+import { DeadlineReached, transactionError } from "../errors";
 
 const addr = (p: PublicKey): Address => address(p.toBase58());
 
@@ -80,7 +80,9 @@ export class LiteSvmChain implements Chain {
   async send(
     instructions: readonly TransactionInstruction[],
     signers: readonly [Signer, ...Signer[]],
+    options: SendOptions = {},
   ): Promise<string> {
+    if (options.deadline !== undefined && (await this.now()) >= options.deadline) throw new DeadlineReached(null);
     const tx = new VersionedTransaction(
       new TransactionMessage({
         payerKey: signers[0].publicKey,

@@ -5,7 +5,8 @@
 // to the last endpoint that answered. Sending simulates first (so a program error comes back decoded, with logs,
 // before anything is broadcast), then broadcasts and rebroadcasts the same signed bytes until the transaction is
 // confirmed or its blockhash expires; an expired transaction can never land, so it is rebuilt with a fresh blockhash
-// a bounded number of times before the caller gets TransactionNotLanded.
+// a bounded number of times before the caller gets TransactionNotLanded. A send with a deadline (the end of the phase
+// it targets) never outlives it: no attempt, broadcast or retry starts after it.
 
 import {
   Connection,
@@ -20,9 +21,18 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import { base58 } from "@scure/base";
-import { RpcUnavailable, TransactionNotLanded, transactionError } from "./errors";
+import { DeadlineReached, RpcUnavailable, TransactionNotLanded, transactionError } from "./errors";
 
 export type AccountData = Pick<AccountInfo<Buffer>, "data" | "owner" | "lamports" | "executable">;
+
+export type SendOptions = {
+  /**
+   * Chain time (unix seconds) the send never outlives, typically the end of the phase the transaction targets: no
+   * attempt, broadcast or RPC retry starts at or after it, and the send then throws DeadlineReached (re-read the chain
+   * to learn whether the transaction landed before it).
+   */
+  deadline?: number;
+};
 
 export interface Chain {
   /** Accounts at `addresses`, in order; null where none exists. */
@@ -36,10 +46,17 @@ export interface Chain {
   now(): Promise<number>;
   /**
    * Signs with `signers` (the first pays the fee), sends and waits for confirmation; returns the signature.
-   * Throws ProgramError, TransactionRejected, TransactionNotLanded or RpcUnavailable (errors.ts).
+   * Throws ProgramError, TransactionRejected, TransactionNotLanded, DeadlineReached or RpcUnavailable (errors.ts).
    */
-  send(instructions: readonly TransactionInstruction[], signers: readonly [Signer, ...Signer[]]): Promise<string>;
+  send(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+    options?: SendOptions,
+  ): Promise<string>;
 }
+
+/** Solana devnet's genesis hash (RpcChain.checkCluster). */
+export const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 
 /** Endpoints from `SOLANA_RPC` (comma-separated), else public devnet. */
 export function endpointsFromEnv(env: Record<string, string | undefined> = process.env): string[] {
@@ -64,8 +81,12 @@ export type RpcChainOptions = {
   sendAttempts?: number;
   /** Re-reads the chain clock after this long. Default 20 s. */
   clockRefreshMs?: number;
+  /** Between status polls while confirming. Default 1 s. */
+  pollMs?: number;
   commitment?: Commitment;
   log?: (line: string) => void;
+  /** The local clock, epoch ms (tests). Default Date.now. */
+  clock?: () => number;
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -77,8 +98,10 @@ export class RpcChain implements Chain {
   readonly #backoffMs: number;
   readonly #sendAttempts: number;
   readonly #clockRefreshMs: number;
+  readonly #pollMs: number;
   readonly #commitment: Commitment;
   readonly #log: (line: string) => void;
+  readonly #localMs: () => number;
   #preferred = 0;
   #clock: { chainSecs: number; atMs: number } | undefined;
 
@@ -99,14 +122,39 @@ export class RpcChain implements Chain {
     this.#backoffMs = options.backoffMs ?? 500;
     this.#sendAttempts = options.sendAttempts ?? 3;
     this.#clockRefreshMs = options.clockRefreshMs ?? 20_000;
+    this.#pollMs = options.pollMs ?? 1_000;
     this.#log = options.log ?? (() => {});
+    this.#localMs = options.clock ?? Date.now;
   }
 
-  /** One RPC call with bounded retries and failover. */
-  async call<T>(what: string, fn: (c: Connection) => Promise<T>): Promise<T> {
+  /**
+   * Refuses (throws) unless every endpoint serves the cluster with this genesis hash: an endpoint of another cluster
+   * would answer every read plausibly and wrongly. Run it once at startup.
+   */
+  async checkCluster(genesisHash: string): Promise<void> {
+    for (const { url, connection } of this.#connections) {
+      let got: string | undefined;
+      let last: unknown;
+      for (let attempt = 0; attempt < this.#attempts && got === undefined; attempt++) {
+        try {
+          got = await connection.getGenesisHash();
+        } catch (e) {
+          last = e;
+          if (attempt + 1 < this.#attempts) await sleep(Math.min(this.#backoffMs * 2 ** attempt, 8_000));
+        }
+      }
+      const host = new URL(url).host;
+      if (got === undefined) throw new RpcUnavailable(`${host}: could not read its genesis hash: ${message(last)}`);
+      if (got !== genesisHash) throw new Error(`${host} serves genesis ${got}, not the expected ${genesisHash}`);
+    }
+  }
+
+  /** One RPC call with bounded retries and failover; no retry starts at or after `deadlineMs` (local epoch ms). */
+  async call<T>(what: string, fn: (c: Connection) => Promise<T>, deadlineMs = Infinity): Promise<T> {
     let last: unknown;
     const n = this.#connections.length;
     for (let attempt = 0; attempt < this.#attempts; attempt++) {
+      if (attempt > 0 && this.#localMs() >= deadlineMs) break;
       const i = (this.#preferred + attempt) % n;
       const { url, connection } = this.#connections[i]!;
       try {
@@ -121,7 +169,7 @@ export class RpcChain implements Chain {
         if (attempt + 1 < this.#attempts) await sleep(Math.min(this.#backoffMs * 2 ** attempt, 8_000));
       }
     }
-    throw new RpcUnavailable(`${what}: no endpoint answered in ${this.#attempts} attempts: ${message(last)}`);
+    throw new RpcUnavailable(`${what}: no endpoint answered: ${message(last)}`);
   }
 
   async accounts(addresses: readonly PublicKey[]): Promise<(AccountData | null)[]> {
@@ -139,25 +187,32 @@ export class RpcChain implements Chain {
     return found.map(({ pubkey, account }) => ({ address: pubkey, account }));
   }
 
+  /** The Clock sysvar's unix_timestamp as last read, plus the local time elapsed since (re-read every clockRefreshMs). */
   async now(): Promise<number> {
-    const at = Date.now();
-    if (!this.#clock || at - this.#clock.atMs > this.#clockRefreshMs) {
+    if (!this.#clock || this.#localMs() - this.#clock.atMs > this.#clockRefreshMs) {
       const info = await this.call("getAccountInfo(clock)", (c) => c.getAccountInfo(SYSVAR_CLOCK_PUBKEY));
       if (!info) throw new Error("the Clock sysvar is missing");
       // Clock: slot u64, epoch_start_timestamp i64, epoch u64, leader_schedule_epoch u64, unix_timestamp i64.
-      this.#clock = { chainSecs: Number(info.data.readBigInt64LE(32)), atMs: Date.now() };
+      this.#clock = { chainSecs: Number(info.data.readBigInt64LE(32)), atMs: this.#localMs() };
     }
-    return this.#clock.chainSecs + Math.floor((Date.now() - this.#clock.atMs) / 1000);
+    return this.#clock.chainSecs + Math.floor((this.#localMs() - this.#clock.atMs) / 1000);
   }
 
   async send(
     instructions: readonly TransactionInstruction[],
     signers: readonly [Signer, ...Signer[]],
+    options: SendOptions = {},
   ): Promise<string> {
-    let signature = "";
+    // The chain deadline as local time, from one clock reading.
+    const deadlineMs =
+      options.deadline === undefined ? Infinity : this.#localMs() + (options.deadline - (await this.now())) * 1000;
+    let signature: string | null = null;
     for (let attempt = 0; attempt < this.#sendAttempts; attempt++) {
-      const { blockhash, lastValidBlockHeight } = await this.call("getLatestBlockhash", (c) =>
-        c.getLatestBlockhash(this.#commitment),
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
+      const { blockhash, lastValidBlockHeight } = await this.call(
+        "getLatestBlockhash",
+        (c) => c.getLatestBlockhash(this.#commitment),
+        deadlineMs,
       );
       const tx = new VersionedTransaction(
         new TransactionMessage({
@@ -167,57 +222,80 @@ export class RpcChain implements Chain {
         }).compileToV0Message(),
       );
       tx.sign([...signers]);
-      signature = base58.encode(tx.signatures[0]!);
 
-      const sim = await this.call("simulateTransaction", (c) =>
-        c.simulateTransaction(tx, { sigVerify: false, commitment: this.#commitment }),
+      const sim = await this.call(
+        "simulateTransaction",
+        (c) => c.simulateTransaction(tx, { sigVerify: false, commitment: this.#commitment }),
+        deadlineMs,
       );
       if (sim.value.err === "BlockhashNotFound") {
         this.#log(`send: the simulating node has not seen blockhash ${blockhash} yet; retrying`);
         continue;
       }
       if (sim.value.err) throw transactionError(sim.value.err, instructions, sim.value.logs ?? []);
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
 
-      if (await this.#broadcastUntilSettled(tx.serialize(), signature, lastValidBlockHeight, instructions))
+      signature = base58.encode(tx.signatures[0]!);
+      if (await this.#broadcastUntilSettled(tx.serialize(), signature, lastValidBlockHeight, instructions, deadlineMs))
         return signature;
       this.#log(`send: ${signature} expired without landing (attempt ${attempt + 1}/${this.#sendAttempts})`);
     }
-    throw new TransactionNotLanded(signature);
+    throw new TransactionNotLanded(signature ?? "(none sent)");
   }
 
-  /** True once confirmed; false once the blockhash has expired with the transaction nowhere. */
+  /**
+   * True once confirmed; false once the blockhash has expired with the transaction nowhere (after a last look
+   * through the status history). Throws DeadlineReached when `deadlineMs` passes first.
+   */
   async #broadcastUntilSettled(
     raw: Uint8Array,
     signature: string,
     lastValidBlockHeight: number,
     instructions: readonly TransactionInstruction[],
+    deadlineMs: number,
   ): Promise<boolean> {
-    let lastBroadcast = 0;
+    let lastBroadcast = -Infinity;
     for (;;) {
-      if (Date.now() - lastBroadcast >= 2_000) {
-        lastBroadcast = Date.now();
-        await this.call("sendRawTransaction", (c) => c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }))
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
+      if (this.#localMs() - lastBroadcast >= 2_000) {
+        lastBroadcast = this.#localMs();
+        await this.call(
+          "sendRawTransaction",
+          (c) => c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }),
+          deadlineMs,
+        )
           // Losing a broadcast is not losing the transaction: the status poll below decides.
           .catch((e) => this.#log(`send: broadcast of ${signature} failed: ${message(e)}`));
       }
-      const settled = await this.#status(signature, instructions);
-      if (settled) return true;
-      const height = await this.call("getBlockHeight", (c) => c.getBlockHeight(this.#commitment));
-      if (height > lastValidBlockHeight) return this.#status(signature, instructions, true);
-      await sleep(1_000);
+      if (await this.#confirmed(signature, instructions, false, deadlineMs)) return true;
+      const height = await this.call("getBlockHeight", (c) => c.getBlockHeight(this.#commitment), deadlineMs);
+      if (height > lastValidBlockHeight) return this.#confirmed(signature, instructions, true, deadlineMs);
+      await sleep(this.#pollMs);
     }
   }
 
-  /** True if confirmed; throws the decoded error if it executed and failed; false if not (yet) seen. */
-  async #status(signature: string, instructions: readonly TransactionInstruction[], history = false) {
-    const { value } = await this.call("getSignatureStatuses", (c) =>
-      c.getSignatureStatuses([signature], { searchTransactionHistory: history }),
+  /**
+   * True if the transaction is confirmed or finalized ("processed" is not: it may still be dropped); throws the
+   * decoded error if it executed and failed; false otherwise.
+   */
+  async #confirmed(
+    signature: string,
+    instructions: readonly TransactionInstruction[],
+    searchTransactionHistory: boolean,
+    deadlineMs: number,
+  ): Promise<boolean> {
+    const { value } = await this.call(
+      "getSignatureStatuses",
+      (c) => c.getSignatureStatuses([signature], { searchTransactionHistory }),
+      deadlineMs,
     );
     const status = value[0];
     if (!status) return false;
     if (status.err) {
-      const logs = await this.call("getTransaction", (c) =>
-        c.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }),
+      const logs = await this.call(
+        "getTransaction",
+        (c) => c.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }),
+        deadlineMs,
       ).then(
         (t) => t?.meta?.logMessages ?? [],
         () => [],

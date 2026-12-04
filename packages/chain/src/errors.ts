@@ -3,6 +3,7 @@
 //   TransactionRejected   the runtime rejected it for another reason (fees, account in use, …);
 //   TransactionNotLanded  it was sent but its blockhash expired before it was confirmed: it never executed and never
 //                         will, so retrying (after re-reading state) is safe;
+//   DeadlineReached       the send's deadline (the end of the phase it targets) passed first;
 //   RpcUnavailable        no endpoint answered within the retry budget.
 
 import { LangErrorCode } from "@anchor-lang/core";
@@ -49,6 +50,17 @@ export class TransactionNotLanded extends Error {
   override name = "TransactionNotLanded";
   constructor(readonly signature: string) {
     super(`transaction ${signature} expired without landing`);
+  }
+}
+
+/**
+ * The send's deadline (the end of the phase it targets) passed first. `signature` is set if a transaction was
+ * broadcast: it may have landed before the deadline, so re-read the chain.
+ */
+export class DeadlineReached extends Error {
+  override name = "DeadlineReached";
+  constructor(readonly signature: string | null) {
+    super(`send deadline reached${signature ? ` after broadcasting ${signature}` : " before broadcasting"}`);
   }
 }
 
