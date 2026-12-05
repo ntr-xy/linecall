@@ -91,8 +91,26 @@ continuously, at most a day's worth banked (a fresh index backfills from that). 
 flood inflates) stops while fewer than a reserve of 1/24 of the daily budget (≈ 4,200 credits, ≈ 2.8 h of reconciles)
 is left; the reconcile may spend the reserve. A refused call ends the pass, reported failed by `/v1/health`, and the
 next poll resumes when credits have refilled. So a flood costs at most the API's share, never the verifiers' or the
-keeper's: it can delay the index (visible in health), not starve the other services. (The drip's own RPC reads are
-bounded by the drip's limits, §7.)
+keeper's. (The drip's own RPC reads are bounded by the drip's limits, §7.)
+
+**What a flood can do to the index.** Each successful transaction naming a followed address costs one
+`getTransaction` credit (once, whichever addresses list it; listings add 1 per 1000); a failed one costs nothing (it
+is recorded from its listing). The steady state needs ≈ 77,100 credits a day, so the default budget leaves a headroom of
+≈ 22,900 a day. A flood of more than **≈ 22,900 successful transactions a day (≈ 16 a minute, ≈ 0.27 a second) costs
+≈ 0.115 SOL a day in base fees**, free on devnet, and keeps history behind **for as long as it lasts**, not for a
+bounded delay: the backlog grows by the excess, and drains at the headroom rate once the flood stops. A slower flood
+is absorbed. The reconcile needs ≈ 43,900 a day and history stops at the reserve, so current state never starves.
+- **Stays fresh** (accounts, every reconcile): feeds, live rounds with their commits, phases and outcomes, verifiers,
+  adapter markets, pm-AMM state (prices, quotes, eligibility), liquidity positions, and readings (§5a: decided from the
+  commits the reconciles saw).
+- **Goes stale** (history): a pass reads the oracle first, then the adapter, then the markets, and ends at the first
+  refused call. A flood naming the oracle therefore stalls **all** history: rounds closed after retention (served from
+  events), round transactions and commit settlements, stats, market openings and resolutions, and every market's flows
+  (trades, volume, the leaderboard, wallets). A flood naming only a market leaves the oracle's and the adapter's
+  history fresh but stalls every market's flows, not just that market's: the round-robin resumes at the market it did
+  not finish, which is the flooded one.
+- **Reported:** every pass cut by the budget fails, so `/v1/health` answers 503 with the history pass's error ("the
+  RPC credit budget is spent for now ...") for as long as the flood keeps history at the reserve.
 
 ## 3. Per-instruction attribution
 
