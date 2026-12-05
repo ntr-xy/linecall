@@ -1,0 +1,118 @@
+// The API's SQLite store (bun:sqlite, WAL): one file, one writer (this process). Migrations are versioned in code and
+// applied in order at open; `PRAGMA user_version` records the last one applied, and a database newer than this code is
+// refused rather than guessed at. DESIGN.md §1 and §5 say what is stored and why.
+//
+//   *_accounts   current state: the raw bytes of every account of that type, as of the last reconcile (replaced
+//                wholesale, so a closed account is gone); decoded on read by @parallax/chain
+//   transactions every transaction read from a followed address's history (finalized), ok or failed
+//   events       our programs' CPI events of successful transactions, keyed (signature, position)
+//   pm_flows     pm-AMM instructions on our markets with their own token flows, keyed (signature, instruction, inner)
+//   cursors      per followed address, the newest signature up to which its history is ingested
+//   halts        per address, the transaction ingestion stopped at, and why
+//
+// Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
+
+import { Database } from "bun:sqlite";
+
+export const MIGRATIONS: readonly string[] = [
+  `
+  CREATE TABLE feed_accounts (address TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, data BLOB NOT NULL);
+  CREATE TABLE round_accounts (
+    address TEXT PRIMARY KEY,
+    feed TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    data BLOB NOT NULL
+  );
+  CREATE INDEX round_accounts_feed ON round_accounts (feed, window_start);
+  CREATE TABLE commit_accounts (
+    address TEXT PRIMARY KEY,
+    round TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    data BLOB NOT NULL
+  );
+  CREATE INDEX commit_accounts_round ON commit_accounts (round);
+  CREATE TABLE market_accounts (
+    address TEXT PRIMARY KEY,
+    pm_amm_market TEXT NOT NULL UNIQUE,
+    feed TEXT NOT NULL,
+    data BLOB NOT NULL
+  );
+  CREATE TABLE pm_amm_market_accounts (address TEXT PRIMARY KEY, data BLOB NOT NULL);
+  -- The chain clock at the last reconcile (one row).
+  CREATE TABLE reconciled (id INTEGER PRIMARY KEY CHECK (id = 1), chain_now INTEGER NOT NULL);
+
+  CREATE TABLE transactions (
+    signature TEXT PRIMARY KEY,
+    slot INTEGER NOT NULL,
+    block_time INTEGER,
+    failed INTEGER NOT NULL CHECK (failed IN (0, 1))
+  );
+
+  CREATE TABLE events (
+    signature TEXT NOT NULL REFERENCES transactions (signature),
+    position INTEGER NOT NULL,
+    instruction INTEGER NOT NULL,
+    slot INTEGER NOT NULL,
+    block_time INTEGER,
+    program TEXT NOT NULL CHECK (program IN ('oracle', 'pmamm')),
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    -- The round, feed and adapter market the event names, when it names one (copied from data, for lookups).
+    round TEXT,
+    feed TEXT,
+    market TEXT,
+    PRIMARY KEY (signature, position)
+  );
+  CREATE INDEX events_round ON events (round, name);
+  CREATE INDEX events_feed ON events (feed, name);
+  CREATE INDEX events_market ON events (market, name);
+  CREATE INDEX events_name ON events (name);
+
+  CREATE TABLE pm_flows (
+    signature TEXT NOT NULL REFERENCES transactions (signature),
+    instruction INTEGER NOT NULL,
+    -- Index among the top-level instruction's inner instructions; -1 for the top-level instruction itself.
+    inner INTEGER NOT NULL,
+    slot INTEGER NOT NULL,
+    block_time INTEGER,
+    pm_amm_market TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    trader TEXT NOT NULL,
+    args TEXT NOT NULL,
+    collateral TEXT NOT NULL,
+    yes TEXT NOT NULL,
+    no TEXT NOT NULL,
+    PRIMARY KEY (signature, instruction, inner)
+  );
+  CREATE INDEX pm_flows_market ON pm_flows (pm_amm_market, slot);
+  CREATE INDEX pm_flows_trader ON pm_flows (trader, pm_amm_market);
+
+  CREATE TABLE cursors (address TEXT PRIMARY KEY, signature TEXT NOT NULL);
+  CREATE TABLE halts (address TEXT PRIMARY KEY, signature TEXT NOT NULL, error TEXT NOT NULL);
+  `,
+];
+
+export class DatabaseTooNew extends Error {
+  override name = "DatabaseTooNew";
+}
+
+/** Opens (creating if needed) and migrates the database. `:memory:` works for tests. */
+export function openDatabase(path: string): Database {
+  const db = new Database(path, { create: true, strict: true });
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA foreign_keys = ON");
+  migrate(db);
+  return db;
+}
+
+export function migrate(db: Database): void {
+  const { user_version: current } = db.query("PRAGMA user_version").get() as { user_version: number };
+  if (current > MIGRATIONS.length)
+    throw new DatabaseTooNew(`database is at migration ${current}; this API knows ${MIGRATIONS.length}`);
+  for (let v = current; v < MIGRATIONS.length; v++)
+    db.transaction(() => {
+      db.exec(MIGRATIONS[v]!);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+    })();
+}
