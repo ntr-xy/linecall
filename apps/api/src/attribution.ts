@@ -3,10 +3,15 @@
 // Token movements of the inner instructions it invoked itself (its own subtree) on its own user token accounts, and
 // they belong to its signer. Nothing else in the transaction (other swaps, transfers, other programs) can add to them,
 // and the transaction's balance changes are never used: they are per transaction, not per instruction.
+//
+// An instruction is on our market only through the IDL's declared `market` slot. Accounts past the IDL's list (Anchor's
+// remaining accounts, which the program ignores) are never read: anyone can append our market to any instruction, so
+// they cannot decide anything, least of all a halt.
 
 import { BorshInstructionCoder } from "@anchor-lang/core";
 import {
   normalize,
+  pmAmmPda,
   PM_AMM_PROGRAM_ID,
   pmAmmProgram,
   transactionAccountKeys,
@@ -25,6 +30,35 @@ import {
 } from "@solana/spl-token";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { toJson, type Json } from "./json";
+
+/**
+ * Our pm-AMM markets (by address) and the accounts only they control: each market itself (the authority of its vault
+ * and mints), its vault and its YES and NO mints.
+ */
+export type OurMarkets = {
+  /** Whether `address` is one of our pm-AMM markets. */
+  market(address: string): boolean;
+  /** Whether `account` is one of our markets, or its vault or YES or NO mint. */
+  guarded(account: string): boolean;
+};
+
+const guardedOf = new Map<string, readonly string[]>();
+
+/** OurMarkets for these pm-AMM market addresses (their PDAs derived once per process). */
+export function ourMarketsOf(markets: Iterable<string>): OurMarkets {
+  const set = new Set(markets);
+  const guarded = new Set<string>();
+  for (const m of set) {
+    let derived = guardedOf.get(m);
+    if (!derived) {
+      const k = new PublicKey(m);
+      derived = [m, pmAmmPda.vault(k), pmAmmPda.yesMint(k), pmAmmPda.noMint(k)].map((a) => a.toString());
+      guardedOf.set(m, derived);
+    }
+    for (const a of derived) guarded.add(a);
+  }
+  return { market: (a) => set.has(a), guarded: (a) => guarded.has(a) };
+}
 
 /** Why a pm-AMM instruction on one of our markets cannot be attributed: ingestion halts on its transaction. */
 export class AttributionError extends Error {
@@ -122,24 +156,33 @@ function executed(tx: RecordedTransaction): Executed[] {
   return out;
 }
 
-/** The inner instructions `all[at]` invoked itself (DESIGN.md §3 step 3). */
-function subtree(all: readonly Executed[], at: number): Executed[] {
+/**
+ * The indexes (into `all`) of the inner instructions `all[at]` invoked itself (DESIGN.md §3 step 3). Without recorded
+ * stack heights an instruction invoked by CPI has no exact subtree: `bound` then answers every later inner instruction
+ * of its top-level instruction (a superset), otherwise it throws.
+ */
+function subtree(all: readonly Executed[], at: number, bound = false): number[] {
   const self = all[at]!;
-  const out: Executed[] = [];
+  const out: number[] = [];
   for (let j = at + 1; j < all.length; j++) {
     const x = all[j]!;
     if (x.instruction !== self.instruction) break;
     if (self.inner === -1) {
-      out.push(x);
+      out.push(j);
       continue;
     }
-    if (self.stackHeight === null || x.stackHeight === null)
+    if (self.stackHeight === null || x.stackHeight === null) {
+      if (bound) {
+        out.push(j);
+        continue;
+      }
       throw new AttributionError(
         `pm-AMM instruction ${self.instruction}.${self.inner} was invoked by CPI and the transaction does not record ` +
           `stack heights: its own inner instructions cannot be told apart`,
       );
+    }
     if (x.stackHeight <= self.stackHeight) break;
-    out.push(x);
+    out.push(j);
   }
   return out;
 }
@@ -203,18 +246,25 @@ function tokenMovements(instructions: readonly Executed[]): Map<string, bigint> 
 const isFlowKind = (name: string): name is FlowKind => (FLOW_KINDS as readonly string[]).includes(name);
 
 /**
- * Every pm-AMM instruction on one of our markets (`ours`, by pm-AMM market address) that the successful transaction
- * `tx` executed, top-level or by CPI, with its own flows. A failed transaction has none. Throws AttributionError when
- * an instruction on one of our markets cannot be attributed (DESIGN.md §3): the caller halts on the transaction.
+ * Every pm-AMM instruction on one of our markets (`ours`) that the successful transaction `tx` executed, top-level or
+ * by CPI, with its own flows. A failed transaction has none. Throws AttributionError when an instruction cannot be
+ * attributed (DESIGN.md §3): the caller halts on the transaction.
+ *
+ * An instruction is on our market iff the account in its IDL `market` slot is ours. Any other pm-AMM instruction (on
+ * another market, with no `market` slot, or not decodable with the IDL) is ignored unless an SPL Token instruction in
+ * its own subtree, outside the subtree of an instruction on our market, names one of our markets' guarded accounts
+ * (the market as authority, its vault, its mints): that would be a token flow on our market the ledger cannot place.
  */
-export function pmAmmFlows(tx: RecordedTransaction, ours: (pmAmmMarket: string) => boolean): PmFlow[] {
+export function pmAmmFlows(tx: RecordedTransaction, ours: OurMarkets): PmFlow[] {
   if (tx.meta === null) throw new AttributionError("the transaction has no meta: its outcome is unknown");
   if (tx.meta.err !== null) return [];
   const all = executed(tx);
   const out: PmFlow[] = [];
+  /** Executed instructions inside the subtree of a pm-AMM instruction on our market (attributed there). */
+  const attributed = new Set<number>();
+  const others: { at: number; where: string }[] = [];
   all.forEach((ix, at) => {
     if (!ix.programId.equals(PM_AMM_PROGRAM_ID)) return;
-    const touchesOurs = ix.accounts.some((a) => ours(a.toBase58()));
     const where = `pm-AMM instruction ${ix.instruction}${ix.inner === -1 ? "" : `.${ix.inner}`}`;
     let decoded: { name: string; data: unknown } | null = null;
     try {
@@ -222,24 +272,24 @@ export function pmAmmFlows(tx: RecordedTransaction, ours: (pmAmmMarket: string) 
     } catch {
       decoded = null;
     }
-    if (decoded === null) {
-      if (touchesOurs) throw new AttributionError(`${where} names one of our markets and does not decode`);
+    const names = decoded && ACCOUNT_NAMES.get(decoded.name);
+    if (!decoded || !names) {
+      others.push({ at, where: `${where} (not decodable with pm-AMM's IDL)` });
       return;
     }
-    const names = ACCOUNT_NAMES.get(decoded.name);
-    if (names === undefined) throw new AttributionError(`${where}: the IDL has no accounts for ${decoded.name}`);
+    // The IDL's declared slots only: accounts past them are remaining accounts, which pm-AMM ignores.
     const account = (name: string) => {
       const i = names.indexOf(name);
       return i < 0 ? undefined : ix.accounts[i];
     };
     const market = account("market");
-    const isOurs = market !== undefined && ours(market.toBase58());
-    if (!isOurs) {
-      if (touchesOurs)
-        throw new AttributionError(`${where} (${decoded.name}) names one of our markets other than as its market`);
+    if (market === undefined || !ours.market(market.toBase58())) {
+      others.push({ at, where: `${where} (${decoded.name})` });
       return;
     }
-    const moved = tokenMovements(subtree(all, at));
+    const own = subtree(all, at);
+    for (const j of own) attributed.add(j);
+    const moved = tokenMovements(own.map((j) => all[j]!));
     if (!isFlowKind(decoded.name)) {
       if ([...moved.values()].every((v) => v === 0n)) return;
       throw new AttributionError(
@@ -266,5 +316,16 @@ export function pmAmmFlows(tx: RecordedTransaction, ours: (pmAmmMarket: string) 
       no: of(users[2]),
     });
   });
+  for (const { at, where } of others)
+    for (const j of subtree(all, at, true)) {
+      const x = all[j]!;
+      if (attributed.has(j) || !x.programId.equals(TOKEN_PROGRAM_ID)) continue;
+      const touched = x.accounts.find((a) => ours.guarded(a.toBase58()));
+      if (touched)
+        throw new AttributionError(
+          `${where} is not on our market, yet an SPL Token instruction in its subtree names ${touched.toBase58()}, ` +
+            `an account of one of our markets`,
+        );
+    }
   return out;
 }

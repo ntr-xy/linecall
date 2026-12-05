@@ -1,13 +1,25 @@
 // An event of ours that does not decode (an authenticated self-CPI whose bytes are not exactly an event: a client out
 // of step with the program) halts the oracle's history at that transaction: nothing of it is written, the cursor stays
 // on the transaction before, later ones wait, the halt is reported, and current state stays fresh. Once the
-// transaction reads, ingestion resumes where it stopped.
+// transaction reads, ingestion resumes where it stopped. A pm-AMM instruction that only appends our market (and our
+// programs) as remaining accounts halts nothing: attribution reads the IDL's slots only.
 
-import { EVENT_IX_TAG, ORACLE_PROGRAM_ID, type ChainHistory, type RecordedTransaction } from "@parallax/chain";
+import { BN } from "@anchor-lang/core";
+import {
+  EVENT_IX_TAG,
+  ORACLE_PROGRAM_ID,
+  PM_AMM_PROGRAM_ID,
+  pmAmmPda,
+  pmAmmProgram,
+  PMAMM_PROGRAM_ID,
+  type ChainHistory,
+  type RecordedTransaction,
+} from "@parallax/chain";
 import { base58 } from "@scure/base";
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { expect, test } from "bun:test";
 import { indexed, snapshot } from "./harness";
-import { window, world } from "./world";
+import { USDC, window, world, type World } from "./world";
 
 /** `tx` with one trailing byte added to each of the oracle's event self-CPIs. */
 function corrupted(tx: RecordedTransaction): RecordedTransaction {
@@ -71,4 +83,68 @@ test("an undecodable event halts its address there, loudly, and ingestion resume
   const clean = indexed(w);
   await clean.indexer.sync();
   expect(snapshot(ix.db)).toEqual(snapshot(clean.db));
+}, 120_000);
+
+/**
+ * The review's probe: a successful pm-AMM instruction with no `market` slot (initialize_group_market) carrying our
+ * market and our programs as remaining accounts, which Anchor ignores. It lists in the oracle's, the adapter's and the
+ * market's histories, and must halt none of them.
+ */
+async function probe(w: World, ourMarket: PublicKey, groupId: bigint) {
+  const attacker = Keypair.generate();
+  w.chain.airdrop(attacker.publicKey, 1);
+  const id = Buffer.alloc(8);
+  id.writeBigUInt64LE(groupId);
+  const [groupMarket] = PublicKey.findProgramAddressSync([Buffer.from("group"), id], PM_AMM_PROGRAM_ID);
+  const now = Number(await w.chain.now());
+  const ix = await pmAmmProgram.methods.initializeGroupMarket!(
+    new BN(groupId.toString()),
+    new BN(now + 100_000),
+    "x",
+    2,
+  )
+    .accountsStrict({ authority: attacker.publicKey, groupMarket, systemProgram: SystemProgram.programId })
+    .remainingAccounts(
+      [ourMarket, ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID].map((pubkey) => ({
+        pubkey,
+        isSigner: false,
+        isWritable: false,
+      })),
+    )
+    .instruction();
+  return w.chain.send([ix], [attacker]);
+}
+
+test("our market as a remaining account of a foreign pm-AMM instruction halts nothing, in either order", async () => {
+  const w = await world();
+  const live = indexed(w);
+  const r = await w.round(window(6));
+  // Before the market exists: the oracle's history passes it while the market is unknown.
+  const early = await probe(w, pmAmmPda.market(11n), 777n);
+  await live.indexer.sync();
+  const m = await w.market(r, 11n, 45n);
+  await live.indexer.sync();
+  // After: every history passes it with the market known.
+  const late = await probe(w, m.pmAmmMarket, 778n);
+  const t = await w.trader([m.pmAmmMarket]);
+  await w.swap(t, m.pmAmmMarket, "usdcToYes", 2n * USDC);
+  const later = await w.round(window(9));
+  await live.indexer.sync();
+
+  const backfill = indexed(w);
+  await backfill.indexer.sync();
+  for (const x of [live, backfill]) {
+    expect(x.indexer.halts()).toEqual([]);
+    const stored = x.db.query("SELECT signature FROM transactions WHERE signature IN (?, ?)").all(early, late);
+    expect(stored.length).toBe(2);
+    expect(x.db.query("SELECT kind, trader FROM pm_flows").all()).toEqual([
+      ...(x.db.query("SELECT kind, trader FROM pm_flows WHERE kind = 'depositLiquidity'").all() as unknown[]),
+      { kind: "swap", trader: t.publicKey.toBase58() },
+    ]);
+    expect(x.db.query("SELECT name FROM events WHERE round = ?").all(later.toBase58())).toEqual([
+      { name: "roundOpened" },
+    ]);
+    expect((await x.request("/v1/health")).status).toBe(200);
+  }
+  expect(snapshot(live.db)).toEqual(snapshot(backfill.db));
 }, 120_000);

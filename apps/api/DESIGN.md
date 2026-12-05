@@ -55,17 +55,25 @@ order-dependence).
 
 **pm-AMM (upstream, no events):** for every executed instruction of the pm-AMM program, top-level or invoked by CPI:
 
-1. Decode it with pm-AMM's vendored IDL. Its accounts are named by their IDL position. If its `market` account is not
-   ours, it is ignored. If it does not decode, or one of our markets appears in it other than as its `market`, and
-   any account is one of our markets: halt (cannot attribute).
+1. Decode it with pm-AMM's vendored IDL. Its accounts are named by their **IDL slots only**; accounts past the IDL's
+   list (Anchor's remaining accounts, which the program ignores) are never read, since anyone can append any account
+   to any instruction. It is **on our market** iff the account in its `market` slot is ours. Any other pm-AMM
+   instruction (another market, no `market` slot, or not decodable with the IDL) is ignored, unless an SPL Token
+   instruction in its own subtree (step 3), outside the subtree of an instruction on our market, names one of our
+   markets' guarded accounts: the market (the authority of its vault and mints), its vault, its YES or NO mint. Then it
+   halts (a token flow on our market the ledger cannot place). Upstream pm-AMM reaches those accounts only through the
+   `market` slot, so that halt needs a program bug; it is not reachable by appending accounts. (Superseded rule: halting
+   whenever one of our markets appeared in any other position let anyone stop the oracle's history with one
+   transaction naming our market and the oracle program as remaining accounts.)
 2. `swap`, `redeem_pair`, `claim_winnings`, `deposit_liquidity`, `withdraw_liquidity`, `claim_lp_residuals` have
    flows. Any other pm-AMM instruction on our market is ignored if its own subtree (step 3) moves no tokens (`accrue`,
    `resolve_market`, `initialize_market`, and the permissionless `suggest_l_zero`: halting on those would let anyone
    stop the index), and halts if it does (the ledger would be incomplete).
 3. Its **own subtree** is the inner instructions it invoked: for a top-level instruction, every inner instruction
    recorded under its index; for one invoked by CPI at stack height h, the inner instructions after it with stack
-   height > h, up to the first with height <= h (no stack height recorded: halt). Instructions outside the subtree
-   (other swaps, transfers, other programs) never count.
+   height > h, up to the first with height <= h (no stack height recorded: halt for an instruction on our market; for
+   any other, step 1's guard reads every later inner instruction of its top-level instruction, a superset).
+   Instructions outside the subtree (other swaps, transfers, other programs) never count.
 4. The flows are the **net SPL Token movements in that subtree** (`Transfer`, `TransferChecked`, `MintTo`,
    `MintToChecked`, `Burn`, `BurnChecked`, decoded by `@solana/spl-token`) on the instruction's own
    `user_collateral`, `user_yes`, `user_no` accounts (those it has), in base units. Those accounts must be pairwise

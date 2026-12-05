@@ -34,7 +34,7 @@ import {
 } from "@parallax/chain";
 import { unpackAccount, unpackMint } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
-import { AttributionError, pmAmmFlows, type PmFlow } from "./attribution";
+import { AttributionError, ourMarketsOf, pmAmmFlows, type OurMarkets, type PmFlow } from "./attribution";
 import { Touched, type Change } from "./changes";
 import { toJson, type Json } from "./json";
 import type { Logger } from "./log";
@@ -58,7 +58,7 @@ export class IngestHalt extends Error {
  * The transaction's events and its pm-AMM flows on our markets (`ours`): none if it failed. Throws IngestHalt when it
  * cannot be read in full.
  */
-export function readTransaction(tx: RecordedTransaction, ours: (pmAmmMarket: string) => boolean): ReadTransaction {
+export function readTransaction(tx: RecordedTransaction, ours: OurMarkets): ReadTransaction {
   const base = { signature: tx.signature, slot: tx.slot, blockTime: tx.blockTime };
   try {
     const got = transactionEvents(tx);
@@ -470,8 +470,7 @@ export class Indexer {
       if (tx === null) throw new Error(`${listed.signature} is listed for ${key} but not served yet`);
       let read: ReadTransaction;
       try {
-        const ours = this.ourMarkets();
-        read = readTransaction(tx, (m) => ours.has(m));
+        read = readTransaction(tx, ourMarketsOf(this.ourMarkets()));
       } catch (e) {
         if (!(e instanceof IngestHalt)) throw e;
         this.#log.error(`history of ${key} halted at ${listed.signature}: ${e.message}`);
