@@ -27,6 +27,12 @@ export const isIntType = (t: unknown): t is IntType => typeof t === "string" && 
 /** Whether Anchor takes `type` as a JS number (a BN otherwise). */
 export const takesNumber = (type: IntType): boolean => NUMBER_TYPES.has(type);
 
+/** Whether `n` is in `type`'s range. */
+export function fits(type: IntType, n: bigint): boolean {
+  const [min, max] = RANGES[type];
+  return n >= min && n <= max;
+}
+
 /**
  * `v` as a bigint if it is an integer of `type`'s range; a RangeError (naming `what`) otherwise: a non-integer
  * number, NaN, an infinity, or a value out of range.
@@ -35,8 +41,7 @@ export function int(type: IntType, v: bigint | number, what: string): bigint {
   if (typeof v === "number" && !Number.isSafeInteger(v)) throw new RangeError(`${what} is not a ${type}: ${v}`);
   if (typeof v !== "number" && typeof v !== "bigint") throw new RangeError(`${what} is not a ${type}: ${String(v)}`);
   const n = BigInt(v);
-  const [min, max] = RANGES[type];
-  if (n < min || n > max) throw new RangeError(`${what} is not a ${type}: ${n}`);
+  if (!fits(type, n)) throw new RangeError(`${what} is not a ${type}: ${n}`);
   return n;
 }
 

@@ -8,12 +8,11 @@
 // followed by markets.
 
 import type { Feed } from "./accounts";
-import { i64, remEuclid, u32 } from "./ints";
+import { fits, i64, remEuclid, u32 } from "./ints";
 
 const SECONDS_PER_HOUR = 3_600n;
 const SECONDS_PER_DAY = 86_400n;
 const HOURS_PER_DAY = 24;
-const I64_MAX = (1n << 63n) - 1n;
 
 /** Every hour of the day operating (`oracle::schedule::ALL_HOURS`). */
 export const ALL_HOURS = (1 << HOURS_PER_DAY) - 1;
@@ -50,7 +49,7 @@ export function operatingWindowAtOrAfter(schedule: Schedule, t: bigint | number)
   const horizon = time + SECONDS_PER_DAY + cadence;
   let window = firstAtOrAfter(cadence, offset, time);
   while (window < horizon) {
-    if (window > I64_MAX) return null;
+    if (!fits("i64", window)) return null;
     if (isOperating(hours, window)) return window;
     // On to the first window of the next UTC hour.
     window = firstAtOrAfter(cadence, offset, window - remEuclid(window, SECONDS_PER_HOUR) + SECONDS_PER_HOUR);
