@@ -6,7 +6,8 @@
 // before anything is broadcast), then broadcasts and rebroadcasts the same signed bytes until the transaction is
 // confirmed or its blockhash expires; an expired transaction can never land, so it is rebuilt with a fresh blockhash
 // a bounded number of times before the caller gets TransactionNotLanded. A send with a deadline (the end of the phase
-// it targets) never outlives it: no attempt, broadcast or retry starts after it.
+// it targets) never outlives it: no attempt, broadcast or retry starts after it. The same steps are offered one at a
+// time (PreparedSends, prepared.ts) to callers that must record a transaction before it is broadcast.
 
 import {
   Connection,
@@ -22,6 +23,7 @@ import {
 } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { DeadlineReached, RpcUnavailable, TransactionNotLanded, transactionError } from "./errors";
+import type { PreparedSends, PreparedTransaction, TransactionFate } from "./prepared";
 import {
   recordedTransactionFromJson,
   SignaturesJson,
@@ -116,7 +118,7 @@ export type RpcChainOptions = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export class RpcChain implements Chain, ChainHistory {
+export class RpcChain implements Chain, ChainHistory, PreparedSends {
   readonly #connections: { url: string; connection: Connection }[];
   readonly #timeoutMs: number;
   readonly #attempts: number;
@@ -312,42 +314,83 @@ export class RpcChain implements Chain, ChainHistory {
     deadlineMs: number,
     sent: { signature: string | null },
   ): Promise<string> {
-    let signature: string | null = null;
     for (let attempt = 0; attempt < this.#sendAttempts; attempt++) {
-      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
-      const { blockhash, lastValidBlockHeight } = await this.call(
-        "getLatestBlockhash",
-        (c) => c.getLatestBlockhash(this.#commitment),
-        deadlineMs,
-      );
-      const tx = new VersionedTransaction(
-        new TransactionMessage({
-          payerKey: signers[0].publicKey,
-          recentBlockhash: blockhash,
-          instructions: [...instructions],
-        }).compileToV0Message(),
-      );
-      tx.sign([...signers]);
-
-      const sim = await this.call(
-        "simulateTransaction",
-        (c) => c.simulateTransaction(tx, { sigVerify: false, commitment: this.#commitment }),
-        deadlineMs,
-      );
-      if (sim.value.err === "BlockhashNotFound") {
-        this.#log(`send: the simulating node has not seen blockhash ${blockhash} yet; retrying`);
-        continue;
-      }
-      if (sim.value.err) throw transactionError(sim.value.err, sim.value.logs ?? []);
-      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
-
-      signature = base58.encode(tx.signatures[0]!);
-      sent.signature = signature;
-      if (await this.#broadcastUntilSettled(tx.serialize(), signature, lastValidBlockHeight, deadlineMs))
-        return signature;
-      this.#log(`send: ${signature} expired without landing (attempt ${attempt + 1}/${this.#sendAttempts})`);
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(sent.signature);
+      const tx = await this.#prepare(instructions, signers, deadlineMs);
+      if (!tx) continue;
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(sent.signature);
+      sent.signature = tx.signature;
+      if (await this.#broadcastUntilSettled(tx.bytes, tx.signature, tx.lastValidBlockHeight, deadlineMs))
+        return tx.signature;
+      this.#log(`send: ${tx.signature} expired without landing (attempt ${attempt + 1}/${this.#sendAttempts})`);
     }
-    throw new TransactionNotLanded(signature ?? "(none sent)");
+    throw new TransactionNotLanded(sent.signature ?? "(none sent)");
+  }
+
+  /** Built with a fresh blockhash, signed and simulated; null if the simulating node had not seen the blockhash yet. */
+  async #prepare(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+    deadlineMs: number,
+  ): Promise<PreparedTransaction | null> {
+    const { blockhash, lastValidBlockHeight } = await this.call(
+      "getLatestBlockhash",
+      (c) => c.getLatestBlockhash(this.#commitment),
+      deadlineMs,
+    );
+    const tx = new VersionedTransaction(
+      new TransactionMessage({
+        payerKey: signers[0].publicKey,
+        recentBlockhash: blockhash,
+        instructions: [...instructions],
+      }).compileToV0Message(),
+    );
+    tx.sign([...signers]);
+    const sim = await this.call(
+      "simulateTransaction",
+      (c) => c.simulateTransaction(tx, { sigVerify: false, commitment: this.#commitment }),
+      deadlineMs,
+    );
+    if (sim.value.err === "BlockhashNotFound") {
+      this.#log(`send: the simulating node has not seen blockhash ${blockhash} yet; retrying`);
+      return null;
+    }
+    if (sim.value.err) throw transactionError(sim.value.err, sim.value.logs ?? []);
+    return { signature: base58.encode(tx.signatures[0]!), bytes: tx.serialize(), lastValidBlockHeight };
+  }
+
+  /** PreparedSends: a fresh blockhash at most `sendAttempts` times (a node that has not seen it yet asks again). */
+  async prepare(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+  ): Promise<PreparedTransaction> {
+    for (let attempt = 0; attempt < this.#sendAttempts; attempt++) {
+      const tx = await this.#prepare(instructions, signers, Infinity);
+      if (tx) return tx;
+    }
+    throw new RpcUnavailable("prepare: no simulating node had seen a fresh blockhash");
+  }
+
+  async broadcast(tx: PreparedTransaction): Promise<void> {
+    if (!(await this.#broadcastUntilSettled(tx.bytes, tx.signature, tx.lastValidBlockHeight, Infinity)))
+      throw new TransactionNotLanded(tx.signature);
+  }
+
+  /**
+   * PreparedSends. The finalized block height is read first, then the status (searching the history): once the
+   * finalized chain is past the last valid height, a landing could only be in a finalized block, which the status read
+   * after it would show. Executed outcomes count only at confirmed commitment or better: a processed status (success
+   * or failure) may be on a fork that is dropped, and the same bytes could then execute differently elsewhere.
+   */
+  async fate(tx: Pick<PreparedTransaction, "signature" | "lastValidBlockHeight">): Promise<TransactionFate> {
+    const height = await this.call("getBlockHeight", (c) => c.getBlockHeight("finalized"));
+    const { value } = await this.call("getSignatureStatuses", (c) =>
+      c.getSignatureStatuses([tx.signature], { searchTransactionHistory: true }),
+    );
+    const status = value[0];
+    if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized"))
+      return status.err ? "failed" : "confirmed";
+    return !status && height > tx.lastValidBlockHeight ? "expired" : "pending";
   }
 
   /**

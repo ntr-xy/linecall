@@ -3,6 +3,7 @@ export * from "./chain";
 export * from "./errors";
 export * from "./events";
 export * from "./history";
+export * from "./prepared";
 export * from "./instructions";
 export * from "./pda";
 export * from "./programs";

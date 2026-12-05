@@ -2,12 +2,14 @@
 // settable clock, and every service that takes a Chain runs against it unchanged. It keeps every transaction it
 // executes as an RPC node serves it (`transaction`, what `transactionEvents` reads), failed ones included (`submit`),
 // and serves them as finalized history (ChainHistory): each its own slot, in execution order, with the chain clock as
-// its block time and its inner instructions' stack heights.
+// its block time and its inner instructions' stack heights. It also sends in steps (PreparedSends), with blockhashes
+// that expire by its block height (`advanceBlocks`).
 
 import { address, getTransactionDecoder, lamports, type Address } from "@solana/kit";
 import {
   AddressLookupTableAccount,
   AddressLookupTableProgram,
+  type MessageV0,
   PublicKey,
   TransactionMessage,
   VersionedTransaction,
@@ -18,8 +20,9 @@ import {
 import { base58 } from "@scure/base";
 import { FailedTransactionMetadata, LiteSVM, type TransactionMetadata } from "litesvm";
 import type { AccountData, Chain, SendOptions } from "../chain";
-import { DeadlineReached, transactionError } from "../errors";
+import { DeadlineReached, TransactionNotLanded, transactionError } from "../errors";
 import type { ChainHistory, HistoryPage, RecordedTransaction, SignatureInfo } from "../history";
+import type { PreparedSends, PreparedTransaction, TransactionFate } from "../prepared";
 
 const addr = (p: PublicKey): Address => address(p.toBase58());
 
@@ -48,12 +51,21 @@ function lookupTableData(addresses: readonly PublicKey[]): Uint8Array {
   return data;
 }
 
-export class LiteSvmChain implements Chain, ChainHistory {
-  /** Every transaction this chain executed, as an RPC node would serve it (`transaction`), in execution order. */
-  readonly #executed = new Map<string, { tx: RecordedTransaction; keys: Set<string> }>();
-  #slot = 0;
+/** Blocks a blockhash stays valid for, as on a cluster. */
+export const BLOCKHASH_VALID_BLOCKS = 150;
 
-  constructor(readonly svm: LiteSVM) {}
+export class LiteSvmChain implements Chain, ChainHistory, PreparedSends {
+  /** Every transaction this chain executed, as an RPC node would serve it (`transaction`), in execution order. */
+  readonly #executed = new Map<string, { tx: RecordedTransaction; keys: Set<string>; failed: boolean }>();
+  #slot = 0;
+  /** Block height as this chain counts it: one block per executed transaction, plus `advanceBlocks`. */
+  #height = 0;
+
+  constructor(readonly svm: LiteSVM) {
+    // Blockhash lifetimes are this chain's, as on a cluster (BLOCKHASH_VALID_BLOCKS of its block height, so a prepared
+    // transaction outlives others executed meanwhile), not LiteSVM's (only its latest blockhash is valid).
+    svm.withBlockhashCheck(false);
+  }
 
   async accounts(addresses: readonly PublicKey[]): Promise<(AccountData | null)[]> {
     return addresses.map((a) => {
@@ -106,7 +118,7 @@ export class LiteSvmChain implements Chain, ChainHistory {
     options: SendOptions = {},
   ): Promise<string> {
     if (options.deadline !== undefined && (await this.now()) >= options.deadline) throw new DeadlineReached(null);
-    const { signature, result } = this.#execute(instructions, signers, []);
+    const { signature, result } = this.#execute(this.#build(instructions, signers, []), []);
     if (result instanceof FailedTransactionMetadata) throw transactionError(errorJson(result), result.meta().logs());
     return signature;
   }
@@ -120,14 +132,56 @@ export class LiteSvmChain implements Chain, ChainHistory {
     signers: readonly [Signer, ...Signer[]],
     lookupTables: readonly AddressLookupTableAccount[] = [],
   ): Promise<string> {
-    return this.#execute(instructions, signers, lookupTables).signature;
+    return this.#execute(this.#build(instructions, signers, lookupTables), lookupTables).signature;
   }
 
-  #execute(
+  /** Block height as this chain counts it (PreparedSends' `lastValidBlockHeight` is against it). */
+  get blockHeight(): number {
+    return this.#height;
+  }
+
+  /** Lets blocks pass without transactions (a prepared transaction's blockhash expires after BLOCKHASH_VALID_BLOCKS). */
+  advanceBlocks(n: number): void {
+    this.#height += n;
+  }
+
+  /** PreparedSends: built and simulated against the current state; nothing executes. */
+  async prepare(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+  ): Promise<PreparedTransaction> {
+    const tx = this.#build(instructions, signers, []);
+    const sim = this.svm.simulateTransaction(getTransactionDecoder().decode(tx.serialize()));
+    if (sim instanceof FailedTransactionMetadata) throw transactionError(errorJson(sim), sim.meta().logs());
+    return {
+      signature: base58.encode(tx.signatures[0]!),
+      bytes: tx.serialize(),
+      lastValidBlockHeight: this.#height + BLOCKHASH_VALID_BLOCKS,
+    };
+  }
+
+  /** PreparedSends: executes the bytes once, as a cluster would (a rebroadcast of executed bytes executes nothing). */
+  async broadcast(tx: PreparedTransaction): Promise<void> {
+    const executed = this.#executed.get(tx.signature);
+    if (!executed) {
+      if (this.#height > tx.lastValidBlockHeight) throw new TransactionNotLanded(tx.signature);
+      this.#execute(VersionedTransaction.deserialize(tx.bytes), []);
+    }
+    const { tx: recorded } = this.#executed.get(tx.signature)!;
+    if (recorded.meta?.err) throw transactionError(recorded.meta.err, []);
+  }
+
+  async fate(tx: Pick<PreparedTransaction, "signature" | "lastValidBlockHeight">): Promise<TransactionFate> {
+    const executed = this.#executed.get(tx.signature);
+    if (executed) return executed.failed ? "failed" : "confirmed";
+    return this.#height > tx.lastValidBlockHeight ? "expired" : "pending";
+  }
+
+  #build(
     instructions: readonly TransactionInstruction[],
     signers: readonly [Signer, ...Signer[]],
     lookupTables: readonly AddressLookupTableAccount[],
-  ): { signature: string; result: TransactionMetadata | FailedTransactionMetadata } {
+  ): VersionedTransaction {
     const message = new TransactionMessage({
       payerKey: signers[0].publicKey,
       recentBlockhash: this.svm.latestBlockhash(),
@@ -135,9 +189,19 @@ export class LiteSvmChain implements Chain, ChainHistory {
     }).compileToV0Message([...lookupTables]);
     const tx = new VersionedTransaction(message);
     tx.sign([...signers]);
+    return tx;
+  }
+
+  /** Executes a signed transaction (one block) and records it as an RPC node would serve it. */
+  #execute(
+    tx: VersionedTransaction,
+    lookupTables: readonly AddressLookupTableAccount[],
+  ): { signature: string; result: TransactionMetadata | FailedTransactionMetadata } {
+    const message = tx.message as MessageV0;
     const result = this.svm.sendTransaction(getTransactionDecoder().decode(tx.serialize()));
     // A fresh blockhash per transaction, so an identical retry is a new transaction (as on a real cluster).
     this.svm.expireBlockhash();
+    this.#height += 1;
     const signature = base58.encode(tx.signatures[0]!);
     const failed = result instanceof FailedTransactionMetadata;
     const meta = failed ? result.meta() : result;
@@ -184,7 +248,7 @@ export class LiteSvmChain implements Chain, ChainHistory {
     const keys = new Set(
       [...message.staticAccountKeys, ...loadedAddresses.writable, ...loadedAddresses.readonly].map((k) => k.toBase58()),
     );
-    this.#executed.set(signature, { tx: recorded, keys });
+    this.#executed.set(signature, { tx: recorded, keys, failed });
     return { signature, result };
   }
 
