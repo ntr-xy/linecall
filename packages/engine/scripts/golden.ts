@@ -43,6 +43,7 @@ for (const w of golden.windows)
         window: w.name,
         dump: file,
         dumpSha256: dump.sha256,
+        rowsSha256: dump.rowsSha256,
         tracker: kind,
         value,
         down,

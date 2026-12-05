@@ -45,6 +45,8 @@ const Run = z.strictObject({
   /** test/dumps/<file>: the detector candidates this run replays. */
   dump: z.string().regex(/^[a-z0-9-]+\.jsonl\.gz$/),
   dumpSha256: sha256Hex,
+  /** Its rows' sha256 (src/replay.ts loadDump): the detections, whatever the header. */
+  rowsSha256: sha256Hex,
   tracker: z.enum(["greedy_iou_v1", "greedy_iou_v2"]),
   value: nat,
   down: nat,

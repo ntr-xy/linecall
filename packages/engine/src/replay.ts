@@ -35,17 +35,31 @@ const DumpRow = z.strictObject({
   c: z.array(z.tuple([z.int(), z.int(), z.int(), z.int(), nat, z.number()])),
 });
 export type DumpRow = z.infer<typeof DumpRow>;
-export type Dump = { header: DumpHeader; rows: DumpRow[]; sha256: string };
+/**
+ * sha256: over the compressed bytes as stored. rowsSha256: over the uncompressed rows (every line after the header,
+ * each ending in "\n"), the detections themselves: a dump regenerated with another header keeps it.
+ */
+export type Dump = { header: DumpHeader; rows: DumpRow[]; sha256: string; rowsSha256: string };
 
-/** Read a gzip-compressed dump; its sha256 is over the compressed bytes as stored. */
+const sha256Of = (b: Uint8Array | string) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+
+/** Read a gzip-compressed dump. */
 export async function loadDump(path: string): Promise<Dump> {
   const bytes = await Bun.file(path).bytes();
   const text = new TextDecoder().decode(Bun.gunzipSync(bytes));
-  const [first, ...rest] = text.trimEnd().split("\n");
-  const header = DumpHeader.parse(JSON.parse(first!));
-  const rows = rest.map((l) => DumpRow.parse(JSON.parse(l)));
+  const end = text.indexOf("\n");
+  if (end < 0 || !text.endsWith("\n")) throw new Error(`${path}: not newline-terminated JSONL`);
+  const header = DumpHeader.parse(JSON.parse(text.slice(0, end)));
+  const body = text.slice(end + 1);
+  const rows =
+    body === ""
+      ? []
+      : body
+          .slice(0, -1)
+          .split("\n")
+          .map((l) => DumpRow.parse(JSON.parse(l)));
   if (rows.length !== header.frames) throw new Error(`${path}: ${rows.length} rows, header says ${header.frames}`);
-  return { header, rows, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") };
+  return { header, rows, sha256: sha256Of(bytes), rowsSha256: sha256Of(body) };
 }
 
 type LineCrossingSpec = Extract<Spec["metric"], { kind: "line_crossing" }>;

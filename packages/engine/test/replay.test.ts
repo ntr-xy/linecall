@@ -39,6 +39,7 @@ for (const run of golden.runs)
   test(`replay ${run.dump} with ${run.tracker}: ${run.value} (${run.down}/${run.up})`, async () => {
     const { dump, value, metric } = await rerun(run);
     expect(dump.sha256).toBe(run.dumpSha256);
+    expect(dump.rowsSha256).toBe(run.rowsSha256);
     expect(metric.events).toEqual(run.events);
     expect(value).toBe(run.value);
     const w = golden.windows.find((x) => x.name === run.window)!;
