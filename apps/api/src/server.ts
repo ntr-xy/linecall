@@ -12,6 +12,13 @@ import { MAX_READING_BYTES, type AppEnv } from "./app";
 import { clientAddress, type Cidr } from "./limits";
 import type { Connection, Live, LiveOptions } from "./live";
 
+/**
+ * Bun closes an HTTP connection idle this long (seconds), even while its handler is still working (a slow answer is a
+ * reset, not a late response): it must outlast the app's request timeout (REQUEST_TIMEOUT_MS), which must outlast the
+ * drip's wait (DRIP_WAIT_MS), so a slow answer ends in the app's 504.
+ */
+export const IDLE_TIMEOUT_SECS = 45;
+
 export type ServerOptions = {
   port: number;
   hostname?: string;
@@ -19,7 +26,7 @@ export type ServerOptions = {
   live: Live;
   liveOptions: LiveOptions;
   trustedProxies: readonly Cidr[];
-  /** HTTP connections idle this long are closed (default 45: longer than the app's 30 s request timeout). */
+  /** HTTP connections idle this long are closed (default IDLE_TIMEOUT_SECS: longer than the app's request timeout). */
   idleTimeoutSecs?: number;
 };
 
@@ -27,7 +34,7 @@ export function serve(o: ServerOptions) {
   return Bun.serve<Connection>({
     port: o.port,
     ...(o.hostname ? { hostname: o.hostname } : {}),
-    idleTimeout: o.idleTimeoutSecs ?? 45,
+    idleTimeout: o.idleTimeoutSecs ?? IDLE_TIMEOUT_SECS,
     maxRequestBodySize: MAX_READING_BYTES,
     fetch(req, srv) {
       const ip = srv.requestIP(req)?.address ?? null;

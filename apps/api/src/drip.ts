@@ -32,6 +32,8 @@ import type { Logger } from "./log";
 export const DRIP_LAMPORTS = 10_000_000;
 /** Only wallets holding less than this (one that cannot pay fees yet). */
 export const WALLET_BELOW_LAMPORTS = 5_000_000;
+/** How long a request waits for its send to settle before answering `pending` (default of `waitMs`). */
+export const DRIP_WAIT_MS = 20_000;
 /** The fee of one drip transaction: one signature, no priority fee. */
 export const DRIP_FEE_LAMPORTS = 5_000;
 
@@ -173,7 +175,7 @@ export class Drip {
       perClientPerHour: o.perClientPerHour,
       perSitePerHour: o.perSitePerHour,
     };
-    this.#waitMs = o.waitMs ?? 20_000;
+    this.#waitMs = o.waitMs ?? DRIP_WAIT_MS;
     this.#maxQueued = o.maxQueued ?? 16;
     this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
     this.#attempts = new RateLimit(o.attemptsPerClientPerMinute ?? 10, () => this.#clock() * 1000);

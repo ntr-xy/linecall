@@ -1,12 +1,16 @@
 // What every route shares: CORS for the configured app origins only (refusals included), the configuration refusing
 // wildcard or malformed origins and proxies, URL, query and body limits, the request timeout, JSON errors for unknown
-// routes and malformed bodies, and no internal detail in a 500. Liveness stays up while readiness is not.
+// routes and malformed bodies, and no internal detail in a 500. Liveness stays up while readiness is not. Bun resets a
+// connection whose handler outlasts its idle timeout, so the timeouts are ordered: drip wait < request < idle.
 
 import { expect, test } from "bun:test";
+import { REQUEST_TIMEOUT_MS } from "../src/app";
 import { configFromEnv } from "../src/config";
-import type { Drip } from "../src/drip";
+import { DRIP_WAIT_MS, type Drip } from "../src/drip";
+import { LIVE_DEFAULTS, Live } from "../src/live";
 import { lineLogger } from "../src/log";
-import { bareApp } from "./harness";
+import { IDLE_TIMEOUT_SECS, serve } from "../src/server";
+import { bareApp, quiet } from "./harness";
 
 const ORIGIN = "https://parallax.example";
 const env = { PARALLAX_DB: ":memory:", PARALLAX_SPECS_DIR: "/tmp" };
@@ -119,3 +123,51 @@ test("liveness is the process only; readiness reports the index (503 before the 
   const health = await request("/v1/health");
   expect([health.status, health.body.ok, health.body.halts]).toEqual([503, false, []]);
 });
+
+test("Bun resets a connection whose answer outlasts its idle timeout; ours are ordered so the 504 comes first", async () => {
+  // Bun's behaviour, pinned: a handler slower than the idle timeout gets no response through, the connection is reset.
+  // (Bun's idle timer ticks every 4 s: a 1-s timeout fires at about 4 s.)
+  const raw = Bun.serve({
+    port: 0,
+    idleTimeout: 1,
+    async fetch() {
+      await Bun.sleep(6_000);
+      return new Response("late");
+    },
+  });
+  try {
+    const got = await fetch(`http://127.0.0.1:${raw.port}/`).then(
+      (r) => `answered ${r.status}`,
+      () => "reset",
+    );
+    expect(got).toBe("reset");
+  } finally {
+    raw.stop(true);
+  }
+  // So the configured timeouts must keep this order: the drip's wait, then the app's request timeout, then Bun's.
+  expect(DRIP_WAIT_MS).toBeLessThan(REQUEST_TIMEOUT_MS);
+  // With more than one 4-s tick of margin between the request timeout and the idle timeout.
+  expect(IDLE_TIMEOUT_SECS * 1000 - REQUEST_TIMEOUT_MS).toBeGreaterThan(4_000);
+  // Through our server, with the same ordering scaled down: a request that never answers ends in the app's 504.
+  const never = { request: () => new Promise(() => {}), status: () => ({}) } as unknown as Drip;
+  const { app } = bareApp({ drip: never, requestTimeoutMs: 1_000 });
+  const liveOptions = { ...LIVE_DEFAULTS, origins: [ORIGIN] };
+  const server = serve({
+    port: 0,
+    app,
+    live: new Live(liveOptions, quiet),
+    liveOptions,
+    trustedProxies: [],
+    idleTimeoutSecs: 2,
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/v1/drip`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ wallet: "x" }),
+    });
+    expect([res.status, await res.json()]).toEqual([504, { error: "the request timed out" }]);
+  } finally {
+    server.stop(true);
+  }
+}, 20_000);
