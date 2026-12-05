@@ -9,6 +9,8 @@ vectors from itself. lmsr.json is the exception: it is a snapshot of the Rust im
     python3 -I vectors/reference.py           # rewrite the vectors
     python3 -I vectors/reference.py --check   # fail if any vector file differs from what this script produces
 
+Both also check every stored spec file and blob (check_stored_specs).
+
 Changing an existing vector is a protocol change. Bytes are lowercase hex; integers beyond 2^53 are decimal strings.
 """
 
@@ -1014,6 +1016,37 @@ def source_vectors():
     }
 
 
+# --- Stored specs --------------------------------------------------------------------------------------------------------
+# Every spec file the repository holds (the registered ones in specs/, the test fixtures in packages/engine/test/specs/)
+# is canonical JCS stored under its hash, and every blob is stored as <sha256>.bin. Superseded specs too: they are
+# unreadable by today's schema, but their bytes are still what was registered. The schema is TypeScript's (decodeSpec).
+
+SPEC_DIRS = [HERE.parent / "specs", HERE.parent / "packages/engine/test/specs"]
+
+
+def check_stored_specs():
+    problems = []
+    for d in SPEC_DIRS:
+        for path in sorted(d.glob("*.json")):
+            if path.name == "lock.json":
+                continue
+            b = path.read_bytes()
+            if path.name != sha256(SPEC_TAG, b).hex() + ".json":
+                problems.append(f"{path}: not named by its hash")
+            try:
+                canonical = jcs(json.loads(b.decode("utf-8"))).encode() == b
+            except (ValueError, UnicodeDecodeError):
+                canonical = False
+            if not canonical:
+                problems.append(f"{path}: not canonical JCS")
+        for path in sorted((d / "blobs").glob("*")):
+            if path.name.startswith("."):
+                continue
+            if path.name != sha256(path.read_bytes()).hex() + ".bin":
+                problems.append(f"{path}: a blob not named <sha256>.bin")
+    return problems
+
+
 # --- Main ----------------------------------------------------------------------------------------------------------------
 
 def main():
@@ -1042,6 +1075,9 @@ def main():
             path.write_text(text)
     if stale:
         sys.exit(f"vectors out of date: {', '.join(stale)}")
+    problems = check_stored_specs()
+    if problems:
+        sys.exit("stored specs:\n" + "\n".join(problems))
     print("vectors " + ("match the reference" if check else "written"))
 
 

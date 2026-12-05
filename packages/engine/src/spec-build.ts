@@ -3,7 +3,7 @@
 // fixtures scripts/fixture-specs.ts). A lock file pins what was built: each template's spec hash and the view it got,
 // so a test can rebuild every locked spec from its template and view and compare the hashes.
 
-import { encodeSpec, SpecTemplate, SpecV1, type EncodedSpec, type Spec } from "@parallax/core";
+import { encodeSpec, SpecDecode, SpecRung, SpecTemplate, SpecV1, type EncodedSpec, type Spec } from "@parallax/core";
 import { z } from "zod";
 
 const name = z.string().regex(/^[a-z0-9-]+$/, "lowercase name");
@@ -39,3 +39,45 @@ export const lockOf = (dir: string, built: readonly BuiltSpec[]): SpecsLock => (
   dir,
   specs: built.map((b) => ({ name: b.name, camera: b.camera, spec: b.encoded.hash, view: b.encoded.spec.view })),
 });
+/** A calibration report that cannot give the specs (build-specs.ts exits 65). */
+export class BuildRefusal extends Error {
+  override name = "BuildRefusal";
+}
+
+/** What building reads of a calibration report (view-calibration-report.ts CalibrationReport). */
+export const ReportForBuild = z.object({
+  status: z.enum(["provisional", "final"]),
+  protocol: z.object({ sha256: z.string() }),
+  read: z.strictObject({ rung: SpecRung, decode: SpecDecode }),
+  cameras: z.array(z.object({ name: z.string(), video: z.string(), view: SpecV1.shape.view.nullable() })),
+});
+export type ReportForBuild = z.output<typeof ReportForBuild>;
+
+/**
+ * Each template's camera's view from a calibration report. Refused (BuildRefusal) unless the report is final, was
+ * written under the protocol whose sha256 TRACKER-DECISIONS.md records last (`recorded`), read its windows exactly as
+ * every template reads (rung and decode), and gives every template's camera a view (both its checks passed).
+ */
+export function viewsFromReport(
+  report: ReportForBuild,
+  recorded: readonly string[],
+  templates: SpecTemplates,
+): Map<string, Spec["view"]> {
+  if (report.status !== "final") throw new BuildRefusal(`the report is ${report.status}, not final`);
+  const last = recorded[recorded.length - 1];
+  if (report.protocol.sha256 !== last)
+    throw new BuildRefusal(`the report's protocol ${report.protocol.sha256} is not the last recorded one, ${last}`);
+  const views = new Map<string, Spec["view"]>();
+  for (const t of templates) {
+    const read = { rung: t.spec.source.rung, decode: t.spec.decode };
+    if (!Bun.deepEquals(read, report.read, true))
+      throw new BuildRefusal(
+        `template ${t.name} reads ${JSON.stringify(read)}; the report read ${JSON.stringify(report.read)}`,
+      );
+    const camera = report.cameras.find((c) => c.video === t.camera);
+    if (!camera) throw new BuildRefusal(`template ${t.name}: the report has no camera ${t.camera}`);
+    if (!camera.view) throw new BuildRefusal(`template ${t.name}: camera ${camera.name} did not pass both checks`);
+    views.set(t.camera, camera.view);
+  }
+  return views;
+}
