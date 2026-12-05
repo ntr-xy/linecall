@@ -10,7 +10,29 @@ import { createApp, routes } from "../src/app";
 import { openDatabase } from "../src/db";
 import { Indexer } from "../src/indexer";
 import { lineLogger } from "../src/log";
+import { Readings } from "../src/readings";
+import { SpecStore } from "../src/specs";
 import { Views } from "../src/views";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decodeSpec } from "@parallax/core";
+import specVectors from "../../../vectors/spec_hash.json";
+
+/** The spec the reading vectors follow ("tokyo-yasukuni v1"). */
+export const SPEC = decodeSpec(
+  new TextEncoder().encode(specVectors.valid.find((c) => c.name === "tokyo-yasukuni v1")!.canonical),
+);
+
+/** A specs directory with SPEC under its hash and one blob. */
+export function specsDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "api-specs-"));
+  mkdirSync(join(dir, "blobs"));
+  writeFileSync(join(dir, `${SPEC.hash}.json`), SPEC.bytes);
+  const bytes = new TextEncoder().encode("a view mask");
+  writeFileSync(join(dir, "blobs", new Bun.CryptoHasher("sha256").update(bytes).digest("hex")), bytes);
+  return dir;
+}
 import type { World } from "./world";
 
 export const quiet = lineLogger(() => {});
@@ -48,7 +70,15 @@ export type Indexed = ReturnType<typeof indexed>;
 /** A fresh index of the world (an in-memory database), whose chain and history count their calls. */
 export function indexed(
   w: World,
-  o: { history?: ChainHistory; pageSize?: number; settledPollSecs?: number; clock?: () => number } = {},
+  o: {
+    history?: ChainHistory;
+    pageSize?: number;
+    settledPollSecs?: number;
+    clock?: () => number;
+    houseWallets?: string[];
+    specsDir?: string;
+    readingsPerMinute?: number;
+  } = {},
 ) {
   const calls = { chain: 0, history: 0 };
   const chain = overrideChain(w.chain, {
@@ -71,23 +101,44 @@ export function indexed(
     ...(o.pageSize ? { pageSize: o.pageSize } : {}),
     ...(o.clock ? { clock: o.clock } : {}),
   });
-  const views = new Views(db, () => indexer.chainNow());
-  const app = createApp({ views, indexer, log: quiet, corsOrigins: ["https://parallax.example"], pollSecs: 15 });
+  const views = new Views(db, () => indexer.chainNow(), {
+    ...(o.houseWallets ? { houseWallets: o.houseWallets } : {}),
+    ...(o.clock ? { clock: o.clock } : {}),
+  });
+  const specs = new SpecStore(o.specsDir ?? specsDir());
+  const readings = new Readings({ db, views, specs, pollSecs: 15 });
+  const app = createApp({
+    views,
+    readings,
+    specs,
+    indexer,
+    log: quiet,
+    corsOrigins: ["https://parallax.example"],
+    pollSecs: 15,
+    readingsPerMinute: o.readingsPerMinute ?? 1000,
+    trustedProxies: 0,
+  });
 
   /** A request through the app; the response is checked against the route's documented schema for its status. */
-  async function request(path: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
-    const res = await app.fetch(new Request(`http://api.test${path}`, init));
+  async function request(
+    path: string,
+    init: RequestInit & { ip?: string } = {},
+  ): Promise<{ status: number; body: any; headers: Headers }> {
+    const res = await app.fetch(new Request(`http://api.test${path}`, init), { ip: init.ip ?? "203.0.113.7" });
     const method = init.method ?? "GET";
     const pathname = path.split("?")[0]!;
-    if (pathname === "/v1/openapi.json") return { status: res.status, body: await res.json() };
+    if (pathname === "/v1/openapi.json") return { status: res.status, body: await res.json(), headers: res.headers };
     const documented = routeOf(method, pathname).responses[res.status];
     expect(documented, `${method} ${path} answered ${res.status}, which its route does not document`).toBeDefined();
+    const type = res.headers.get("content-type") ?? "";
+    if (res.status === 200 && !type.startsWith("application/json"))
+      return { status: res.status, body: new Uint8Array(await res.arrayBuffer()), headers: res.headers };
     const body = await res.json();
     const schema = documented!.content?.["application/json"]?.schema as { parse(v: unknown): unknown } | undefined;
     expect(schema, `${method} ${path} ${res.status} has no JSON schema`).toBeDefined();
     schema!.parse(body);
-    return { status: res.status, body };
+    return { status: res.status, body, headers: res.headers };
   }
 
-  return { db, indexer, views, app, request, calls };
+  return { db, indexer, views, readings, specs, app, request, calls };
 }

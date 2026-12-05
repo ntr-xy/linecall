@@ -103,15 +103,34 @@ test("feeds, rounds and markets, from the index only", async () => {
   const doc = (await ix.request("/v1/openapi.json")).body;
   expect(doc.openapi).toBe("3.1.0");
   expect(Object.keys(doc.paths).sort()).toEqual([
+    "/v1/blobs/{hash}",
     "/v1/feeds",
     "/v1/feeds/{name}",
+    "/v1/feeds/{name}/eligibility",
+    "/v1/feeds/{name}/observations",
     "/v1/feeds/{name}/rounds",
     "/v1/health",
+    "/v1/leaderboard",
     "/v1/livez",
     "/v1/markets",
     "/v1/markets/{address}",
+    "/v1/markets/{address}/quote",
     "/v1/rounds/{address}",
+    "/v1/rounds/{address}/readings",
+    "/v1/specs/{hash}",
+    "/v1/wallets/{address}",
   ]);
+  expect((await ix.request(`/v1/feeds/jackson-hole/eligibility?threshold=10`)).body).toMatchObject({
+    eligible: false,
+    refusal: "ineligibleFeedHistory",
+  });
+  expect((await ix.request(`/v1/feeds/${FEED_NAME}/eligibility?threshold=x`)).status).toBe(400);
+  expect((await ix.request(`/v1/feeds/nope/eligibility?threshold=1`)).status).toBe(404);
+  expect((await ix.request("/v1/leaderboard")).status).toBe(200);
+  expect((await ix.request(`/v1/wallets/${t.publicKey.toBase58()}`)).status).toBe(200);
+  const resolvedQuote = await ix.request(`/v1/markets/${m.market.toBase58()}/quote?direction=usdcToYes&amount=1000`);
+  expect(resolvedQuote.body).toMatchObject({ refusal: "marketAlreadyResolved" });
+  expect((await ix.request(`/v1/rounds/${b.toBase58()}/readings`)).body).toEqual({ readings: [] });
   // None of it reached the chain or its history.
   expect(ix.calls).toEqual(calls);
 }, 120_000);
