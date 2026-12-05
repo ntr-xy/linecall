@@ -1,4 +1,4 @@
-# Parallax API: design (lane B, slices B1-B3)
+# Parallax API: design (lane B, slices B1-B4)
 
 Replaces the API whose review failed on 4 Dec (index poisoning by bundled transactions, order-dependent backfill,
 unbounded drip spend, a fakeable leaderboard, request-driven RPC, no liveness route). Architecture §12 ("API/indexer",
@@ -14,8 +14,8 @@ unbounded drip spend, a fakeable leaderboard, request-driven RPC, no liveness ro
 
 No log is parsed anywhere. Nothing derived from an event is ever used as current state while the account exists; an
 event is history only (a round closed after retention is served from its `roundOpened`/`roundFinalized` events).
-Request handlers read SQLite only: no request ever reaches the RPC (the old API's per-request snapshot reads were an
-amplifier).
+Request handlers read SQLite only: no request reaches the RPC (the old API's per-request snapshot reads were an
+amplifier), except `POST /v1/drip`, which must send (§7), behind its own limits.
 
 ## 2. Ingestion: order-independent and idempotent
 
@@ -144,7 +144,7 @@ uncommitted failure reading of a verifier that abstained under the commit policy
 chain). A commit not yet revealed (or not yet indexed) is 409 with `Retry-After`; never revealed, 409. Stored once
 per (round, verifier) as the exact canonical JSON (same envelope again: 200; a different one: 409). Requests never
 reach the chain: everything is checked against the index. Limits: 512 KiB body (64 KiB elsewhere), checked before
-parsing; 30 posts per client address per minute (`PARALLAX_READINGS_PER_MIN`), checked before parsing or verifying.
+parsing; 30 posts per client key (§8) per minute (`PARALLAX_READINGS_PER_MIN`), checked before parsing or verifying.
 `GET /v1/rounds/{address}/readings?kind`, `GET /v1/feeds/{name}/observations?before&limit` serve them.
 
 The Reading version lives in one module (`reading-version.ts`): v1 on this branch; v2 (which adds the stream's source,
@@ -155,7 +155,7 @@ only when they hash to their name, as immutable.
 
 ## 6. HTTP / WS surface
 
-Done (OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only):
+OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the drip's POST.
 
 | Endpoint | Serves |
 |---|---|
@@ -168,14 +168,108 @@ Done (OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only):
 | `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4 |
 | `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a |
 | `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}` | §5a |
-| `GET /v1/livez` | liveness: the process serves (for load balancers) |
-| `GET /v1/health` | readiness: last reconcile and history poll ages, halts (503 when stale or halted) |
+| `GET /v1/stats` | §9 |
+| `POST /v1/drip`, `GET /v1/drip` | §7 |
+| `WS /v1/live` | §10 (not in the OpenAPI document, which does not describe WebSockets) |
+| `GET /v1/livez` | liveness: the process serves (for load balancers); never looks at the index |
+| `GET /v1/health` | readiness: last reconcile and history pass (each must be ok and at most 3 polls + 60 s old: the indexer's lag), halts; 503 when stale, failing or halted |
 
-B4:
+## 7. The drip
 
-| Endpoint | Notes |
-|---|---|
-| `POST /v1/drip` | 0.01 SOL; global hourly/daily budget, trusted proxies by peer CIDR, IPv6 per /64, CORS to the app origin, signature persisted before broadcast and reconciled; claims close emptied token accounts |
-| `GET /v1/stats` | |
-| `WS /v1/live` | topics `round:{feed}`, `market:{address}`; notifications only, clients refetch |
-| hardening | client address by peer CIDR (`limits.ts`), request timeouts, response caching headers |
+`POST /v1/drip {wallet}` sends **0.01 SOL** (architecture §12 "Drip") from a wallet of its own, whose keypair file is
+given by path (`PARALLAX_DRIP_KEYPAIR`; unset, the drip is off and answers 503 `dripDisabled`). The file is read once;
+neither its bytes nor its path are logged, and a malformed file is refused without quoting it.
+
+**Amount.** SOL only, no mUSDC: collateral comes from pm-AMM's own faucet (its mint authority is not ours), as the S6
+onboarding already does. 0.01 SOL is kept rather than raised because claims close the trader's emptied token accounts,
+returning their rent to the trader: that is the client's claim transaction (the web app builds it), not the API's; the
+API neither builds nor checks it.
+
+**Who may receive.** A canonical base58 address on the ed25519 curve (a keypair's: a burner, not a PDA), not the drip's
+own, holding under 0.005 SOL (it cannot pay fees yet), **once ever**: a wallet with a send pending or landed is refused
+(409 `dripInProgress` / `alreadyDripped`), enforced also by a partial unique index.
+
+**Limits, all counted from the recorded sends** (`drips` table), so a restart forgets nothing; a send counts while
+pending or landed, not once failed or expired:
+- per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour (429 `clientLimit`);
+- global budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL = 50 drips) and any 24 hours
+  (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL = 200) (503 `hourlyBudget` / `dailyBudget`, Retry-After = when enough
+  sends leave the window). A budget that is not a whole number of drips is never overrun;
+- the **reserve**: the drip wallet's balance (read at confirmed), less every pending send and this one with their fees
+  (5000 lamports each), must stay ≥ `PARALLAX_DRIP_RESERVE_LAMPORTS` (default 0.1 SOL); else 503 `reserveLow`, logged at
+  ERROR. A pending send already in the balance is subtracted twice, which only refuses sooner;
+- before any of that, an in-memory bucket of 10 requests per client key per minute (429 `tooManyAttempts`), so the
+  balance reads cannot be amplified; at most 16 requests wait their turn (503 `busy`).
+
+**Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
+`prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
+transaction re-checks every limit and records the send `pending`** with its signature and its blockhash's last valid
+block height; only then is it broadcast. From then on only its **fate** (`PreparedSends.fate`) changes its state:
+`landed` (confirmed or finalized success), `failed` (confirmed failure: only the fee was spent), `expired` (no status
+and the **finalized** block height past the last valid one, read in that order, so it can never land). A processed-only
+status, success or failure, stays pending (it may be on a dropped fork). The request waits up to 20 s for the
+broadcast: confirmed → 200; failed or expired → 502 `dripFailed` (the wallet may ask again); still in flight or fate
+unreadable → 202 `pending` with the signature. A **reconciler** asks the fate of every pending send at start and every
+30 s. So a send broadcast just before a crash is found landed after the restart and counts; one recorded but never
+broadcast expires (~1 min) and frees its wallet and budget; a wallet is never sent a second transfer while the first may
+still land. The same transfer re-signed with an unchanged blockhash is the same transaction: if its signature is already
+recorded (it failed or expired) the request is 503 `busy` and the next try gets a fresh blockhash.
+
+The drip's RpcChain reads and confirms at `confirmed`; `fate` reads the block height at `finalized` whatever the
+commitment. `GET /v1/drip` says whether it is on, what it sends, and its budgets and spend.
+
+Error bodies are `{error, code}`; `code` is one of `dripDisabled invalidWallet unidentifiedClient tooManyAttempts busy
+dripInProgress alreadyDripped clientLimit hourlyBudget dailyBudget walletFunded reserveLow dripFailed chainUnavailable`.
+
+## 8. Client identity and limits
+
+The client is identified by an address derived **from the socket peer only** (`limits.ts`). X-Forwarded-For is read only
+through peers in `PARALLAX_TRUSTED_PROXIES` (CIDRs; default none): from the peer, each trusted hop is replaced by the
+rightmost unused entry (what that proxy appended), and the first untrusted address is the client. Entries left of it were
+written by the client and are never read; an untrusted peer's X-Forwarded-For is ignored entirely; an entry that is not
+a bare IP address stops the walk at the trusted hop that passed it (which then is the client: stricter, never looser).
+The **key** limits count by is the IPv4 address, or the **IPv6 /64** (one subscriber's allocation, where an address per
+request is free); IPv4-mapped IPv6 peers (what a dual-stack socket reports) are IPv4. The readings limit, the drip and
+the WebSocket connection cap all use this key.
+
+## 9. Stats
+
+`GET /v1/stats` (cached 15 s like the leaderboard): **markets** opened (`marketOpened` events), resolved yes/no
+(`marketResolved`), trades, distinct traders and collateral volume (both directions, base units) from swap flows;
+**per feed** (every feed with an account or a `feedRegistered` event, zeros included): rounds opened (`roundOpened`),
+finalized and failed by reason (`roundFinalized` outcome), its markets' opened count, trades and volume; **per
+verifier** (Verifier accounts): operator, status, stake, the account's settled-commit, agreement and slash figures, and
+its `committed` / `commitRevealed` event counts. History comes from events (complete, closed accounts included);
+current verifier figures from the accounts.
+
+## 10. WS /v1/live
+
+The indexer reports what each sync pass changed, once at its end (`changes.ts`): accounts whose bytes (and a pm-AMM
+market's supplies and vault) changed, appeared or disappeared, and events and flows newly written. Topics:
+`feed:{name}`, `round:{feed name}` (a round's account, commits or events; key: the round), `market:{address}` (the
+adapter market, its pm-AMM account, flows or events; key: the market), `markets:{feed name}` (any market of the feed,
+openings included). Messages say only which keys changed; clients refetch over REST, so the stream cannot disagree with
+the routes. A phase change by time alone is not a change (deadlines are served).
+
+Client → server `{"op":"subscribe"|"unsubscribe","topics":[...]}`; server → client `subscribed`, `changed {topic, keys}`,
+`error`. Bounds (`live.ts`, defaults): 8 connections per client key and 2000 in all, refused at the upgrade (429 / 503);
+a browser upgrade (one with Origin) only from the CORS origins (403); client messages ≤ 4 KiB (else closed 1009, also
+Bun's `maxPayloadLength`), topics validated, ≤ 64 subscriptions per connection (beyond: an error, none added); the
+server pings every 30 s and closes a connection that sent nothing, not even a pong, for 60 s (1001); a connection whose
+unsent output exceeds 64 KiB, or whose message the socket dropped, is closed (1013): slow consumers are dropped, never
+buffered without bound (Bun's `closeOnBackpressureLimit` as a backstop; Bun's own WS idle timeout is off).
+
+## 11. Hardening
+
+- **CORS** only for `PARALLAX_CORS_ORIGINS` (explicit `scheme://host[:port]` origins; `*` and anything else are refused
+  at start), methods GET/POST, header content-type, `Retry-After` exposed; it runs first, so refusals carry it.
+- **Timeouts**: a request not answered in 30 s is 504 (the drip waits at most 20 s); Bun closes HTTP connections idle
+  30 s (slow bodies included).
+- **Limits**: bodies 64 KiB everywhere, checked before parsing; the one exception is the Reading post (512 KiB, which
+  is also Bun's hard cap). Arrays in bodies are bounded by those sizes (and Readings by their own checks). URLs over
+  2 KiB are 414; query values are validated (a repeated parameter is 400), list limits are capped (≤ 500 / 1000).
+- **Errors** are JSON `{error, code?}` everywhere: unknown routes (404), Hono's own refusals (malformed JSON, the
+  timeout), and 500s, which serve only "internal error" (the stack is logged). The shared answers (414, 500, 504) are
+  documented on every route.
+- **Liveness vs readiness**: `/v1/livez` never looks at the index; `/v1/health` is the readiness check (indexer lag,
+  pass failures, halts). The drip's state is not readiness (a dry drip does not make the index unready).
