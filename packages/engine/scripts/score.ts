@@ -106,6 +106,8 @@ type Scored = {
 };
 const scored: Scored[] = [];
 const excluded: { name: string; status: string }[] = [];
+/** Each truth file's sha256, to compare with the one committed before the window was scored (HANDCOUNT.md). */
+const truths: string[] = [];
 for (const w of manifest.windows) {
   const spec = specs.get(w.feed)!;
   const startMs = parseRfc3339Ms(w.start);
@@ -117,7 +119,11 @@ for (const w of manifest.windows) {
   }
   if (reading.window.startMs !== startMs)
     refuse(`${w.name}: its reading is of ${reading.window.startMs}, not ${w.start}`);
-  const hand = HandCount.parse(await Bun.file(at(w.truth)).json());
+  const truthBytes = await Bun.file(at(w.truth)).bytes();
+  truths.push(
+    `  truth ${w.name}: ${w.truth} sha256 ${new Bun.CryptoHasher("sha256").update(truthBytes).digest("hex")}`,
+  );
+  const hand = HandCount.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(truthBytes)));
   if (hand.window.feed !== w.feed || parseRfc3339Ms(hand.window.start) !== startMs)
     refuse(`${w.name}: its hand count is of ${hand.window.feed} ${hand.window.start}`);
   if (hand.footage.video !== reading.source.id) refuse(`${w.name}: its hand count is of video ${hand.footage.video}`);
@@ -140,6 +146,7 @@ for (const w of manifest.windows) {
 
 console.log(`lock ${manifest.lock}; engine ${ENGINE_VERSION}`);
 for (const [feed, spec] of specs) console.log(`  ${feed}: spec ${spec.hash}, tolerance ${matchMsOf(spec.spec)} ms`);
+for (const t of truths) console.log(t);
 for (const x of excluded) console.log(`  excluded ${x.name}: ${x.status} (a feed failure)`);
 
 // The view, reported apart: never an exclusion.
