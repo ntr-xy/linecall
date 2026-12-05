@@ -1,0 +1,55 @@
+// The HTTP server: the app (app.ts) and WS /v1/live (live.ts) on one Bun.serve, with the transport's own limits.
+//
+//   - a connection idle `idleTimeoutSecs` (no request bytes; a slow body included) is closed by Bun;
+//   - bodies over MAX_READING_BYTES (the largest any route accepts) are refused by Bun before they are read; each
+//     route's own limit (64 KiB unless documented) is the app's;
+//   - WebSocket idleness and backpressure are the hub's (Bun's own idle timeout is off; it closes a connection over the
+//     backpressure limit as a backstop).
+
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { MAX_READING_BYTES, type AppEnv } from "./app";
+import { clientAddress, type Cidr } from "./limits";
+import type { Connection, Live, LiveOptions } from "./live";
+
+export type ServerOptions = {
+  port: number;
+  hostname?: string;
+  app: OpenAPIHono<AppEnv>;
+  live: Live;
+  liveOptions: LiveOptions;
+  trustedProxies: readonly Cidr[];
+  /** HTTP connections idle this long are closed (default 30). */
+  idleTimeoutSecs?: number;
+};
+
+export function serve(o: ServerOptions) {
+  return Bun.serve<Connection>({
+    port: o.port,
+    ...(o.hostname ? { hostname: o.hostname } : {}),
+    idleTimeout: o.idleTimeoutSecs ?? 30,
+    maxRequestBodySize: MAX_READING_BYTES,
+    fetch(req, srv) {
+      const ip = srv.requestIP(req)?.address ?? null;
+      if (new URL(req.url).pathname !== "/v1/live") return o.app.fetch(req, { ip });
+      if (req.headers.get("upgrade")?.toLowerCase() !== "websocket")
+        return Response.json({ error: "WS /v1/live: upgrade to a WebSocket" }, { status: 426 });
+      const client = clientAddress(ip, req.headers.get("x-forwarded-for") ?? undefined, o.trustedProxies);
+      const admitted = o.live.admit(client, req.headers.get("origin"));
+      if (!admitted.ok) return Response.json({ error: admitted.error }, { status: admitted.status });
+      if (srv.upgrade(req, { data: admitted.connection })) return undefined;
+      o.live.release(admitted.connection);
+      return Response.json({ error: "not a valid WebSocket upgrade" }, { status: 400 });
+    },
+    websocket: {
+      maxPayloadLength: o.liveOptions.maxMessageBytes,
+      backpressureLimit: o.liveOptions.maxBufferedBytes,
+      closeOnBackpressureLimit: true,
+      idleTimeout: 0,
+      sendPings: false,
+      open: (ws) => o.live.opened(ws),
+      message: (ws, m) => o.live.message(ws, m),
+      pong: (ws) => o.live.pong(ws),
+      close: (ws) => o.live.closed(ws),
+    },
+  });
+}

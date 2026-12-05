@@ -10,6 +10,9 @@
 // A transaction that cannot be read (an event of ours that does not decode, a pm-AMM instruction on our market that
 // cannot be attributed) halts its address there: nothing of it is written, the cursor stays, the halt is recorded and
 // logged at ERROR, and the next poll retries it. Other addresses go on.
+//
+// What a sync pass changed (accounts whose bytes changed, appeared or disappeared; events and flows newly written)
+// goes to the change listeners as topics (changes.ts), once, at the end of the pass.
 
 import type { Database } from "bun:sqlite";
 import {
@@ -32,6 +35,7 @@ import {
 import { unpackAccount, unpackMint } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import { AttributionError, pmAmmFlows, type PmFlow } from "./attribution";
+import { Touched, type Change } from "./changes";
 import { toJson, type Json } from "./json";
 import type { Logger } from "./log";
 
@@ -68,6 +72,10 @@ export function readTransaction(tx: RecordedTransaction, ours: (pmAmmMarket: str
 }
 
 export type Halt = { address: string; signature: string; error: string };
+
+/** Accounts by address: the key they touch (themselves, or a commit's round) and their served value. */
+type SnapshotRows = Map<string, { key: string; value: string }>;
+type Snapshot = Record<"feeds" | "rounds" | "commits" | "markets" | "pmAmmMarkets", SnapshotRows>;
 export type PassState = { at: number; ok: true } | { at: number; ok: false; error: string };
 
 export type IndexerOptions = {
@@ -113,6 +121,9 @@ export class Indexer {
   readonly #settledPollSecs: number;
   /** The chain clock at the last reconcile, and the local time then. */
   #chainClock: { chainNow: number; localAt: number } | null = null;
+  readonly #listeners = new Set<(changes: Change[]) => void>();
+  /** What the running sync pass has changed so far (emitted once, at its end); null outside a sync. */
+  #passTouched: Touched | null = null;
 
   constructor(o: IndexerOptions) {
     this.#db = o.db;
@@ -130,6 +141,32 @@ export class Indexer {
     if (c) return c.chainNow + (this.#clock() - c.localAt);
     const row = this.#db.query("SELECT chain_now FROM reconciled WHERE id = 1").get() as { chain_now: number } | null;
     return row?.chain_now ?? null;
+  }
+
+  /** Calls `listener` with what each reconcile and history pass changed; returns its removal. */
+  onChange(listener: (changes: Change[]) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** A job's record of what it changes: the sync pass's, or its own when run alone (`done` emits it then). */
+  #touched(): { touched: Touched; done: () => void } {
+    const pass = this.#passTouched;
+    if (pass) return { touched: pass, done: () => {} };
+    const own = new Touched();
+    return { touched: own, done: () => this.#emit(own) };
+  }
+
+  #emit(touched: Touched): void {
+    if (touched.empty || this.#listeners.size === 0) return;
+    const changes = touched.changes(this.#db, (what) => this.#log.error(`change stream: cannot place ${what}`));
+    if (changes.length === 0) return;
+    for (const listener of this.#listeners)
+      try {
+        listener(changes);
+      } catch (e) {
+        this.#log.error(`change listener failed: ${message(e)}`);
+      }
   }
 
   /** The recorded halts, one per halted address. */
@@ -202,8 +239,15 @@ export class Indexer {
         do {
           this.#again = false;
           const errors: string[] = [];
-          await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
-          await this.ingestHistory().catch((e) => errors.push(`history: ${message(e)}`));
+          this.#passTouched = new Touched();
+          try {
+            await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
+            await this.ingestHistory().catch((e) => errors.push(`history: ${message(e)}`));
+          } finally {
+            const touched = this.#passTouched;
+            this.#passTouched = null;
+            this.#emit(touched);
+          }
           if (errors.length > 0) throw new Error(errors.join("; "));
         } while (this.#again);
       } finally {
@@ -283,7 +327,9 @@ export class Indexer {
         })),
       );
       const db = this.#db;
+      const { touched, done } = this.#touched();
       db.transaction(() => {
+        const before = this.#snapshot();
         for (const table of [
           "feed_accounts",
           "round_accounts",
@@ -323,7 +369,9 @@ export class Indexer {
         db.query(
           "INSERT INTO reconciled (id, chain_now) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET chain_now = excluded.chain_now",
         ).run(chainNow);
+        this.#diff(before, this.#snapshot(), touched);
       })();
+      done();
       this.#chainClock = { chainNow, localAt: this.#clock() };
       for (const m of due) this.#polled.set(`lp ${m.address.toBase58()}`, this.#clock());
       this.lastReconcile = { at: this.#clock(), ok: true };
@@ -333,11 +381,45 @@ export class Indexer {
     }
   }
 
+  /** The reconciled accounts that have topics, by address: each row's bytes (and what else it is served with). */
+  #snapshot(): Snapshot {
+    const rows = (sql: string) =>
+      new Map(
+        (this.#db.query(sql).all() as { address: string; key: string; v: Uint8Array; extra: string | null }[]).map(
+          (r) => [r.address, { key: r.key, value: `${Buffer.from(r.v).toString("hex")} ${r.extra ?? ""}` }],
+        ),
+      );
+    return {
+      feeds: rows("SELECT address, address AS key, data AS v, NULL AS extra FROM feed_accounts"),
+      rounds: rows("SELECT address, address AS key, data AS v, NULL AS extra FROM round_accounts"),
+      commits: rows("SELECT address, round AS key, data AS v, NULL AS extra FROM commit_accounts"),
+      markets: rows("SELECT address, address AS key, data AS v, NULL AS extra FROM market_accounts"),
+      pmAmmMarkets: rows(
+        `SELECT address, address AS key, data AS v, yes_supply || ' ' || no_supply || ' ' || vault AS extra
+         FROM pm_amm_market_accounts`,
+      ),
+    };
+  }
+
+  /** Every account that appeared, disappeared or changed between two snapshots, as what it touches. */
+  #diff(a: Snapshot, b: Snapshot, touched: Touched): void {
+    const changed = (x: SnapshotRows, y: SnapshotRows) =>
+      [...new Set([...x.keys(), ...y.keys()])]
+        .filter((k) => x.get(k)?.value !== y.get(k)?.value)
+        .map((k) => (y.get(k) ?? x.get(k))!.key);
+    for (const f of changed(a.feeds, b.feeds)) touched.feeds.add(f);
+    for (const r of changed(a.rounds, b.rounds)) touched.rounds.add(r);
+    for (const r of changed(a.commits, b.commits)) touched.rounds.add(r);
+    for (const m of changed(a.markets, b.markets)) touched.markets.add(m);
+    for (const m of changed(a.pmAmmMarkets, b.pmAmmMarkets)) touched.pmAmmMarkets.add(m);
+  }
+
   /**
    * New history of the oracle, the adapter and every market of ours (a market newly known is read from its first
    * transaction). Returns the halts left after the pass.
    */
   async ingestHistory(): Promise<Halt[]> {
+    const { touched, done } = this.#touched();
     try {
       const done = new Set<string>();
       const settled = this.#settledMarkets();
@@ -350,7 +432,7 @@ export class Indexer {
       // Reading an address can make markets known (marketOpened), so go on until no address is left.
       for (let next = pending(); next.length > 0; next = pending())
         for (const address of next) {
-          await this.#ingestAddress(new PublicKey(address));
+          await this.#ingestAddress(new PublicKey(address), touched);
           done.add(address);
           this.#polled.set(`history ${address}`, this.#clock());
         }
@@ -359,10 +441,13 @@ export class Indexer {
     } catch (e) {
       this.lastHistory = { at: this.#clock(), ok: false, error: message(e) };
       throw e;
+    } finally {
+      // What was written stays written, whether or not the pass finished.
+      done();
     }
   }
 
-  async #ingestAddress(address: PublicKey): Promise<void> {
+  async #ingestAddress(address: PublicKey, touched: Touched): Promise<void> {
     const key = address.toBase58();
     const db = this.#db;
     const cursor = (
@@ -397,7 +482,7 @@ export class Indexer {
         return;
       }
       db.transaction(() => {
-        this.#write(read);
+        this.#write(read, touched);
         db.query(
           "INSERT INTO cursors (address, signature) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET signature = excluded.signature",
         ).run(key, listed.signature);
@@ -406,8 +491,8 @@ export class Indexer {
     }
   }
 
-  /** A transaction's rows, insert-or-ignore (a pure function of the transaction and our markets). */
-  #write(t: ReadTransaction): void {
+  /** A transaction's rows, insert-or-ignore (a pure function of the transaction and our markets); new rows touch. */
+  #write(t: ReadTransaction, touched: Touched): void {
     const db = this.#db;
     db.query("INSERT OR IGNORE INTO transactions (signature, slot, block_time, failed) VALUES (?, ?, ?, ?)").run(
       t.signature,
@@ -421,7 +506,7 @@ export class Indexer {
     );
     for (const e of t.events) {
       const k = eventKeys(e);
-      event.run(
+      const { changes } = event.run(
         t.signature,
         e.position,
         e.instruction,
@@ -434,13 +519,17 @@ export class Indexer {
         k.feed,
         k.market,
       );
+      if (changes === 0) continue;
+      if (k.round) touched.rounds.add(k.round);
+      else if (k.feed) touched.feeds.add(k.feed);
+      if (k.market) touched.markets.add(k.market);
     }
     const flow = db.query(
       `INSERT OR IGNORE INTO pm_flows (signature, instruction, inner, slot, block_time, pm_amm_market, kind, trader,
          args, collateral, yes, no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    for (const f of t.flows)
-      flow.run(
+    for (const f of t.flows) {
+      const { changes } = flow.run(
         t.signature,
         f.instruction,
         f.inner,
@@ -454,5 +543,7 @@ export class Indexer {
         f.yes.toString(),
         f.no.toString(),
       );
+      if (changes > 0) touched.pmAmmMarkets.add(f.pmAmmMarket.toBase58());
+    }
   }
 }
