@@ -1,0 +1,102 @@
+# Parallax admin runbook
+
+How the fresh oracle and pm-AMM adapter deployment is brought up with `parallax-admin`, how the deployment it replaces
+is wound down, and which command does what afterwards. Every `parallax-admin` command prints the RPC hosts and the
+genesis hash it is bound to, then its plan, and sends nothing without `--apply`: read the plan, then re-run with
+`--apply`.
+
+## Deployments
+
+| Deployment     | Oracle                                         | pm-AMM adapter                                 |
+| -------------- | ---------------------------------------------- | ---------------------------------------------- |
+| new (this one) | `2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ` | `83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2` |
+| old (to close) | `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH` | `7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi` |
+
+The new ids are `declare_id!` in `programs/*/src/lib.rs`, `Anchor.toml` and the IDLs in `packages/chain/idl/`; every
+app reaches them through `@parallax/chain`. Account layouts changed between the two, so nothing is migrated: the new
+deployment starts empty, and the old one runs on until its feed is retired and settled.
+
+Keys stay outside every checkout and are referred to here by path only: program keypairs in `$PARALLAX_KEYS_DIR`
+(default `.keys/` of the main checkout, gitignored; the replaced programs' keypairs are kept there as
+`*-keypair.v2.json`), wallets wherever the operator keeps them. The deploying wallet becomes both programs' upgrade
+authority, and only the oracle's upgrade authority may create its config, so `setup` is signed with that wallet.
+
+## 1. Deploy the new programs
+
+Budget, from the measured rent of about 2.58 SOL per MB of program data (`solana rent`; the old programs' ProgramData
+accounts match it): the oracle build is about 687 KB, so its ProgramData keeps about 1.77 SOL, and while it deploys a
+buffer of the same size is held as well (about 3.55 SOL at the peak, returned when the deploy completes); the adapter
+is about 277 KB, about 0.72 SOL kept and 1.43 SOL at its peak. Deployed one after the other, oracle first, that is
+about 2.5 SOL kept and about 3.55 SOL at the peak, plus fees. Recompute from `ls -l target/deploy/*.so` if the builds
+change.
+
+1. Build: `scripts/build-sbf.sh oracle`, then `scripts/build-sbf.sh pmamm`. Each installs its program keypair from
+   `$PARALLAX_KEYS_DIR` after checking that it matches `declare_id!`, and refuses any other.
+2. Check that the third-party programs the adapter calls still run the pinned bytes: `bun run verify-programs`.
+3. Deploy the oracle, then the adapter, with the wallet that becomes the upgrade authority:
+   `solana program deploy target/deploy/oracle.so --program-id $PARALLAX_KEYS_DIR/oracle-keypair.json -u devnet`, then
+   `solana program deploy target/deploy/pmamm.so --program-id $PARALLAX_KEYS_DIR/pmamm-keypair.json -u devnet`. If a
+   deploy fails midway, recover or close its buffer (`solana program show --buffers -u devnet`) before retrying.
+
+Every `parallax-admin` plan refuses unless both programs are deployed at these ids, executable and owned by the
+upgradeable loader.
+
+## 2. Set up the deployment
+
+1. Write the manifest (`apps/admin/src/manifest.ts` documents it): the config's parameters; each feed (name, tag, spec
+   file `<hash>.json`, source `youtube:<id>`, source operator, hours as a string such as `"all"`, `"13-1"` or
+   `"0x…"`, cadence, offset, quorum, tolerance, rewarded); the Verifier accounts to approve. `genesisHash` is optional
+   (default devnet's); `--genesis`, if given, must agree with it.
+2. Fund the wallet's collateral (mock USDC) account with every new feed's bond: the plan says how much.
+3. First pass: `parallax-admin setup manifest.json --key <path to the wallet keypair>`, read the plan, then the same
+   with `--apply`. It creates the config, registers and vets the feeds and sets their terms. Verifiers that have not
+   registered yet are listed as pending approvals, not refused.
+4. The verifiers register from the new checkout (`parallax-verifier register --key <path to its authority keypair>
+--stake <tokens>`), each printing its Verifier account.
+5. Second pass: `parallax-admin setup manifest.json --key <…>` again (it approves the listed verifiers that have
+   registered and is otherwise a no-op), or approve one at a time with
+   `parallax-admin approve-verifier <verifier account> --key <…> --apply`. Anything setup must not change is refused
+   with the command that changes it.
+6. Start the new keeper and verifiers from the new checkout, with fresh data directories and a fresh keeper status
+   file and pause list: nothing of the old deployment's local state applies to the new one.
+
+## 3. The switch, and winding down the old deployment
+
+While both run, the old deployment's verifiers and keeper must run from a **separate checkout** pinned to the old
+main, the commit they were started from (its `packages/chain/idl/` names `FzYF…` and `7tBz…`; this checkout's IDLs
+have named the new ids since `23d7ba5`). Never run them from this checkout: its `@parallax/chain` talks to the new
+ids. Give the two sets of processes separate data directories, status files and lock files.
+
+1. In the old deployment, stop new markets on `tokyo-yasukuni` (the old keeper's pause list) and let its open markets
+   resolve.
+2. Retire the old `tokyo-yasukuni` feed with the old checkout's tooling, signed by its custodian. Rounds already open
+   still settle; let the old keeper finalize and close them, and the old verifiers close their commits.
+3. Once nothing old is pending, have each old verifier claim its rewards and withdraw its stake with the old
+   checkout's `parallax-verifier claim` and `parallax-verifier withdraw`; then stop the old verifiers and keeper.
+4. Close both old programs with their upgrade authority:
+   `solana program close FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH --bypass-warning -u devnet` and
+   `solana program close 7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi --bypass-warning -u devnet`. This returns the
+   rent of their ProgramData accounts, about 2.1 SOL together (an earlier note's 5.8 SOL was wrong). It cannot be
+   undone: the ids can never be deployed again, every later transaction to them fails, and the accounts the old
+   programs own (config, pool, vaults, feed, any round left open) stay behind with their rent, unreachable. So close
+   only after step 3.
+
+## Commands
+
+| Command                                                  | Signed by        | Notes                                                                                                               |
+| -------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `setup <manifest.json>`                                  | config authority | creates and converges; refuses other drift, naming the command that changes it                                      |
+| `update-config <params.json>`                            | config authority | the manifest's `config` block on its own; existing feeds keep their quorum and tolerance                            |
+| `approve-verifier <verifier>`, `revoke-verifier`         | config authority | the Verifier account, not its authority; a revoked verifier's open commits still settle                             |
+| `set-rewarded <feed> true\|false`                        | config authority | `false` hands custody back to the creator, who can then change the spec or hours or retire it under open markets    |
+| `update-feed-spec <feed> <spec.json> [--spec-uri <uri>]` | feed custodian   | a new stats epoch; open markets on the old spec are pushed to NO: pause the feed in the keeper and let them resolve |
+| `set-feed-spec-uri <feed> <uri>`                         | feed creator     | where the spec is published; the spec itself is unchanged                                                           |
+| `retire-feed <feed>`                                     | feed custodian   | cannot be undone; later windows' markets resolve NO; the bond returns to the creator                                |
+| `set-source <feed> youtube:<id>`                         | source operator  | only while its appointer is the feed's custodian                                                                    |
+| `set-source-operator <feed> <pubkey>`                    | feed custodian   | re-arms a stale operator after a change of custody                                                                  |
+| `set-hours <feed> <hours>`                               | feed custodian   | a new stats epoch                                                                                                   |
+| `sync-rounds <feed>`                                     | anyone           | rounds still on an old source, before their windows; the keeper does this every tick                                |
+
+The feed custodian is the creator while the feed is unrewarded and the config authority once it is rewarded
+(`Feed::custodian`). Any change of custody (vetting, un-vetting, a new config authority) leaves the source operator
+stale until the new custodian appoints one; `setup` and `set-source` report it.
