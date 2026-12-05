@@ -53,9 +53,10 @@ order-dependence).
 1. Decode it with pm-AMM's vendored IDL. Its accounts are named by their IDL position. If its `market` account is not
    ours, it is ignored. If it does not decode, or one of our markets appears in it other than as its `market`, and
    any account is one of our markets: halt (cannot attribute).
-2. `accrue`, `resolve_market`, `initialize_market`: no flows. `swap`, `redeem_pair`, `claim_winnings`,
-   `deposit_liquidity`, `withdraw_liquidity`, `claim_lp_residuals`: flows. Any other pm-AMM instruction on our
-   market: halt (the ledger would be incomplete).
+2. `swap`, `redeem_pair`, `claim_winnings`, `deposit_liquidity`, `withdraw_liquidity`, `claim_lp_residuals` have
+   flows. Any other pm-AMM instruction on our market is ignored if its own subtree (step 3) moves no tokens (`accrue`,
+   `resolve_market`, `initialize_market`, and the permissionless `suggest_l_zero`: halting on those would let anyone
+   stop the index), and halts if it does (the ledger would be incomplete).
 3. Its **own subtree** is the inner instructions it invoked: for a top-level instruction, every inner instruction
    recorded under its index; for one invoked by CPI at stack height h, the inner instructions after it with stack
    height > h, up to the first with height <= h (no stack height recorded: halt). Instructions outside the subtree

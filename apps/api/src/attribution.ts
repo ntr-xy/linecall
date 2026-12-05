@@ -26,7 +26,11 @@ export class AttributionError extends Error {
   override name = "AttributionError";
 }
 
-/** pm-AMM instructions that move a user's tokens on a market, and those that move none. Anything else on ours halts. */
+/**
+ * pm-AMM instructions whose flows the ledger records. Any other pm-AMM instruction on our market is ignored if its own
+ * subtree moves no tokens (accrue, resolve_market, initialize_market, the permissionless suggest_l_zero: halting on
+ * those would let anyone stop the index), and halts ingestion if it does (the ledger would be incomplete).
+ */
 export const FLOW_KINDS = [
   "swap",
   "redeemPair",
@@ -36,7 +40,6 @@ export const FLOW_KINDS = [
   "claimLpResiduals",
 ] as const;
 export type FlowKind = (typeof FLOW_KINDS)[number];
-const NO_FLOW_KINDS: ReadonlySet<string> = new Set(["accrue", "resolveMarket", "initializeMarket"]);
 
 /** One pm-AMM instruction on one of our markets and what it moved for its signer (base units; + in, - out). */
 export type PmFlow = {
@@ -244,11 +247,13 @@ export function pmAmmFlows(tx: IndexedTransaction, ours: (pmAmmMarket: string) =
         throw new AttributionError(`${where} (${decoded.name}) names one of our markets other than as its market`);
       return;
     }
-    if (NO_FLOW_KINDS.has(decoded.name)) return;
-    if (!isFlowKind(decoded.name))
+    const moved = tokenMovements(subtree(all, at));
+    if (!isFlowKind(decoded.name)) {
+      if ([...moved.values()].every((v) => v === 0n)) return;
       throw new AttributionError(
-        `${where} is ${decoded.name}, which the ledger does not attribute, on one of our markets`,
+        `${where} is ${decoded.name}, which moved tokens on one of our markets and the ledger does not attribute`,
       );
+    }
     const signer = account("signer");
     if (signer === undefined) throw new AttributionError(`${where} (${decoded.name}) has no signer account`);
     const roles = ["userCollateral", "userYes", "userNo"] as const;
@@ -256,7 +261,6 @@ export function pmAmmFlows(tx: IndexedTransaction, ours: (pmAmmMarket: string) =
     const present = users.filter((u): u is PublicKey => u !== undefined);
     if (new Set(present.map((u) => u.toBase58())).size !== present.length)
       throw new AttributionError(`${where} (${decoded.name}) passes one token account in two roles`);
-    const moved = tokenMovements(subtree(all, at));
     const of = (u: PublicKey | undefined) => (u === undefined ? 0n : (moved.get(u.toBase58()) ?? 0n));
     out.push({
       instruction: ix.instruction,
