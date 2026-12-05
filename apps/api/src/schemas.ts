@@ -1,0 +1,163 @@
+// The API's response schemas: the OpenAPI document is generated from these, and the tests parse every response with
+// them. Objects are strict, so a field the schema does not document cannot be served.
+
+import { z } from "@hono/zod-openapi";
+
+export const ErrorBody = z.strictObject({ error: z.string() }).openapi("Error");
+
+const pubkey = z.string().openapi({ description: "base58 public key" });
+const signature = z.string().openapi({ description: "base58 transaction signature" });
+const hex32 = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .openapi({ description: "32 bytes, lowercase hex" });
+const u64 = z.string().regex(/^\d+$/).openapi({ description: "unsigned integer as a decimal string" });
+const unix = z.int().openapi({ description: "unix seconds" });
+
+export const Source = z
+  .strictObject({
+    platform: z.string(),
+    id: z.string(),
+    locator: z.string().openapi({ description: "platform:id", example: "youtube:ErHJBXTmm2Q" }),
+  })
+  .openapi("Source");
+
+export const Tx = z
+  .strictObject({ signature, slot: z.int(), at: unix.nullable() })
+  .openapi("Tx", { description: "A finalized transaction" });
+
+export const Feed = z
+  .strictObject({
+    name: z.string(),
+    address: pubkey,
+    tag: z.string(),
+    status: z.enum(["active", "retired"]),
+    rewarded: z.boolean(),
+    creator: pubkey,
+    registeredAt: unix,
+    bond: u64,
+    spec: z.strictObject({ hash: hex32, version: z.int(), uri: z.string() }),
+    cadenceSecs: z.int(),
+    offsetSecs: z.int(),
+    hours: z
+      .strictObject({
+        mask: z.int().openapi({ description: "bit h set: windows starting in UTC hour h operate" }),
+        utc: z.array(z.int()).openapi({ description: "the operating UTC hours, ascending" }),
+      })
+      .openapi({ description: "Operating hours: only windows in them get rounds, count, and are followed by markets" }),
+    statsEpoch: z
+      .int()
+      .openapi({ description: "Increments when the spec or the hours change; stats below cover this epoch only" }),
+    source: Source,
+    sourceOperator: pubkey,
+    sourceOperatorAppointer: pubkey,
+    quorum: z.int(),
+    tolerance: z.strictObject({ abs: z.int(), bps: z.int() }),
+    roundsOpened: u64,
+    cleanRounds: u64,
+    failures: u64,
+    histogram: z.array(z.strictObject({ hour: z.int(), samples: z.int(), failures: z.int(), mean: u64.nullable() })),
+    nextWindowStart: unix.nullable().openapi({ description: "The next operating window after now" }),
+  })
+  .openapi("Feed");
+
+export const Phase = z
+  .enum(["open", "observing", "commit", "reveal", "settling", "final", "failed"])
+  .openapi("Phase", { description: "From the round's deadlines and the chain clock (open: before its window)" });
+
+export const Outcome = z
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("pending") }),
+    z.strictObject({ kind: z.literal("final"), value: u64, evidenceRoot: hex32 }),
+    z.strictObject({ kind: z.literal("failed"), reason: z.string() }),
+  ])
+  .openapi("Outcome");
+
+export const RoundSummary = z
+  .strictObject({
+    address: pubkey,
+    feed: pubkey,
+    feedName: z.string().nullable(),
+    windowStart: unix,
+    specHash: hex32,
+    source: Source,
+    commitStart: unix,
+    commitEnd: unix,
+    revealEnd: unix,
+    phase: Phase,
+    outcome: Outcome,
+    closed: z
+      .boolean()
+      .openapi({ description: "Its account was closed after retention; it is served from its events" }),
+  })
+  .openapi("RoundSummary");
+
+export const CommitView = z
+  .strictObject({
+    verifier: pubkey,
+    commitment: hex32,
+    reveal: z.strictObject({ value: u64, evidenceRoot: hex32, status: z.string() }).nullable(),
+    settlement: z
+      .strictObject({ agreed: z.boolean(), reward: u64, slashed: u64, penalized: z.boolean(), tx: Tx })
+      .nullable(),
+    closed: z.boolean().openapi({ description: "Its account was closed; it is served from its events" }),
+  })
+  .openapi("Commit");
+
+export const RoundDetail = RoundSummary.extend({
+  account: z
+    .strictObject({
+      nextWindowStart: unix,
+      specVersion: z.int(),
+      statsEpoch: z.int(),
+      quorum: z.int(),
+      tolerance: z.strictObject({ abs: z.int(), bps: z.int() }),
+      commitCount: z.int(),
+      revealCount: z.int(),
+      settledAt: unix,
+      rewardPerAgreeing: u64,
+    })
+    .nullable()
+    .openapi({ description: "Fields only the live Round account holds (null once closed)" }),
+  commits: z.array(CommitView),
+  transactions: z.strictObject({ opened: Tx.nullable(), finalized: Tx.nullable(), closed: Tx.nullable() }),
+}).openapi("RoundDetail");
+
+export const Market = z
+  .strictObject({
+    address: pubkey,
+    pmAmmMarket: pubkey,
+    feed: pubkey,
+    feedName: z.string().nullable(),
+    specHash: hex32,
+    threshold: u64,
+    windowStart: unix.openapi({ description: "The window the market follows now" }),
+    attempts: z.int(),
+    maxAttempts: z.int(),
+    status: z.enum(["unresolved", "yes", "no"]),
+    opened: z
+      .strictObject({ marketId: u64, round: pubkey, windowStart: unix, initialPriceBps: z.int(), tx: Tx })
+      .nullable()
+      .openapi({ description: "From its marketOpened event" }),
+    resolved: z
+      .strictObject({ outcome: z.enum(["yes", "no"]), value: u64.nullable(), attempts: z.int(), tx: Tx })
+      .nullable()
+      .openapi({ description: "From its marketResolved event" }),
+    pmAmm: z
+      .strictObject({ endTs: unix, resolved: z.boolean(), winningSide: z.int(), totalLpShares: u64 })
+      .nullable()
+      .openapi({ description: "The pm-AMM market account" }),
+    trades: z.int().openapi({ description: "Swaps recorded" }),
+    volume: u64.openapi({ description: "Collateral moved by swaps, fees included (base units, 6 decimals)" }),
+  })
+  .openapi("Market");
+
+export const Health = z
+  .strictObject({
+    ok: z.boolean(),
+    now: unix,
+    reconcile: z.strictObject({ at: unix.nullable(), ok: z.boolean(), error: z.string().nullable() }),
+    history: z.strictObject({ at: unix.nullable(), ok: z.boolean(), error: z.string().nullable() }),
+    halts: z.array(z.strictObject({ address: pubkey, signature, error: z.string() })),
+  })
+  .openapi("Health");
