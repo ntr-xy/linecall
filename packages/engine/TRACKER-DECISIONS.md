@@ -1135,3 +1135,13 @@ of any Jackson window was seen. Template `jackson-town-square` in calibration/sp
 - **Risk recorded**: the line's right end is at the frame edge, where a box is clipped (its anchor x moves with the
   clipping); a vehicle crossing there may count or not by a few pixels, and the hand count adjudicates such cases on
   frames.
+
+### The dev window's blind hand count (committed before any engine run on it)
+
+By HANDCOUNT.md on the slit-scans of the committed line (no detector, dump, reading or count of the window existed
+or was seen): **5 vehicles, all approaching (+1)**, the queue leaving on one green (anchor rows at 2.00, 3.54, 5.14,
+7.80 and 11.07 s); nothing crosses the line from 12 s to 60 s (the light is red for the approach; departing vehicles
+turn in from the right edge above the line). One edge adjudication: the van crossing at the right frame edge, counted.
+Truth file `packages/engine/handcounts/jackson-dev-2026-12-04T1730Z.json`, sha256
+`16a308a22d2b05d9ac61917d5c1c051e066f45a31b4f9139301dbb13193dc765`. Dev data, in-sample: it chose nothing (the
+geometry was fixed before it) and is no accuracy claim.

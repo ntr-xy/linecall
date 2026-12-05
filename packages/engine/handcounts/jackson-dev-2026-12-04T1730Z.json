@@ -1,0 +1,35 @@
+{
+  "window": { "feed": "jackson-town-square", "start": "2026-12-04T17:30:00Z" },
+  "footage": { "video": "3MUS7A8OTXo", "firstPdtMs": 1796405390437, "fps": 30 },
+  "slitscans": [
+    { "file": "slit--10s.png", "sha256": "a08e4895836536d2ec515480a5880ef67664a8888ad4a65f79736c31b6c6dc11" },
+    { "file": "slit-10s.png", "sha256": "2206de7bc258985ef28ebf021e8ead6dd37522cfd165a39cc7ab45a277bb450b" },
+    { "file": "slit-30s.png", "sha256": "8bee214e989b1b1409132ebd540b8f352f6e34b3c2d7c859f4a5053273288d18" },
+    { "file": "slit-50s.png", "sha256": "b41d38ad2b88682e77a66bb04ffd4caef25001a8c0efcdfe110f5b45df082322" }
+  ],
+  "vehicles": [
+    {
+      "frame": 347,
+      "dir": 1,
+      "class": "car",
+      "lane": "approach, left",
+      "note": "dark SUV, first in the left lane's queue"
+    },
+    {
+      "frame": 393,
+      "dir": 1,
+      "class": "truck",
+      "lane": "approach, right",
+      "note": "white van, first in the right lane's queue; crosses at the right frame edge"
+    },
+    { "frame": 441, "dir": 1, "class": "car", "lane": "approach, right", "note": "silver SUV" },
+    { "frame": 521, "dir": 1, "class": "car", "lane": "approach, right", "note": "dark SUV" },
+    { "frame": 619, "dir": 1, "class": "car", "lane": "approach, right", "note": "silver SUV" }
+  ],
+  "adjudications": [
+    "Frames 310-640 every 10, then every 3 around each blob (341-365, 372-396, 428-452, 500-524, 603-627): five approaching vehicles leaving the queue on green; each anchor row is the frame its lowest edge reaches the line, not the blob's first row (the line is slanted, so a vehicle's right corner reaches it 2-4 frames earlier).",
+    "Frames 384-429 every 3 (the van): it leaves through the right frame edge while crossing; its visible box's lowest point (the left rear wheel, x about 1240-1265 px) reaches the line at frame 393, inside the segment (which ends at x 1279 px): counted, +1.",
+    "No other blob: from 12 s to 60 s the slit holds only snowflakes (single-pixel specks and thin stationary streaks), confirmed by a per-frame count of slit pixels differing from the slit's median by more than 25 grey levels (footage only), which is zero outside 1.4-3.8 s, 4.8-6.0 s, 7.3-8.5 s and 10.8-11.7 s. Departing vehicles turning in from the right frame edge (about 8, at 15-49 s) pass above the line's right end and do not touch the slit.",
+    "No anchor row is within 0.3 s of either window edge."
+  ]
+}
