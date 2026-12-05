@@ -8,6 +8,12 @@ import {
   allDecoded,
   allMarkets,
   COLLATERAL_MINT,
+  decodeLpPosition,
+  fieldOffset,
+  OPEN_MARKET_COMPUTE_UNITS,
+  ORACLE_PROGRAM_ID,
+  oracleDiscriminator,
+  PM_AMM_PROGRAM_ID,
   fetchOracleAccount,
   hourMean,
   oracleIx,
@@ -30,12 +36,23 @@ import { BN } from "@anchor-lang/core";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
+  createTransferInstruction,
   getAssociatedTokenAddressSync,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
-import { ComputeBudgetProgram, Keypair, SystemProgram, SYSVAR_RENT_PUBKEY, type PublicKey } from "@solana/web3.js";
+import {
+  ComputeBudgetInstruction,
+  ComputeBudgetProgram,
+  Keypair,
+  SystemProgram,
+  SYSVAR_RENT_PUBKEY,
+  type PublicKey,
+  type TransactionInstruction,
+} from "@solana/web3.js";
+import { address, lamports } from "@solana/kit";
+import type { TransactionMetadata } from "litesvm";
 import { describe, expect, test } from "bun:test";
-import { marketIds } from "../src/keeper";
+import { marketIds, TRANSACTION_MAX_COMPUTE_UNITS } from "../src/keeper";
 import { harness, liveWindows, round, verify, type Harness } from "./helpers";
 
 const USDC = 1_000_000n;
@@ -563,5 +580,122 @@ describe("an adapter market already at the keeper's id", () => {
     expect(failed).toBe(0);
     expect(alerts.filter((a) => a.kind === "marketId").length).toBe(1);
     expect((await marketOn(h, wA)).market.pmAmmMarket.equals(pmAmmPda.market(second!))).toBe(true);
+  });
+});
+
+describe("opening a market", () => {
+  test("opens and seeds it in one transaction at Solana's compute maximum, which open_market's own limit cannot cover", async () => {
+    const h = await marketHarness({ roundLeadSecs: HOUR });
+    const { env } = h;
+    const sent: { ixs: TransactionInstruction[]; signature: string }[] = [];
+    const recording = overrideChain(env.chain, {
+      send: async (ixs, signers, options) => {
+        const signature = await env.chain.send(ixs, signers, options);
+        sent.push({ ixs: [...ixs], signature });
+        return signature;
+      },
+    });
+    const keeper = h.keeper(recording);
+    await keeper.tick();
+    sent.length = 0;
+    const { actions, failed } = await keeper.tick();
+    expect(failed).toBe(0);
+    expect(kinds({ actions }).filter((k) => k === "openMarket").length).toBe(1);
+    const opens = sent.filter((x) => x.ixs.some((ix) => ix.programId.equals(PMAMM_PROGRAM_ID)));
+    expect(opens.length).toBe(1);
+    const [open] = opens;
+    expect(open!.ixs.map((ix) => ix.programId.toBase58())).toEqual(
+      [ComputeBudgetProgram.programId, PMAMM_PROGRAM_ID, PM_AMM_PROGRAM_ID].map((p) => p.toBase58()),
+    );
+    expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(open!.ixs[0]!).units).toBe(TRANSACTION_MAX_COMPUTE_UNITS);
+    const consumed = (env.svm.getTransaction(open!.signature as never) as TransactionMetadata).computeUnitsConsumed();
+    expect(consumed).toBeGreaterThan(BigInt(OPEN_MARKET_COMPUTE_UNITS));
+    expect(consumed).toBeLessThanOrEqual(BigInt(TRANSACTION_MAX_COMPUTE_UNITS));
+    // Seeded: the keeper's position holds the deposit's shares.
+    const { market } = await marketOn(h, T0 + HOUR);
+    const [position] = await env.chain.accounts([pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey)]);
+    expect(decodeLpPosition(position!).shares).toBeGreaterThan(0n);
+  });
+
+  test("a seed that fails leaves no market behind", async () => {
+    const h = await marketHarness({ roundLeadSecs: HOUR });
+    const { env } = h;
+    const own = getAssociatedTokenAddressSync(COLLATERAL_MINT, h.payer.publicKey);
+    const sink = await env.fund(Keypair.generate().publicKey, 0n);
+    // The keeper planned the open with its collateral in hand; it is gone by the time the transaction runs.
+    const draining = overrideChain(env.chain, {
+      send: async (ixs, signers, options) => {
+        if (ixs.some((ix) => ix.programId.equals(PMAMM_PROGRAM_ID))) {
+          const balance = (await tokenBalance(env.chain, own))!;
+          await env.chain.send([createTransferInstruction(own, sink, h.payer.publicKey, balance)], [h.payer]);
+        }
+        return env.chain.send(ixs, signers, options);
+      },
+    });
+    const keeper = h.keeper(draining);
+    await keeper.tick();
+    const { actions, failed } = await keeper.tick();
+    expect(kinds({ actions }).filter((k) => k === "openMarket").length).toBe(1);
+    expect(failed).toBe(1);
+    expect(await markets(h)).toEqual([]);
+    const round = oraclePda.round(h.feed, T0 + HOUR);
+    const pms = marketIds(h.payer, round).map((id) => pmAmmPda.market(id));
+    expect(await env.chain.accounts([...pms, ...pms.map((pm) => pmammPda.market(pm))])).toEqual(
+      Array(2 * pms.length).fill(null),
+    );
+  });
+});
+
+describe("a round side that cannot be read", () => {
+  test("an undecodable commit fails it loudly: no round duty runs, market duties still do", async () => {
+    const h = await marketHarness();
+    const { env } = h;
+    await h.keeper().tick();
+    await h.keeper().tick(); // markets on 10:00 and 11:00
+    const wA = T0 + HOUR;
+    await verify(h, [await env.addVerifier(), await env.addVerifier()], wA, [57n, 57n]);
+    // Reveals are in and trading on wA's market has ended: finalize and the keeper's withdrawal are both due.
+    env.chain.setTime(Number((await round(h, wA))!.revealEnd));
+    // An account of the oracle's with a Commit's discriminator on wA's round that does not decode as a Commit.
+    const roundAddress = oraclePda.round(h.feed, wA);
+    const data = new Uint8Array(fieldOffset("oracle", "commit", "round") + 32 + 3);
+    data.set(oracleDiscriminator("commit"), 0);
+    data.set(roundAddress.toBytes(), fieldOffset("oracle", "commit", "round"));
+    const junk = Keypair.generate().publicKey;
+    const place = (owner: PublicKey) =>
+      env.svm.setAccount({
+        address: address(junk.toBase58()),
+        data,
+        executable: false,
+        lamports: lamports(env.svm.minimumBalanceForRentExemption(BigInt(data.length))),
+        programAddress: address(owner.toBase58()),
+        space: BigInt(data.length),
+      });
+    place(ORACLE_PROGRAM_ID);
+    const { actions, alerts, failed } = await h.keeper().tick();
+    expect(failed).toBe(0);
+    expect(alerts.filter((a) => a.kind === "roundRead").map((a) => a.message)).toEqual([
+      expect.stringContaining("commit"),
+    ]);
+    expect(kinds({ actions })).toContain("withdraw");
+    const roundDuties = [
+      "finalize",
+      "openRound",
+      "closeCommit",
+      "closeRound",
+      "syncRoundSource",
+      "resolve",
+      "openMarket",
+    ];
+    expect(kinds({ actions }).filter((k) => roundDuties.includes(k))).toEqual([]);
+    expect(outcome((await round(h, wA))!).kind).toBe("pending");
+    // The account gone, the round finalizes with both reveals.
+    place(SystemProgram.programId);
+    const next = await h.keeper().tick();
+    expect(next.failed).toBe(0);
+    expect(next.actions.filter((a) => a.kind === "finalize" && a.windowStart === BigInt(wA))).toMatchObject([
+      { revealedCommits: { length: 2 } },
+    ]);
+    expect(outcome((await round(h, wA))!)).toMatchObject({ kind: "final", value: 57n });
   });
 });
