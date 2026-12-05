@@ -36,6 +36,7 @@ const LIMITS = {
   dailyLamports: 1000 * DRIP_LAMPORTS,
   reserveLamports: SOL / 10,
   perClientPerHour: 100,
+  perSitePerHour: 100,
 };
 
 /** A drip over a fresh LiteSVM with a funded drip wallet, a settable local clock, and its log lines. */
@@ -182,6 +183,23 @@ describe("limits", () => {
     await drip.request(wallet(), "198.51.100.1");
     clock.now += 3_000;
     await drip.request(wallet(), "203.0.113.7");
+  });
+
+  test("an IPv6 /48 is limited across its /64s, attempts and drips", async () => {
+    const { drip } = setup({ perClientPerHour: 2, perSitePerHour: 3, attemptsPerClientPerMinute: 2 });
+    for (const sub of [1, 2, 3]) await drip.request(wallet(), `2001:db8:7:${sub}::/64`);
+    expect(await refusal(drip.request(wallet(), "2001:db8:7:4::/64"))).toMatchObject({
+      status: 429,
+      code: "clientLimit",
+      retryAfter: 3600,
+    });
+    expect((await drip.request(wallet(), "2001:db8:8:1::/64")).status).toBe("confirmed");
+    // Attempts: 4 × 2 a minute per /48, whatever the /64s: the ninth in the minute is refused before anything is read.
+    for (const sub of [5, 6, 7, 8]) await refusal(drip.request(wallet(), `2001:db8:7:${sub}::/64`));
+    expect(await refusal(drip.request(wallet(), "2001:db8:7:9::/64"))).toMatchObject({
+      status: 429,
+      code: "tooManyAttempts",
+    });
   });
 
   test("global hourly and daily budgets, over sliding windows", async () => {

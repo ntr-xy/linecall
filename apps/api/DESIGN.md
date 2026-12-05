@@ -253,15 +253,16 @@ own, holding under 0.005 SOL (it cannot pay fees yet), **once ever**: a wallet w
 
 **Limits, all counted from the recorded sends** (`drips` table), so a restart forgets nothing; a send counts while
 pending or landed, not once failed or expired:
-- per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour (429 `clientLimit`);
+- per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour, and per IPv6 /48 at
+  most `PARALLAX_DRIP_PER_SITE_PER_HOUR` (default 10) across its /64s (429 `clientLimit`);
 - global budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL = 50 drips) and any 24 hours
   (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL = 200) (503 `hourlyBudget` / `dailyBudget`, Retry-After = when enough
   sends leave the window). A budget that is not a whole number of drips is never overrun;
 - the **reserve**: the drip wallet's balance (read at confirmed), less every pending send and this one with their fees
   (5000 lamports each), must stay ≥ `PARALLAX_DRIP_RESERVE_LAMPORTS` (default 0.1 SOL); else 503 `reserveLow`, logged at
   ERROR. A pending send already in the balance is subtracted twice, which only refuses sooner;
-- before any of that, an in-memory bucket of 10 requests per client key per minute (429 `tooManyAttempts`), so the
-  balance reads cannot be amplified; at most 16 requests wait their turn (503 `busy`).
+- before any of that, an in-memory bucket of 10 requests per client key (40 per IPv6 /48) per minute (429
+  `tooManyAttempts`), so the balance reads cannot be amplified; at most 16 requests wait their turn (503 `busy`).
 
 **Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
 `prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
@@ -297,7 +298,11 @@ written by the client and are never read; an untrusted peer's X-Forwarded-For is
 a bare IP address stops the walk at the trusted hop that passed it (which then is the client: stricter, never looser).
 The **key** limits count by is the IPv4 address, or the **IPv6 /64** (one subscriber's allocation, where an address per
 request is free); IPv4-mapped IPv6 peers (what a dual-stack socket reports) are IPv4. The readings limit, the drip and
-the WebSocket connection cap all use this key.
+the WebSocket connection cap all use this key. An IPv6 client is also counted by its **/48** (its site, which often
+holds 65,536 /64s) under a wider cap, for the WebSocket connections (32) and the drip (`PARALLAX_DRIP_PER_SITE_PER_HOUR`,
+default 10 an hour; attempts 4 × the per-client rate), so rotating /64s does not multiply those limits. Rate buckets
+(`RateLimit`) are kept in the order last touched and the ones idle a minute (full again) are dropped from the front on
+each take: never a scan of every key.
 
 ## 9. Stats
 
@@ -319,7 +324,8 @@ openings included). Messages say only which keys changed; clients refetch over R
 the routes. A phase change by time alone is not a change (deadlines are served).
 
 Client → server `{"op":"subscribe"|"unsubscribe","topics":[...]}`; server → client `subscribed`, `changed {topic, keys}`,
-`error`. Bounds (`live.ts`, defaults): 8 connections per client key and 2000 in all, refused at the upgrade (429 / 503);
+`error`. Bounds (`live.ts`, defaults): 8 connections per client key, 32 per IPv6 /48 and 2000 in all, refused at the
+upgrade (429 / 503);
 a browser upgrade (one with Origin) only from the CORS origins (403); client messages ≤ 4 KiB (else closed 1009, also
 Bun's `maxPayloadLength`), topics validated, ≤ 64 subscriptions per connection (beyond: an error, none added); the
 server pings every 30 s and closes a connection that sent nothing, not even a pong, for 60 s (1001); a connection whose

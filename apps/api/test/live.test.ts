@@ -77,6 +77,24 @@ describe("the hub", () => {
     expect(live.admit("203.0.113.7", null)).toMatchObject({ ok: false, status: 429 });
   });
 
+  test("admission: an IPv6 /48 is capped across its /64s; closing frees both counts", () => {
+    const { live } = hub({ maxPerClient: 2, maxPerSite: 3 });
+    const a = live.admit("2001:db8:1:1::/64", null);
+    expect(live.admit("2001:db8:1:1::/64", null).ok).toBe(true);
+    expect(live.admit("2001:db8:1:2::/64", null).ok).toBe(true);
+    expect(live.admit("2001:db8:1:3::/64", null)).toMatchObject({
+      ok: false,
+      status: 429,
+      error: expect.stringContaining("/48"),
+    });
+    // Another site, and IPv4, are not counted with it.
+    expect(live.admit("2001:db8:2:1::/64", null).ok).toBe(true);
+    expect(live.admit("203.0.113.7", null).ok).toBe(true);
+    live.release((a as { connection: Connection }).connection);
+    expect(live.admit("2001:db8:1:3::/64", null).ok).toBe(true);
+    expect(live.admit("2001:db8:1:4::/64", null)).toMatchObject({ ok: false, status: 429 });
+  });
+
   test("subscriptions: valid topics only, capped per connection; changes reach their subscribers only", () => {
     const { live, socket, say } = hub({ maxSubscriptions: 3 });
     const a = socket();

@@ -1,7 +1,8 @@
 // The drip: fee SOL for a new burner wallet, from a wallet of its own (architecture §12 "Drip"; DESIGN.md §7).
 //
 //   - 0.01 SOL, once per wallet ever, only to a keypair's address (on the ed25519 curve) holding under 0.005 SOL;
-//   - at most `perClientPerHour` per client key (limits.ts: the peer, through trusted proxies only; IPv6 per /64);
+//   - at most `perClientPerHour` per client key (limits.ts: the peer, through trusted proxies only; IPv6 per /64), and
+//     `perSitePerHour` per IPv6 /48 across its /64s;
 //   - global budgets over any hour and any 24 hours, counted from the recorded sends, so a restart forgets nothing;
 //   - never below the reserve: the wallet's balance, less every send still pending and this one (with fees), must stay
 //     at or above it.
@@ -24,7 +25,7 @@ import { Database } from "bun:sqlite";
 import { RpcUnavailable, type Chain, type PreparedSends, type PreparedTransaction } from "@parallax/chain";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
-import { RateLimit } from "./limits";
+import { RateLimit, siteKey, siteLike } from "./limits";
 import type { Logger } from "./log";
 
 /** What one drip sends (architecture §12: 0.01 SOL). */
@@ -45,10 +46,12 @@ export type DripLimits = {
   /** The drip wallet keeps at least this. */
   reserveLamports: number;
   perClientPerHour: number;
+  /** Drips per IPv6 /48 (limits.ts `siteKey`) per hour, across its /64s. */
+  perSitePerHour: number;
 };
 
 export type DripOptions = DripLimits & {
-  /** Requests a client may make per minute, refused before anything is read (default 10). */
+  /** Requests a client may make per minute, refused before anything is read (default 10; an IPv6 /48, 4 times that). */
   attemptsPerClientPerMinute?: number;
   /** How long a request waits for its send to settle before answering `pending` (default 20 s). */
   waitMs?: number;
@@ -146,6 +149,7 @@ export class Drip {
   readonly #maxQueued: number;
   readonly #clock: () => number;
   readonly #attempts: RateLimit;
+  readonly #siteAttempts: RateLimit;
   /** One request prepares and records at a time (balance reads, reserve and limits see every earlier send). */
   #turn: Promise<void> = Promise.resolve();
   #queued = 0;
@@ -167,24 +171,31 @@ export class Drip {
       dailyLamports: o.dailyLamports,
       reserveLamports: o.reserveLamports,
       perClientPerHour: o.perClientPerHour,
+      perSitePerHour: o.perSitePerHour,
     };
     this.#waitMs = o.waitMs ?? 20_000;
     this.#maxQueued = o.maxQueued ?? 16;
     this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
     this.#attempts = new RateLimit(o.attemptsPerClientPerMinute ?? 10, () => this.#clock() * 1000);
+    this.#siteAttempts = new RateLimit(4 * (o.attemptsPerClientPerMinute ?? 10), () => this.#clock() * 1000);
   }
 
   get wallet(): PublicKey {
     return this.#keypair.publicKey;
   }
 
-  /** Lamports of counted sends requested after `since` (local unix s), oldest first. */
-  #counted(since: number, client?: string): { requested_at: number; lamports: number }[] {
+  /**
+   * Lamports of counted sends requested after `since` (local unix s), oldest first: all, one client key's, or (`site`)
+   * every client key of an IPv6 /48.
+   */
+  #counted(since: number, by?: { client: string } | { site: string }): { requested_at: number; lamports: number }[] {
     const sql = `SELECT requested_at, lamports FROM drips WHERE ${LIVE} AND requested_at > ?`;
     return (
-      client === undefined
+      by === undefined
         ? this.#db.query(`${sql} ORDER BY requested_at`).all(since)
-        : this.#db.query(`${sql} AND client = ? ORDER BY requested_at`).all(since, client)
+        : "client" in by
+          ? this.#db.query(`${sql} AND client = ? ORDER BY requested_at`).all(since, by.client)
+          : this.#db.query(`${sql} AND client LIKE ? ORDER BY requested_at`).all(since, siteLike(by.site))
     ) as { requested_at: number; lamports: number }[];
   }
 
@@ -217,13 +228,22 @@ export class Drip {
     if (prior?.state === "pending")
       return new DripRefused(409, "dripInProgress", "a drip to this wallet is in flight; it may still land");
     if (prior) return new DripRefused(409, "alreadyDripped", "this wallet was already dripped");
-    const mine = this.#counted(now - HOUR, client);
+    const mine = this.#counted(now - HOUR, { client });
     if (mine.length >= this.#limits.perClientPerHour)
       return new DripRefused(
         429,
         "clientLimit",
         `at most ${this.#limits.perClientPerHour} drips per client address per hour`,
         mine[mine.length - this.#limits.perClientPerHour]!.requested_at + HOUR - now,
+      );
+    const site = siteKey(client);
+    const ours = site === null ? [] : this.#counted(now - HOUR, { site });
+    if (ours.length >= this.#limits.perSitePerHour)
+      return new DripRefused(
+        429,
+        "clientLimit",
+        `at most ${this.#limits.perSitePerHour} drips per IPv6 /48 per hour`,
+        ours[ours.length - this.#limits.perSitePerHour]!.requested_at + HOUR - now,
       );
     return (
       this.#overBudget(this.#limits.hourlyLamports, HOUR, now, "hourlyBudget") ??
@@ -297,7 +317,8 @@ export class Drip {
     if (wallet.equals(this.wallet)) throw new DripRefused(400, "invalidWallet", "wallet is the drip's own");
     if (client === null) throw new DripRefused(400, "unidentifiedClient", "the client's address is unknown");
     if (this.#closed) throw new DripRefused(503, "dripDisabled", "the drip is shutting down");
-    if (!this.#attempts.take(client))
+    const site = siteKey(client);
+    if (!this.#attempts.take(client) || (site !== null && !this.#siteAttempts.take(site)))
       throw new DripRefused(429, "tooManyAttempts", "too many drip requests from this address; retry in a minute", 60);
 
     const tx = await this.#inTurn(() => this.#prepareAndRecord(wallet, client));

@@ -9,6 +9,8 @@
 //
 // The client's key groups IPv6 by its /64 (one subscriber's allocation: an address per request costs nothing within
 // it) and IPv4 by address; an IPv4-mapped IPv6 peer (`::ffff:a.b.c.d`, what a dual-stack socket reports) is IPv4.
+// An IPv6 client is also counted by its /48 (its site: a subscriber often holds 65,536 /64s), under a wider cap, so
+// rotating /64s within one allocation does not multiply a limit without bound.
 
 export type Ip = { v: 4 | 6; bytes: Uint8Array };
 
@@ -104,6 +106,20 @@ export function clientKey(ip: Ip): string {
 }
 
 /**
+ * The site an IPv6 client key (`a:b:c:d::/64`) belongs to, its /48 (`a:b:c::/48`), counted under a wider cap alongside
+ * it; null for an IPv4 key (no wider grouping).
+ */
+export function siteKey(key: string): string | null {
+  if (!key.endsWith("::/64")) return null;
+  return `${key.slice(0, -"::/64".length).split(":").slice(0, 3).join(":")}::/48`;
+}
+
+/** A SQL LIKE pattern matching every /64 client key of an IPv6 site (`a:b:c::/48` → `a:b:c:%`). */
+export function siteLike(site: string): string {
+  return `${site.slice(0, -"::/48".length)}:%`;
+}
+
+/**
  * The client's key (see the header): from the socket peer, reading X-Forwarded-For only through trusted proxies. Null
  * when the peer is unknown or not an IP address.
  */
@@ -124,7 +140,11 @@ export function clientAddress(
   return clientKey(current);
 }
 
-/** A token bucket per key: `perMinute` requests a minute, bursting to as many. Keys idle for a minute are dropped. */
+/**
+ * A token bucket per key: `perMinute` requests a minute, bursting to as many. A bucket untouched for a minute is full
+ * again, so it is dropped: buckets are kept in the order last touched, and the stale ones at the front are dropped on
+ * each take (amortized O(1); never a scan of every key).
+ */
 export class RateLimit {
   readonly #buckets = new Map<string, { tokens: number; at: number }>();
 
@@ -133,13 +153,22 @@ export class RateLimit {
     readonly clockMs: () => number = Date.now,
   ) {}
 
+  /** Keys held (tests). */
+  get size(): number {
+    return this.#buckets.size;
+  }
+
   /** Takes a token for `key`; false if it has none. */
   take(key: string): boolean {
     const now = this.clockMs();
-    if (this.#buckets.size > 10_000)
-      for (const [k, b] of this.#buckets) if (now - b.at > 60_000) this.#buckets.delete(k);
+    for (const [k, b] of this.#buckets) {
+      if (now - b.at < 60_000) break;
+      this.#buckets.delete(k);
+    }
     const b = this.#buckets.get(key) ?? { tokens: this.perMinute, at: now };
     const tokens = Math.min(this.perMinute, b.tokens + ((now - b.at) / 60_000) * this.perMinute);
+    // Re-inserted, so the map stays in the order last touched.
+    this.#buckets.delete(key);
     if (tokens < 1) {
       this.#buckets.set(key, { tokens, at: now });
       return false;

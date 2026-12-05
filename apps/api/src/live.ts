@@ -1,8 +1,8 @@
 // WS /v1/live: notifications of the indexer's change stream (changes.ts), by topic. A client subscribes to topics and
 // is told which keys changed; it refetches them over REST. Bounded everywhere:
 //
-//   - connections: at most `maxPerClient` per client key (limits.ts: the peer through trusted proxies, IPv6 per /64)
-//     and `maxConnections` in all, refused at the upgrade (429 / 503); a browser's upgrade only from an allowed origin
+//   - connections: at most `maxPerClient` per client key (limits.ts: the peer through trusted proxies, IPv6 per /64),
+//     `maxPerSite` per IPv6 /48, and `maxConnections` in all, refused at the upgrade (429 / 503); a browser's upgrade only from an allowed origin
 //     (403), as CORS allows its requests;
 //   - client messages: at most `maxMessageBytes` (the socket is closed, 1009), JSON `{op, topics}` only;
 //   - subscriptions: at most `maxSubscriptions` per connection (beyond: refused with an error message, none added);
@@ -15,10 +15,13 @@
 // {"type":"changed","topic","keys"}, {"type":"error","error"}.
 
 import type { Change } from "./changes";
+import { siteKey } from "./limits";
 import type { Logger } from "./log";
 
 export type LiveOptions = {
   maxPerClient: number;
+  /** Connections per IPv6 /48 (limits.ts `siteKey`), across its /64s. */
+  maxPerSite: number;
   maxConnections: number;
   maxSubscriptions: number;
   maxMessageBytes: number;
@@ -30,6 +33,7 @@ export type LiveOptions = {
 
 export const LIVE_DEFAULTS: Omit<LiveOptions, "origins"> = {
   maxPerClient: 8,
+  maxPerSite: 32,
   maxConnections: 2_000,
   maxSubscriptions: 64,
   maxMessageBytes: 4_096,
@@ -58,6 +62,7 @@ export class Live {
   readonly #o: LiveOptions;
   readonly #log: Logger;
   readonly #clock: () => number;
+  /** Open or reserved connections per client key and per IPv6 site (`…::/48`). */
   readonly #perClient = new Map<string, number>();
   readonly #sockets = new Set<LiveSocket>();
   readonly #byTopic = new Map<string, Set<LiveSocket>>();
@@ -86,9 +91,14 @@ export class Live {
     const mine = this.#perClient.get(client) ?? 0;
     if (mine >= this.#o.maxPerClient)
       return { ok: false, status: 429, error: `at most ${this.#o.maxPerClient} connections per client address` };
+    const site = siteKey(client);
+    const ours = site === null ? 0 : (this.#perClient.get(site) ?? 0);
+    if (site !== null && ours >= this.#o.maxPerSite)
+      return { ok: false, status: 429, error: `at most ${this.#o.maxPerSite} connections per IPv6 /48` };
     if (this.#reserved >= this.#o.maxConnections)
       return { ok: false, status: 503, error: "too many connections; try again later" };
     this.#perClient.set(client, mine + 1);
+    if (site !== null) this.#perClient.set(site, ours + 1);
     this.#reserved++;
     return { ok: true, connection: { client, topics: new Set(), lastSeen: this.#clock(), open: true } };
   }
@@ -98,9 +108,12 @@ export class Live {
     if (!connection.open) return;
     connection.open = false;
     this.#reserved--;
-    const n = (this.#perClient.get(connection.client) ?? 1) - 1;
-    if (n > 0) this.#perClient.set(connection.client, n);
-    else this.#perClient.delete(connection.client);
+    const site = siteKey(connection.client);
+    for (const key of site === null ? [connection.client] : [connection.client, site]) {
+      const n = (this.#perClient.get(key) ?? 1) - 1;
+      if (n > 0) this.#perClient.set(key, n);
+      else this.#perClient.delete(key);
+    }
   }
 
   opened(ws: LiveSocket): void {

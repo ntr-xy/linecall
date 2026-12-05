@@ -23,7 +23,8 @@
 //   PARALLAX_DRIP_HOURLY_LAMPORTS  the drip's global budget over any hour (default 0.5 SOL: 50 drips)
 //   PARALLAX_DRIP_DAILY_LAMPORTS   over any 24 hours (default 2 SOL: 200 drips)
 //   PARALLAX_DRIP_RESERVE_LAMPORTS the drip wallet never drops below this (default 0.1 SOL)
-//   PARALLAX_DRIP_PER_CLIENT_PER_HOUR  drips a client address may receive per hour (default 5)
+//   PARALLAX_DRIP_PER_CLIENT_PER_HOUR  drips a client address (IPv6: its /64) may receive per hour (default 5)
+//   PARALLAX_DRIP_PER_SITE_PER_HOUR    drips an IPv6 /48 may receive per hour, across its /64s (default 10)
 
 import { endpointsFromEnv } from "@parallax/chain";
 import { z } from "zod";
@@ -56,6 +57,7 @@ const Env = z.object({
   PARALLAX_DRIP_DAILY_LAMPORTS: int(2_000_000_000),
   PARALLAX_DRIP_RESERVE_LAMPORTS: int(100_000_000),
   PARALLAX_DRIP_PER_CLIENT_PER_HOUR: int(5).pipe(z.number().min(1)),
+  PARALLAX_DRIP_PER_SITE_PER_HOUR: int(10).pipe(z.number().min(1)),
 });
 
 /** An origin a browser sends: scheme, host and optional port, nothing else. */
@@ -83,6 +85,7 @@ export type Config = {
     dailyLamports: number;
     reserveLamports: number;
     perClientPerHour: number;
+    perSitePerHour: number;
   };
 };
 
@@ -122,6 +125,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
       dailyLamports: e.PARALLAX_DRIP_DAILY_LAMPORTS,
       reserveLamports: e.PARALLAX_DRIP_RESERVE_LAMPORTS,
       perClientPerHour: e.PARALLAX_DRIP_PER_CLIENT_PER_HOUR,
+      perSitePerHour: e.PARALLAX_DRIP_PER_SITE_PER_HOUR,
     },
   };
 }

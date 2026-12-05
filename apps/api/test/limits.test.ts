@@ -3,7 +3,7 @@
 // entries left of the trusted hops) change nothing; and the readings limit counts by that key through the app.
 
 import { describe, expect, test } from "bun:test";
-import { clientAddress, clientKey, inCidr, parseCidr, parseIp } from "../src/limits";
+import { clientAddress, clientKey, inCidr, parseCidr, parseIp, RateLimit, siteKey, siteLike } from "../src/limits";
 import { bareApp } from "./harness";
 
 const key = (s: string) => clientKey(parseIp(s)!);
@@ -92,6 +92,15 @@ describe("the client behind proxies", () => {
     expect(clientAddress("garbage", "198.51.100.1", proxies)).toBeNull();
   });
 
+  test("an IPv6 client's site is its /48; IPv4 has none", () => {
+    expect(siteKey(key("2001:db8:1:2::1"))).toBe("2001:db8:1::/48");
+    expect(siteKey(key("2001:db8:1:ffff::1"))).toBe("2001:db8:1::/48");
+    expect(siteKey(key("2001:db8:2:2::1"))).toBe("2001:db8:2::/48");
+    expect(siteKey(key("::1"))).toBe("0:0:0::/48");
+    expect(siteKey(key("203.0.113.7"))).toBeNull();
+    expect(siteLike("2001:db8:1::/48")).toBe("2001:db8:1:%");
+  });
+
   test("IPv6 clients are one client per /64", () => {
     expect(clientAddress("2001:db8:1:2::1", undefined, [])).toBe(clientAddress("2001:db8:1:2:ffff::9", undefined, []));
     expect(clientAddress("2001:db8:1:2::1", undefined, [])).not.toBe(clientAddress("2001:db8:1:3::1", undefined, []));
@@ -120,4 +129,24 @@ test("the readings limit counts per client: an IPv6 /64 shares one, spoofed X-Fo
   expect(await post("10.0.0.1", "198.51.100.1")).toBe(400);
   expect(await post("10.0.0.1", "198.51.100.1")).toBe(429);
   expect(await post("10.0.0.1", "203.0.113.200")).toBe(400);
+});
+
+describe("RateLimit", () => {
+  test("a bucket idle a minute is full again, and is dropped: keys held are those touched within the minute", () => {
+    let now = 0;
+    const limit = new RateLimit(2, () => now);
+    expect([limit.take("a"), limit.take("a"), limit.take("a")]).toEqual([true, true, false]);
+    for (let i = 0; i < 50_000; i++) {
+      now += 10;
+      limit.take(`k${i}`);
+    }
+    // 500 s of keys, one every 10 ms: only the last minute's are held (no scan of the rest on any take).
+    expect(limit.size).toBe(6_000);
+    expect(limit.take("a")).toBe(true);
+    // A key touched within the minute is kept, and refills at its rate.
+    now += 1;
+    expect([limit.take("a"), limit.take("a")]).toEqual([true, false]);
+    now += 30_000;
+    expect(limit.take("a")).toBe(true);
+  });
 });
