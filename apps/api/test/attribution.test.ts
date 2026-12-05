@@ -4,13 +4,19 @@
 // recorded kinds halts, one that moves none (the permissionless suggest_l_zero) is ignored.
 
 import { BN } from "@anchor-lang/core";
-import { pmAmmPda, pmAmmProgram, PM_AMM_PROGRAM_ID, TOKEN_METADATA_PROGRAM_ID } from "@parallax/chain";
+import {
+  pmAmmPda,
+  pmAmmProgram,
+  PM_AMM_PROGRAM_ID,
+  TOKEN_METADATA_PROGRAM_ID,
+  type RecordedInnerInstruction,
+  type RecordedTransaction,
+} from "@parallax/chain";
 import { createMintToInstruction, createTransferInstruction } from "@solana/spl-token";
 import { Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { describe, expect, test } from "bun:test";
 import { AttributionError, pmAmmFlows } from "../src/attribution";
-import type { IndexedTransaction, RecordedInnerInstruction } from "../src/history";
 import { swapIx } from "./world";
 
 const OURS = pmAmmPda.market(11n);
@@ -25,7 +31,7 @@ const ours = (m: string) => m === OURS.toBase58();
 function transaction(
   outer: TransactionInstruction[],
   inner: { ix: TransactionInstruction; height: number | null }[],
-): IndexedTransaction {
+): RecordedTransaction {
   const keys: PublicKey[] = [];
   const index = (k: PublicKey) => {
     let i = keys.findIndex((x) => x.equals(k));

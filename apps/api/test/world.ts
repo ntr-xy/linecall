@@ -1,7 +1,6 @@
 // A small Parallax on LiteSVM for the API's tests: the oracle and adapter builds with the pinned pm-AMM and Metaplex
 // binaries, a rewarded feed with history, three approved verifiers, and helpers that drive rounds and markets through
-// @parallax/chain's builders. RecordingHistory serves every transaction the world sends as an RPC node's finalized
-// history would (signatures per address, newest first; transactions with their inner instructions' stack heights).
+// @parallax/chain's builders. Its LiteSvmChain is also its finalized history (ChainHistory).
 
 import { commitment, Reveal } from "@parallax/core";
 import {
@@ -14,28 +13,14 @@ import {
   outcomeTokenAccounts,
   pmAmmIx,
   pmAmmPda,
-  pmAmmProgram,
   pmammIx,
   pmammPda,
+  PM_AMM_PROTOCOL_DAO,
+  type SwapDirection,
 } from "@parallax/chain";
-import { LiteSvmChain, OracleEnv, T0 } from "@parallax/chain/testing";
-import { BN } from "@anchor-lang/core";
-import {
-  createAssociatedTokenAccountIdempotentInstruction,
-  getAssociatedTokenAddressSync,
-  TOKEN_PROGRAM_ID,
-} from "@solana/spl-token";
-import {
-  ComputeBudgetProgram,
-  Keypair,
-  PublicKey,
-  type MessageV0,
-  type Signer,
-  type TransactionInstruction,
-} from "@solana/web3.js";
-import { base58 } from "@scure/base";
-import { FailedTransactionMetadata, type TransactionMetadata } from "litesvm";
-import type { History, IndexedTransaction, SignatureInfo } from "../src/history";
+import { OracleEnv, T0 } from "@parallax/chain/testing";
+import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { ComputeBudgetProgram, Keypair, PublicKey, type Signer, type TransactionInstruction } from "@solana/web3.js";
 
 export const USDC = 1_000_000n;
 export const FEED_NAME = "tokyo-yasukuni";
@@ -45,159 +30,20 @@ export const ROOT = new Uint8Array(32).fill(0x0c);
 export const window = (k: number) => T0 + 600 * k;
 const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n];
 
-/**
- * pm-AMM's protocol DAO, whose collateral account takes half of every swap fee (pm-AMM SDK 0.2.0 `PROTOCOL_DAO`,
- * sparkfun-labs/pm-amm @ d5b407b; the program checks it). Spelled here only until @parallax/chain exports it with a
- * swap builder (requested).
- */
-export const PM_AMM_PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
-
-export type SwapDirection = "usdcToYes" | "usdcToNo" | "yesToUsdc" | "noToUsdc" | "yesToNo" | "noToYes";
-
-/** A pm-AMM swap of `signer`'s own token accounts (built from pm-AMM's vendored IDL). */
-export function swapIx(a: {
+/** A pm-AMM swap of `signer`'s own token accounts. */
+export const swapIx = (a: {
   signer: PublicKey;
   pmAmmMarket: PublicKey;
   direction: SwapDirection;
   amountIn: bigint;
   minOutput?: bigint;
-}): Promise<TransactionInstruction> {
-  const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
-  return pmAmmProgram.methods.swap!(
-    { [a.direction]: {} },
-    new BN(a.amountIn.toString()),
-    new BN((a.minOutput ?? 1n).toString()),
-  )
-    .accountsStrict({
-      signer: a.signer,
-      market: a.pmAmmMarket,
-      collateralMint: COLLATERAL_MINT,
-      yesMint: t.yesMint,
-      noMint: t.noMint,
-      vault: pmAmmPda.vault(a.pmAmmMarket),
-      userCollateral: getAssociatedTokenAddressSync(COLLATERAL_MINT, a.signer),
-      userYes: t.userYes,
-      userNo: t.userNo,
-      daoUsdc: getAssociatedTokenAddressSync(COLLATERAL_MINT, PM_AMM_PROTOCOL_DAO, true),
-      creatorUsdc: getAssociatedTokenAddressSync(COLLATERAL_MINT, pmammPda.authority(), true),
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .instruction();
-}
-
-type Recorded = {
-  signature: string;
-  slot: number;
-  blockTime: number;
-  keys: Set<string>;
-  failed: boolean;
-  /** Per outer instruction, its inner instructions' stack heights (LiteSVM keeps none for a failed transaction). */
-  heights: (number | null)[][];
-};
-
-/**
- * Records every transaction `chain` executes from now on (through `send` and `submit`) and serves them as finalized
- * history. A failed `send` throws before its signature is known, so tests make failing transactions with `submit`.
- */
-export class RecordingHistory implements History {
-  readonly #recorded: Recorded[] = [];
-  #slot = 1000;
-
-  constructor(readonly chain: LiteSvmChain) {
-    const send = chain.send.bind(chain);
-    const submit = chain.submit.bind(chain);
-    chain.send = async (ixs, signers, options) => {
-      const signature = await send(ixs, signers, options);
-      await this.#record(signature);
-      return signature;
-    };
-    chain.submit = async (ixs, signers, tables) => {
-      const signature = await submit(ixs, signers, tables);
-      await this.#record(signature);
-      return signature;
-    };
-  }
-
-  async #record(signature: string) {
-    const tx = this.chain.transaction(signature);
-    const loaded = tx.meta?.loadedAddresses ?? { writable: [], readonly: [] };
-    const keys = new Set(
-      [...tx.transaction.message.staticAccountKeys, ...loaded.writable, ...loaded.readonly].map((k) => k.toBase58()),
-    );
-    // Read at once: LiteSVM's own transaction history is bounded.
-    const found = this.chain.svm.getTransaction(signature as Parameters<typeof this.chain.svm.getTransaction>[0]);
-    const failed = tx.meta?.err !== null;
-    if (found === null && !failed) throw new Error(`LiteSVM has no ${signature}`);
-    const meta: TransactionMetadata | null =
-      found === null ? null : found instanceof FailedTransactionMetadata ? found.meta() : found;
-    const heights = meta?.innerInstructions().map((list) => list.map((x) => x.stackHeight())) ?? [];
-    this.#slot += 1;
-    this.#recorded.push({ signature, slot: this.#slot, blockTime: await this.chain.now(), keys, failed, heights });
-  }
-
-  /** Every recorded signature, oldest first. */
-  all(): string[] {
-    return this.#recorded.map((r) => r.signature);
-  }
-
-  async signatures(
-    address: PublicKey,
-    o: { before?: string; until?: string; limit: number },
-  ): Promise<SignatureInfo[]> {
-    const key = address.toBase58();
-    const newestFirst = [...this.#recorded].reverse().filter((r) => r.keys.has(key));
-    let from = 0;
-    if (o.before !== undefined) {
-      const i = newestFirst.findIndex((r) => r.signature === o.before);
-      if (i < 0) return [];
-      from = i + 1;
-    }
-    const out: SignatureInfo[] = [];
-    for (const r of newestFirst.slice(from)) {
-      if (r.signature === o.until || out.length === o.limit) break;
-      out.push({ signature: r.signature, slot: r.slot, failed: r.failed });
-    }
-    return out;
-  }
-
-  async transaction(signature: string): Promise<IndexedTransaction | null> {
-    const r = this.#recorded.find((x) => x.signature === signature);
-    if (!r) return null;
-    const fetched = this.chain.transaction(signature);
-    const message = fetched.transaction.message as unknown as MessageV0;
-    const heights = r.heights;
-    return {
-      signature,
-      slot: r.slot,
-      blockTime: r.blockTime,
-      transaction: {
-        message: {
-          staticAccountKeys: message.staticAccountKeys,
-          addressTableLookups: message.addressTableLookups,
-          instructions: message.compiledInstructions.map((ix) => ({
-            programIdIndex: ix.programIdIndex,
-            accounts: ix.accountKeyIndexes,
-            data: base58.encode(ix.data),
-          })),
-        },
-      },
-      meta: fetched.meta && {
-        ...fetched.meta,
-        innerInstructions: (fetched.meta.innerInstructions ?? []).map((inner) => ({
-          index: inner.index,
-          instructions: inner.instructions.map((x, i) => ({ ...x, stackHeight: heights[inner.index]?.[i] ?? null })),
-        })),
-      },
-    };
-  }
-}
+}) => pmAmmIx.swap({ ...a, minOutput: a.minOutput ?? 1n });
 
 export type World = Awaited<ReturnType<typeof world>>;
 
 export async function world() {
   const env = await OracleEnv.create({ markets: true });
   const { chain, admin } = env;
-  const history = new RecordingHistory(chain);
   const feed = await env.registerFeed({ name: FEED_NAME, tag: "yasukuni", specHash: SPEC_HASH });
   await env.setFeedRewarded(feed);
   await env.recordHistory(feed, HISTORY);
@@ -309,7 +155,6 @@ export async function world() {
   return {
     env,
     chain,
-    history,
     admin,
     feed,
     verifiers,

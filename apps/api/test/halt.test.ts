@@ -3,15 +3,14 @@
 // on the transaction before, later ones wait, the halt is reported, and current state stays fresh. Once the
 // transaction reads, ingestion resumes where it stopped.
 
-import { EVENT_IX_TAG, ORACLE_PROGRAM_ID } from "@parallax/chain";
+import { EVENT_IX_TAG, ORACLE_PROGRAM_ID, type ChainHistory, type RecordedTransaction } from "@parallax/chain";
 import { base58 } from "@scure/base";
 import { expect, test } from "bun:test";
-import type { History, IndexedTransaction } from "../src/history";
 import { indexed, snapshot } from "./harness";
 import { window, world } from "./world";
 
 /** `tx` with one trailing byte added to each of the oracle's event self-CPIs. */
-function corrupted(tx: IndexedTransaction): IndexedTransaction {
+function corrupted(tx: RecordedTransaction): RecordedTransaction {
   const keys = tx.transaction.message.staticAccountKeys;
   return {
     ...tx,
@@ -33,16 +32,16 @@ function corrupted(tx: IndexedTransaction): IndexedTransaction {
 test("an undecodable event halts its address there, loudly, and ingestion resumes once it reads", async () => {
   const w = await world();
   const r1 = await w.round(window(3));
-  const bad = w.history.all().at(-1)!;
+  const bad = w.chain.signatures().at(-1)!;
   const r2 = await w.round(window(6));
-  const after = w.history.all().at(-1)!;
+  const after = w.chain.signatures().at(-1)!;
   // The oracle's transaction before the bad one: where its cursor must stay.
-  const before = (await w.history.signatures(ORACLE_PROGRAM_ID, { before: bad, limit: 1 }))[0]!.signature;
+  const before = (await w.chain.signaturesFor(ORACLE_PROGRAM_ID, { before: bad, limit: 1 }))[0]!.signature;
   let corrupt = true;
-  const history: History = {
-    signatures: (a, o) => w.history.signatures(a, o),
-    transaction: async (s) => {
-      const tx = await w.history.transaction(s);
+  const history: ChainHistory = {
+    signaturesFor: (a, o) => w.chain.signaturesFor(a, o),
+    fetchTransaction: async (s) => {
+      const tx = await w.chain.fetchTransaction(s);
       return tx && corrupt && s === bad ? corrupted(tx) : tx;
     },
   };

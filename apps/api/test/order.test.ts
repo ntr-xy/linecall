@@ -9,19 +9,19 @@ import {
   oracleIx,
   oraclePda,
   PMAMM_PROGRAM_ID,
+  type ChainHistory,
 } from "@parallax/chain";
 import { ComputeBudgetProgram, Keypair, type PublicKey } from "@solana/web3.js";
 import { expect, test } from "bun:test";
-import type { History } from "../src/history";
 import { indexed, snapshot } from "./harness";
 import { swapIx, USDC, window, world, type World } from "./world";
 
 /** A node behind by `lag(address)` signatures (the newest ones), per listing. */
-function lagging(base: History, lag: (address: string) => number): History {
+function lagging(base: ChainHistory, lag: (address: string) => number): ChainHistory {
   return {
-    transaction: (s) => base.transaction(s),
-    async signatures(address, o) {
-      const all = await base.signatures(address, { ...o, limit: Number.MAX_SAFE_INTEGER });
+    fetchTransaction: (s) => base.fetchTransaction(s),
+    async signaturesFor(address, o) {
+      const all = await base.signaturesFor(address, { ...o, limit: Number.MAX_SAFE_INTEGER });
       const visible = o.before === undefined ? all.slice(Math.min(lag(address.toBase58()), all.length)) : all;
       return visible.slice(0, o.limit);
     },
@@ -101,7 +101,7 @@ test("live, backfill and lagging nodes end in the same index", async () => {
   for (const seed of [1, 2, 3]) {
     const next = random(seed);
     let lag = true;
-    const node = indexed(w, { history: lagging(w.history, () => (lag ? Math.floor(next() * 8) : 0)), pageSize: 3 });
+    const node = indexed(w, { history: lagging(w.chain, () => (lag ? Math.floor(next() * 8) : 0)), pageSize: 3 });
     for (let pass = 0; pass < 4; pass++) await node.indexer.sync();
     lag = false;
     await node.indexer.sync();
@@ -111,7 +111,7 @@ test("live, backfill and lagging nodes end in the same index", async () => {
   // The programs' histories arrive only after every market's has been read in full.
   const programs = new Set([ORACLE_PROGRAM_ID.toBase58(), PMAMM_PROGRAM_ID.toBase58()]);
   let hidden = true;
-  const late = indexed(w, { history: lagging(w.history, (a) => (hidden && programs.has(a) ? 1e9 : 0)) });
+  const late = indexed(w, { history: lagging(w.chain, (a) => (hidden && programs.has(a) ? 1e9 : 0)) });
   await late.indexer.sync();
   expect(late.db.query("SELECT COUNT(*) AS n FROM pm_flows").get()).toEqual({ n: expected.pm_flows!.length });
   hidden = false;

@@ -3,11 +3,11 @@
 // history the indexer uses count their calls, so tests can show that requests never reach them.
 
 import type { Database } from "bun:sqlite";
+import type { ChainHistory } from "@parallax/chain";
 import { overrideChain } from "@parallax/chain/testing";
 import { expect } from "bun:test";
 import { createApp, routes } from "../src/app";
 import { openDatabase } from "../src/db";
-import type { History } from "../src/history";
 import { Indexer } from "../src/indexer";
 import { lineLogger } from "../src/log";
 import { Views } from "../src/views";
@@ -46,17 +46,17 @@ export function snapshot(db: Database): Record<string, string[]> {
 export type Indexed = ReturnType<typeof indexed>;
 
 /** A fresh index of the world (an in-memory database), whose chain and history count their calls. */
-export function indexed(w: World, o: { history?: History; pageSize?: number } = {}) {
+export function indexed(w: World, o: { history?: ChainHistory; pageSize?: number } = {}) {
   const calls = { chain: 0, history: 0 };
   const chain = overrideChain(w.chain, {
     accounts: (a) => (calls.chain++, w.chain.accounts(a)),
     programAccounts: (p, f) => (calls.chain++, w.chain.programAccounts(p, f)),
     now: () => (calls.chain++, w.chain.now()),
   });
-  const base = o.history ?? w.history;
-  const history: History = {
-    signatures: (a, x) => (calls.history++, base.signatures(a, x)),
-    transaction: (s) => (calls.history++, base.transaction(s)),
+  const base = o.history ?? w.chain;
+  const history: ChainHistory = {
+    signaturesFor: (a, x) => (calls.history++, base.signaturesFor(a, x)),
+    fetchTransaction: (s) => (calls.history++, base.fetchTransaction(s)),
   };
   const db = openDatabase(":memory:");
   const indexer = new Indexer({ db, chain, history, log: quiet, ...(o.pageSize ? { pageSize: o.pageSize } : {}) });

@@ -22,11 +22,12 @@ import {
   PMAMM_PROGRAM_ID,
   transactionEvents,
   type Chain,
+  type ChainHistory,
   type ProgramEvent,
+  type RecordedTransaction,
 } from "@parallax/chain";
 import { PublicKey } from "@solana/web3.js";
 import { AttributionError, pmAmmFlows, type PmFlow } from "./attribution";
-import type { History, IndexedTransaction } from "./history";
 import { toJson, type Json } from "./json";
 import type { Logger } from "./log";
 
@@ -49,7 +50,7 @@ export class IngestHalt extends Error {
  * The transaction's events and its pm-AMM flows on our markets (`ours`): none if it failed. Throws IngestHalt when it
  * cannot be read in full.
  */
-export function readTransaction(tx: IndexedTransaction, ours: (pmAmmMarket: string) => boolean): ReadTransaction {
+export function readTransaction(tx: RecordedTransaction, ours: (pmAmmMarket: string) => boolean): ReadTransaction {
   const base = { signature: tx.signature, slot: tx.slot, blockTime: tx.blockTime };
   try {
     const got = transactionEvents(tx);
@@ -68,7 +69,7 @@ export type PassState = { at: number; ok: true } | { at: number; ok: false; erro
 export type IndexerOptions = {
   db: Database;
   chain: Chain;
-  history: History;
+  history: ChainHistory;
   log: Logger;
   /** Signatures per page (getSignaturesForAddress allows up to 1000). */
   pageSize?: number;
@@ -88,7 +89,7 @@ function eventKeys(e: ProgramEvent): { round: string | null; feed: string | null
 export class Indexer {
   readonly #db: Database;
   readonly #chain: Chain;
-  readonly #history: History;
+  readonly #history: ChainHistory;
   readonly #log: Logger;
   readonly #pageSize: number;
   readonly #clock: () => number;
@@ -289,7 +290,7 @@ export class Indexer {
     const newer: { signature: string; slot: number; failed: boolean }[] = [];
     let before: string | undefined;
     for (;;) {
-      const page = await this.#history.signatures(address, {
+      const page = await this.#history.signaturesFor(address, {
         limit: this.#pageSize,
         ...(before === undefined ? {} : { before }),
         ...(cursor === undefined ? {} : { until: cursor }),
@@ -299,7 +300,7 @@ export class Indexer {
       before = page.at(-1)!.signature;
     }
     for (const listed of newer.reverse()) {
-      const tx = await this.#history.transaction(listed.signature);
+      const tx = await this.#history.fetchTransaction(listed.signature);
       if (tx === null) throw new Error(`${listed.signature} is listed for ${key} but not served yet`);
       let read: ReadTransaction;
       try {

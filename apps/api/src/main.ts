@@ -6,7 +6,6 @@ import { DEVNET_GENESIS_HASH, RpcChain } from "@parallax/chain";
 import { createApp } from "./app";
 import { configFromEnv } from "./config";
 import { openDatabase } from "./db";
-import { RpcHistory } from "./history";
 import { Indexer } from "./indexer";
 import { lineLogger } from "./log";
 import { Views } from "./views";
@@ -16,7 +15,7 @@ const config = configFromEnv();
 const chain = new RpcChain({ endpoints: config.rpc, commitment: "finalized", log: (l) => log.warn(l) });
 await chain.checkCluster(DEVNET_GENESIS_HASH);
 const db = openDatabase(config.dbPath);
-const indexer = new Indexer({ db, chain, history: new RpcHistory(chain), log });
+const indexer = new Indexer({ db, chain, history: chain, log });
 const app = createApp({
   views: new Views(db, () => indexer.chainNow()),
   indexer,

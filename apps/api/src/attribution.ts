@@ -5,7 +5,13 @@
 // and the transaction's balance changes are never used: they are per transaction, not per instruction.
 
 import { BorshInstructionCoder } from "@anchor-lang/core";
-import { normalize, PM_AMM_PROGRAM_ID, pmAmmProgram } from "@parallax/chain";
+import {
+  normalize,
+  PM_AMM_PROGRAM_ID,
+  pmAmmProgram,
+  transactionAccountKeys,
+  type RecordedTransaction,
+} from "@parallax/chain";
 import { base58 } from "@scure/base";
 import {
   decodeBurnCheckedInstruction,
@@ -18,7 +24,6 @@ import {
   TokenInstruction,
 } from "@solana/spl-token";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
-import type { IndexedTransaction } from "./history";
 import { toJson, type Json } from "./json";
 
 /** Why a pm-AMM instruction on one of our markets cannot be attributed: ingestion halts on its transaction. */
@@ -77,22 +82,9 @@ type Executed = {
   stackHeight: number | null;
 };
 
-/** The transaction's account keys as instructions index them: its own, then those its lookups loaded. */
-function accountKeys(tx: IndexedTransaction): PublicKey[] {
-  const loaded = tx.meta?.loadedAddresses ?? { writable: [], readonly: [] };
-  const lookups = tx.transaction.message.addressTableLookups;
-  const writable = lookups.reduce((n, l) => n + l.writableIndexes.length, 0);
-  const readonly = lookups.reduce((n, l) => n + l.readonlyIndexes.length, 0);
-  if (loaded.writable.length !== writable || loaded.readonly.length !== readonly)
-    throw new AttributionError(
-      `the meta loads ${loaded.writable.length} + ${loaded.readonly.length} addresses for lookups of ${writable} + ${readonly}`,
-    );
-  return [...tx.transaction.message.staticAccountKeys, ...loaded.writable, ...loaded.readonly];
-}
-
 /** Every executed instruction in execution order: each top-level one followed by its inner instructions. */
-function executed(tx: IndexedTransaction): Executed[] {
-  const keys = accountKeys(tx);
+function executed(tx: RecordedTransaction): Executed[] {
+  const keys = transactionAccountKeys(tx);
   const key = (i: number) => {
     const k = keys[i];
     if (k === undefined) throw new AttributionError(`account index ${i} past the ${keys.length} account keys`);
@@ -215,7 +207,7 @@ const isFlowKind = (name: string): name is FlowKind => (FLOW_KINDS as readonly s
  * `tx` executed, top-level or by CPI, with its own flows. A failed transaction has none. Throws AttributionError when
  * an instruction on one of our markets cannot be attributed (DESIGN.md §3): the caller halts on the transaction.
  */
-export function pmAmmFlows(tx: IndexedTransaction, ours: (pmAmmMarket: string) => boolean): PmFlow[] {
+export function pmAmmFlows(tx: RecordedTransaction, ours: (pmAmmMarket: string) => boolean): PmFlow[] {
   if (tx.meta === null) throw new AttributionError("the transaction has no meta: its outcome is unknown");
   if (tx.meta.err !== null) return [];
   const all = executed(tx);

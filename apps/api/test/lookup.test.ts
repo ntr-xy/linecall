@@ -30,7 +30,7 @@ test("a swap loading its accounts from a lookup table", async () => {
     [t],
     [table],
   );
-  const tx = (await w.history.transaction(signature))!;
+  const tx = (await w.chain.fetchTransaction(signature))!;
   expect(tx.meta!.err).toBeNull();
   expect(tx.meta!.loadedAddresses!.writable.length).toBeGreaterThan(0);
   const ix = indexed(w);
