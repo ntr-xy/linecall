@@ -58,7 +58,7 @@ type Track = {
 type Event = { tMs: number; track: number; dir: 1 | -1; cls: number };
 
 /** Counts by how the counting track's previous side was known (LineCrossing.countCensus). */
-export type CountCensus = { crossed: number; inherited: number; unchanged: number };
+export type CountCensus = { crossed: number; inherited: number };
 
 /** Why a birth joined a vehicle: its anchor was inside the band, or across the line from the overlapped track's side. */
 export type JoinReason = "band" | "opposite_side";
@@ -87,7 +87,7 @@ export class LineCrossing implements Metric {
   /** greedy_iou_v2 joins: the sample's frame, the tracks, the reason, the joining anchor's cross product. */
   private readonly joins: { frame: number; track: number; parent: number; reason: JoinReason; cross: bigint }[] = [];
   /** Every count, by how the counting track's previous side was known (see countCensus). */
-  private readonly counts: CountCensus = { crossed: 0, inherited: 0, unchanged: 0 };
+  private readonly counts: CountCensus = { crossed: 0, inherited: 0 };
   // Line endpoints, doubled (so a box's bottom-centre is an integer) and scaled to square units:
   // x * frame width, y * frame height.
   private readonly px: bigint;
@@ -205,16 +205,14 @@ export class LineCrossing implements Metric {
   /** The join census and the count census. */
   diagnostics(): string[] {
     const c = this.counts;
-    return [
-      ...this.joinCensus(),
-      `counts ${c.crossed + c.inherited + c.unchanged}: crossed ${c.crossed}, inherited ${c.inherited}, unchanged ${c.unchanged}`,
-    ];
+    return [...this.joinCensus(), `counts ${c.crossed + c.inherited}: crossed ${c.crossed}, inherited ${c.inherited}`];
   }
 
   /**
    * Every count (in the window or not), by how the counting track's previous side was known: `crossed`, its own
-   * earlier observation; `inherited`, its parent's side at a join (it had not yet been seen outside the band); and
-   * `unchanged`, a track whose own last side is the side it counts on: a count without a crossing, which must be 0.
+   * earlier observation; or `inherited`, its parent's side at a join (it had not yet been seen outside the band). (A
+   * count needs the track's last known side to differ from its new side, and a track's own side, once known, is its
+   * last known side: no count is made by a track whose own side is the counting side.)
    */
   countCensus(): CountCensus {
     return { ...this.counts };
@@ -266,7 +264,7 @@ export class LineCrossing implements Metric {
     if (side === 0) return cross; // inside the band: keep the last known side
     if (t.side !== 0 && side !== t.side && !t.vehicle.counted && this.withinSegment(ax, ay)) {
       t.vehicle.counted = true;
-      this.counts[t.ownSide === 0 ? "inherited" : t.ownSide === side ? "unchanged" : "crossed"]++;
+      this.counts[t.ownSide === 0 ? "inherited" : "crossed"]++;
       const tMs = this.timeMs(t.zero ?? { num: BigInt(frame), den: 1n });
       if (tMs >= 0 && tMs < this.clock.lengthMs) this.events.push({ tMs, track: t.id, dir: side, cls: d.cls });
     }

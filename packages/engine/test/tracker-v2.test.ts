@@ -139,7 +139,7 @@ describe("a track's side is its own; the vehicle shares only its counted flag", 
     expect(joins(steps)).toEqual([expect.stringMatching(/^join opposite_side t=200ms track 2 -> 1 /)]);
     expect(run(v2, steps)).toEqual([]);
     expect(run(v1, steps)).toEqual([]);
-    expect(metricOf(v2, steps).countCensus()).toEqual({ crossed: 0, inherited: 0, unchanged: 0 });
+    expect(metricOf(v2, steps).countCensus()).toEqual({ crossed: 0, inherited: 0 });
   });
   test("the count census: own crossings, and crossings from a side inherited at a join", () => {
     // Clause 1's flatbed: the band birth (track 2) starts with the truck's side and counts on its first exit.
@@ -149,11 +149,11 @@ describe("a track's side is its own; the vehicle shares only its counted flag", 
       [det(5000, 7200, 5400, 7520), det(5000, 7000, 5400, 7600)],
       [det(5000, 7250, 5400, 7570), det(5000, 7170, 5400, 7770)],
     ];
-    expect(metricOf(v2, flatbed).countCensus()).toEqual({ crossed: 0, inherited: 1, unchanged: 0 });
+    expect(metricOf(v2, flatbed).countCensus()).toEqual({ crossed: 0, inherited: 1 });
     const car = (y2: number) => det(5000, y2 - 400, 5400, y2, 2);
     const m = metricOf(v2, [[car(7400)], [car(7500)], [car(7700)]]);
-    expect(m.countCensus()).toEqual({ crossed: 1, inherited: 0, unchanged: 0 });
-    expect(m.diagnostics()).toEqual(["counts 1: crossed 1, inherited 0, unchanged 0"]);
+    expect(m.countCensus()).toEqual({ crossed: 1, inherited: 0 });
+    expect(m.diagnostics()).toEqual(["counts 1: crossed 1, inherited 0"]);
   });
 });
 
@@ -263,7 +263,7 @@ describe("known failure modes", () => {
     const m = metricOf(v2, steps);
     expect(m.finish().metric.events).toEqual([{ tMs: 300, track: 2, dir: 1, cls: 7 }]);
     expect(m.joinCensus()).toEqual(["join band t=200ms track 2 -> 1 distance 20"]);
-    expect(m.countCensus()).toEqual({ crossed: 0, inherited: 1, unchanged: 0 });
+    expect(m.countCensus()).toEqual({ crossed: 0, inherited: 1 });
   });
 
   test("a queued follower born above the line, overlapping a leader counted below the band, is never counted", () => {
@@ -291,6 +291,32 @@ describe("known failure modes", () => {
     ]);
     expect(run(v2, steps)).toEqual([{ track: 1, dir: 1 }]);
     expect(joins(steps)).toEqual([expect.stringMatching(/^join opposite_side t=400ms track 2 -> 1 distance -120$/)]);
+  });
+
+  test("a follower born above an uncounted leader first seen below the line counts up at its birth (probe E)", () => {
+    // Review probe E (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05). Leader L is first detected already
+    // below the band (side +1), so its own crossing is never seen and it never counts. Follower F, a distinct car
+    // moving down behind it, is first detected above the band (side −1) with its box mostly inside L's: it joins L's
+    // uncounted vehicle (opposite side of L's track), and the vehicle counts at once from L's side to F's, upward, at
+    // F's birth (frame 9 = 300 ms). F's own downward crossing (at 500 ms) is then silent. v1 counts F down at 500 ms.
+    const L = (y2: number) => det(5000, y2 - 900, 5600, y2, 2);
+    const F = (y2: number) => det(5100, y2 - 500, 5500, y2, 2);
+    const steps = [
+      [L(7720)],
+      [L(7760)],
+      [L(7800)],
+      [L(7820), F(7480)],
+      [L(7850), F(7520)],
+      [L(7900), F(7600)],
+      [L(7950), F(7700)],
+      [L(8000), F(7800)],
+      [F(7900)],
+    ];
+    expect(metricOf(v1, steps).finish().metric.events).toEqual([{ tMs: 500, track: 2, dir: 1, cls: 2 }]);
+    const m = metricOf(v2, steps);
+    expect(m.finish().metric.events).toEqual([{ tMs: 300, track: 2, dir: -1, cls: 2 }]);
+    expect(m.joinCensus()).toEqual(["join opposite_side t=300ms track 2 -> 1 distance -120"]);
+    expect(m.countCensus()).toEqual({ crossed: 0, inherited: 1 });
   });
 
   test("a distinct oncoming vehicle born across the line overlapping another merges with it", () => {

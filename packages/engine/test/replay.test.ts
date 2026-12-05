@@ -44,10 +44,9 @@ for (const run of golden.runs)
     expect(compareToTruth(metric.events, w.handTruth.events, matchMsOf(specOfDump(run.dump).spec))).toEqual(run.errors);
   });
 
-test("count census: on every dump, every count is by a track that itself left its previous side", async () => {
+test("count census: on every dump, every count is crossed or inherited, and v1 inherits none", async () => {
   for (const run of golden.runs) {
     const { counts, value } = await rerun(run);
-    expect(counts.unchanged, run.dump).toBe(0);
     expect(counts.crossed + counts.inherited, run.dump).toBeGreaterThanOrEqual(value); // the window's, and the rolls'
     if (run.tracker === "greedy_iou_v1") expect(counts.inherited, run.dump).toBe(0);
   }
