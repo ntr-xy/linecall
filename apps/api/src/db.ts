@@ -4,7 +4,9 @@
 //
 //   *_accounts   current state: the raw bytes of every account of that type, as of the last reconcile (replaced
 //                wholesale, so a closed account is gone); decoded on read by @parallax/chain
-//   transactions every transaction read from a followed address's history (finalized), ok or failed
+//   transactions every transaction read from a followed address's history (finalized), ok or failed: once here, it is
+//                never fetched again
+//   pm_amm_transactions  the recorded form of each successful one that executed pm-AMM (re-attributed from here)
 //   events       our programs' CPI events of successful transactions, keyed (signature, position)
 //   pm_flows     pm-AMM instructions on our markets with their own token flows, keyed (signature, instruction, inner)
 //   cursors      per followed address, the newest signature up to which its history is ingested
@@ -148,6 +150,20 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX drips_requested ON drips (requested_at);
   CREATE INDEX drips_client ON drips (client, requested_at);
   CREATE INDEX drips_pending ON drips (state) WHERE state = 'pending';
+  `,
+  // 4: each signature fetched once. A successful transaction that executed pm-AMM keeps its recorded form (getTransaction
+  // JSON), re-attributed from here when another address lists it; history read before this has no recorded forms, so
+  // it is read again from the start (readings and drips are not history and stay).
+  `
+  DELETE FROM pm_flows;
+  DELETE FROM events;
+  DELETE FROM transactions;
+  DELETE FROM cursors;
+  DELETE FROM halts;
+  CREATE TABLE pm_amm_transactions (
+    signature TEXT PRIMARY KEY REFERENCES transactions (signature),
+    recorded TEXT NOT NULL
+  );
   `,
 ];
 

@@ -1,6 +1,6 @@
 // Order-independence: one world's history ingested live (a sync after each step), backfilled at the end one signature
 // per page, and through nodes lagging by random amounts per address (and one where the programs' histories show up
-// only after every market's) ends in the same database, row for row.
+// only after every market's, and one that reads history before any account) ends in the same database, row for row.
 
 import {
   fetchOracleAccount,
@@ -97,6 +97,16 @@ test("live, backfill and lagging nodes end in the same index", async () => {
   const pagedOne = indexed(w, { pageSize: 1 });
   await pagedOne.indexer.sync();
   expect(snapshot(pagedOne.db)).toEqual(expected);
+
+  // History alone, before any reconcile: markets are learned from marketOpened only, after the oracle has passed
+  // transactions with swaps on them (re-attributed from their recorded form when the market's history lists them).
+  const historyOnly = indexed(w);
+  await historyOnly.indexer.ingestHistory();
+  const history = (x: Record<string, string[]>) =>
+    Object.fromEntries(
+      ["events", "pm_flows", "transactions", "pm_amm_transactions", "cursors", "halts"].map((t) => [t, x[t]]),
+    );
+  expect(history(snapshot(historyOnly.db))).toEqual(history(expected));
 
   for (const seed of [1, 2, 3]) {
     const next = random(seed);

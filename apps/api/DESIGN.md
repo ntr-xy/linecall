@@ -22,9 +22,22 @@ amplifier), except `POST /v1/drip`, which must send (§7), behind its own limits
 - **Addresses followed:** the oracle program, the adapter program, and every pm-AMM market that is ours. A pm-AMM
   market is ours iff an adapter `Market` account names it (accounts) or a `marketOpened` event names it (history);
   only the adapter can create those. When a market becomes known its history is read from the beginning.
-- **Per address:** `getSignaturesForAddress` at `finalized`, paged back to the address's cursor, then each transaction
-  oldest first, `getTransaction` at `finalized` (JSON encoding, which keeps inner instructions' stack heights), both
-  through `@parallax/chain`'s `ChainHistory` (`RpcChain`; `LiteSvmChain` in tests). A transaction's rows and the cursor move in one SQLite transaction.
+- **Per address:** `getSignaturesForAddress` at `finalized`, newer than what is already listed (the cursor after a
+  restart), then each transaction oldest first, `getTransaction` at `finalized` (JSON encoding, which keeps inner
+  instructions' stack heights), both through `@parallax/chain`'s `ChainHistory` (`RpcChain`; `LiteSvmChain` in tests).
+  A transaction's rows and the cursor move in one SQLite transaction.
+- **Each signature is fetched at most once**, whichever addresses list it: a transaction with a row is not fetched
+  again. A successful transaction that executed pm-AMM keeps its recorded form (`pm_amm_transactions`, the
+  getTransaction JSON), and when another address lists it, it is re-attributed from that against our markets now (the
+  set may have grown). A transaction that executed no pm-AMM instruction can yield no flows whatever the set, so its
+  row is the whole record. A **failed** listing (`err` set) is recorded from the listing (slot, block time) without a
+  fetch.
+- **Bounded per pass:** each address ingests at most `PARALLAX_HISTORY_PER_ADDRESS` (default 100) transactions per
+  poll, its cursor advancing; the rest wait for the next poll. The listing is held in memory (at most 5000 signatures
+  per address, the oldest; a longer backlog is listed again from the cursor once those are ingested). Every pass reads
+  the oracle, then the adapter, then the markets in turn, starting after the market the previous pass served last, so
+  a pass cut short (the RPC budget, §2a) resumes with the market it did not reach. A flood of transactions naming a
+  market cannot delay the oracle's history, and one naming every followed address costs one fetch per transaction.
 - **What a transaction yields is a pure function of its bytes and the set of our markets:** the transaction row
   (slot, block time, ok/failed), its events (`(signature, position)`), its pm-AMM flows on our markets
   (`(signature, instruction, inner)`). Rows are insert-or-ignore, so re-reading a transaction (it appears in several
@@ -38,13 +51,48 @@ amplifier), except `POST /v1/drip`, which must send (§7), behind its own limits
   authority that does not decode exactly, or a transaction whose inner instructions cannot be read in full), or a
   pm-AMM instruction on our market that cannot be attributed (§3), halts that address at that signature: nothing of
   it is written, the cursor stays on the last transaction ingested, the halt is recorded (`halts`), logged at ERROR and
-  reported by `/v1/health` (503). The next poll retries it. Other addresses continue. A halt is never skipped
-  silently: skipping an event of ours would make history wrong.
-- **Cost:** one `getSignaturesForAddress` per followed address per poll, plus one `getTransaction` per new
-  transaction per address that lists it, and one liquidity-position scan per market. A **resolved** market's history
-  and positions are read at most every `PARALLAX_SETTLED_POLL_SECS` (default 600 s; its state then changes only by
-  claims and redemptions, which do not change anyone's profit); still read, so history stays complete.
+  reported by `/v1/health` (503). The next poll retries it from the bytes held (a restart, e.g. with a fixed decoder,
+  fetches it again). Other addresses continue. A halt is never skipped silently: skipping an event of ours would make
+  history wrong.
+- **Cadence:** history of the programs and of live markets every poll (`PARALLAX_POLL_SECS`, 15 s); the reconcile
+  every `PARALLAX_RECONCILE_SECS` (60 s), as one scan of every oracle account (split by discriminator) and one of the
+  adapter's Markets; a live market's liquidity positions every `PARALLAX_LP_POLL_SECS` (600 s). A **resolved** market's
+  history and positions are read every `PARALLAX_SETTLED_POLL_SECS` (6 h; its state then changes only by claims and
+  redemptions, which do not change anyone's profit); still read, so history stays complete.
 - **Finalized only:** history, cursors and account reads are at `finalized`, so nothing rolls back under the index.
+
+## 2a. RPC budget
+
+The Helius key (Developer plan: 10M credits a month, 50 requests/s) is shared by the verifiers, the keeper and the
+API. Helius credits (2026 table): `getProgramAccounts` 10; `getMultipleAccounts`, `getAccountInfo`,
+`getSignaturesForAddress`, `getTransaction` 1 each.
+
+**Steady state**, from architecture §12 and the keeper's defaults: 3 feeds at a 15-min cadence (288 rounds a day,
+about 12 oracle transactions each: open, 3 commits, 3 reveals, finalize, 3 commit closes, close), one market per feed
+per 12 h (6 a day; L ≤ 3 live at once; about 180 resolved after a month, R ≈ 90 on average), trades assumed ≤ 500 a
+day. A month is 2,592,000 s.
+
+| Work | Interval | Credits each | Per month |
+|---|---|---|---|
+| Reconcile: oracle scan 10, adapter scan 10, clock 1, mints and vaults ⌈4·markets/100⌉ ≈ 4 | 60 s | 25 | 1,080,000 |
+| Live markets' liquidity positions: L × 10 | 600 s | 30 | 129,600 |
+| Resolved markets: positions 10 + listing 1, × R | 6 h | 990 | 118,800 |
+| Listings: oracle, adapter, L live markets | 15 s | 5 | 864,000 |
+| `getTransaction`: ~3,500 oracle + ~500 pm-AMM a day, once each | | 1 | 120,000 |
+| **Total** | | | **≈ 2.3M (23% of the plan)** |
+
+That is ≈ 77k credits a day and ≈ 0.45 requests/s on average (bursts of ~10 per poll). The previous cadence (five
+scans and every live market's positions at every 15-s poll) was ≈ 14.7M a month: more than the plan alone.
+
+**Enforced** (`budget.ts`): every indexer call is paid from a budget of `PARALLAX_RPC_CREDITS_PER_DAY` (default
+100,000, i.e. ≤ 3.0M a month, 30% of the plan: the steady state plus ~23k a day of catch-up) at most
+`PARALLAX_RPC_RPS` requests a second (default 10, 20% of the plan's rate; calls wait their turn). Credits refill
+continuously, at most a day's worth banked (a fresh index backfills from that). History (listings, fetches: what a
+flood inflates) stops while fewer than a reserve of 1/24 of the daily budget (≈ 4,200 credits, ≈ 2.8 h of reconciles)
+is left; the reconcile may spend the reserve. A refused call ends the pass, reported failed by `/v1/health`, and the
+next poll resumes when credits have refilled. So a flood costs at most the API's share, never the verifiers' or the
+keeper's: it can delay the index (visible in health), not starve the other services. (The drip's own RPC reads are
+bounded by the drip's limits, §7.)
 
 ## 3. Per-instruction attribution
 

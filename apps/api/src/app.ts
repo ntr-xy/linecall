@@ -44,8 +44,10 @@ export type AppDeps = {
   indexer: { lastReconcile: PassState | null; lastHistory: PassState | null; halts(): Halt[] };
   log: Logger;
   corsOrigins: string[];
-  /** The indexer's poll interval: a pass older than three of them (plus a minute) is stale. */
+  /** The indexer's poll interval: a history pass older than three of them (plus a minute) is stale. */
   pollSecs: number;
+  /** The reconcile's interval (default pollSecs): a reconcile older than three of them (plus a minute) is stale. */
+  reconcileSecs?: number;
   /** Local time, unix seconds (tests). */
   clock?: () => number;
   /** Default REQUEST_TIMEOUT_MS (tests). */
@@ -511,11 +513,15 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
 
   app.openapi(routes.health, (c) => {
     const now = clock();
-    const fresh = (p: PassState | null) => !!p && p.ok && now - p.at <= 3 * d.pollSecs + 60;
-    const pass = (p: PassState | null) => ({ at: p?.at ?? null, ok: fresh(p), error: p && !p.ok ? p.error : null });
+    const fresh = (p: PassState | null, every: number) => !!p && p.ok && now - p.at <= 3 * every + 60;
+    const pass = (p: PassState | null, every: number) => ({
+      at: p?.at ?? null,
+      ok: fresh(p, every),
+      error: p && !p.ok ? p.error : null,
+    });
     const halts = d.indexer.halts();
-    const reconcile = pass(d.indexer.lastReconcile);
-    const history = pass(d.indexer.lastHistory);
+    const reconcile = pass(d.indexer.lastReconcile, Math.max(d.pollSecs, d.reconcileSecs ?? d.pollSecs));
+    const history = pass(d.indexer.lastHistory, d.pollSecs);
     const body = { ok: reconcile.ok && history.ok && halts.length === 0, now, reconcile, history, halts };
     return body.ok ? c.json(body, 200) : c.json(body, 503);
   });

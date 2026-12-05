@@ -5,6 +5,7 @@
 
 import { DEVNET_GENESIS_HASH, RpcChain } from "@parallax/chain";
 import { createApp } from "./app";
+import { budgetedChain, budgetedHistory, RpcBudget } from "./budget";
 import { configFromEnv } from "./config";
 import { openDatabase } from "./db";
 import { Drip, loadKeypair } from "./drip";
@@ -21,7 +22,18 @@ const config = configFromEnv();
 const chain = new RpcChain({ endpoints: config.rpc, commitment: "finalized", log: (l) => log.warn(l) });
 await chain.checkCluster(DEVNET_GENESIS_HASH);
 const db = openDatabase(config.dbPath);
-const indexer = new Indexer({ db, chain, history: chain, log, settledPollSecs: config.settledPollSecs });
+// The RPC key is shared with the verifiers and the keeper: the indexer spends at most its budget (DESIGN.md §2a).
+const budget = new RpcBudget(config.rpcBudget);
+const indexer = new Indexer({
+  db,
+  chain: budgetedChain(chain, budget),
+  history: budgetedHistory(chain, budget),
+  log,
+  reconcileSecs: config.reconcileSecs,
+  lpPollSecs: config.lpPollSecs,
+  settledPollSecs: config.settledPollSecs,
+  perAddressPerPass: config.historyPerAddress,
+});
 const views = new Views(db, () => indexer.chainNow(), { houseWallets: config.houseWallets });
 const specs = new SpecStore(config.specsDir);
 // The drip sends and confirms at confirmed (fate settles at finalized height); it is off without a keypair.
@@ -44,6 +56,7 @@ const app = createApp({
   log,
   corsOrigins: config.corsOrigins,
   pollSecs: config.pollSecs,
+  reconcileSecs: config.reconcileSecs,
   readingsPerMinute: config.readingsPerMinute,
   trustedProxies: config.trustedProxies,
   drip,

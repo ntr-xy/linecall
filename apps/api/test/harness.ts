@@ -75,6 +75,7 @@ export function indexed(
   o: {
     history?: ChainHistory;
     pageSize?: number;
+    perAddressPerPass?: number;
     settledPollSecs?: number;
     clock?: () => number;
     houseWallets?: string[];
@@ -101,6 +102,7 @@ export function indexed(
     log: quiet,
     settledPollSecs: o.settledPollSecs ?? 0,
     ...(o.pageSize ? { pageSize: o.pageSize } : {}),
+    ...(o.perAddressPerPass ? { perAddressPerPass: o.perAddressPerPass } : {}),
     ...(o.clock ? { clock: o.clock } : {}),
   });
   const views = new Views(db, () => indexer.chainNow(), {

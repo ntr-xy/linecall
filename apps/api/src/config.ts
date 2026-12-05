@@ -6,8 +6,13 @@
 //   PARALLAX_CORS_ORIGINS    comma-separated origins the web app is served from (https://host[:port]); CORS and
 //                            WebSocket upgrades from a browser are allowed from these only (default: none)
 //   PARALLAX_PORT            listen port (default 8787)
-//   PARALLAX_POLL_SECS       indexer poll interval (default 15)
-//   PARALLAX_SETTLED_POLL_SECS  how often a resolved market's history and positions are read (default 600)
+//   PARALLAX_POLL_SECS       indexer poll interval: history of the programs and live markets (default 15)
+//   PARALLAX_RECONCILE_SECS  how often current state (accounts) is reconciled (default 60)
+//   PARALLAX_LP_POLL_SECS    how often a live market's liquidity positions are read (default 600)
+//   PARALLAX_SETTLED_POLL_SECS  how often a resolved market's history and positions are read (default 21600)
+//   PARALLAX_HISTORY_PER_ADDRESS  transactions ingested per followed address per poll, at most (default 100)
+//   PARALLAX_RPC_CREDITS_PER_DAY  the indexer's RPC credit budget (Helius credits; default 100000, DESIGN.md §2a)
+//   PARALLAX_RPC_RPS         the indexer's RPC request rate, per second (default 10)
 //   PARALLAX_HOUSE_WALLETS   comma-separated wallets the leaderboard does not rank (the keeper's)
 //   PARALLAX_SPECS_DIR       specs/<hash>.json and specs/blobs/<sha256> (the repo's specs/)      required
 //   PARALLAX_TRUSTED_PROXIES comma-separated CIDRs of the reverse proxies in front of the API: X-Forwarded-For is read
@@ -36,7 +41,12 @@ const Env = z.object({
   PARALLAX_CORS_ORIGINS: z.string().default(""),
   PARALLAX_PORT: int(8787),
   PARALLAX_POLL_SECS: int(15).pipe(z.number().min(1)),
-  PARALLAX_SETTLED_POLL_SECS: int(600),
+  PARALLAX_RECONCILE_SECS: int(60).pipe(z.number().min(1)),
+  PARALLAX_LP_POLL_SECS: int(600),
+  PARALLAX_SETTLED_POLL_SECS: int(21_600),
+  PARALLAX_HISTORY_PER_ADDRESS: int(100).pipe(z.number().min(1)),
+  PARALLAX_RPC_CREDITS_PER_DAY: int(100_000).pipe(z.number().min(1)),
+  PARALLAX_RPC_RPS: int(10).pipe(z.number().min(1)),
   PARALLAX_HOUSE_WALLETS: z.string().default(""),
   PARALLAX_SPECS_DIR: z.string().min(1),
   PARALLAX_TRUSTED_PROXIES: z.string().default(""),
@@ -57,7 +67,11 @@ export type Config = {
   corsOrigins: string[];
   port: number;
   pollSecs: number;
+  reconcileSecs: number;
+  lpPollSecs: number;
   settledPollSecs: number;
+  historyPerAddress: number;
+  rpcBudget: { creditsPerDay: number; requestsPerSecond: number };
   houseWallets: string[];
   specsDir: string;
   trustedProxies: Cidr[];
@@ -93,7 +107,11 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     corsOrigins,
     port: e.PARALLAX_PORT,
     pollSecs: e.PARALLAX_POLL_SECS,
+    reconcileSecs: e.PARALLAX_RECONCILE_SECS,
+    lpPollSecs: e.PARALLAX_LP_POLL_SECS,
     settledPollSecs: e.PARALLAX_SETTLED_POLL_SECS,
+    historyPerAddress: e.PARALLAX_HISTORY_PER_ADDRESS,
+    rpcBudget: { creditsPerDay: e.PARALLAX_RPC_CREDITS_PER_DAY, requestsPerSecond: e.PARALLAX_RPC_RPS },
     houseWallets: list(e.PARALLAX_HOUSE_WALLETS),
     specsDir: e.PARALLAX_SPECS_DIR,
     trustedProxies,

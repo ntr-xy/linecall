@@ -1,7 +1,8 @@
 // An event of ours that does not decode (an authenticated self-CPI whose bytes are not exactly an event: a client out
 // of step with the program) halts the oracle's history at that transaction: nothing of it is written, the cursor stays
-// on the transaction before, later ones wait, the halt is reported, and current state stays fresh. Once the
-// transaction reads, ingestion resumes where it stopped. A pm-AMM instruction that only appends our market (and our
+// on the transaction before, later ones wait, the halt is reported, and current state stays fresh. The halt is retried
+// from the bytes held (never fetched twice by one process); once the transaction reads (a fix, then a restart),
+// ingestion resumes where it stopped. A pm-AMM instruction that only appends our market (and our
 // programs) as remaining accounts halts nothing: attribution reads the IDL's slots only.
 
 import { BN } from "@anchor-lang/core";
@@ -18,7 +19,8 @@ import {
 import { base58 } from "@scure/base";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { expect, test } from "bun:test";
-import { indexed, snapshot } from "./harness";
+import { Indexer } from "../src/indexer";
+import { indexed, quiet, snapshot } from "./harness";
 import { USDC, window, world, type World } from "./world";
 
 /** `tx` with one trailing byte added to each of the oracle's event self-CPIs. */
@@ -50,9 +52,11 @@ test("an undecodable event halts its address there, loudly, and ingestion resume
   // The oracle's transaction before the bad one: where its cursor must stay.
   const before = (await w.chain.signaturesFor(ORACLE_PROGRAM_ID, { before: bad, limit: 1 }))[0]!.signature;
   let corrupt = true;
+  let badFetches = 0;
   const history: ChainHistory = {
     signaturesFor: (a, o) => w.chain.signaturesFor(a, o),
     fetchTransaction: async (s) => {
+      if (s === bad) badFetches++;
       const tx = await w.chain.fetchTransaction(s);
       return tx && corrupt && s === bad ? corrupted(tx) : tx;
     },
@@ -75,9 +79,13 @@ test("an undecodable event halts its address there, loudly, and ingestion resume
     expect(health.status).toBe(503);
     expect(health.body.halts.map((h: { signature: string }) => h.signature)).toEqual([bad]);
   }
+  // Retried from the bytes held, never fetched again by this process.
+  expect(badFetches).toBe(1);
+  // The fix (here: bytes that read) and a restart: the restarted indexer fetches it again and resumes.
   corrupt = false;
-  await ix.indexer.sync();
-  expect(ix.indexer.halts()).toEqual([]);
+  const restarted = new Indexer({ db: ix.db, chain: w.chain, history, log: quiet, settledPollSecs: 0 });
+  await restarted.sync();
+  expect(restarted.halts()).toEqual([]);
   expect(ix.db.query("SELECT COUNT(*) AS n FROM events WHERE name = 'roundOpened'").get()).toEqual({ n: 2 });
   expect((await ix.request("/v1/health")).status).toBe(200);
   const clean = indexed(w);

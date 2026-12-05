@@ -1,15 +1,22 @@
 // The indexer (DESIGN.md §1-§3). Two independent jobs, one poll:
 //
-//   reconcile  current state: every Feed, Round, Commit and adapter Market account, and our markets' pm-AMM accounts,
-//              read at finalized and written wholesale (a closed account disappears), with the chain clock.
-//   history    for the oracle, the adapter and each of our pm-AMM markets: the finalized signatures newer than the
-//              address's cursor, oldest first; each transaction's rows (readTransaction) and the cursor move in one
-//              SQLite transaction. Rows are insert-or-ignore and a pure function of the transaction and the set of our
-//              markets, so order, overlap and restarts change nothing (backfill == live).
+//   reconcile  current state: every Feed, Round, Commit, Verifier and adapter Market account, and our markets' pm-AMM
+//              accounts, read at finalized and written wholesale (a closed account disappears), with the chain clock;
+//              at most every `reconcileSecs`, liquidity positions per market when due.
+//   history    for the oracle, the adapter, then each of our pm-AMM markets in turn (round-robin): the finalized
+//              signatures newer than the address's cursor, oldest first, at most `perAddressPerPass` per pass; each
+//              transaction's rows (readTransaction) and the cursor move in one SQLite transaction. Rows are
+//              insert-or-ignore and a pure function of the transaction and the set of our markets, so order, overlap
+//              and restarts change nothing (backfill == live).
 //
-// A transaction that cannot be read (an event of ours that does not decode, a pm-AMM instruction on our market that
-// cannot be attributed) halts its address there: nothing of it is written, the cursor stays, the halt is recorded and
-// logged at ERROR, and the next poll retries it. Other addresses go on.
+// Each signature is fetched at most once whichever addresses list it: a transaction already read is not fetched again
+// (its row is the marker), and a successful one that executed pm-AMM keeps its recorded form, from which it is
+// re-attributed when another address lists it (the set of our markets may have grown). A failed transaction is
+// recorded from its listing, without a fetch. Every RPC call is paid from the RPC budget (budget.ts).
+//
+// A transaction that cannot be read (an event of ours that does not decode, a pm-AMM instruction that cannot be
+// attributed) halts its address there: nothing of it is written, the cursor stays, the halt is recorded and logged at
+// ERROR, and the next poll retries it from the bytes held (a restart fetches it again). Other addresses go on.
 //
 // What a sync pass changed (accounts whose bytes changed, appeared or disappeared; events and flows newly written)
 // goes to the change listeners as topics (changes.ts), once, at the end of the pass.
@@ -22,15 +29,21 @@ import {
   decodePmamm,
   decodePmAmmMarket,
   EventDecodeError,
+  oracleDiscriminator,
   ORACLE_PROGRAM_ID,
   PM_AMM_PROGRAM_ID,
   pmAmmPda,
   PMAMM_PROGRAM_ID,
+  recordedTransactionFromJson,
+  recordedTransactionToJson,
+  transactionAccountKeys,
   transactionEvents,
   type Chain,
   type ChainHistory,
+  type OracleAccountName,
   type ProgramEvent,
   type RecordedTransaction,
+  type SignatureInfo,
 } from "@parallax/chain";
 import { unpackAccount, unpackMint } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
@@ -73,6 +86,23 @@ export function readTransaction(tx: RecordedTransaction, ours: OurMarkets): Read
 
 export type Halt = { address: string; signature: string; error: string };
 
+/** Whether the transaction executed a pm-AMM instruction (top-level or inner): only those can carry flows. */
+function executesPmAmm(tx: RecordedTransaction): boolean {
+  const keys = transactionAccountKeys(tx);
+  const isPmAmm = (i: number) => keys[i]?.equals(PM_AMM_PROGRAM_ID) ?? false;
+  return (
+    tx.transaction.message.instructions.some((ix) => isPmAmm(ix.programIdIndex)) ||
+    (tx.meta?.innerInstructions ?? []).some((inner) => inner.instructions.some((ix) => isPmAmm(ix.programIdIndex)))
+  );
+}
+
+/**
+ * An address's listed signatures not yet ingested, oldest first (in memory: a restart lists again from the cursor).
+ * `listedTo`: the newest signature listed when everything newer than the cursor up to it is in `queue`; undefined when
+ * `queue` holds only the oldest part (a backlog over `maxQueued`), so the next listing starts from the cursor again.
+ */
+type Listing = { queue: SignatureInfo[]; listedTo: string | undefined };
+
 /** Accounts by address: the key they touch (themselves, or a commit's round) and their served value. */
 type SnapshotRows = Map<string, { key: string; value: string }>;
 type Snapshot = Record<"feeds" | "rounds" | "commits" | "markets" | "pmAmmMarkets", SnapshotRows>;
@@ -85,9 +115,17 @@ export type IndexerOptions = {
   log: Logger;
   /** Signatures per page (getSignaturesForAddress allows up to 1000). */
   pageSize?: number;
+  /** Transactions ingested per address per pass, at most (default 100); the rest wait for the next pass. */
+  perAddressPerPass?: number;
+  /** Listed signatures held per address, at most (default 5000); beyond, the oldest are kept and listed again later. */
+  maxQueued?: number;
+  /** The reconcile runs at most this often (default 0: every sync). */
+  reconcileSecs?: number;
+  /** A live market's liquidity positions are read at most this often (default 0: every reconcile). */
+  lpPollSecs?: number;
   /**
-   * How often a resolved market's history and liquidity positions are read (default 600 s); a live market's, every
-   * poll. History stays complete (a settled market is still read, less often).
+   * How often a resolved market's history and liquidity positions are read (default 600 s); a live market's history,
+   * every poll. History stays complete (a settled market is still read, less often).
    */
   settledPollSecs?: number;
   /** Local time, unix seconds (tests). */
@@ -109,7 +147,18 @@ export class Indexer {
   readonly #history: ChainHistory;
   readonly #log: Logger;
   readonly #pageSize: number;
+  readonly #perAddress: number;
+  readonly #maxQueued: number;
+  readonly #reconcileSecs: number;
+  readonly #lpPollSecs: number;
   readonly #clock: () => number;
+  readonly #listings = new Map<string, Listing>();
+  /** Fetched transactions an address halted at, by signature: retried from these bytes, not fetched again. */
+  readonly #held = new Map<string, RecordedTransaction>();
+  /** The market the last history pass served last: the next pass starts after it (round-robin). */
+  #lastMarket = "";
+  /** Transactions fetched since start (tests, logs). */
+  fetched = 0;
   #running: Promise<void> | null = null;
   #again = false;
   #timer: ReturnType<typeof setInterval> | null = null;
@@ -131,6 +180,10 @@ export class Indexer {
     this.#history = o.history;
     this.#log = o.log;
     this.#pageSize = o.pageSize ?? 1000;
+    this.#perAddress = o.perAddressPerPass ?? 100;
+    this.#maxQueued = o.maxQueued ?? 5000;
+    this.#reconcileSecs = o.reconcileSecs ?? 0;
+    this.#lpPollSecs = o.lpPollSecs ?? 0;
     this.#settledPollSecs = o.settledPollSecs ?? 600;
     this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
   }
@@ -174,13 +227,10 @@ export class Indexer {
     return this.#db.query("SELECT address, signature, error FROM halts ORDER BY address").all() as Halt[];
   }
 
-  /**
-   * Whether a per-market read (`key`) is due: always for a live market (and a market not yet read), at most every
-   * `settledPollSecs` for one that is settled (its state then changes only by claims and redemptions).
-   */
-  #due(key: string, live: boolean): boolean {
+  /** Whether a periodic read (`key`) is due: never run yet, or last run at least `everySecs` ago. */
+  #due(key: string, everySecs: number): boolean {
     const last = this.#polled.get(key);
-    return live || last === undefined || this.#clock() - last >= this.#settledPollSecs;
+    return last === undefined || this.#clock() - last >= everySecs;
   }
 
   /** Our pm-AMM markets that are resolved, by their pm-AMM account (as of the last reconcile). */
@@ -241,7 +291,8 @@ export class Indexer {
           const errors: string[] = [];
           this.#passTouched = new Touched();
           try {
-            await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
+            if (this.#due("reconcile", this.#reconcileSecs))
+              await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
             await this.ingestHistory().catch((e) => errors.push(`history: ${message(e)}`));
           } finally {
             const touched = this.#passTouched;
@@ -260,16 +311,18 @@ export class Indexer {
   /** Current state from the accounts, replacing the previous snapshot in one SQLite transaction. */
   async reconcile(): Promise<void> {
     try {
-      const scan = (program: PublicKey, kind: "oracle" | "pmamm", name: string) =>
-        this.#chain.programAccounts(program, accountFilter(kind, name));
-      const [feeds, rounds, commits, verifiers, markets, chainNow] = await Promise.all([
-        scan(ORACLE_PROGRAM_ID, "oracle", "feed"),
-        scan(ORACLE_PROGRAM_ID, "oracle", "round"),
-        scan(ORACLE_PROGRAM_ID, "oracle", "commit"),
-        scan(ORACLE_PROGRAM_ID, "oracle", "verifier"),
-        scan(PMAMM_PROGRAM_ID, "pmamm", "market"),
+      // One scan of every oracle account (getProgramAccounts costs the same filtered or not), split by discriminator;
+      // the oracle's other accounts (config, reward pool) are not served.
+      const [oracle, markets, chainNow] = await Promise.all([
+        this.#chain.programAccounts(ORACLE_PROGRAM_ID, []),
+        this.#chain.programAccounts(PMAMM_PROGRAM_ID, accountFilter("pmamm", "market")),
         this.#chain.now(),
       ]);
+      const of = (name: OracleAccountName) => {
+        const d = oracleDiscriminator(name);
+        return oracle.filter(({ account }) => d.every((b, i) => account.data[i] === b));
+      };
+      const [feeds, rounds, commits, verifiers] = [of("feed"), of("round"), of("commit"), of("verifier")];
       // Every account must decode: an oracle- or adapter-owned account that does not is a client out of step with
       // the programs, and a partial view would be served as if it were whole.
       const feedRows = feeds.map(({ address, account }) => ({
@@ -314,7 +367,9 @@ export class Indexer {
         };
       });
       // Liquidity positions, per market when it is due (resolved markets change rarely: claims only).
-      const due = pmAmm.filter((m) => this.#due(`lp ${m.address.toBase58()}`, !m.resolved));
+      const due = pmAmm.filter((m) =>
+        this.#due(`lp ${m.address.toBase58()}`, m.resolved ? this.#settledPollSecs : this.#lpPollSecs),
+      );
       const positions = await Promise.all(
         due.map(async (m) => ({
           market: m.address,
@@ -373,6 +428,7 @@ export class Indexer {
       })();
       done();
       this.#chainClock = { chainNow, localAt: this.#clock() };
+      this.#polled.set("reconcile", this.#clock());
       for (const m of due) this.#polled.set(`lp ${m.address.toBase58()}`, this.#clock());
       this.lastReconcile = { at: this.#clock(), ok: true };
     } catch (e) {
@@ -415,26 +471,31 @@ export class Indexer {
   }
 
   /**
-   * New history of the oracle, the adapter and every market of ours (a market newly known is read from its first
-   * transaction). Returns the halts left after the pass.
+   * New history of the oracle, the adapter, then every market of ours that is due, round-robin from the one after the
+   * last served (a market newly known is read from its first transaction), each at most `perAddressPerPass`
+   * transactions. Returns the halts left after the pass.
    */
   async ingestHistory(): Promise<Halt[]> {
     const { touched, done } = this.#touched();
     try {
-      const done = new Set<string>();
+      const served = new Set<string>();
       const settled = this.#settledMarkets();
-      const pending = () =>
-        [
-          ORACLE_PROGRAM_ID.toBase58(),
-          PMAMM_PROGRAM_ID.toBase58(),
-          ...[...this.ourMarkets()].sort().filter((m) => this.#due(`history ${m}`, !settled.has(m))),
-        ].filter((a) => !done.has(a));
+      const programs = [ORACLE_PROGRAM_ID.toBase58(), PMAMM_PROGRAM_ID.toBase58()];
+      const pending = () => {
+        const markets = [...this.ourMarkets()]
+          .sort()
+          .filter((m) => !served.has(m) && this.#due(`history ${m}`, settled.has(m) ? this.#settledPollSecs : 0));
+        const from = markets.findIndex((m) => m > this.#lastMarket);
+        const turn = from < 0 ? markets : [...markets.slice(from), ...markets.slice(0, from)];
+        return [...programs.filter((a) => !served.has(a)), ...turn];
+      };
       // Reading an address can make markets known (marketOpened), so go on until no address is left.
       for (let next = pending(); next.length > 0; next = pending())
         for (const address of next) {
           await this.#ingestAddress(new PublicKey(address), touched);
-          done.add(address);
+          served.add(address);
           this.#polled.set(`history ${address}`, this.#clock());
+          if (!programs.includes(address)) this.#lastMarket = address;
         }
       this.lastHistory = { at: this.#clock(), ok: true };
       return this.halts();
@@ -447,47 +508,120 @@ export class Indexer {
     }
   }
 
+  /**
+   * The finalized signatures mentioning `address` newer than `until` (the cursor, or the newest already listed),
+   * oldest first, keeping at most `room` (the oldest: the rest is listed again once these are ingested).
+   */
+  async #list(
+    address: PublicKey,
+    until: string | undefined,
+    room: number,
+  ): Promise<{ found: SignatureInfo[]; newest: string | undefined; truncated: boolean }> {
+    let newestFirst: SignatureInfo[] = [];
+    let newest: string | undefined;
+    let truncated = false;
+    let before: string | undefined;
+    for (;;) {
+      const page = await this.#history.signaturesFor(address, {
+        limit: this.#pageSize,
+        ...(before === undefined ? {} : { before }),
+        ...(until === undefined ? {} : { until }),
+      });
+      newest ??= page[0]?.signature;
+      newestFirst.push(...page);
+      if (newestFirst.length > room) {
+        newestFirst = newestFirst.slice(newestFirst.length - room);
+        truncated = true;
+      }
+      if (page.length < this.#pageSize) break;
+      before = page.at(-1)!.signature;
+    }
+    return { found: newestFirst.reverse(), newest, truncated };
+  }
+
   async #ingestAddress(address: PublicKey, touched: Touched): Promise<void> {
     const key = address.toBase58();
     const db = this.#db;
     const cursor = (
       db.query("SELECT signature FROM cursors WHERE address = ?").get(key) as { signature: string } | null
     )?.signature;
-    const newer: { signature: string; slot: number; failed: boolean }[] = [];
-    let before: string | undefined;
-    for (;;) {
-      const page = await this.#history.signaturesFor(address, {
-        limit: this.#pageSize,
-        ...(before === undefined ? {} : { before }),
-        ...(cursor === undefined ? {} : { until: cursor }),
-      });
-      newer.push(...page);
-      if (page.length < this.#pageSize) break;
-      before = page.at(-1)!.signature;
+    const listing = this.#listings.get(key) ?? { queue: [], listedTo: undefined };
+    this.#listings.set(key, listing);
+    // List what is new, unless the queue holds only the oldest part of a backlog (then it is listed again once that
+    // part is ingested) or is full.
+    if (listing.queue.length < this.#maxQueued && (listing.listedTo !== undefined || listing.queue.length === 0)) {
+      const { found, newest, truncated } = await this.#list(
+        address,
+        listing.listedTo ?? cursor,
+        this.#maxQueued - listing.queue.length,
+      );
+      listing.queue.push(...found);
+      listing.listedTo = truncated ? undefined : (newest ?? listing.listedTo ?? cursor);
     }
-    for (const listed of newer.reverse()) {
-      const tx = await this.#history.fetchTransaction(listed.signature);
-      if (tx === null) throw new Error(`${listed.signature} is listed for ${key} but not served yet`);
-      let read: ReadTransaction;
-      try {
+    for (let n = 0; n < this.#perAddress && listing.queue.length > 0; n++) {
+      const listed = listing.queue[0]!;
+      if (!(await this.#ingestOne(key, listed, touched))) return;
+      listing.queue.shift();
+    }
+  }
+
+  /**
+   * Ingests one listed transaction for `address` and moves its cursor; false if it halted there. A transaction
+   * already read is not fetched again: its recorded form (if it executed pm-AMM) is re-attributed against our markets
+   * now. A failed one is recorded from its listing.
+   */
+  async #ingestOne(address: string, listed: SignatureInfo, touched: Touched): Promise<boolean> {
+    const db = this.#db;
+    const signature = listed.signature;
+    let read: ReadTransaction | null = null;
+    let recorded: string | null = null;
+    try {
+      if (db.query("SELECT 1 FROM transactions WHERE signature = ?").get(signature)) {
+        const stored = db.query("SELECT recorded FROM pm_amm_transactions WHERE signature = ?").get(signature) as {
+          recorded: string;
+        } | null;
+        if (stored)
+          read = readTransaction(
+            recordedTransactionFromJson(JSON.parse(stored.recorded)),
+            ourMarketsOf(this.ourMarkets()),
+          );
+      } else if (listed.failed) {
+        read = { signature, slot: listed.slot, blockTime: listed.blockTime, failed: true, events: [], flows: [] };
+      } else {
+        let tx = this.#held.get(signature);
+        if (!tx) {
+          const got = await this.#history.fetchTransaction(signature);
+          this.fetched++;
+          if (got === null) throw new Error(`${signature} is listed for ${address} but not served yet`);
+          tx = got;
+        }
+        this.#held.set(signature, tx);
         read = readTransaction(tx, ourMarketsOf(this.ourMarkets()));
-      } catch (e) {
-        if (!(e instanceof IngestHalt)) throw e;
-        this.#log.error(`history of ${key} halted at ${listed.signature}: ${e.message}`);
-        db.query(
-          `INSERT INTO halts (address, signature, error) VALUES (?, ?, ?)
-           ON CONFLICT (address) DO UPDATE SET signature = excluded.signature, error = excluded.error`,
-        ).run(key, listed.signature, e.message);
-        return;
+        if (!read.failed && executesPmAmm(tx)) recorded = JSON.stringify(recordedTransactionToJson(tx));
       }
-      db.transaction(() => {
-        this.#write(read, touched);
-        db.query(
-          "INSERT INTO cursors (address, signature) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET signature = excluded.signature",
-        ).run(key, listed.signature);
-        db.query("DELETE FROM halts WHERE address = ?").run(key);
-      })();
+    } catch (e) {
+      if (!(e instanceof IngestHalt)) throw e;
+      this.#log.error(`history of ${address} halted at ${signature}: ${e.message}`);
+      db.query(
+        `INSERT INTO halts (address, signature, error) VALUES (?, ?, ?)
+         ON CONFLICT (address) DO UPDATE SET signature = excluded.signature, error = excluded.error`,
+      ).run(address, signature, e.message);
+      return false;
     }
+    db.transaction(() => {
+      if (read) this.#write(read, touched);
+      if (recorded !== null)
+        db.query("INSERT OR IGNORE INTO pm_amm_transactions (signature, recorded) VALUES (?, ?)").run(
+          signature,
+          recorded,
+        );
+      db.query(
+        "INSERT INTO cursors (address, signature) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET signature = excluded.signature",
+      ).run(address, signature);
+      db.query("DELETE FROM halts WHERE address = ?").run(address);
+    })();
+    this.#held.delete(signature);
+    return true;
   }
 
   /** A transaction's rows, insert-or-ignore (a pure function of the transaction and our markets); new rows touch. */
