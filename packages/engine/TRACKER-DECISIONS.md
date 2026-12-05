@@ -1097,6 +1097,9 @@ unchanged. Written before the code, and before any blind count of a held-out win
   new side, and a track's own side, once known, is its last known side; so a count "by a track whose own last side
   equals the counting side" cannot happen, and its check (always 0) proved nothing. The census is `crossed` and
   `inherited`.
+- **Outcome on dev (recorded after the code, in-sample):** the six dev dumps under both trackers give exactly the runs
+  and errors golden.json already pins (scripts/golden.ts leaves it unchanged): no dev pairing differs between the
+  two-stage and the amended matching.
 
 ## 2026-12-05 — Jackson Town Square geometry, from its dev window only
 
