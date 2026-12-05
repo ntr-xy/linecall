@@ -6,6 +6,8 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { PmAmmMathError } from "@parallax/chain";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
+import { timeout } from "hono/timeout";
 import type { Context } from "hono";
 import { DripRefused, type Drip } from "./drip";
 import type { Halt, PassState } from "./indexer";
@@ -21,6 +23,10 @@ import type { Views } from "./views";
 export const MAX_BODY_BYTES = 64 * 1024;
 /** POST /v1/rounds/{address}/readings: a Reading lists every counted crossing (some 50 bytes each). */
 export const MAX_READING_BYTES = 512 * 1024;
+/** The longest request URL (path and query) any route accepts. */
+export const MAX_URL_BYTES = 2_048;
+/** A request not answered by then is answered 504 (the drip waits at most 20 s for its send). */
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 export type AppEnv = { Bindings: { ip: string | null } };
 
@@ -42,6 +48,8 @@ export type AppDeps = {
   pollSecs: number;
   /** Local time, unix seconds (tests). */
   clock?: () => number;
+  /** Default REQUEST_TIMEOUT_MS (tests). */
+  requestTimeoutMs?: number;
 };
 
 class NotFound extends Error {
@@ -70,20 +78,28 @@ const u64Query = z
   .regex(/^\d{1,20}$/)
   .refine((v) => /^\d{1,20}$/.test(v) && BigInt(v) < 1n << 64n, "not a u64");
 
+/** Answers any route can give (the shared limits and failures), documented on each. */
+const SHARED = {
+  414: error("The request URL is too long"),
+  500: error("Internal error (details are logged, never served)"),
+  504: error("The request timed out"),
+};
+const route: typeof createRoute = (r) => createRoute({ ...r, responses: { ...SHARED, ...r.responses } });
+
 export const routes = {
-  feeds: createRoute({
+  feeds: route({
     method: "get",
     path: "/v1/feeds",
     summary: "Every feed: spec, operating hours, stats epoch, source, histogram, next window",
     responses: { 200: json(z.strictObject({ feeds: z.array(S.Feed) }), "Feeds") },
   }),
-  feed: createRoute({
+  feed: route({
     method: "get",
     path: "/v1/feeds/{name}",
     request: { params: FeedName },
     responses: { 200: json(S.Feed, "The feed"), 404: error("No such feed") },
   }),
-  feedRounds: createRoute({
+  feedRounds: route({
     method: "get",
     path: "/v1/feeds/{name}/rounds",
     summary: "The feed's round timeline, newest window first",
@@ -100,7 +116,7 @@ export const routes = {
       404: error("No such feed"),
     },
   }),
-  eligibility: createRoute({
+  eligibility: route({
     method: "get",
     path: "/v1/feeds/{name}/eligibility",
     summary: "Whether a market 'value > threshold' may open on a window, and at what price (the oracle's rule)",
@@ -117,14 +133,14 @@ export const routes = {
       404: error("No such feed"),
     },
   }),
-  round: createRoute({
+  round: route({
     method: "get",
     path: "/v1/rounds/{address}",
     summary: "A round: phase, outcome, deadlines, source, commits and reveals, transactions",
     request: { params: Address },
     responses: { 200: json(S.RoundDetail, "The round"), 400: error("Not an address"), 404: error("No such round") },
   }),
-  markets: createRoute({
+  markets: route({
     method: "get",
     path: "/v1/markets",
     summary: "Adapter markets, the latest window first",
@@ -140,13 +156,13 @@ export const routes = {
       404: error("No such feed"),
     },
   }),
-  market: createRoute({
+  market: route({
     method: "get",
     path: "/v1/markets/{address}",
     request: { params: Address },
     responses: { 200: json(S.Market, "The market"), 400: error("Not an address"), 404: error("No such market") },
   }),
-  quote: createRoute({
+  quote: route({
     method: "get",
     path: "/v1/markets/{address}/quote",
     summary: "What a swap would do now: pm-AMM's own maths on the market's last reconciled state",
@@ -166,7 +182,7 @@ export const routes = {
       503: error("The index has not read the chain yet"),
     },
   }),
-  leaderboard: createRoute({
+  leaderboard: route({
     method: "get",
     path: "/v1/leaderboard",
     summary: "Wallets by profit from their recorded pm-AMM trades (realized on resolved markets, unrealized at exit)",
@@ -176,20 +192,20 @@ export const routes = {
       400: error("Invalid query"),
     },
   }),
-  wallet: createRoute({
+  wallet: route({
     method: "get",
     path: "/v1/wallets/{address}",
     summary: "A wallet's ledgers on our markets and their valuation",
     request: { params: Address },
     responses: { 200: json(S.Wallet, "The wallet"), 400: error("Not an address"), 404: error("No recorded trades") },
   }),
-  stats: createRoute({
+  stats: route({
     method: "get",
     path: "/v1/stats",
     summary: "Volume, markets, rounds finalized and failed per feed, verifier participation",
     responses: { 200: json(S.Stats, "Figures (cached up to 15 s)") },
   }),
-  postReading: createRoute({
+  postReading: route({
     method: "post",
     path: "/v1/rounds/{address}/readings",
     summary: "Publish a verifier's signed Reading (after commits are sealed); idempotent",
@@ -211,7 +227,7 @@ export const routes = {
       503: error("The API does not serve the round's spec, or has not read the chain yet"),
     },
   }),
-  readings: createRoute({
+  readings: route({
     method: "get",
     path: "/v1/rounds/{address}/readings",
     summary: "The round's published readings, each with every counted crossing",
@@ -221,7 +237,7 @@ export const routes = {
       400: error("Invalid request"),
     },
   }),
-  observations: createRoute({
+  observations: route({
     method: "get",
     path: "/v1/feeds/{name}/observations",
     summary: "Verifiers' failure observations on the feed (signed, uncommitted readings), newest window first",
@@ -238,7 +254,7 @@ export const routes = {
       404: error("No such feed"),
     },
   }),
-  spec: createRoute({
+  spec: route({
     method: "get",
     path: "/v1/specs/{hash}",
     summary: "A spec's exact canonical bytes: sha256('parallax/spec/v1\\n' || body) is its hash",
@@ -248,7 +264,7 @@ export const routes = {
       404: error("No such spec"),
     },
   }),
-  blob: createRoute({
+  blob: route({
     method: "get",
     path: "/v1/blobs/{hash}",
     summary: "A view-check blob by its sha256",
@@ -258,7 +274,7 @@ export const routes = {
       404: error("No such blob"),
     },
   }),
-  drip: createRoute({
+  drip: route({
     method: "post",
     path: "/v1/drip",
     summary: "0.01 SOL of fee money for a new burner wallet: once per wallet, limited per client and globally",
@@ -274,19 +290,19 @@ export const routes = {
       503: error("The drip is off, busy, out of budget or at its reserve, or the chain is unreachable"),
     },
   }),
-  dripStatus: createRoute({
+  dripStatus: route({
     method: "get",
     path: "/v1/drip",
     summary: "Whether the drip is on, what it sends, and its budgets",
     responses: { 200: json(S.DripStatus, "The drip") },
   }),
-  livez: createRoute({
+  livez: route({
     method: "get",
     path: "/v1/livez",
     summary: "Liveness, for load balancers: the process serves requests",
     responses: { 200: json(z.strictObject({ ok: z.literal(true) }), "Serving") },
   }),
-  health: createRoute({
+  health: route({
     method: "get",
     path: "/v1/health",
     summary: "Readiness: the index is fresh and not halted",
@@ -309,6 +325,29 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
     },
   });
 
+  // CORS first, so that every answer (refusals included) carries it: the web app's origins only.
+  app.use(
+    "*",
+    cors({
+      origin: d.corsOrigins,
+      allowMethods: ["GET", "POST"],
+      allowHeaders: ["content-type"],
+      exposeHeaders: ["retry-after"],
+      maxAge: 600,
+    }),
+  );
+  app.use(
+    "*",
+    timeout(
+      d.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+      () => new HTTPException(504, { message: "the request timed out" }),
+    ),
+  );
+  app.use("*", async (c, next) => {
+    if (c.req.url.length - new URL(c.req.url).origin.length > MAX_URL_BYTES)
+      return c.json({ error: `the request URL is longer than ${MAX_URL_BYTES} bytes` }, 414);
+    return next();
+  });
   const tooLarge = (c: Context) => c.json({ error: "request body too large" }, 413);
   const readingsBody = bodyLimit({ maxSize: MAX_READING_BYTES, onError: tooLarge });
   const otherBody = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge });
@@ -323,7 +362,6 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
       return c.json({ error: "too many readings from this address; retry in a minute" }, 429);
     return next();
   });
-  app.use("*", cors({ origin: d.corsOrigins.includes("*") ? "*" : d.corsOrigins }));
   app.onError((e, c) => {
     if (e instanceof NotFound) return c.json({ error: e.message }, 404);
     if (e instanceof DripRefused) {
@@ -334,9 +372,13 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
       if (e.retryAfter !== undefined) c.header("Retry-After", String(Math.ceil(e.retryAfter)));
       return c.json({ error: e.message }, e.status);
     }
+    // Hono's own refusals (malformed JSON, the timeout): their status and message, as JSON.
+    if (e instanceof HTTPException) return c.json({ error: e.message || "request refused" }, e.status);
+    // Anything else is ours: logged with its stack, never shown.
     d.log.error(`${c.req.method} ${c.req.path}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
     return c.json({ error: "internal error" }, 500);
   });
+  app.notFound((c) => c.json({ error: `no route ${c.req.method} ${c.req.path}` }, 404));
 
   const feedOr404 = (name: string) => {
     const f = d.views.feedByName(name);
