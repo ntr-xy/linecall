@@ -9,6 +9,7 @@ import { statusCode, type Reveal, type SourceLocator } from "@parallax/core";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
 import type { ConfigParams, Tolerance } from "./accounts";
+import { checkedMethods } from "./args";
 import { oraclePda, pmAmmPda, pmammPda } from "./pda";
 import { sourceToParts } from "./source";
 import {
@@ -37,7 +38,7 @@ function bytes32(b: Uint8Array, what: string): number[] {
   return Array.from(b);
 }
 
-const m = oracleProgram.methods;
+const m = checkedMethods(oracleProgram);
 const config = () => oraclePda.config();
 /** The accounts `#[event_cpi]` gives every oracle instruction: its event authority and the oracle itself. */
 const ORACLE_EVENT_ACCOUNTS = { eventAuthority: oraclePda.eventAuthority(), program: ORACLE_PROGRAM_ID };
@@ -432,7 +433,7 @@ export function ascending(addresses: readonly PublicKey[]): PublicKey[] {
 // ---------------------------------------------------------------------------------------------------------------------
 // pm-AMM adapter
 
-const pm = pmammProgram.methods;
+const pm = checkedMethods(pmammProgram);
 /** The accounts `#[event_cpi]` gives every adapter instruction: its event authority and the adapter itself. */
 const PMAMM_EVENT_ACCOUNTS = { eventAuthority: pmammPda.eventAuthority(), program: PMAMM_PROGRAM_ID };
 

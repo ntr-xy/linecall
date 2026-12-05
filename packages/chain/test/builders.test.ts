@@ -1,7 +1,8 @@
 // The builders against the IDLs: every oracle and adapter instruction's account metas exactly as the IDL declares them
 // (order, signer, writable, fixed addresses), each ending with the program's event authority and the program itself
 // (`#[event_cpi]`); the source, operator and hours instructions at the addresses the program constrains them to, with
-// arguments that decode back through the oracle's own coder, a locator as its binary form.
+// arguments that decode back through the oracle's own coder, a locator as its binary form; and integer arguments
+// outside their Rust type refused before encoding.
 
 import { BorshInstructionCoder } from "@anchor-lang/core";
 import { encodeSource, parseSource, Reveal, toHex } from "@parallax/core";
@@ -13,6 +14,7 @@ import {
   oracleIx,
   oraclePda,
   oracleProgram,
+  pmAmmIx,
   pmammIx,
   pmammPda,
   pmammProgram,
@@ -217,4 +219,45 @@ test("init_config names the oracle as `oracleProgram`, beside the program data t
   const ix = await ORACLE_SAMPLES.initConfig!();
   const names = oracleProgram.idl.instructions.find((i) => i.name === "initConfig")!.accounts.map((a) => a.name);
   expect(ix.keys[names.indexOf("oracleProgram")]!.pubkey.equals(ORACLE_PROGRAM_ID)).toBe(true);
+});
+
+test("an integer argument outside its Rust type is refused before encoding, whichever builder takes it", () => {
+  const register = (over: Partial<Parameters<typeof oracleIx.registerFeed>[0]>) => () =>
+    oracleIx.registerFeed({
+      creator: signer,
+      mint,
+      creatorToken: other,
+      name: "x",
+      tag: "x",
+      specHash: bytes,
+      specUri: "x",
+      cadenceSecs: 900,
+      offsetSecs: 0,
+      hours: ALL_HOURS,
+      source,
+      sourceOperator: other,
+      ...over,
+    });
+  for (const bad of [1.5, -1, 2 ** 32, Number.NaN, Infinity])
+    for (const field of ["cadenceSecs", "offsetSecs", "hours"] as const)
+      expect(register({ [field]: bad })).toThrow(RangeError);
+  expect(() => oracleIx.setFeedHours({ authority: signer, feed, hours: 2 ** 32 })).toThrow(/hours is not a u32/);
+  expect(() =>
+    oracleIx.updateFeedTerms({ authority: signer, feed, quorum: 256, tolerance: { abs: 2, bps: 300 } }),
+  ).toThrow(/quorum is not a u8/);
+  expect(() =>
+    oracleIx.updateConfig({
+      authority: signer,
+      params: { ...TEST_PARAMS, phases: { ...TEST_PARAMS.phases, revealSecs: -1 } },
+    }),
+  ).toThrow(/params\.phases\.revealSecs is not a u32/);
+  expect(() => oracleIx.addStake({ authority: signer, mint, authorityToken: other, amount: -1n })).toThrow(RangeError);
+  expect(() => oracleIx.withdrawStake({ authority: signer, mint, authorityToken: other, amount: 1n << 64n })).toThrow(
+    /amount is not a u64/,
+  );
+  expect(() => oracleIx.openRound({ payer: signer, feed, windowStart: 1n << 63n })).toThrow(/is not an? i64/);
+  expect(() => pmammIx.openMarket({ payer: signer, feed, round, marketId: 7n, threshold: -1n })).toThrow(
+    /threshold is not a u64/,
+  );
+  expect(() => pmAmmIx.depositLiquidity({ signer, pmAmmMarket: other, amount: 1n << 64n })).toThrow(RangeError);
 });

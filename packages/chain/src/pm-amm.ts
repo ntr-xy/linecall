@@ -12,6 +12,7 @@ import { BN } from "@anchor-lang/core";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
 import { AccountDecodeError } from "./accounts";
+import { checkedMethods } from "./args";
 import type { Chain } from "./chain";
 import { accountFilter } from "./filters";
 import { pmAmmPda } from "./pda";
@@ -94,7 +95,7 @@ export async function lpPositionsOf(
   return found.map(({ address, account }) => ({ address, position: decodeLpPosition(account) }));
 }
 
-const m = pmAmmProgram.methods;
+const m = checkedMethods(pmAmmProgram);
 
 /** `owner`'s associated token accounts for the market's YES and NO mints (what pm-AMM's own SDK uses). */
 export function outcomeTokenAccounts(pmAmmMarket: PublicKey, owner: PublicKey) {
