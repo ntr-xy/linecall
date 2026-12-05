@@ -1,6 +1,7 @@
 // The deployment manifest `parallax-admin setup` converges a fresh deployment to: a reviewed JSON file holding the
-// config's parameters, the feeds to register and vet, and the verifiers to approve. Amounts of the collateral are
-// written in whole mUSDC (at most 6 decimals), keys in base58; paths are relative to the manifest.
+// cluster's genesis hash (optional; default devnet's), the config's parameters, the feeds to register and vet, and the
+// verifiers to approve once they have registered. Amounts of the collateral are written in whole mUSDC (at most 6
+// decimals), keys in base58, operating hours as strings; paths are relative to the manifest.
 //
 // A feed's spec is a content-addressed file (`<hash>.json`, decoded by @parallax/core's decodeSpec); its stream is
 // given separately (`source`, `youtube:<id>`), as the oracle stores it on the Feed and not in the spec.
@@ -79,8 +80,9 @@ const FeedSchema = z.strictObject({
   rewarded: z.boolean(),
 });
 
-export const ManifestSchema = z.strictObject({
-  config: z.strictObject({
+/** The config's parameters as the manifest's `config` block (and `update-config`'s params file) write them. */
+export const ConfigBlockSchema = z
+  .strictObject({
     minStakeUsdc: usdc,
     feedBondUsdc: usdc,
     slashAmountUsdc: usdc,
@@ -90,9 +92,25 @@ export const ManifestSchema = z.strictObject({
     roundRetentionSecs: u32,
     maxOpenLeadSecs: u32,
     allocationBps: u16,
-  }),
+  })
+  .transform((c): ConfigParams => ({
+    minStake: c.minStakeUsdc,
+    feedBond: c.feedBondUsdc,
+    slashAmount: c.slashAmountUsdc,
+    quorum: c.quorum,
+    tolerance: c.tolerance,
+    phases: c.phases,
+    roundRetentionSecs: c.roundRetentionSecs,
+    maxOpenLeadSecs: c.maxOpenLeadSecs,
+    allocationBps: c.allocationBps,
+  }));
+
+export const ManifestSchema = z.strictObject({
+  /** The genesis hash of the cluster the deployment lives on (default: devnet's; cluster.ts). */
+  genesisHash: z.string().optional(),
+  config: ConfigBlockSchema,
   feeds: z.array(FeedSchema),
-  /** Verifier accounts (not their authorities) the config authority approves. */
+  /** Verifier accounts (not their authorities) the config authority approves once they have registered. */
   verifiers: z.array(pubkey).default([]),
 });
 
@@ -120,39 +138,40 @@ export type FeedPlan = {
   rewarded: boolean;
 };
 
-export type Manifest = { params: ConfigParams; feeds: FeedPlan[]; verifiers: PublicKey[] };
+export type Manifest = {
+  genesisHash: string | undefined;
+  params: ConfigParams;
+  feeds: FeedPlan[];
+  verifiers: PublicKey[];
+};
+
+/** A spec file as a feed takes it: content-addressed (named `<hash>.json`), decoded by @parallax/core. */
+export type SpecFile = { specHash: Uint8Array; specHex: string; platform: SourceLocator["platform"] };
+
+/** The spec file at `path`, decoded; throws unless it is named by its hash. */
+export function specFrom(path: string): SpecFile {
+  const { spec, hash } = decodeSpec(new Uint8Array(readFileSync(path)));
+  if (basename(path) !== `${hash}.json`)
+    throw new Error(`spec file ${path} hashes to ${hash}; it must be named ${hash}.json`);
+  return { specHash: fromHex(hash), specHex: hash, platform: spec.source.platform };
+}
 
 /** The manifest `value` (relative paths from `dir`), each feed's spec read, decoded and checked against its source. */
 export function manifestFrom(value: unknown, dir: string): Manifest {
   const m = parsed(ManifestSchema, value, "manifest");
-  const c = m.config;
-  const params: ConfigParams = {
-    minStake: c.minStakeUsdc,
-    feedBond: c.feedBondUsdc,
-    slashAmount: c.slashAmountUsdc,
-    quorum: c.quorum,
-    tolerance: c.tolerance,
-    phases: c.phases,
-    roundRetentionSecs: c.roundRetentionSecs,
-    maxOpenLeadSecs: c.maxOpenLeadSecs,
-    allocationBps: c.allocationBps,
-  };
   const names = new Set<string>();
   const feeds = m.feeds.map((f) => {
     if (names.has(f.name)) throw new Error(`feed ${f.name} is listed twice`);
     names.add(f.name);
-    const path = resolve(dir, f.spec);
-    const { spec, hash } = decodeSpec(new Uint8Array(readFileSync(path)));
-    if (basename(path) !== `${hash}.json`)
-      throw new Error(`feed ${f.name}: spec file ${f.spec} hashes to ${hash}; it must be named ${hash}.json`);
-    if (spec.source.platform !== f.source.platform)
-      throw new Error(`feed ${f.name}: its spec reads ${spec.source.platform}, its source is on ${f.source.platform}`);
+    const spec = specFrom(resolve(dir, f.spec));
+    if (spec.platform !== f.source.platform)
+      throw new Error(`feed ${f.name}: its spec reads ${spec.platform}, its source is on ${f.source.platform}`);
     return {
       name: f.name,
       tag: f.tag,
-      specHash: fromHex(hash),
-      specHex: hash,
-      specUri: f.specUri ?? `specs/${hash}.json`,
+      specHash: spec.specHash,
+      specHex: spec.specHex,
+      specUri: f.specUri ?? `specs/${spec.specHex}.json`,
       source: f.source,
       sourceOperator: f.sourceOperator,
       hours: f.hours,
@@ -163,9 +182,15 @@ export function manifestFrom(value: unknown, dir: string): Manifest {
       rewarded: f.rewarded,
     };
   });
-  return { params, feeds, verifiers: m.verifiers };
+  return { genesisHash: m.genesisHash, params: m.config, feeds, verifiers: m.verifiers };
 }
 
 /** Reads the manifest file at `path`. */
 export const loadManifest = (path: string): Manifest =>
   manifestFrom(JSON.parse(readFileSync(path, "utf8")), dirname(resolve(path)));
+
+/** The config parameters in `value`, written as the manifest's `config` block. */
+export const paramsFrom = (value: unknown): ConfigParams => parsed(ConfigBlockSchema, value, "params");
+
+/** Reads `update-config`'s params file at `path` (the manifest's `config` block on its own). */
+export const loadParams = (path: string): ConfigParams => paramsFrom(JSON.parse(readFileSync(path, "utf8")));

@@ -1,93 +1,17 @@
-// Every admin command's plan and transactions against the oracle's SBF build in LiteSVM, from a fresh deployment (no
-// config): setup converges and is then idempotent, refuses what it must not change, and approves verifiers; the feed
-// operations change one thing each, signed by whom the oracle requires.
+// The manifest, and setup's plans and transactions against the oracle's and the adapter's SBF builds in LiteSVM, from a
+// fresh deployment (no config): setup converges and is then idempotent, lists unregistered verifiers as pending
+// approvals, refuses what it must not change (naming the command that does), leaves the source to its operator, and
+// checks custody: a feed created by another key, a stale source operator, un-rewarding. commands.test.ts covers the
+// other commands.
 
-import {
-  ALL_HOURS,
-  fetchOracleAccount,
-  oraclePda,
-  SYNC_ROUNDS_PER_TX,
-  type Chain,
-  type ConfigParams,
-  type SendOptions,
-} from "@parallax/chain";
-import { OracleEnv, overrideChain, T0, TEST_PARAMS } from "@parallax/chain/testing";
+import { ALL_HOURS, fetchOracleAccount, oracleIx, oraclePda, type ConfigParams } from "@parallax/chain";
+import { OracleEnv, TEST_PARAMS } from "@parallax/chain/testing";
 import { formatSource, parseSource } from "@parallax/core";
 import { Keypair } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import { parseHours } from "../src/hours";
-import { manifestFrom, type Manifest } from "../src/manifest";
-import {
-  apply,
-  setHoursPlan,
-  setSourceOperatorPlan,
-  setSourcePlan,
-  setupPlan,
-  syncRoundsPlan,
-  type Plan,
-} from "../src/operations";
-
-const FIXTURES = join(import.meta.dir, "fixtures");
-const TOKYO_SPEC = "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa";
-const OTHER_SPEC = "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9";
-const HOUR = 3600;
-const CADENCE = 900;
-
-const watcher = Keypair.generate();
-const jacksonWatcher = Keypair.generate();
-
-/** TEST_PARAMS as the manifest writes them. */
-const CONFIG = {
-  minStakeUsdc: "50",
-  feedBondUsdc: "10",
-  slashAmountUsdc: "5",
-  quorum: 2,
-  tolerance: { abs: 2, bps: 300 },
-  phases: { observeSecs: 90, commitSecs: 480, revealSecs: 120 },
-  roundRetentionSecs: 12 * HOUR,
-  maxOpenLeadSecs: 2 * HOUR,
-  allocationBps: 1000,
-};
-
-const manifestValue = (patch: { tokyo?: object; config?: object; verifiers?: string[] } = {}) => ({
-  config: { ...CONFIG, ...patch.config },
-  feeds: [
-    {
-      name: "tokyo-yasukuni",
-      tag: "yasukuni",
-      spec: `${TOKYO_SPEC}.json`,
-      source: "youtube:ErHJBXTmm2Q",
-      sourceOperator: watcher.publicKey.toBase58(),
-      hours: "all",
-      cadenceSecs: CADENCE,
-      offsetSecs: 0,
-      quorum: 3,
-      tolerance: { abs: 1, bps: 200 },
-      rewarded: true,
-      ...patch.tokyo,
-    },
-    {
-      name: "jackson",
-      tag: "jackson",
-      spec: `${OTHER_SPEC}.json`,
-      source: "youtube:3MUS7A8OTXo",
-      sourceOperator: jacksonWatcher.publicKey.toBase58(),
-      hours: "13-1",
-      cadenceSecs: CADENCE,
-      offsetSecs: 300,
-      quorum: 2,
-      tolerance: { abs: 2, bps: 300 },
-      rewarded: false,
-    },
-  ],
-  verifiers: patch.verifiers ?? [],
-});
-const manifest = (patch: Parameters<typeof manifestValue>[0] = {}): Manifest =>
-  manifestFrom(manifestValue(patch), FIXTURES);
-
-const whats = (plan: Plan) => plan.steps.map((s) => s.what.split(" ")[0]);
-const feedOf = (env: OracleEnv, name: string) => fetchOracleAccount(env.chain, "feed", oraclePda.feed(name));
+import { apply, setupPlan, type Plan } from "../src/operations";
+import { CADENCE, feedOf, manifest, OTHER_SPEC, TOKYO_SPEC, watcher, whats } from "./support";
 
 describe("the manifest", () => {
   test("names each spec by its hash, matches its platform, and reads hours as hours or a mask", () => {
@@ -123,6 +47,7 @@ describe("setup on a fresh deployment", async () => {
   const env = await OracleEnv.create({ markets: true, config: false });
   const me = env.admin.publicKey;
   const run = async (plan: Plan) => apply(env.chain, plan, env.admin, () => {});
+  const later = Keypair.generate().publicKey;
 
   test("refuses while the signer cannot pay the feeds' bonds, and sends nothing in a dry run", async () => {
     const plan = await setupPlan(env.chain, me, manifest());
@@ -133,8 +58,12 @@ describe("setup on a fresh deployment", async () => {
 
   test("creates the config and the feeds, sets their terms and vets the rewarded one; then has nothing to do", async () => {
     await env.fund(me, 20_000_000n);
-    const plan = await setupPlan(env.chain, me, manifest());
+    // A verifier not registered yet is a pending approval, not a refusal.
+    const plan = await setupPlan(env.chain, me, manifest({ verifiers: [later.toBase58()] }));
     expect(plan.refusals).toEqual([]);
+    expect(plan.notes).toContainEqual(
+      `pending approval: verifier ${later.toBase58()} has not registered yet; once it has: parallax-admin approve-verifier ${later.toBase58()}`,
+    );
     expect(whats(plan)).toEqual([
       "init_config",
       "register_feed",
@@ -165,35 +94,45 @@ describe("setup on a fresh deployment", async () => {
     const jackson = (await feedOf(env, "jackson"))!;
     expect(jackson).toMatchObject({ hours: parseHours("13-1"), offsetSecs: 300, quorum: 2, rewarded: false });
     const again = await setupPlan(env.chain, me, manifest());
-    expect([again.steps, again.refusals]).toEqual([[], []]);
+    expect([again.steps, again.refusals, again.warnings]).toEqual([[], [], []]);
   });
 
-  test("refuses, and never sends, a change to the config's params or to a feed's spec, source or hours", async () => {
+  test("refuses, and never sends, a change to the config's params or to a feed's spec or hours, naming the command", async () => {
     const plan = await setupPlan(
       env.chain,
       me,
-      manifest({
-        config: { allocationBps: 500 },
-        tokyo: { spec: `${OTHER_SPEC}.json`, source: "youtube:3MUS7A8OTXo", hours: "0-11" },
-      }),
+      manifest({ config: { allocationBps: 500 }, tokyo: { spec: `${OTHER_SPEC}.json`, hours: "0-11" } }),
     );
     expect(plan.steps).toEqual([]);
     expect(plan.refusals).toEqual([
-      expect.stringContaining("allocationBps: 1000 → 500"),
-      expect.stringMatching(/spec is .*update_feed_spec.*source is .*set-source.*hours is all.*set-hours/),
+      expect.stringMatching(/allocationBps: 1000 → 500.*parallax-admin update-config <params\.json>/),
+      expect.stringMatching(
+        /spec is .*parallax-admin update-feed-spec tokyo-yasukuni <spec\.json>.*hours is all.*parallax-admin set-hours tokyo-yasukuni/,
+      ),
     ]);
   });
 
-  test("converges terms and vetting, and approves the listed verifiers once registered", async () => {
+  test("leaves a source that differs to its source operator, with a note", async () => {
+    const plan = await setupPlan(env.chain, me, manifest({ tokyo: { source: "youtube:3MUS7A8OTXo" } }));
+    expect([plan.steps, plan.refusals]).toEqual([[], []]);
+    expect(plan.notes).toContainEqual(
+      expect.stringContaining(
+        "feed tokyo-yasukuni reads youtube:ErHJBXTmm2Q, the manifest says youtube:3MUS7A8OTXo: its source operator manages the source (parallax-admin set-source",
+      ),
+    );
+  });
+
+  test("converges terms and vetting, warns before un-rewarding, and approves the listed verifiers once registered", async () => {
     const pending = await env.addVerifier({ approve: false });
-    const unknown = Keypair.generate().publicKey;
-    const refused = await setupPlan(env.chain, me, manifest({ verifiers: [unknown.toBase58()] }));
-    expect(refused.refusals).toEqual([expect.stringContaining(`no Verifier account at ${unknown.toBase58()}`)]);
     const plan = await setupPlan(
       env.chain,
       me,
       manifest({ tokyo: { quorum: 2, rewarded: false }, verifiers: [pending.verifier.toBase58()] }),
     );
+    expect(plan.refusals).toEqual([]);
+    expect(plan.warnings).toEqual([
+      expect.stringContaining("UN-REWARDING tokyo-yasukuni RETURNS ITS CUSTODY TO ITS CREATOR"),
+    ]);
     expect(whats(plan)).toEqual(["update_feed_terms", "set_feed_rewarded", "approve_verifier"]);
     await run(plan);
     expect((await fetchOracleAccount(env.chain, "verifier", pending.verifier))!.status).toBe("approved");
@@ -205,88 +144,54 @@ describe("setup on a fresh deployment", async () => {
   });
 });
 
-describe("feed operations", async () => {
+describe("setup's custody checks", async () => {
   const env = await OracleEnv.create({ markets: true, config: false });
   const me = env.admin.publicKey;
   await env.fund(me, 20_000_000n);
   await apply(env.chain, await setupPlan(env.chain, me, manifest()), env.admin, () => {});
-  for (const k of [watcher, jacksonWatcher]) env.chain.airdrop(k.publicKey, 1);
-  const tokyo = oraclePda.feed("tokyo-yasukuni");
-  const moved = parseSource("youtube:3MUS7A8OTXo");
 
-  test("set-source: only the feed's source operator, and only to another source", async () => {
-    expect((await setSourcePlan(env.chain, me, "tokyo-yasukuni", moved)).refusals).toEqual([
-      expect.stringContaining("source operator"),
-    ]);
-    expect((await setSourcePlan(env.chain, me, "nowhere", moved)).refusals).toEqual([
-      expect.stringContaining("no feed nowhere"),
-    ]);
-    const plan = await setSourcePlan(env.chain, watcher.publicKey, "tokyo-yasukuni", moved);
-    expect(whats(plan)).toEqual(["set_feed_source"]);
-    await apply(env.chain, plan, watcher, () => {});
-    expect(formatSource((await feedOf(env, "tokyo-yasukuni"))!.source)).toBe(formatSource(moved));
-    expect((await setSourcePlan(env.chain, watcher.publicKey, "tokyo-yasukuni", moved)).steps).toEqual([]);
+  test("refuses a feed another key registered", async () => {
+    const other = Keypair.generate().publicKey;
+    const plan = await setupPlan(env.chain, other, manifest());
+    expect(plan.steps).toEqual([]);
+    for (const name of ["tokyo-yasukuni", "jackson"])
+      expect(plan.refusals).toContainEqual(
+        expect.stringContaining(
+          `feed ${name} (${oraclePda.feed(name).toBase58()}) was registered by ${me.toBase58()}, not the signer`,
+        ),
+      );
   });
 
-  test("sync-rounds: every round opened before the change and not started, a batch per transaction, due by its first window", async () => {
-    // Rounds opened under the earlier source, then the source moves back.
-    const windows = Array.from({ length: (2 * HOUR) / CADENCE }, (_, i) => T0 + (i + 1) * CADENCE);
-    for (const w of windows) await env.openRound(tokyo, w);
-    const back = parseSource("youtube:ErHJBXTmm2Q");
-    await apply(
-      env.chain,
-      await setSourcePlan(env.chain, watcher.publicKey, "tokyo-yasukuni", back),
-      watcher,
-      () => {},
+  test("reports a source operator whose appointer is no longer the custodian, naming set-source-operator", async () => {
+    // A new config authority: the rewarded feed's custodian changes, and the operator the old one appointed is stale.
+    const next = Keypair.generate();
+    env.chain.airdrop(next.publicKey, 1);
+    await env.chain.send(
+      [await oracleIx.proposeAuthority({ authority: me, newAuthority: next.publicKey })],
+      [env.admin],
     );
-    env.chain.setTime(T0 + CADENCE); // the first window has started: its round keeps its source
-    const plan = await syncRoundsPlan(env.chain, "tokyo-yasukuni");
-    expect(plan.steps.map((s) => s.instructions.length)).toEqual([windows.length - 1]);
-    expect(windows.length - 1).toBeLessThanOrEqual(SYNC_ROUNDS_PER_TX);
-    const deadlines: (SendOptions | undefined)[] = [];
-    const recording: Chain = overrideChain(env.chain, {
-      send: (ixs, signers, options) => {
-        deadlines.push(options);
-        return env.chain.send(ixs, signers, options);
-      },
-    });
-    const anyone = Keypair.generate();
-    env.chain.airdrop(anyone.publicKey, 1);
-    await apply(recording, plan, anyone, () => {});
-    expect(deadlines).toEqual([{ deadline: windows[1]! }]);
-    const sources = await Promise.all(
-      windows.map(async (w) =>
-        formatSource((await fetchOracleAccount(env.chain, "round", oraclePda.round(tokyo, w)))!.source),
+    await env.chain.send([await oracleIx.acceptAuthority({ newAuthority: next.publicKey })], [next]);
+    const stale = (await setupPlan(env.chain, me, manifest())).refusals.filter((r) => r.includes("is stale"));
+    expect(stale).toEqual([
+      expect.stringContaining(
+        `feed tokyo-yasukuni: source operator ${watcher.publicKey.toBase58()} is stale: appointed by ${me.toBase58()}, not the feed's custodian ${next.publicKey.toBase58()}`,
       ),
-    );
-    expect(sources).toEqual([formatSource(moved), ...windows.slice(1).map(() => formatSource(back))]);
-    expect((await syncRoundsPlan(env.chain, "tokyo-yasukuni")).steps).toEqual([]);
-  });
-
-  test("set-source-operator: sent as planned, and the oracle refuses anyone but the custodian", async () => {
-    const next = Keypair.generate().publicKey;
-    // The tokyo feed is rewarded: its custodian is the config authority.
-    const byWatcher = await setSourceOperatorPlan(env.chain, watcher.publicKey, "tokyo-yasukuni", next);
-    const refused = await apply(env.chain, byWatcher, watcher, () => {}).catch((e) => e);
-    expect((refused as { errorName?: string }).errorName).toBe("notCustodian");
-    const plan = await setSourceOperatorPlan(env.chain, me, "tokyo-yasukuni", next);
-    expect(whats(plan)).toEqual(["set_feed_source_operator"]);
-    await apply(env.chain, plan, env.admin, () => {});
-    expect(await feedOf(env, "tokyo-yasukuni")).toMatchObject({ sourceOperator: next, sourceOperatorAppointer: me });
-    expect((await setSourceOperatorPlan(env.chain, me, "tokyo-yasukuni", next)).steps).toEqual([]);
-  });
-
-  test("set-hours: warns that a new stats epoch starts, and starts it", async () => {
-    const before = (await feedOf(env, "jackson"))!;
-    const plan = await setHoursPlan(env.chain, me, "jackson", parseHours("12-2"));
-    expect(plan.warnings).toEqual([expect.stringContaining("STARTS A NEW STATS EPOCH")]);
-    expect(whats(plan)).toEqual(["set_feed_hours"]);
-    await apply(env.chain, plan, env.admin, () => {});
-    expect(await feedOf(env, "jackson")).toMatchObject({
-      hours: parseHours("12-2"),
-      statsEpoch: before.statsEpoch + 1,
-    });
-    const again = await setHoursPlan(env.chain, me, "jackson", parseHours("12-2"));
-    expect([again.steps, again.warnings]).toEqual([[], []]);
+    ]);
+    expect(stale[0]).toContain("parallax-admin set-source-operator tokyo-yasukuni <pubkey>");
+    // The oracle agrees: the operator can no longer change the source.
+    env.chain.airdrop(watcher.publicKey, 1);
+    const refused = await env.chain
+      .send(
+        [
+          await oracleIx.setFeedSource({
+            operator: watcher.publicKey,
+            feed: oraclePda.feed("tokyo-yasukuni"),
+            source: parseSource("youtube:3MUS7A8OTXo"),
+          }),
+        ],
+        [watcher],
+      )
+      .catch((e) => e);
+    expect((refused as { errorName?: string }).errorName).toBe("staleSourceOperator");
   });
 });
