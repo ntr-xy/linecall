@@ -140,9 +140,13 @@ export class LiteSvmChain implements Chain, ChainHistory, PreparedSends {
     return this.#height;
   }
 
-  /** Lets blocks pass without transactions (a prepared transaction's blockhash expires after BLOCKHASH_VALID_BLOCKS). */
+  /**
+   * Lets blocks pass without transactions (a prepared transaction's blockhash expires after BLOCKHASH_VALID_BLOCKS);
+   * the latest blockhash is then a new one.
+   */
   advanceBlocks(n: number): void {
     this.#height += n;
+    this.svm.expireBlockhash();
   }
 
   /** PreparedSends: built and simulated against the current state; nothing executes. */
