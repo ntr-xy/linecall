@@ -2,15 +2,21 @@
 // take and the alerts to raise. Nothing here reads the chain or remembers anything between ticks, so the keeper does
 // the same thing after a restart in any state as it would have done without one.
 //
-// Rounds (every served feed, every feed an unresolved market follows, and every round the keeper paid for):
-//   - open each window on a served Active feed's cadence from now up to the round lead (at most the oracle's
-//     max_open_lead_secs ahead), earliest window first across feeds;
-//   - open late every window of a served Active feed that started without a round and is still creatable (6 h): it
-//     settles at once as Failed { NotOpened }, so a window nobody opened always counts as a failure in the feed's
-//     statistics (its rent comes back when it closes). At most `lateOpensPerTick` per tick, oldest first, and only
-//     while the wallet keeps `reserveSol` after them, so coming back from a long outage cannot spend the wallet at once;
-//   - open (late if need be) the window an unresolved market follows on any feed, first of all, so the market rolls on
-//     instead of waiting for absence to become provable;
+// Rounds (every served feed, every feed an unresolved market follows, and every round the keeper paid for), only when
+// the round side was read (snapshot.ts):
+//   - copy a feed's source onto each of its rounds opened before the source last changed (`sync_round_source`), first
+//     of all: exactly the rounds the oracle syncs (pending, window not started, the feed's current spec, another
+//     source), several per transaction (`SYNC_ROUNDS_PER_TX`), each transaction due by its earliest window. A round
+//     whose window started out of sync is alerted on;
+//   - open each operating window (the feed's hours, `operatingWindowAtOrAfter`) of a served Active feed from now up to
+//     the round lead (at most the oracle's max_open_lead_secs ahead), earliest window first across feeds;
+//   - open late every operating window of a served Active feed that started without a round and is still creatable
+//     (6 h): it settles at once as Failed { NotOpened }, so a window nobody opened always counts as a failure in the
+//     feed's statistics (its rent comes back when it closes). Windows outside the hours are never opened (the oracle
+//     refuses them, and they are not failures). At most `lateOpensPerTick` per tick, oldest first, and only while the
+//     wallet keeps `reserveSol` after them, so coming back from a long outage cannot spend the wallet at once;
+//   - open (late if need be) the window an unresolved market follows on any feed, if it operates, before the cadence's
+//     opens, so the market rolls on instead of waiting for absence to become provable;
 //   - every open of a window still in the future is sent with the window start as its deadline: landing later would
 //     create it NotOpened;
 //   - finalize a round once its reveal phase is over and every revealed commit is visible (alert if one stays
@@ -20,42 +26,53 @@
 //     (a market reads its round; a closed round can only be read as RoundExpired after 12 h). With the market side
 //     unreadable no round is closed.
 //
-// Markets (only once the adapter is deployed and the market side was read):
+// Markets (only once the adapter is deployed and the market side was read; resolving and opening also need the round
+// side):
 //   - the keeper's liquidity comes out as soon as trading has ended (pm-AMM's end_ts) and before resolution, since
 //     pm-AMM refuses withdrawals once a market is resolved; if someone else resolved first, claim residuals instead;
 //   - equal YES and NO go back to collateral (redeem_pair, valid resolved or not) as soon as the keeper holds both, so
 //     resolution only decides the directional remainder and a market that can never resolve (RoundExpired) strands
 //     only that remainder;
-//   - resolve when the followed round is settled, or provably never opened; a followed round that cannot be read any
-//     more (RoundExpired) is terminal and alerted;
+//   - resolve when the followed round is settled, or its absence is a failed window (`missingRound`: never opened, or
+//     started outside the feed's hours); a followed round that cannot be read any more (RoundExpired) is terminal and
+//     alerted;
 //   - redeem the keeper's outcome tokens once resolved, and close its empty outcome-token accounts once nothing more can
 //     arrive in them (their rent comes back): resolved with no residuals pending (pm-AMM accrues nothing after
 //     resolution), or unresolved with no liquidity left in it; sweep creator fees into the oracle's reward vault;
 //   - open one market per period (`windowEverySecs`, UTC-aligned) on each rewarded, Active, unpaused served feed, before
 //     the period starts (so every market of the period is still unresolved and visible): on the period's earliest
-//     window within the lead whose round is pending, far enough ahead and not refused by the programs under the feed's
-//     current state (a refused window passes the period on to its next window), at threshold
-//     K = floor(mean of the window's hour), seeded with `seedUsdc` in the same transaction, while the wallet keeps
-//     `reserveSol` after this tick's spending.
+//     window within the lead whose round is pending in the feed's current stats epoch (the adapter refuses older ones),
+//     far enough ahead and not refused by the programs under the feed's current state (a refused window passes the
+//     period on to its next window), at threshold K = floor(mean of the window's hour), seeded with `seedUsdc` in the
+//     same transaction, while the wallet keeps `reserveSol` after this tick's spending. A feed with rounds to sync gets
+//     no market that tick (a market waits for the stream its round will be read from).
 
 import {
-  absenceMeansNeverOpened,
   hourMean,
   hourOfDay,
+  isOperating,
   isSettled,
-  nextWindowAfter,
+  missingRound,
   OPEN_HORIZON_SECS,
+  operatingWindowAtOrAfter,
   outcome,
   phase,
   retainedUntil,
-  windowCreatable,
   type Feed,
+  type Round,
 } from "@parallax/chain";
+import { formatSource } from "@parallax/core";
 import type { PublicKey } from "@solana/web3.js";
 import type { KeeperConfig } from "./config";
-import type { Holding, MarketEntry, RoundEntry, Snapshot } from "./snapshot";
+import type { CommitEntry, Holding, MarketEntry, RoundEntry, Snapshot } from "./snapshot";
 
 export type Action =
+  | {
+      kind: "syncRoundSource";
+      feed: PublicKey;
+      /** The windows of the rounds to sync, ascending: the transaction is due by the first. */
+      windowStarts: bigint[];
+    }
   | {
       kind: "openRound";
       feed: PublicKey;
@@ -85,6 +102,8 @@ export type Alert = {
     | "missingFeed"
     | "pauseList"
     | "marketRead"
+    | "roundRead"
+    | "unsyncedRound"
     | "stuckRound"
     | "statusFile"
     | "marketId"
@@ -106,8 +125,42 @@ export type Plan = { actions: Action[]; alerts: Alert[] };
 /** Fee of a one-signature transaction (lamports), for this tick's spending estimate. */
 const TX_FEE = 5_000n;
 
+/**
+ * Rounds synced per transaction: one feed's, so every instruction shares the feed, the oracle and its event authority,
+ * and each round adds its address and a 4-account instruction (~47 bytes): 16 fit a 1232-byte transaction with room
+ * to spare (test/sync.test.ts sends a full batch). A feed has at most max_open_lead_secs / cadence rounds to sync.
+ */
+export const SYNC_ROUNDS_PER_TX = 16;
+
+/**
+ * Whether `round` reads another source than its feed while it could still be synced to it, but for time: pending, of
+ * the feed's current spec (`sync_round_source`'s preconditions other than the window). Before its window the oracle
+ * syncs it (`awaitsSync`); from its window start it keeps the source it has.
+ */
+function outOfSync(round: Round, feed: Feed): boolean {
+  return (
+    outcome(round).kind === "pending" &&
+    sameBytes(round.specHash, feed.specHash) &&
+    formatSource(round.source) !== formatSource(feed.source)
+  );
+}
+
+/** Whether the oracle would copy `feed`'s source onto `round` at `now` (`sync_round_source`'s preconditions). */
+export const awaitsSync = (round: Round, feed: Feed, now: bigint): boolean =>
+  now < round.windowStart && outOfSync(round, feed);
+
+/**
+ * Whether `round`'s window started while it reads another source than its feed: it was not synced before its window
+ * (or the feed's source changed after the window started).
+ */
+export const startedOutOfSync = (round: Round, feed: Feed, now: bigint): boolean =>
+  now >= round.windowStart && outOfSync(round, feed);
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
 const key = (p: PublicKey) => p.toBase58();
 const roundKey = (feed: PublicKey | string, windowStart: bigint) => `${feed.toString()}:${windowStart}`;
+const compare = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0);
 const floorDiv = (a: bigint, d: bigint) => (a >= 0n ? a / d : -((-a + d - 1n) / d));
 
 /** A send deadline for a window still in the future (its start); none for one that has started. */
@@ -125,9 +178,11 @@ export function plan(s: Snapshot, p: Policy): Plan {
   const lead = cfg.roundLeadSecs === undefined ? maxLead : BigInt(Math.min(cfg.roundLeadSecs, Number(maxLead)));
   const ms = s.markets.ok ? s.markets : null;
   if (!s.markets.ok) alerts.push({ kind: "marketRead", message: `market side unreadable: ${s.markets.error}` });
+  const rs = s.rounds.ok ? s.rounds : null;
+  if (!s.rounds.ok) alerts.push({ kind: "roundRead", message: `round side unreadable: ${s.rounds.error}` });
 
   const rounds = new Map<string, RoundEntry>();
-  for (const r of s.rounds) rounds.set(roundKey(r.round.feed, r.round.windowStart), r);
+  for (const r of rs?.rounds ?? []) rounds.set(roundKey(r.round.feed, r.round.windowStart), r);
   const unresolved = ms?.unresolved ?? [];
   const followed = new Set(unresolved.map((m) => roundKey(m.market.feed, m.market.windowStart)));
   const toOpen = new Map<string, Action & { kind: "openRound" }>();
@@ -140,9 +195,13 @@ export function plan(s: Snapshot, p: Policy): Plan {
       alerts.push({ kind: "missingFeed", message: `feed ${name} (${key(address)}) does not exist` });
       continue;
     }
-    if (feed.status !== "active") continue;
-    const cadence = BigInt(feed.cadenceSecs);
-    for (let w = nextWindowAfter(feed, now - BigInt(OPEN_HORIZON_SECS)); w - now <= lead; w += cadence) {
+    if (feed.status !== "active" || rs === null) continue;
+    // Every operating window still creatable (started less than the open horizon ago) up to the lead.
+    for (
+      let w = operatingWindowAtOrAfter(feed, now - BigInt(OPEN_HORIZON_SECS) + 1n);
+      w !== null && w - now <= lead;
+      w = operatingWindowAtOrAfter(feed, w + 1n)
+    ) {
       if (w < feed.registeredAt || rounds.has(roundKey(address, w))) continue;
       const why = w <= now ? "late" : "cadence";
       toOpen.set(roundKey(address, w), {
@@ -153,6 +212,36 @@ export function plan(s: Snapshot, p: Policy): Plan {
         deadline: futureOnly(w, now),
       });
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Rounds to sync to their feed's source, several per transaction, earliest window first; rounds whose window started
+  // out of sync are alerted on.
+
+  const syncs: (Action & { kind: "syncRoundSource" })[] = [];
+  const syncing = new Set<string>();
+  if (rs !== null) {
+    const byFeed = new Map<string, { feed: PublicKey; windows: bigint[] }>();
+    for (const { address, round } of rs.rounds) {
+      const feed = s.feeds.get(key(round.feed));
+      if (!feed) continue; // a round the keeper paid for on a feed it no longer reads
+      if (awaitsSync(round, feed, now)) {
+        const entry = byFeed.get(key(round.feed)) ?? { feed: round.feed, windows: [] };
+        entry.windows.push(round.windowStart);
+        byFeed.set(key(round.feed), entry);
+      } else if (startedOutOfSync(round, feed, now))
+        alerts.push({
+          kind: "unsyncedRound",
+          message: `round ${key(address)} of ${feed.name} (window ${iso(round.windowStart)}) started reading ${formatSource(round.source)}, not the feed's ${formatSource(feed.source)}: it was not synced before its window, or the source changed after the window started`,
+        });
+    }
+    for (const [feedKey, { feed, windows }] of byFeed) {
+      syncing.add(feedKey);
+      windows.sort(compare);
+      for (let i = 0; i < windows.length; i += SYNC_ROUNDS_PER_TX)
+        syncs.push({ kind: "syncRoundSource", feed, windowStarts: windows.slice(i, i + SYNC_ROUNDS_PER_TX) });
+    }
+    syncs.sort((a, b) => compare(a.windowStarts[0]!, b.windowStarts[0]!));
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -183,30 +272,37 @@ export function plan(s: Snapshot, p: Policy): Plan {
       }
     }
 
-    for (const m of unresolved) {
+    // Resolving reads the followed round: only with the round side read.
+    for (const m of rs === null ? [] : unresolved) {
       const { market } = m;
       const w = market.windowStart;
+      // The market side reads the feed of every unresolved market (or fails).
+      const feed = s.feeds.get(key(market.feed));
+      if (!feed) throw new Error(`market ${key(m.address)}: its feed ${key(market.feed)} is not in the snapshot`);
       const r = rounds.get(roundKey(market.feed, w));
       if (r) {
         if (isSettled(r.round)) actions.push({ kind: "resolve", market: m });
-      } else if (absenceMeansNeverOpened(w, now)) {
-        actions.push({ kind: "resolve", market: m });
-      } else if (windowCreatable(w, now)) {
-        const feed = s.feeds.get(key(market.feed));
-        if (feed && w - now <= maxLead && w >= feed.registeredAt)
-          toOpen.set(roundKey(market.feed, w), {
-            kind: "openRound",
-            feed: market.feed,
-            windowStart: w,
-            why: "followed",
-            deadline: futureOnly(w, now),
-          });
       } else {
-        alerts.push({
-          kind: "expiredMarket",
-          message: `market ${key(m.address)} follows window ${iso(w)}, whose round is gone (RoundExpired): it cannot resolve`,
-        });
-        continue;
+        const missing = missingRound(feed.hours, w, now);
+        if (missing === "neverOpened" || missing === "outsideHours") actions.push({ kind: "resolve", market: m });
+        else if (missing === "notOpenedYet") {
+          // Opened late if it has started (it fails at once, and the market rolls on); a window outside the hours
+          // that has not started gets no round and fails once it starts.
+          if (isOperating(feed.hours, w) && w - now <= maxLead && w >= feed.registeredAt)
+            toOpen.set(roundKey(market.feed, w), {
+              kind: "openRound",
+              feed: market.feed,
+              windowStart: w,
+              why: "followed",
+              deadline: futureOnly(w, now),
+            });
+        } else {
+          alerts.push({
+            kind: "expiredMarket",
+            message: `market ${key(m.address)} follows window ${iso(w)}, whose round is gone (RoundExpired): it cannot resolve`,
+          });
+          continue;
+        }
       }
       if (now - w > BigInt(cfg.alerts.unresolvedSecs))
         alerts.push({
@@ -220,8 +316,7 @@ export function plan(s: Snapshot, p: Policy): Plan {
   // Followed windows first (unresolved markets wait on them), then upcoming windows earliest first across feeds (the
   // nearest deadline). Windows that started without a round come after everything else, oldest first (nearest the open
   // horizon), within the late-open budget below.
-  const byWindow = (a: { windowStart: bigint }, b: { windowStart: bigint }) =>
-    a.windowStart < b.windowStart ? -1 : a.windowStart > b.windowStart ? 1 : 0;
+  const byWindow = (a: { windowStart: bigint }, b: { windowStart: bigint }) => compare(a.windowStart, b.windowStart);
   const pendingOpens = [...toOpen.values()];
   const followedOpens = pendingOpens.filter((o) => o.why === "followed").sort(byWindow);
   const cadenceOpens = pendingOpens.filter((o) => o.why === "cadence").sort(byWindow);
@@ -232,9 +327,10 @@ export function plan(s: Snapshot, p: Policy): Plan {
   // Settling and closing rounds
 
   const cranked = new Set([...s.served.map((f) => key(f.address)), ...unresolved.map((m) => key(m.market.feed))]);
-  for (const { address, round } of s.rounds) {
+  const commitsOf = rs?.commits ?? new Map<string, CommitEntry[]>();
+  for (const { address, round } of rs?.rounds ?? []) {
     if (!cranked.has(key(round.feed)) && !round.payer.equals(keeper)) continue;
-    const commits = s.commits.get(key(address)) ?? [];
+    const commits = commitsOf.get(key(address)) ?? [];
     const ph = phase(round, now);
     if (ph === "settling") {
       const revealed = commits.filter((c) => c.commit.reveal !== null).map((c) => c.address);
@@ -285,8 +381,8 @@ export function plan(s: Snapshot, p: Policy): Plan {
   // read from the snapshot: with no round to read it from, none is opened late this tick (the cadence's rounds give
   // one next tick).
 
-  const roundRent = s.rounds.length > 0 ? BigInt(Math.max(...s.rounds.map((r) => r.lamports))) : null;
-  let spent = BigInt(urgent.length) * ((roundRent ?? 0n) + TX_FEE) + BigInt(actions.length) * TX_FEE;
+  const roundRent = rs && rs.rounds.length > 0 ? BigInt(Math.max(...rs.rounds.map((r) => r.lamports))) : null;
+  let spent = BigInt(urgent.length) * ((roundRent ?? 0n) + TX_FEE) + BigInt(syncs.length + actions.length) * TX_FEE;
   const lateTaken: typeof late = [];
   for (const o of late) {
     if (roundRent === null || lateTaken.length >= cfg.lateOpensPerTick) break;
@@ -299,12 +395,13 @@ export function plan(s: Snapshot, p: Policy): Plan {
       kind: "lateOpensDeferred",
       message: `${late.length - lateTaken.length} window(s) that started without a round wait for a later tick (at most ${cfg.lateOpensPerTick} per tick, ${roundRent === null ? "no round rent known yet" : `reserve ${sol(cfg.reserveSol)} SOL`})`,
     });
-  actions.unshift(...urgent, ...lateTaken);
+  // Syncs first: they are due before their windows, the earliest of which may be the next to start.
+  actions.unshift(...syncs, ...urgent, ...lateTaken);
 
   // ---------------------------------------------------------------------------------------------------------------
   // New markets, while the wallet keeps its reserve after this tick's spending
 
-  if (ms?.adapterDeployed) {
+  if (ms?.adapterDeployed && rs !== null) {
     // Every round open and every other action of this tick is already in `spent`; markets need rounds in the snapshot,
     // so the round rent in it is known here.
     let solLeft = s.wallet.lamports - spent;
@@ -312,17 +409,24 @@ export function plan(s: Snapshot, p: Policy): Plan {
     const period = BigInt(cfg.markets.windowEverySecs);
     for (const { name, address, feed } of s.served) {
       if (!feed || !feed.rewarded || feed.status !== "active" || p.paused.has(name)) continue;
+      // Rounds to sync first: a market waits for the stream its round will be read from.
+      if (syncing.has(key(address))) continue;
       // Only periods that have not started: none of their windows has, so every market on one is still unresolved and
       // in the snapshot. Periods that already have a market on this feed (it opened on its pm-AMM end_ts):
       const taken = new Set(
         unresolved.filter((m) => m.market.feed.equals(address)).map((m) => periodOf(m.pmAmmMarket.endTs, period)),
       );
-      const cadence = BigInt(feed.cadenceSecs);
-      for (let w = nextWindowAfter(feed, now); w - now <= lead; w += cadence) {
+      for (
+        let w = operatingWindowAtOrAfter(feed, now + 1n);
+        w !== null && w - now <= lead;
+        w = operatingWindowAtOrAfter(feed, w + 1n)
+      ) {
         if (periodOf(w, period) * period <= now || taken.has(periodOf(w, period))) continue;
         if (w - now < BigInt(cfg.markets.minLeadSecs)) continue;
         const r = rounds.get(roundKey(address, w));
         if (!r || outcome(r.round).kind !== "pending") continue;
+        // The adapter opens markets only on rounds of the feed's current stats epoch (RoundEpochNotCurrent).
+        if (r.round.statsEpoch !== feed.statsEpoch) continue;
         if (p.refused(r.address, feed)) continue;
         const threshold = hourMean(feed.histogram[hourOfDay(w)]!);
         if (threshold === null) continue; // no history in this hour: nothing to set K from

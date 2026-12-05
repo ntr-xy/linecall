@@ -36,8 +36,16 @@ import { iso, plan, type Action, type Alert } from "./plan";
 import { readSnapshot, type Snapshot } from "./snapshot";
 import type { StatusBook } from "./status";
 
-/** pm-AMM instructions are heavy (opening and seeding a market takes ~400k CU); fees do not depend on the limit. */
-const PM_AMM_CU = ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 });
+/**
+ * Solana's per-transaction compute-unit maximum: the limit of every transaction the keeper sends to pm-AMM. A market is
+ * opened and seeded in one atomic transaction, so it never exists unseeded; upstream pm_amm's deposit alone needs more
+ * than the default 200k, so the pair needs more than OPEN_MARKET_COMPUTE_UNITS (@parallax/chain), which is measured for
+ * `open_market` sent alone (`openMarketTransaction`) and does not cover the deposit. pm-AMM's liquidity instructions
+ * (withdraw, residuals, redemption) run the same fixed-point maths. The keeper pays no priority fee, so the limit costs
+ * nothing: the base fee does not depend on it.
+ */
+export const TRANSACTION_MAX_COMPUTE_UNITS = 1_400_000;
+const pmAmmComputeLimit = () => ComputeBudgetProgram.setComputeUnitLimit({ units: TRANSACTION_MAX_COMPUTE_UNITS });
 /** Distinct pm-AMM market ids tried per round before giving up (each squatted id costs a squatter a market's rent). */
 export const MARKET_ID_ATTEMPTS = 4;
 const MARKET_ID_KEY_TAG = ascii("parallax/keeper/market-id-key/v1\n");
@@ -67,11 +75,16 @@ export type KeeperOptions = {
 
 export type TickResult = { snapshot: Snapshot; actions: Action[]; alerts: Alert[]; failed: number };
 
-/** What a market's eligibility depends on in its feed (not, say, `roundsOpened`, which every open round bumps). */
-function eligibilityState(feed: Feed): string {
-  const { status, rewarded, specVersion, cadenceSecs, cleanRounds, failures, histogram } = feed;
-  return JSON.stringify({ status, rewarded, specVersion, cadenceSecs, cleanRounds, failures, histogram }, (_k, v) =>
-    typeof v === "bigint" ? v.toString() : v,
+/**
+ * What a market's eligibility depends on in its feed (not, say, `roundsOpened`, which every open round bumps): its
+ * status, vetting, spec, cadence, operating hours (the pooled dispersion is over the operating hours) and stats epoch
+ * with the statistics recorded in it. A refusal under one of these says nothing about another.
+ */
+export function eligibilityState(feed: Feed): string {
+  const { status, rewarded, specVersion, cadenceSecs, hours, statsEpoch, cleanRounds, failures, histogram } = feed;
+  return JSON.stringify(
+    { status, rewarded, specVersion, cadenceSecs, hours, statsEpoch, cleanRounds, failures, histogram },
+    (_k, v) => (typeof v === "bigint" ? v.toString() : v),
   );
 }
 
@@ -143,6 +156,13 @@ export class Keeper {
     const me = payer.publicKey;
     const send = (ixs: TransactionInstruction[], options?: SendOptions) => chain.send(ixs, [payer], options);
     switch (action.kind) {
+      case "syncRoundSource": {
+        const ixs = await Promise.all(
+          action.windowStarts.map((windowStart) => oracleIx.syncRoundSource({ feed: action.feed, windowStart })),
+        );
+        // A round can be synced only before its window starts: the earliest one bounds the transaction.
+        return send(ixs, { deadline: Number(action.windowStarts[0]!) });
+      }
       case "openRound": {
         const ix = await oracleIx.openRound({ payer: me, feed: action.feed, windowStart: action.windowStart });
         return send([ix], action.deadline === null ? undefined : { deadline: Number(action.deadline) });
@@ -170,7 +190,7 @@ export class Keeper {
       case "withdraw": {
         const pm = action.holding.pmAmmMarketAddress;
         return send([
-          PM_AMM_CU,
+          pmAmmComputeLimit(),
           ...this.#outcomeAccounts(pm),
           await pmAmmIx.withdrawLiquidity({ signer: me, pmAmmMarket: pm, shares: action.shares }),
         ]);
@@ -178,19 +198,22 @@ export class Keeper {
       case "claimResiduals": {
         const pm = action.holding.pmAmmMarketAddress;
         return send([
-          PM_AMM_CU,
+          pmAmmComputeLimit(),
           ...this.#outcomeAccounts(pm),
           await pmAmmIx.claimLpResiduals({ signer: me, pmAmmMarket: pm }),
         ]);
       }
       case "redeemPair": {
         const pm = action.holding.pmAmmMarketAddress;
-        return send([PM_AMM_CU, await pmAmmIx.redeemPair({ signer: me, pmAmmMarket: pm, amount: action.amount })]);
+        return send([
+          pmAmmComputeLimit(),
+          await pmAmmIx.redeemPair({ signer: me, pmAmmMarket: pm, amount: action.amount }),
+        ]);
       }
       case "redeem": {
         const pm = action.holding.pmAmmMarketAddress;
         return send([
-          PM_AMM_CU,
+          pmAmmComputeLimit(),
           ...this.#outcomeAccounts(pm),
           await pmAmmIx.claimWinnings({ signer: me, pmAmmMarket: pm }),
         ]);
@@ -204,7 +227,7 @@ export class Keeper {
       case "resolve": {
         const { address, market } = action.market;
         return send([
-          PM_AMM_CU,
+          pmAmmComputeLimit(),
           await pmammIx.resolve({
             market: address,
             pmAmmMarket: market.pmAmmMarket,
@@ -224,7 +247,7 @@ export class Keeper {
         if (id === null) return null;
         return send(
           [
-            PM_AMM_CU,
+            pmAmmComputeLimit(),
             await pmammIx.openMarket({
               payer: me,
               feed: action.feed,
@@ -303,6 +326,8 @@ function feedName(s: Snapshot, feed: PublicKey): string {
 /** One line for logs. */
 export function describe(a: Action, s: Snapshot): string {
   switch (a.kind) {
+    case "syncRoundSource":
+      return `sync the source of ${a.windowStarts.length} round(s) of ${feedName(s, a.feed)} from ${iso(a.windowStarts[0]!)}`;
     case "openRound":
       return `open round ${feedName(s, a.feed)} ${iso(a.windowStart)}${a.why === "cadence" ? "" : ` (${a.why === "late" ? "late: NotOpened" : "followed by a market"})`}`;
     case "finalize":

@@ -5,6 +5,7 @@
 // one keeper process and with a fresh process before every tick.
 
 import {
+  allDecoded,
   allMarkets,
   COLLATERAL_MINT,
   fetchOracleAccount,
@@ -56,8 +57,10 @@ async function marketHarness(config: Record<string, unknown> = {}): Promise<Harn
   return h;
 }
 
-const markets = async (h: Harness) =>
-  (await allMarkets(h.env.chain)).sort((a, b) => Number(a.market.windowStart - b.market.windowStart));
+const markets = async (h: Harness): Promise<{ address: PublicKey; market: Market }[]> =>
+  allDecoded(await allMarkets(h.env.chain))
+    .map(({ address, account }) => ({ address, market: account }))
+    .sort((a, b) => Number(a.market.windowStart - b.market.windowStart));
 const marketOn = async (h: Harness, windowStart: number): Promise<{ address: PublicKey; market: Market }> => {
   const found = (await markets(h)).find((m) => m.market.windowStart === BigInt(windowStart));
   if (!found) throw new Error(`no market follows ${windowStart}`);
@@ -322,7 +325,7 @@ describe("someone else resolves before the keeper takes its liquidity out", asyn
           mint: env.mint,
           feed: h.feed,
           round: oraclePda.round(h.feed, w),
-          revealedCommits: (await commits(env.chain, oraclePda.round(h.feed, w))).map((c) => c.address),
+          revealedCommits: allDecoded(await commits(env.chain, oraclePda.round(h.feed, w))).map((c) => c.address),
         }),
         await pmammIx.resolve({
           market: address,
@@ -333,7 +336,7 @@ describe("someone else resolves before the keeper takes its liquidity out", asyn
       ],
       [env.admin],
     );
-    expect((await allMarkets(env.chain)).find((x) => x.address.equals(address))!.market.status).toBe("no");
+    expect((await markets(h)).find((x) => x.address.equals(address))!.market.status).toBe("no");
     const position = pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey);
     expect((await env.chain.accounts([position]))[0]).not.toBeNull();
 

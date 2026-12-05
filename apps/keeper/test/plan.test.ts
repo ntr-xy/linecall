@@ -11,7 +11,7 @@ import { loadConfig, readPauseList } from "../src/config";
 import { periodOf, plan, type Action, type Policy } from "../src/plan";
 import { readSnapshot } from "../src/snapshot";
 import { StatusBook, type Status } from "../src/status";
-import { FEED, harness, liveWindows, round, verify, type Harness } from "./helpers";
+import { FEED, harness, liveWindows, round, roundSide, verify, type Harness } from "./helpers";
 
 const USDC = 1_000_000n;
 const HOUR = 3600;
@@ -74,8 +74,9 @@ describe("planning on an altered snapshot", async () => {
     const short = { ...s, wallet: { ...s.wallet, lamports: reserveSol + 2n * (costSol + fee) - 1n } };
     expect(opensOf(plan(short, policy).actions).length).toBe(1);
     // Rounds to open this tick come first: their rent and fees count against the reserve.
-    const fewer = { ...s, rounds: s.rounds.slice(0, -1) };
-    const rent = BigInt(s.rounds[0]!.lamports);
+    const rs = roundSide(s);
+    const fewer = { ...s, rounds: { ...rs, rounds: rs.rounds.slice(0, -1) } };
+    const rent = BigInt(rs.rounds[0]!.lamports);
     const withRound = { ...fewer, wallet: { ...s.wallet, lamports: reserveSol + 2n * (costSol + fee) + rent } };
     expect(plan(withRound, policy).actions.filter((a) => a.kind === "openRound").length).toBe(1);
     expect(opensOf(plan(withRound, policy).actions).length).toBe(1);
@@ -98,13 +99,17 @@ describe("planning on an altered snapshot", async () => {
     const s = await snapshotOf(h);
     const tenOClock = BigInt(T0 + HOUR);
     // 10:00's round already settled (as on a feed retired after opening it): the period moves on to 10:10.
+    const rs = roundSide(s);
     const settled = {
       ...s,
-      rounds: s.rounds.map((r) =>
-        r.round.windowStart === tenOClock
-          ? { ...r, round: { ...r.round, result: { ...r.round.result, tag: 2, reason: 5 } } }
-          : r,
-      ),
+      rounds: {
+        ...rs,
+        rounds: rs.rounds.map((r) =>
+          r.round.windowStart === tenOClock
+            ? { ...r, round: { ...r.round, result: { ...r.round.result, tag: 2, reason: 5 } } }
+            : r,
+        ),
+      },
     };
     expect(startsOf(plan(settled, policy).actions)[0]).toBe(tenOClock + 600n);
     // Ten minutes before 10:00 (its period has not started), 10:00 is closer than minLeadSecs: 10:10 it is.
@@ -121,7 +126,8 @@ describe("planning on an altered snapshot", async () => {
     const s = await snapshotOf(h);
     expect(plan(s, policy).actions.filter((x) => x.kind === "finalize").length).toBe(1);
     const key = oraclePda.round(h.feed, w).toBase58();
-    const lagging = { ...s, commits: new Map([[key, s.commits.get(key)!.slice(1)]]) };
+    const rs = roundSide(s);
+    const lagging = { ...s, rounds: { ...rs, commits: new Map([[key, rs.commits.get(key)!.slice(1)]]) } };
     expect(plan(lagging, policy).actions.filter((x) => x.kind === "finalize")).toEqual([]);
   });
 });
@@ -138,7 +144,12 @@ describe("the order of round opens", async () => {
     h.config.lateOpensPerTick = 6;
     const drop = new Set([T0 + 2 * HOUR, T0 + 1200, T0 + 3000, T0, T0 - 600].map(String));
     h.env.chain.setTime(T0 + 300);
-    const now = { ...s, now: T0 + 300, rounds: s.rounds.filter((r) => !drop.has(r.round.windowStart.toString())) };
+    const rs = roundSide(s);
+    const now = {
+      ...s,
+      now: T0 + 300,
+      rounds: { ...rs, rounds: rs.rounds.filter((r) => !drop.has(r.round.windowStart.toString())) },
+    };
     const opens = plan(now, policyOf(h)).actions.flatMap((a) =>
       a.kind === "openRound"
         ? [[a.why, Number(a.windowStart) - T0, a.deadline === null ? null : Number(a.deadline) - T0]]

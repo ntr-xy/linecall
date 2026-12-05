@@ -9,10 +9,14 @@
 //   market side: whether the adapter is deployed; the unresolved adapter Markets (filtered on their status) with their
 //     pm-AMM markets; the keeper's own liquidity positions (pm-AMM LpPositions filtered on their owner) and outcome
 //     tokens (its token accounts, whose mints pm-AMM's markets mint); the adapter's fee account.
-// The market side is read after the oracle side and separately: if it fails, the tick still does its round duties
-// (except those that depend on markets, see plan.ts) and raises an alert.
+// The config, the feeds and the wallet are point reads: if they fail, the tick fails. The round side (rounds and
+// commits) and the market side are read separately, each whole or not at all: a scan that returns an account it cannot
+// decode fails its side (`allDecoded`), since acting on a partial view could, say, finalize a round without one of its
+// revealed commits. A side that fails is reported in the snapshot with its error; the tick still does the other side's
+// duties (see plan.ts for which depend on both) and raises an alert.
 
 import {
+  allDecoded,
   COLLATERAL_MINT,
   commitsOfRound,
   decodeOracle,
@@ -64,6 +68,16 @@ export type Holding = {
   no: bigint | null;
 };
 
+/** The rounds the keeper reads and the commits of those that need them, or why they could not be read. */
+export type RoundSide =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      rounds: RoundEntry[];
+      /** Commits by round address, for the rounds that need them (settling, or settled with commits left). */
+      commits: Map<string, CommitEntry[]>;
+    };
+
 export type MarketSide =
   | { ok: false; error: string }
   | {
@@ -83,9 +97,7 @@ export type Snapshot = {
   served: FeedEntry[];
   /** Feeds by address: the served ones and those of every unresolved market. */
   feeds: Map<string, Feed>;
-  rounds: RoundEntry[];
-  /** Commits by round address, for the rounds that need them. */
-  commits: Map<string, CommitEntry[]>;
+  rounds: RoundSide;
   wallet: { lamports: bigint; usdc: bigint | null };
   markets: MarketSide;
 };
@@ -129,20 +141,16 @@ export async function readSnapshot(chain: Chain, o: SnapshotOptions): Promise<Sn
 
   const roundFeeds = new Set(served.map((s) => s.address.toBase58()));
   if (markets.ok) for (const m of markets.unresolved) roundFeeds.add(m.market.feed.toBase58());
-  const byAddress = new Map<string, RoundEntry>();
-  const add = (list: { address: PublicKey; account: Round; lamports: number }[]) => {
-    for (const r of list)
-      byAddress.set(r.address.toBase58(), { address: r.address, round: r.account, lamports: r.lamports });
-  };
-  for (const feed of roundFeeds) add(await oracleAccountsWhere(chain, "round", { feed: new PublicKey(feed) }));
-  add(await oracleAccountsWhere(chain, "round", { payer: o.keeper }));
-  const rounds = [...byAddress.values()];
-
-  const commits = new Map<string, CommitEntry[]>();
-  for (const { address, round } of rounds) {
-    const settling = phase(round, now) === "settling";
-    const leftover = isSettled(round) && round.settledCount < round.commitCount;
-    if (settling || leftover) commits.set(address.toBase58(), await commitsOfRound(chain, address));
+  let rounds: RoundSide;
+  try {
+    rounds = await readRounds(
+      chain,
+      [...roundFeeds].map((f) => new PublicKey(f)),
+      o.keeper,
+      now,
+    );
+  } catch (e) {
+    rounds = { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 
   return {
@@ -151,10 +159,38 @@ export async function readSnapshot(chain: Chain, o: SnapshotOptions): Promise<Sn
     served,
     feeds,
     rounds,
-    commits,
     wallet: { lamports: BigInt(wallet?.lamports ?? 0), usdc: amount(walletUsdc, usdc ?? null) },
     markets,
   };
+}
+
+/** The rounds of `feeds` and those `keeper` paid for, and the commits of those that need them. */
+async function readRounds(
+  chain: Chain,
+  feeds: readonly PublicKey[],
+  keeper: PublicKey,
+  now: number,
+): Promise<RoundSide> {
+  const byAddress = new Map<string, RoundEntry>();
+  const add = (list: { address: PublicKey; account: Round; lamports: number }[]) => {
+    for (const r of list)
+      byAddress.set(r.address.toBase58(), { address: r.address, round: r.account, lamports: r.lamports });
+  };
+  for (const feed of feeds) add(allDecoded(await oracleAccountsWhere(chain, "round", { feed })));
+  add(allDecoded(await oracleAccountsWhere(chain, "round", { payer: keeper })));
+  const rounds = [...byAddress.values()];
+
+  const commits = new Map<string, CommitEntry[]>();
+  for (const { address, round } of rounds) {
+    const settling = phase(round, now) === "settling";
+    const leftover = isSettled(round) && round.settledCount < round.commitCount;
+    if (settling || leftover)
+      commits.set(
+        address.toBase58(),
+        allDecoded(await commitsOfRound(chain, address)).map((c) => ({ address: c.address, commit: c.account })),
+      );
+  }
+  return { ok: true, rounds, commits };
 }
 
 async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, Feed>): Promise<MarketSide> {
@@ -164,7 +200,10 @@ async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, F
     return { ok: true, adapterDeployed: false, unresolved: [], holdings: [], feesToSweep: null };
 
   // Unresolved markets, their pm-AMM markets, and the feeds of those on feeds the keeper does not serve.
-  const found = await unresolvedMarkets(chain);
+  const found = allDecoded(await unresolvedMarkets(chain)).map(({ address, account }) => ({
+    address,
+    market: account,
+  }));
   const otherFeeds = [...new Set(found.map((m) => m.market.feed.toBase58()))]
     .filter((f) => !feeds.has(f))
     .map((f) => new PublicKey(f));
@@ -181,7 +220,7 @@ async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, F
   });
 
   // The keeper's stakes: its positions, and its token accounts whose mint is a pm-AMM market's YES or NO mint.
-  const positions = await lpPositionsOf(chain, keeper);
+  const positions = allDecoded(await lpPositionsOf(chain, keeper)).map((p) => p.account);
   const tokenAccounts = (
     await chain.programAccounts(TOKEN_PROGRAM_ID, [
       { dataSize: ACCOUNT_SIZE },
@@ -200,7 +239,7 @@ async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, F
       marketOfMint.set(mint.toBase58(), authority);
   });
   const stakeMarkets = new Map<string, PublicKey>();
-  for (const { position } of positions) stakeMarkets.set(position.market.toBase58(), position.market);
+  for (const position of positions) stakeMarkets.set(position.market.toBase58(), position.market);
   for (const m of marketOfMint.values()) stakeMarkets.set(m.toBase58(), m);
 
   const list = [...stakeMarkets.values()];
@@ -220,7 +259,7 @@ async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, F
     holdings.push({
       pmAmmMarketAddress: m,
       pmAmmMarket: decodePmAmmMarket(pm),
-      position: positions.find((p) => p.position.market.equals(m))?.position ?? null,
+      position: positions.find((p) => p.market.equals(m)) ?? null,
       yes: amount(t.userYes, yes ?? null),
       no: amount(t.userNo, no ?? null),
     });

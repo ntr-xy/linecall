@@ -2,6 +2,7 @@
 // reveal like the real ones, all through @parallax/chain.
 
 import {
+  allDecoded,
   allOracleAccounts,
   commitsOfRound,
   fetchOracleAccount,
@@ -18,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeeperConfigSchema, type KeeperConfig } from "../src/config";
 import { Keeper } from "../src/keeper";
+import type { Snapshot } from "../src/snapshot";
 import type { Logger } from "../src/log";
 import { StatusBook } from "../src/status";
 
@@ -37,10 +39,26 @@ export type Harness = {
 };
 
 export async function harness(
-  options: { markets?: boolean; config?: Record<string, unknown>; cadenceSecs?: number } = {},
+  options: {
+    markets?: boolean;
+    config?: Record<string, unknown>;
+    cadenceSecs?: number;
+    /** The feed's operating hours (default: every hour). */
+    hours?: number;
+    /** Chain time at which the oracle is set up and the feed registered (default T0). */
+    now?: number;
+  } = {},
 ): Promise<Harness> {
-  const env = await OracleEnv.create({ markets: options.markets ?? false });
-  const feed = await env.registerFeed({ name: FEED, specHash: SPEC, cadenceSecs: options.cadenceSecs ?? 600 });
+  const env = await OracleEnv.create({
+    markets: options.markets ?? false,
+    ...(options.now !== undefined && { now: options.now }),
+  });
+  const feed = await env.registerFeed({
+    name: FEED,
+    specHash: SPEC,
+    cadenceSecs: options.cadenceSecs ?? 600,
+    ...(options.hours !== undefined && { hours: options.hours }),
+  });
   const payer = Keypair.generate();
   env.chain.airdrop(payer.publicKey, 10);
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
@@ -71,7 +89,7 @@ export async function harness(
 
 /** Rounds of the feed that exist now, by window start. */
 export async function liveWindows(h: Harness): Promise<number[]> {
-  return (await allOracleAccounts(h.env.chain, "round"))
+  return allDecoded(await allOracleAccounts(h.env.chain, "round"))
     .filter((r) => r.account.feed.equals(h.feed))
     .map((r) => Number(r.account.windowStart))
     .sort((a, b) => a - b);
@@ -111,5 +129,11 @@ export async function verify(
     );
 }
 
-export const commitsOf = (h: Harness, windowStart: number) =>
-  commitsOfRound(h.env.chain, oraclePda.round(h.feed, windowStart));
+export const commitsOf = async (h: Harness, windowStart: number) =>
+  allDecoded(await commitsOfRound(h.env.chain, oraclePda.round(h.feed, windowStart)));
+
+/** The snapshot's round side, which a test expects to have been read. */
+export function roundSide(s: Snapshot): Extract<Snapshot["rounds"], { ok: true }> {
+  if (!s.rounds.ok) throw new Error(`round side unreadable: ${s.rounds.error}`);
+  return s.rounds;
+}

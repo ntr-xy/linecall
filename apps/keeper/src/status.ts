@@ -4,11 +4,12 @@
 // which are the keeper's own record: they are read back from the previous file at start, so a restart keeps them. A
 // previous file that cannot be read is moved aside (and alerted on) rather than stopping the keeper.
 
-import { feedTag, isSettled, nextWindowAfter, outcome, type Feed } from "@parallax/chain";
+import { feedTag, isSettled, operatingWindowAtOrAfter, outcome, type Feed } from "@parallax/chain";
+import { formatSource } from "@parallax/core";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { PublicKey } from "@solana/web3.js";
 import type { Action, Alert } from "./plan";
-import { iso, sol, usdc } from "./plan";
+import { awaitsSync, iso, sol, startedOutOfSync, usdc } from "./plan";
 import type { Snapshot } from "./snapshot";
 
 const RECENT = 100;
@@ -22,6 +23,8 @@ export type Status = {
   updatedAt: string;
   lastTick: { chainTime: string; durationMs: number; actions: number; failed: number };
   wallet: { sol: string; usdc: string | null };
+  /** False when the round side could not be read this tick (see alerts). */
+  roundsRead: boolean;
   /** False when the market side could not be read this tick (see alerts). */
   marketsRead: boolean;
   adapterDeployed: boolean | null;
@@ -33,8 +36,26 @@ export type Status = {
     status?: string;
     rewarded?: boolean;
     cadenceSecs?: number;
+    /** The feed's operating-hours mask: bit h set when windows starting in UTC hour h get rounds. */
+    hours?: number;
+    /** The feed's stats epoch: a new one starts with each spec or hours change (its statistics start over). */
+    statsEpoch?: number;
+    /** The stream verifiers read (`youtube:<id>`), and the key that may change it. */
+    source?: string;
+    sourceOperator?: string;
+    /** Null only if the feed has no operating window ahead (never, for a registered feed). */
+    nextWindowStart?: string | null;
     pausedForMarkets: boolean;
-    rounds?: { live: number; pending: number; settled: number; nextWindowStart: string };
+    /** Absent when the round side could not be read. */
+    rounds?: {
+      live: number;
+      pending: number;
+      settled: number;
+      /** Windows of rounds still reading another source than the feed's, to be synced before they start. */
+      awaitingSync: string[];
+      /** Windows of pending rounds that started reading another source than the feed's (alerted). */
+      startedOutOfSync: string[];
+    };
     lastSettled?: { windowStart: string; outcome: string };
   }[];
   markets: {
@@ -124,12 +145,14 @@ export class StatusBook {
   ): Status {
     const now = BigInt(s.now);
     const ms = s.markets.ok ? s.markets : null;
+    const rs = s.rounds.ok ? s.rounds : null;
     const status: Status = {
       version: 1,
       keeper: this.#keeper.toBase58(),
       updatedAt: new Date().toISOString(),
       lastTick: { chainTime: iso(s.now), durationMs: t.durationMs, actions: t.actions, failed: t.failed },
       wallet: { sol: sol(s.wallet.lamports), usdc: s.wallet.usdc === null ? null : usdc(s.wallet.usdc) },
+      roundsRead: rs !== null,
       marketsRead: ms !== null,
       adapterDeployed: ms ? ms.adapterDeployed : null,
       oracle: {
@@ -139,21 +162,34 @@ export class StatusBook {
       feeds: s.served.map(({ name, address, feed }) => {
         const base = { name, address: address.toBase58(), exists: feed !== null, pausedForMarkets: t.paused.has(name) };
         if (!feed) return base;
-        const rounds = s.rounds.filter((r) => r.round.feed.equals(address));
-        const settled = rounds
-          .filter((r) => isSettled(r.round))
-          .sort((a, b) => Number(b.round.windowStart - a.round.windowStart));
-        const last = settled[0];
-        return {
+        const next = operatingWindowAtOrAfter(feed, now + 1n);
+        const described = {
           ...base,
           status: feed.status,
           rewarded: feed.rewarded,
           cadenceSecs: feed.cadenceSecs,
+          hours: feed.hours,
+          statsEpoch: feed.statsEpoch,
+          source: formatSource(feed.source),
+          sourceOperator: feed.sourceOperator.toBase58(),
+          nextWindowStart: next === null ? null : iso(next),
+        };
+        if (!rs) return described;
+        const rounds = rs.rounds
+          .filter((r) => r.round.feed.equals(address))
+          .sort((a, b) => Number(a.round.windowStart - b.round.windowStart));
+        const settled = rounds.filter((r) => isSettled(r.round));
+        const last = settled.at(-1);
+        return {
+          ...described,
           rounds: {
             live: rounds.length,
             pending: rounds.length - settled.length,
             settled: settled.length,
-            nextWindowStart: iso(nextWindowAfter(feed, now)),
+            awaitingSync: rounds.filter((r) => awaitsSync(r.round, feed, now)).map((r) => iso(r.round.windowStart)),
+            startedOutOfSync: rounds
+              .filter((r) => startedOutOfSync(r.round, feed, now))
+              .map((r) => iso(r.round.windowStart)),
           },
           ...(last && {
             lastSettled: { windowStart: iso(last.round.windowStart), outcome: describeOutcome(last.round) },
@@ -215,6 +251,7 @@ const isMarketAction = (a: Action) =>
 
 function targetOf(a: Action, s: Snapshot): string {
   switch (a.kind) {
+    case "syncRoundSource":
     case "openRound":
     case "finalize":
     case "closeCommit":
