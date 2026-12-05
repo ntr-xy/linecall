@@ -67,7 +67,7 @@ function mirror(c: Case): Case["after"] {
           collateral: "0",
           yes: got.yes.toString(),
           no: got.no.toString(),
-          market: c.after.ok ? c.after.market : c.before.market,
+          market: marketJson(got.market),
         };
       }
     }
@@ -98,9 +98,6 @@ describe("pm-AMM maths", async () => {
   });
 
   test.each(generated.map((c) => [c.name, c] as const))("%s", (_, c) => {
-    const got = mirror(c);
-    if (c.op.kind === "swap") expect(got).toEqual(c.after);
-    else if (c.after.ok) expect(got).toMatchObject({ ok: true, yes: c.after.yes, no: c.after.no });
-    else expect(got).toEqual(c.after);
+    expect(mirror(c)).toEqual(c.after);
   });
 });

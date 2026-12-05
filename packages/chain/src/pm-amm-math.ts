@@ -560,11 +560,28 @@ function lpPending(position: LpPosition, market: PmAmmMarket): [bigint, bigint] 
 
 const satAddU64 = (a: bigint, b: bigint) => (a + b > U64_MAX ? U64_MAX : a + b);
 
+/** What a liquidity instruction mints to the position's owner, and the market and position it leaves. */
+export type LpRelease = { yes: bigint; no: bigint; market: PmAmmMarket; position: LpPosition };
+
+/** `LpPosition::take_excess`: the position's surplus, released from the market's unclaimed counters. */
+function takeExcess(market: PmAmmMarket, position: LpPosition) {
+  const satSub = (a: bigint, b: bigint) => (a > b ? a - b : 0n);
+  return {
+    market: {
+      ...market,
+      unclaimedExcessYes: satSub(market.unclaimedExcessYes, position.excessYes),
+      unclaimedExcessNo: satSub(market.unclaimedExcessNo, position.excessNo),
+    },
+    position: { ...position, excessYes: 0n, excessNo: 0n },
+  };
+}
+
 /**
- * The YES and NO tokens `withdraw_liquidity(shares)` would mint to the position's owner at `now` (its pool share,
- * pending residuals and surplus); the program refuses it once the market is resolved.
+ * `withdraw_liquidity(shares)` at `now`: the YES and NO tokens it mints (the shares' slice of the pool, the position's
+ * pending residuals and its surplus) and the market and position it leaves. The program refuses it once the market is
+ * resolved.
  */
-export function lpWithdrawal(market: PmAmmMarket, position: LpPosition, shares: bigint, now: bigint) {
+export function lpWithdrawal(market: PmAmmMarket, position: LpPosition, shares: bigint, now: bigint): LpRelease {
   if (market.resolved) fail("marketAlreadyResolved");
   const accrued = accrue(market, now);
   const own = BigInt.asIntN(128, position.shares);
@@ -575,21 +592,54 @@ export function lpWithdrawal(market: PmAmmMarket, position: LpPosition, shares: 
   if (total <= ZERO) fail("insufficientLiquidity");
   const [pendingYes, pendingNo] = lpPending(position, accrued);
   const fraction = div(burn, total);
-  const fromPoolYes = mul(BigInt.asIntN(128, accrued.reserveYes), fraction);
-  const fromPoolNo = mul(BigInt.asIntN(128, accrued.reserveNo), fraction);
+  const x = BigInt.asIntN(128, accrued.reserveYes);
+  const y = BigInt.asIntN(128, accrued.reserveNo);
+  const fromPoolYes = mul(x, fraction);
+  const fromPoolNo = mul(y, fraction);
+  const taken = takeExcess(accrued, position);
+  const yes = satAddU64(toU64(max(add(pendingYes, fromPoolYes), ZERO)), position.excessYes);
+  const no = satAddU64(toU64(max(add(pendingNo, fromPoolNo), ZERO)), position.excessNo);
+  const remaining = sub(total, burn);
+  const u128 = (v: bigint) => BigInt.asUintN(128, v);
   return {
-    yes: satAddU64(toU64(max(add(pendingYes, fromPoolYes), ZERO)), position.excessYes),
-    no: satAddU64(toU64(max(add(pendingNo, fromPoolNo), ZERO)), position.excessNo),
+    yes,
+    no,
+    market: {
+      ...taken.market,
+      reserveYes: u128(sub(x, fromPoolYes)),
+      reserveNo: u128(sub(y, fromPoolNo)),
+      totalLpShares: u128(remaining),
+      lZero: u128(mul(BigInt.asIntN(128, accrued.lZero), div(remaining, total))),
+    },
+    position: {
+      ...taken.position,
+      shares: u128(sub(own, burn)),
+      yesPerShareCheckpoint: accrued.cumYesPerShare,
+      noPerShareCheckpoint: accrued.cumNoPerShare,
+    },
   };
 }
 
-/** The YES and NO tokens `claim_lp_residuals` would mint at `now` (pending residuals and surplus; the program refuses
- * a claim of nothing). */
-export function lpResiduals(market: PmAmmMarket, position: LpPosition, now: bigint) {
-  const [pendingYes, pendingNo] = lpPending(position, accrue(market, now));
+/**
+ * `claim_lp_residuals` at `now`: the YES and NO tokens it mints (pending residuals and surplus) and the market and
+ * position it leaves. The program refuses a claim of nothing (`noResidualsToClaim`).
+ */
+export function lpResiduals(market: PmAmmMarket, position: LpPosition, now: bigint): LpRelease {
+  const accrued = accrue(market, now);
+  const [pendingYes, pendingNo] = lpPending(position, accrued);
+  const taken = takeExcess(accrued, position);
+  const yes = satAddU64(toU64(max(pendingYes, ZERO)), position.excessYes);
+  const no = satAddU64(toU64(max(pendingNo, ZERO)), position.excessNo);
+  if (yes === 0n && no === 0n) fail("noResidualsToClaim");
   return {
-    yes: satAddU64(toU64(max(pendingYes, ZERO)), position.excessYes),
-    no: satAddU64(toU64(max(pendingNo, ZERO)), position.excessNo),
+    yes,
+    no,
+    market: taken.market,
+    position: {
+      ...taken.position,
+      yesPerShareCheckpoint: accrued.cumYesPerShare,
+      noPerShareCheckpoint: accrued.cumNoPerShare,
+    },
   };
 }
 
