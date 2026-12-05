@@ -74,7 +74,10 @@ export class OracleEnv {
     readonly params: ConfigParams,
   ) {}
 
-  static async create(options: { params?: ConfigParams; now?: number; markets?: boolean } = {}): Promise<OracleEnv> {
+  /** `config: false` leaves the config uncreated (a fresh deployment); `params` are still what it would be given. */
+  static async create(
+    options: { params?: ConfigParams; now?: number; markets?: boolean; config?: boolean } = {},
+  ): Promise<OracleEnv> {
     const svm = new LiteSVM();
     svm.addProgramFromFile(address(ORACLE_PROGRAM_ID.toBase58()), ORACLE_SO);
     const chain = new LiteSvmChain(svm);
@@ -129,7 +132,8 @@ export class OracleEnv {
       );
     }
     const params = options.params ?? TEST_PARAMS;
-    await chain.send([await oracleIx.initConfig({ authority: admin.publicKey, mint, params })], [admin]);
+    if (options.config ?? true)
+      await chain.send([await oracleIx.initConfig({ authority: admin.publicKey, mint, params })], [admin]);
     return new OracleEnv(svm, chain, admin, mint, params);
   }
 
