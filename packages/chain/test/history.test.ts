@@ -4,7 +4,15 @@
 
 import { Keypair } from "@solana/web3.js";
 import { afterAll, describe, expect, test } from "bun:test";
-import { ORACLE_PROGRAM_ID, oracleIx, RpcChain, RpcUnavailable, type RecordedTransaction } from "../src";
+import {
+  ORACLE_PROGRAM_ID,
+  oracleIx,
+  recordedTransactionFromJson,
+  recordedTransactionToJson,
+  RpcChain,
+  RpcUnavailable,
+  type RecordedTransaction,
+} from "../src";
 import { OracleEnv } from "../src/testing";
 
 /** `tx` as getTransaction serves it with `encoding: "json"`. */
@@ -62,7 +70,15 @@ describe("history", async () => {
       ok2,
       failed,
     ]);
+    expect(all.every((s) => typeof s.blockTime === "number")).toBe(true);
     expect(await chain.fetchTransaction("nope")).toBeNull();
+  });
+
+  test("a recorded transaction survives its JSON form", async () => {
+    for (const s of [ok1, failed, ok2]) {
+      const tx = (await chain.fetchTransaction(s))!;
+      expect(recordedTransactionFromJson(JSON.parse(JSON.stringify(recordedTransactionToJson(tx))))).toEqual(tx);
+    }
   });
 
   test("records the inner instructions' stack heights", async () => {
@@ -95,6 +111,7 @@ describe("history", async () => {
             : listed.map((s) => ({
                 signature: s.signature,
                 slot: s.slot,
+                blockTime: s.blockTime,
                 err: s.failed ? { x: 1 } : null,
                 memo: null,
               }));

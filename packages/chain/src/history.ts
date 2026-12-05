@@ -8,8 +8,11 @@ import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
 import type { FetchedTransaction } from "./events";
 
-/** A signature mentioning an address; listings are newest first. `failed`: it executed and failed. */
-export type SignatureInfo = { signature: string; slot: number; failed: boolean };
+/**
+ * A signature mentioning an address; listings are newest first. `failed`: it executed and failed. `blockTime`: its
+ * block's time (unix seconds), null where the node does not know it.
+ */
+export type SignatureInfo = { signature: string; slot: number; blockTime: number | null; failed: boolean };
 
 /** An instruction as a transaction records it: indexes into its account keys, base58 data. */
 export type RecordedInstruction = { programIdIndex: number; accounts: readonly number[]; data: string };
@@ -78,7 +81,7 @@ const TransactionJson = z.object({
 
 /** getSignaturesForAddress's result (the fields read). */
 export const SignaturesJson = z.array(
-  z.object({ signature: z.string(), slot: z.int().nonnegative(), err: z.unknown() }),
+  z.object({ signature: z.string(), slot: z.int().nonnegative(), blockTime: z.int().nullish(), err: z.unknown() }),
 );
 
 /** A transaction from getTransaction's JSON encoding (`encoding: "json"`). */
@@ -115,6 +118,57 @@ export function recordedTransactionFromJson(raw: unknown): RecordedTransaction {
             loadedAddresses: meta.loadedAddresses
               ? { writable: keys(meta.loadedAddresses.writable), readonly: keys(meta.loadedAddresses.readonly) }
               : undefined,
+          },
+  };
+}
+
+/**
+ * `tx` in getTransaction's JSON encoding, the fields `recordedTransactionFromJson` reads: storing this and parsing it
+ * back gives the same transaction (a reader that keeps fetched transactions re-reads them without the RPC).
+ */
+export function recordedTransactionToJson(tx: RecordedTransaction): unknown {
+  const { message } = tx.transaction;
+  return {
+    slot: tx.slot,
+    blockTime: tx.blockTime,
+    transaction: {
+      signatures: [tx.signature],
+      message: {
+        accountKeys: message.staticAccountKeys.map((k) => k.toBase58()),
+        instructions: message.instructions.map(({ programIdIndex, accounts, data }) => ({
+          programIdIndex,
+          accounts: [...accounts],
+          data,
+        })),
+        addressTableLookups: message.addressTableLookups.map((l) => ({
+          writableIndexes: [...l.writableIndexes],
+          readonlyIndexes: [...l.readonlyIndexes],
+        })),
+      },
+    },
+    meta:
+      tx.meta === null
+        ? null
+        : {
+            err: tx.meta.err,
+            innerInstructions:
+              tx.meta.innerInstructions?.map((i) => ({
+                index: i.index,
+                instructions: i.instructions.map(({ programIdIndex, accounts, data, stackHeight }) => ({
+                  programIdIndex,
+                  accounts: [...accounts],
+                  data,
+                  stackHeight,
+                })),
+              })) ?? null,
+            ...(tx.meta.loadedAddresses
+              ? {
+                  loadedAddresses: {
+                    writable: tx.meta.loadedAddresses.writable.map((k) => k.toBase58()),
+                    readonly: tx.meta.loadedAddresses.readonly.map((k) => k.toBase58()),
+                  },
+                }
+              : {}),
           },
   };
 }

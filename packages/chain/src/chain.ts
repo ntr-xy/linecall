@@ -263,7 +263,12 @@ export class RpcChain implements Chain, ChainHistory, PreparedSends {
       ...(page.until === undefined ? {} : { until: page.until }),
     };
     return this.rpc("getSignaturesForAddress", [address.toBase58(), config], (r) =>
-      SignaturesJson.parse(r).map((s) => ({ signature: s.signature, slot: s.slot, failed: s.err != null })),
+      SignaturesJson.parse(r).map((s) => ({
+        signature: s.signature,
+        slot: s.slot,
+        blockTime: s.blockTime ?? null,
+        failed: s.err != null,
+      })),
     );
   }
 

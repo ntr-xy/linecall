@@ -280,7 +280,7 @@ export class LiteSvmChain implements Chain, ChainHistory, PreparedSends {
     const out: SignatureInfo[] = [];
     for (const { tx } of newestFirst.slice(from)) {
       if (tx.signature === page.until || out.length === page.limit) break;
-      out.push({ signature: tx.signature, slot: tx.slot, failed: tx.meta?.err !== null });
+      out.push({ signature: tx.signature, slot: tx.slot, blockTime: tx.blockTime, failed: tx.meta?.err !== null });
     }
     return out;
   }
