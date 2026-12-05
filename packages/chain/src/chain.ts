@@ -22,6 +22,14 @@ import {
 } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { DeadlineReached, RpcUnavailable, TransactionNotLanded, transactionError } from "./errors";
+import {
+  recordedTransactionFromJson,
+  SignaturesJson,
+  type ChainHistory,
+  type HistoryPage,
+  type RecordedTransaction,
+  type SignatureInfo,
+} from "./history";
 
 export type AccountData = Pick<AccountInfo<Buffer>, "data" | "owner" | "lamports" | "executable">;
 
@@ -108,8 +116,9 @@ export type RpcChainOptions = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export class RpcChain implements Chain {
+export class RpcChain implements Chain, ChainHistory {
   readonly #connections: { url: string; connection: Connection }[];
+  readonly #timeoutMs: number;
   readonly #attempts: number;
   readonly #backoffMs: number;
   readonly #sendAttempts: number;
@@ -124,6 +133,7 @@ export class RpcChain implements Chain {
   constructor(options: RpcChainOptions) {
     if (options.endpoints.length === 0) throw new Error("RpcChain needs at least one endpoint");
     const timeout = options.requestTimeoutMs ?? 15_000;
+    this.#timeoutMs = timeout;
     this.#commitment = options.commitment ?? "confirmed";
     this.#connections = options.endpoints.map((url) => ({
       url,
@@ -166,15 +176,44 @@ export class RpcChain implements Chain {
   }
 
   /** One RPC call with bounded retries and failover; no retry starts at or after `deadlineMs` (local epoch ms). */
-  async call<T>(what: string, fn: (c: Connection) => Promise<T>, deadlineMs = Infinity): Promise<T> {
+  call<T>(what: string, fn: (c: Connection) => Promise<T>, deadlineMs = Infinity): Promise<T> {
+    return this.#attempt(what, (endpoint) => fn(endpoint.connection), deadlineMs);
+  }
+
+  /**
+   * One JSON-RPC request, with `call`'s retries and failover; the result is checked by `parse`. A JSON-RPC error is
+   * retried like a transport error (on another endpoint), and is the error if every attempt fails.
+   */
+  rpc<T>(method: string, params: unknown[], parse: (result: unknown) => T): Promise<T> {
+    return this.#attempt(method, async ({ url }) => {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { result?: unknown; error?: { code?: number; message?: string } };
+      if (body.error) throw new Error(`${method}: ${body.error.code} ${body.error.message}`);
+      if (!("result" in body)) throw new Error(`${method}: no result`);
+      return parse(body.result);
+    });
+  }
+
+  async #attempt<T>(
+    what: string,
+    fn: (endpoint: { url: string; connection: Connection }) => Promise<T>,
+    deadlineMs = Infinity,
+  ): Promise<T> {
     let last: unknown;
     const n = this.#connections.length;
     for (let attempt = 0; attempt < this.#attempts; attempt++) {
       if (attempt > 0 && this.#localMs() >= deadlineMs) break;
       const i = (this.#preferred + attempt) % n;
-      const { url, connection } = this.#connections[i]!;
+      const endpoint = this.#connections[i]!;
+      const { url } = endpoint;
       try {
-        const result = await fn(connection);
+        const result = await fn(endpoint);
         this.#preferred = i;
         return result;
       } catch (e) {
@@ -211,6 +250,30 @@ export class RpcChain implements Chain {
       this.#clock = { chainSecs: clockUnixTimestamp(info), atMs: this.#localMs() };
     }
     return this.#clock.chainSecs + Math.floor((this.#localMs() - this.#clock.atMs) / 1000);
+  }
+
+  /** ChainHistory: always at finalized, whatever this chain's commitment. */
+  signaturesFor(address: PublicKey, page: HistoryPage): Promise<SignatureInfo[]> {
+    const config = {
+      commitment: "finalized",
+      limit: page.limit,
+      ...(page.before === undefined ? {} : { before: page.before }),
+      ...(page.until === undefined ? {} : { until: page.until }),
+    };
+    return this.rpc("getSignaturesForAddress", [address.toBase58(), config], (r) =>
+      SignaturesJson.parse(r).map((s) => ({ signature: s.signature, slot: s.slot, failed: s.err != null })),
+    );
+  }
+
+  /** ChainHistory: the JSON encoding, which records the inner instructions' stack heights. */
+  async fetchTransaction(signature: string): Promise<RecordedTransaction | null> {
+    const tx = await this.rpc(
+      "getTransaction",
+      [signature, { encoding: "json", commitment: "finalized", maxSupportedTransactionVersion: 0 }],
+      (r) => (r === null ? null : recordedTransactionFromJson(r)),
+    );
+    if (tx !== null && tx.signature !== signature) throw new Error(`asked for ${signature}, served ${tx.signature}`);
+    return tx;
   }
 
   async signatureLanded(signature: string): Promise<boolean> {

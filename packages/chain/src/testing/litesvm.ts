@@ -1,6 +1,8 @@
 // A Chain over LiteSVM, for tests: the oracle's SBF build (scripts/build-sbf.sh oracle) runs in-process with a
 // settable clock, and every service that takes a Chain runs against it unchanged. It keeps every transaction it
-// executes as an RPC node serves it (`transaction`, what `transactionEvents` reads), failed ones included (`submit`).
+// executes as an RPC node serves it (`transaction`, what `transactionEvents` reads), failed ones included (`submit`),
+// and serves them as finalized history (ChainHistory): each its own slot, in execution order, with the chain clock as
+// its block time and its inner instructions' stack heights.
 
 import { address, getTransactionDecoder, lamports, type Address } from "@solana/kit";
 import {
@@ -17,7 +19,7 @@ import { base58 } from "@scure/base";
 import { FailedTransactionMetadata, LiteSVM, type TransactionMetadata } from "litesvm";
 import type { AccountData, Chain, SendOptions } from "../chain";
 import { DeadlineReached, transactionError } from "../errors";
-import type { FetchedTransaction } from "../events";
+import type { ChainHistory, HistoryPage, RecordedTransaction, SignatureInfo } from "../history";
 
 const addr = (p: PublicKey): Address => address(p.toBase58());
 
@@ -46,9 +48,10 @@ function lookupTableData(addresses: readonly PublicKey[]): Uint8Array {
   return data;
 }
 
-export class LiteSvmChain implements Chain {
-  /** Every transaction this chain executed, as an RPC node would serve it (`transaction`). */
-  readonly #executed = new Map<string, FetchedTransaction>();
+export class LiteSvmChain implements Chain, ChainHistory {
+  /** Every transaction this chain executed, as an RPC node would serve it (`transaction`), in execution order. */
+  readonly #executed = new Map<string, { tx: RecordedTransaction; keys: Set<string> }>();
+  #slot = 0;
 
   constructor(readonly svm: LiteSVM) {}
 
@@ -138,8 +141,22 @@ export class LiteSvmChain implements Chain {
     const signature = base58.encode(tx.signatures[0]!);
     const failed = result instanceof FailedTransactionMetadata;
     const meta = failed ? result.meta() : result;
-    const fetched: FetchedTransaction = {
-      transaction: { message },
+    const loadedAddresses = message.resolveAddressTableLookups([...lookupTables]);
+    const recorded: RecordedTransaction = {
+      signature,
+      slot: ++this.#slot,
+      blockTime: Number(this.svm.getClock().unixTimestamp),
+      transaction: {
+        message: {
+          staticAccountKeys: message.staticAccountKeys,
+          addressTableLookups: message.addressTableLookups,
+          instructions: message.compiledInstructions.map((ix) => ({
+            programIdIndex: ix.programIdIndex,
+            accounts: [...ix.accountKeyIndexes],
+            data: base58.encode(ix.data),
+          })),
+        },
+      },
       meta: {
         err: failed ? errorJson(result) : null,
         // As an RPC node serves them: per outer instruction that made any, its index, then the calls in order.
@@ -155,23 +172,53 @@ export class LiteSvmChain implements Chain {
                       programIdIndex: ix.programIdIndex(),
                       accounts: Array.from(ix.accounts()),
                       data: base58.encode(ix.data()),
+                      stackHeight: x.stackHeight(),
                     };
                   }),
                 },
               ],
         ),
-        loadedAddresses: message.resolveAddressTableLookups([...lookupTables]),
+        loadedAddresses,
       },
     };
-    this.#executed.set(signature, fetched);
+    const keys = new Set(
+      [...message.staticAccountKeys, ...loadedAddresses.writable, ...loadedAddresses.readonly].map((k) => k.toBase58()),
+    );
+    this.#executed.set(signature, { tx: recorded, keys });
     return { signature, result };
   }
 
   /** A transaction this chain executed, as `getTransaction` serves it (the input of `transactionEvents`). */
-  transaction(signature: string): FetchedTransaction {
+  transaction(signature: string): RecordedTransaction {
     const found = this.#executed.get(signature);
     if (!found) throw new Error(`no transaction ${signature} executed by this chain`);
-    return found;
+    return found.tx;
+  }
+
+  /** Every signature this chain executed, oldest first. */
+  signatures(): string[] {
+    return [...this.#executed.keys()];
+  }
+
+  async signaturesFor(address: PublicKey, page: HistoryPage): Promise<SignatureInfo[]> {
+    const key = address.toBase58();
+    const newestFirst = [...this.#executed.values()].reverse().filter((x) => x.keys.has(key));
+    let from = 0;
+    if (page.before !== undefined) {
+      const i = newestFirst.findIndex((x) => x.tx.signature === page.before);
+      if (i < 0) return [];
+      from = i + 1;
+    }
+    const out: SignatureInfo[] = [];
+    for (const { tx } of newestFirst.slice(from)) {
+      if (tx.signature === page.until || out.length === page.limit) break;
+      out.push({ signature: tx.signature, slot: tx.slot, failed: tx.meta?.err !== null });
+    }
+    return out;
+  }
+
+  async fetchTransaction(signature: string): Promise<RecordedTransaction | null> {
+    return this.#executed.get(signature)?.tx ?? null;
   }
 
   /** An address lookup table holding `addresses`, all active, at a fresh address. */
