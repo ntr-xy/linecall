@@ -34,7 +34,7 @@ export function parseHours(text: string): number {
 }
 
 /** `mask` if it is one: an integer with no bit above hour 23 (zero is refused by parseHours and the oracle). */
-export function checkedMask(mask: number): number {
+function checkedMask(mask: number): number {
   if (!Number.isSafeInteger(mask) || mask < 0 || mask > ALL_HOURS)
     throw new Error(`hours mask ${mask} is not a 24-bit mask of UTC hours`);
   return mask;

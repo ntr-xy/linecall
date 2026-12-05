@@ -11,7 +11,7 @@ import { PublicKey } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { z } from "zod";
-import { checkedMask, parseHours } from "./hours";
+import { parseHours } from "./hours";
 
 const usdc = z
   .string()
@@ -52,10 +52,20 @@ const FeedSchema = z.strictObject({
   }),
   /** The key that may change the source (an unattended watcher's, never the config authority's). */
   sourceOperator: pubkey,
-  /** Operating hours: UTC hours and ranges, or a hex mask, as a string (hours.ts); or the mask as a number. */
-  hours: z.union([z.string(), z.number()]).transform((h, ctx) => {
+  /**
+   * Operating hours, always a string (hours.ts): UTC hours and ranges (`"12"`, `"8-17,22"`) or a hex mask (`"0x…"`).
+   * A JSON number is refused: `12` could mean hour 12 or the mask 12 (hours 2 and 3).
+   */
+  hours: z.unknown().transform((h, ctx) => {
+    if (typeof h !== "string") {
+      ctx.addIssue({
+        code: "custom",
+        message: `hours must be a string ("12" for UTC hour 12, "8-17,22" for ranges, "0x…" for a mask), not ${JSON.stringify(h)}: a number could be read as an hour or as a mask`,
+      });
+      return z.NEVER;
+    }
     try {
-      return typeof h === "string" ? parseHours(h) : parseHours(`0x${checkedMask(h).toString(16)}`);
+      return parseHours(h);
     } catch (e) {
       ctx.addIssue({ code: "custom", message: (e as Error).message });
       return z.NEVER;
@@ -86,6 +96,14 @@ export const ManifestSchema = z.strictObject({
   verifiers: z.array(pubkey).default([]),
 });
 
+/** `value` parsed by `schema`, or an error naming each problem by its path (`feeds.0.hours: …`). */
+function parsed<S extends z.ZodType>(schema: S, value: unknown, what: string): z.output<S> {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map((i) => `${i.path.join(".") || "(top level)"}: ${i.message}`);
+  throw new Error(`${what}: ${problems.join("; ")}`);
+}
+
 export type FeedPlan = {
   name: string;
   tag: string;
@@ -106,7 +124,7 @@ export type Manifest = { params: ConfigParams; feeds: FeedPlan[]; verifiers: Pub
 
 /** The manifest `value` (relative paths from `dir`), each feed's spec read, decoded and checked against its source. */
 export function manifestFrom(value: unknown, dir: string): Manifest {
-  const m = ManifestSchema.parse(value);
+  const m = parsed(ManifestSchema, value, "manifest");
   const c = m.config;
   const params: ConfigParams = {
     minStake: c.minStakeUsdc,

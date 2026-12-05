@@ -97,10 +97,25 @@ describe("the manifest", () => {
       [TOKYO_SPEC, `specs/${TOKYO_SPEC}.json`, "youtube:ErHJBXTmm2Q", ALL_HOURS],
       [OTHER_SPEC, `specs/${OTHER_SPEC}.json`, "youtube:3MUS7A8OTXo", parseHours("13-1")],
     ]);
-    expect(manifest({ tokyo: { hours: 0xffffff } }).feeds[0]!.hours).toBe(ALL_HOURS);
+    expect(manifest({ tokyo: { hours: "0xffffff" } }).feeds[0]!.hours).toBe(ALL_HOURS);
+    expect(manifest({ tokyo: { hours: "8-17,22" } }).feeds[0]!.hours).toBe(parseHours("8-17,22"));
     expect(() => manifest({ tokyo: { hours: "25" } })).toThrow();
     expect(() => manifest({ tokyo: { source: "youtube:short" } })).toThrow();
     expect(() => manifest({ config: { feedBondUsdc: "10.0000001" } })).toThrow();
+  });
+});
+
+describe("manifest hours", () => {
+  test("a decimal string is an hour, a 0x string a mask", () => {
+    expect(manifest({ tokyo: { hours: "12" } }).feeds[0]!.hours).toBe(1 << 12);
+    expect(manifest({ tokyo: { hours: "0x3" } }).feeds[0]!.hours).toBe(3);
+  });
+
+  test("a JSON number is refused with a message saying to write a string", () => {
+    for (const hours of [12, 0xffffff, 3])
+      expect(() => manifest({ tokyo: { hours } })).toThrow(
+        /feeds\.0\.hours: hours must be a string \("12" for UTC hour 12/,
+      );
   });
 });
 
