@@ -136,6 +136,6 @@ for (const camera of new Set(templates.map((t) => t.camera))) {
 
 const built = buildSpecs(templates, views);
 for (const b of built) await Bun.write(join(OUT, `${b.encoded.hash}.json`), b.encoded.bytes);
-const lock = lockOf("packages/engine/test/specs", built);
+const lock = lockOf("packages/engine/test/specs", null, built);
 await Bun.write(join(OUT, "lock.json"), JSON.stringify(lock, null, 2) + "\n");
 for (const b of built) console.log(`${b.name}: ${b.encoded.hash}`);

@@ -1,5 +1,6 @@
 {
   "dir": "packages/engine/test/specs",
+  "report": null,
   "specs": [
     {
       "name": "tokyo-yasukuni",

@@ -1,53 +1,60 @@
-// Specs built from templates and views: every committed lock rebuilds to its hashes from the committed templates, and
-// build-specs refuses a calibration report that cannot give the deployment's specs (a synthetic final report here).
+// Specs built from templates and views: every committed lock agrees with the repository (verifyLock: the calibrated
+// one's views re-derived from its committed final report, every spec rebuilt to its hash, no spec it does not name),
+// and build-specs refuses a calibration report that cannot give the deployment's specs (a synthetic final report here).
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec, type Spec } from "@parallax/core";
-import { mkdtemp } from "node:fs/promises";
+import { decodeSpec, encodeSpec, type Spec } from "@parallax/core";
+import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { buildAppearance, edgeMap, encodeAimReference } from "../src/edge-alignment";
 import { encodeMask, encodeReference, features } from "../src/sobel-orientation";
 import {
   BuildRefusal,
   buildSpecs,
+  LockMismatch,
   lockOf,
+  REPORT_FILE,
   SpecsLock,
   SpecTemplates,
+  unlockedSpecs,
+  verifyLock,
   viewsFromReport,
+  type ProtocolBinding,
   type ReportForBuild,
 } from "../src/spec-build";
 import { storeBlob } from "../src/view";
 import { AIM_TOLERANCE } from "../src/view-calibration";
-import { DECISIONS_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
+import { DECISIONS_FILE, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
 import { REPO, TEMPLATES_FILE } from "./fixtures";
 import { scene } from "./support/scene";
 
 const TEMPLATES = SpecTemplates.parse(await Bun.file(TEMPLATES_FILE).json());
 const RECORDED = recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text());
-const LOCKS = ["packages/engine/calibration/specs.lock.json", "packages/engine/test/specs/lock.json"];
+const PROTOCOL = await Bun.file(PROTOCOL_FILE).bytes();
+const PROTOCOL_TEXT = new TextDecoder().decode(PROTOCOL);
+const BOUND: ProtocolBinding = { recorded: RECORDED, protocol: PROTOCOL };
+const CALIBRATED = "packages/engine/calibration/specs.lock.json";
+const FIXTURES = "packages/engine/test/specs/lock.json";
+const sha256Of = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const TOKYO = "ErHJBXTmm2Q";
 
-describe("every committed lock rebuilds from the committed templates", () => {
-  test("the test fixture lock exists (the calibrated one once calibration has run)", async () => {
-    expect(await Bun.file(join(REPO, LOCKS[1]!)).exists()).toBe(true);
+describe("every committed lock agrees with the repository", () => {
+  test("the test fixture lock: no report, its specs rebuild, its directory holds nothing else", async () => {
+    const lock = await verifyLock(REPO, FIXTURES, TEMPLATES, BOUND);
+    expect(lock.report).toBeNull();
   });
-  for (const path of LOCKS)
-    test(path, async () => {
-      const file = Bun.file(join(REPO, path));
-      if (!(await file.exists())) return; // the calibrated lock: written by build-specs.ts after calibration
-      const lock = SpecsLock.parse(await file.json());
-      const views = new Map(lock.specs.map((s) => [s.camera, s.view]));
-      const built = buildSpecs(TEMPLATES, views);
-      expect(lockOf(lock.dir, built)).toEqual(lock);
-      for (const b of built) {
-        const stored = decodeSpec(await Bun.file(join(REPO, lock.dir, `${b.encoded.hash}.json`)).bytes());
-        expect(stored.bytes).toEqual(b.encoded.bytes);
-        const { identity, aim } = b.encoded.spec.view;
-        for (const sha of [identity.mask, identity.reference, aim.reference])
-          expect(await Bun.file(join(REPO, lock.dir, "blobs", `${sha}.bin`)).exists()).toBe(true);
-      }
-    });
+
+  test("the calibrated lock: views from its final report; specs/ holds nothing it does not name", async () => {
+    if (!(await Bun.file(join(REPO, CALIBRATED)).exists())) {
+      // Before build-specs.ts has run on the final report: specs/ holds superseded specs only.
+      expect(await unlockedSpecs(join(REPO, "specs"), new Set())).toEqual([]);
+      return;
+    }
+    const lock = await verifyLock(REPO, CALIBRATED, TEMPLATES, BOUND);
+    expect(lock.dir).toBe("specs");
+    expect(lock.report?.path).toBe(join(dirname(CALIBRATED), REPORT_FILE));
+  });
 });
 
 describe("a final report gives every template its camera's view, or is refused", () => {
@@ -58,22 +65,22 @@ describe("a final report gives every template its camera's view, or is refused",
   const t = TEMPLATES[0]!;
   const report = (): ReportForBuild => ({
     status: "final",
-    protocol: { sha256: RECORDED.at(-1)! },
+    protocol: { sha256: RECORDED.at(-1)!, text: PROTOCOL_TEXT },
     read: structuredClone({ rung: t.spec.source.rung, decode: t.spec.decode }),
     cameras: [
       { name: "Tokyo", video: TOKYO, view },
       { name: "Jackson", video: "3MUS7A8OTXo", view: null },
     ],
   });
-  const refused = (change: (r: ReportForBuild) => void, why: RegExp) => {
+  const refused = (change: (r: ReportForBuild) => void, why: RegExp, bound = BOUND) => {
     const r = report();
     change(r);
-    expect(() => viewsFromReport(r, RECORDED, TEMPLATES)).toThrow(BuildRefusal);
-    expect(() => viewsFromReport(r, RECORDED, TEMPLATES)).toThrow(why);
+    expect(() => viewsFromReport(r, bound, TEMPLATES)).toThrow(BuildRefusal);
+    expect(() => viewsFromReport(r, bound, TEMPLATES)).toThrow(why);
   };
 
   test("a final report under the last recorded protocol, read as the templates read", () => {
-    const views = viewsFromReport(report(), RECORDED, TEMPLATES);
+    const views = viewsFromReport(report(), BOUND, TEMPLATES);
     expect([...views]).toEqual([[TOKYO, view]]);
     const built = buildSpecs(TEMPLATES, views);
     expect(built.map((b) => b.name)).toEqual(TEMPLATES.map((x) => x.name));
@@ -87,6 +94,23 @@ describe("a final report gives every template its camera's view, or is refused",
     refused((r) => (r.read.decode.sampleEvery = 2), /reads .*; the report read/);
     refused((r) => (r.cameras = r.cameras.slice(1)), /the report has no camera ErHJBXTmm2Q/);
     refused((r) => (r.cameras[0]!.view = null), /camera Tokyo did not pass both checks/);
+  });
+
+  test("refused: an embedded protocol text that does not hash to its sha256, or is not the committed file", () => {
+    // The committed text under a claimed sha256 it does not hash to (that sha256 recorded last).
+    const claimed = "d".repeat(64);
+    refused((r) => (r.protocol.sha256 = claimed), /embedded protocol text has sha256 [0-9a-f]{64}, not d{64}/, {
+      recorded: [claimed],
+      protocol: PROTOCOL,
+    });
+    // Another text under its own sha256 (recorded last): consistent, but not the committed protocol file.
+    const other = PROTOCOL_TEXT.replace("}", ' , "x": 1 }');
+    const otherSha = sha256Of(new TextEncoder().encode(other));
+    refused(
+      (r) => (r.protocol = { sha256: otherSha, text: other }),
+      /embedded protocol text is not the committed protocol file/,
+      { recorded: [otherSha], protocol: PROTOCOL },
+    );
   });
 
   test("a template whose camera has no view is not built", () => {
@@ -130,7 +154,7 @@ describe("build-specs.ts", () => {
   };
   const report = (view: Spec["view"] | null, status = "final") => ({
     status,
-    protocol: { sha256: RECORDED.at(-1)! },
+    protocol: { sha256: RECORDED.at(-1)!, text: PROTOCOL_TEXT },
     read: { rung: TEMPLATES[0]!.spec.source.rung, decode: TEMPLATES[0]!.spec.decode },
     cameras: [{ name: "Tokyo", video: TOKYO, view }],
   });
@@ -156,22 +180,70 @@ describe("build-specs.ts", () => {
     expect(await Bun.file(join(out, "blobs")).exists()).toBe(false);
   });
 
-  test("a final report: the specs, their blobs and a lock that rebuilds to them", async () => {
+  /** build-specs.ts run on a final report of a synthetic view: the temp directory, its specs dir, lock and view. */
+  const build = async () => {
     const dir = await mkdtemp(join(tmpdir(), "parallax-build-"));
     const out = join(dir, "specs");
     const view = await blobs(dir);
-    await Bun.write(join(dir, "final.json"), JSON.stringify(report(view)));
-    const lockFile = join(dir, "lock.json");
+    await Bun.write(join(dir, "final.json"), JSON.stringify(report(view), null, 2));
+    const lockFile = join(dir, "calibration", "lock.json");
     const r = await run(["--report", join(dir, "final.json"), "--blobs", dir, "--out", out, "--lock", lockFile]);
-    expect(r.code).toBe(0);
+    return { dir, out, lockFile, view, r };
+  };
+
+  test("a final report: the specs, their blobs, the report and a lock that verifies against them", async () => {
+    const { dir, out, lockFile, view, r } = await build();
+    expect([r.code, r.err.includes("refusing")]).toEqual([0, false]);
     const built = buildSpecs(TEMPLATES, new Map([[TOKYO, view]]));
     expect(r.out).toBe(built.map((b) => `${b.name}: ${b.encoded.hash}\n`).join(""));
-    const lock = SpecsLock.parse(await Bun.file(lockFile).json());
-    expect(lock).toEqual(lockOf(lock.dir, built));
-    expect(join(REPO, lock.dir)).toBe(out);
+    const lock = await verifyLock(REPO, relative(REPO, lockFile), TEMPLATES, BOUND);
+    const reportBytes = await Bun.file(join(dir, "final.json")).bytes();
+    expect(lock).toEqual(
+      lockOf(
+        relative(REPO, out),
+        { path: relative(REPO, join(dir, "calibration", REPORT_FILE)), sha256: sha256Of(reportBytes) },
+        built,
+      ),
+    );
+    expect(await Bun.file(join(REPO, lock.report!.path)).bytes()).toEqual(reportBytes);
     for (const b of built)
       expect(decodeSpec(await Bun.file(join(out, `${b.encoded.hash}.json`)).bytes())).toEqual(b.encoded);
     for (const sha of [view.identity.mask, view.identity.reference, view.aim.reference])
       expect(await Bun.file(join(out, "blobs", `${sha}.bin`)).exists()).toBe(true);
+    // The staging directories are gone: only what was renamed into place remains.
+    expect((await readdir(dir)).filter((n) => n.startsWith("."))).toEqual([]);
+    expect((await readdir(join(dir, "calibration"))).sort()).toEqual(["lock.json", REPORT_FILE]);
+  });
+
+  test("a lock no longer agreeing with the repository is refused: a changed report, a stray spec", async () => {
+    const verify = (lockFile: string) => verifyLock(REPO, relative(REPO, lockFile), TEMPLATES, BOUND);
+    // The committed report re-serialized: the same views, other bytes than the lock pins.
+    const a = await build();
+    const lockA = SpecsLock.parse(await Bun.file(a.lockFile).json());
+    const reportA = join(REPO, lockA.report!.path);
+    await Bun.write(reportA, JSON.stringify(await Bun.file(reportA).json()));
+    await expect(verify(a.lockFile)).rejects.toThrow(/has sha256 [0-9a-f]{64}, not [0-9a-f]{64}/);
+    // A report giving another view, its sha256 pinned anew: the lock's views are not the report's.
+    const b = await build();
+    const lockB = SpecsLock.parse(await Bun.file(b.lockFile).json());
+    const reportB = join(REPO, lockB.report!.path);
+    const other = await Bun.file(reportB).json();
+    other.cameras[0].view.identity.threshold = b.view.identity.threshold + 1;
+    await Bun.write(reportB, JSON.stringify(other));
+    const repinned = { ...lockB, report: { ...lockB.report!, sha256: sha256Of(await Bun.file(reportB).bytes()) } };
+    await Bun.write(b.lockFile, JSON.stringify(repinned));
+    await expect(verify(b.lockFile)).rejects.toThrow(/does not give the lock's views/);
+    // A spec the lock does not name, in its directory.
+    const c = await build();
+    await expect(verify(c.lockFile)).resolves.toBeDefined();
+    const stray = encodeSpec({
+      ...TEMPLATES[0]!.spec,
+      view: { ...c.view, identity: { ...c.view.identity, threshold: 701 } },
+    });
+    await Bun.write(join(c.out, `${stray.hash}.json`), stray.bytes);
+    await expect(verify(c.lockFile)).rejects.toThrow(LockMismatch);
+    await expect(verify(c.lockFile)).rejects.toThrow(
+      new RegExp(`holds files the lock does not name: ${stray.hash}\\.json`),
+    );
   });
 });
