@@ -4,10 +4,9 @@
 // an earlier spec are left alone (the oracle refuses them).
 
 import { formatSource, parseSource, type SourceLocator } from "@parallax/core";
-import { oracleIx, oraclePda, type SendOptions } from "@parallax/chain";
+import { oracleIx, oraclePda, SYNC_ROUNDS_PER_TX, type SendOptions } from "@parallax/chain";
 import { overrideChain, T0, TEST_SOURCE } from "@parallax/chain/testing";
 import { describe, expect, test } from "bun:test";
-import { SYNC_ROUNDS_PER_TX } from "../src/plan";
 import { harness, liveWindows, round, type Harness } from "./helpers";
 
 const CADENCE = 300;

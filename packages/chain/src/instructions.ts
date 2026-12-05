@@ -312,8 +312,8 @@ export const oracleIx = {
 
   /**
    * Copies the feed's source onto its round at `windowStart` (derived from `feed` and `windowStart`): one opened
-   * before the feed's source last changed, still pending, its window not started, of the feed's current spec.
-   * Permissionless.
+   * before the feed's source last changed, still pending, its window not started, of the feed's current spec
+   * (`roundAwaitsSync`). Permissionless. Up to SYNC_ROUNDS_PER_TX of one feed's fit a transaction.
    */
   syncRoundSource: (a: { feed: PublicKey; windowStart: bigint }) =>
     m
@@ -427,6 +427,14 @@ export const oracleIx = {
       })
       .instruction(),
 };
+
+/**
+ * `syncRoundSource` instructions of one feed per transaction: they share the feed, the oracle and its event authority,
+ * and each round adds its address and a 4-account instruction (~47 bytes), so 16 fit a 1232-byte transaction with
+ * room to spare (apps/keeper/test/sync.test.ts sends a full batch). A feed has at most max_open_lead_secs / cadence
+ * rounds to sync.
+ */
+export const SYNC_ROUNDS_PER_TX = 16;
 
 /** Strictly ascending by address bytes (Rust's `Pubkey` order), refusing duplicates. */
 export function ascending(addresses: readonly PublicKey[]): PublicKey[] {

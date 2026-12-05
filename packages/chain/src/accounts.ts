@@ -3,7 +3,8 @@
 // name, stored source locators → @parallax/core's SourceLocator (source.ts). On top of that, the few semantics
 // consumers need off-chain mirror the Rust they are named after: `outcome` (Round::outcome), `phase` (Round::phase),
 // `retainedUntil` (Round::retained_until), `feedTag` (Feed::tag), `isAligned` (Feed), `hourMean` (HourStats::mean),
-// and the round horizons `windowCreatable` / `missingRound` (oracle::state); the schedule's are in schedule.ts.
+// the round horizons `windowCreatable` / `missingRound` (oracle::state), and `roundAwaitsSync` (sync_round_source's
+// preconditions); the schedule's are in schedule.ts.
 // test/vectors.json, written by the Rust code itself, pins every one of them.
 
 import { BN, type IdlAccounts, type IdlTypes } from "@anchor-lang/core";
@@ -11,6 +12,7 @@ import { PublicKey, type AccountInfo } from "@solana/web3.js";
 import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram, type Oracle, type Pmamm } from "./programs";
 import { remEuclid } from "./ints";
 import { isOperating } from "./schedule";
+import { formatSource } from "@parallax/core";
 import { withSources, type WithSources } from "./source";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -269,6 +271,36 @@ export function missingRound(hours: number, windowStart: bigint | number, now: b
   if (windowCreatable(w, t)) return "notOpenedYet";
   return "neverOpened";
 }
+
+/**
+ * Whether `round` reads another source than `feed` while `sync_round_source` could copy the feed's onto it but for
+ * time: pending, and of the feed's current spec (the instruction's preconditions other than its window).
+ */
+function outOfSync(round: Round, feed: Feed): boolean {
+  return (
+    outcome(round).kind === "pending" &&
+    sameBytes(round.specHash, feed.specHash) &&
+    formatSource(round.source) !== formatSource(feed.source)
+  );
+}
+
+/**
+ * Whether `sync_round_source` would copy `feed`'s source onto `round` at `now` (the preconditions of
+ * `oracle::instructions::round::handle_sync_round_source`): the round is pending, its window has not started, it is
+ * of the feed's current spec, and its source is not the feed's.
+ */
+export const roundAwaitsSync = (round: Round, feed: Feed, now: bigint | number): boolean =>
+  BigInt(now) < round.windowStart && outOfSync(round, feed);
+
+/**
+ * Whether `round`'s window has started while it reads another source than `feed` (pending, of the feed's current
+ * spec): it was not synced before its window, or the feed's source changed after the window started. It keeps the
+ * source it has.
+ */
+export const roundStartedOutOfSync = (round: Round, feed: Feed, now: bigint | number): boolean =>
+  BigInt(now) >= round.windowStart && outOfSync(round, feed);
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Feed semantics (mirrors of oracle::state::Feed)

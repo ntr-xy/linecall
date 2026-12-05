@@ -58,8 +58,10 @@ import {
   outcome,
   phase,
   retainedUntil,
+  roundAwaitsSync,
+  roundStartedOutOfSync,
+  SYNC_ROUNDS_PER_TX,
   type Feed,
-  type Round,
 } from "@parallax/chain";
 import { formatSource } from "@parallax/core";
 import type { PublicKey } from "@solana/web3.js";
@@ -124,39 +126,6 @@ export type Plan = { actions: Action[]; alerts: Alert[] };
 
 /** Fee of a one-signature transaction (lamports), for this tick's spending estimate. */
 const TX_FEE = 5_000n;
-
-/**
- * Rounds synced per transaction: one feed's, so every instruction shares the feed, the oracle and its event authority,
- * and each round adds its address and a 4-account instruction (~47 bytes): 16 fit a 1232-byte transaction with room
- * to spare (test/sync.test.ts sends a full batch). A feed has at most max_open_lead_secs / cadence rounds to sync.
- */
-export const SYNC_ROUNDS_PER_TX = 16;
-
-/**
- * Whether `round` reads another source than its feed while it could still be synced to it, but for time: pending, of
- * the feed's current spec (`sync_round_source`'s preconditions other than the window). Before its window the oracle
- * syncs it (`awaitsSync`); from its window start it keeps the source it has.
- */
-function outOfSync(round: Round, feed: Feed): boolean {
-  return (
-    outcome(round).kind === "pending" &&
-    sameBytes(round.specHash, feed.specHash) &&
-    formatSource(round.source) !== formatSource(feed.source)
-  );
-}
-
-/** Whether the oracle would copy `feed`'s source onto `round` at `now` (`sync_round_source`'s preconditions). */
-export const awaitsSync = (round: Round, feed: Feed, now: bigint): boolean =>
-  now < round.windowStart && outOfSync(round, feed);
-
-/**
- * Whether `round`'s window started while it reads another source than its feed: it was not synced before its window
- * (or the feed's source changed after the window started).
- */
-export const startedOutOfSync = (round: Round, feed: Feed, now: bigint): boolean =>
-  now >= round.windowStart && outOfSync(round, feed);
-
-const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const key = (p: PublicKey) => p.toBase58();
 const roundKey = (feed: PublicKey | string, windowStart: bigint) => `${feed.toString()}:${windowStart}`;
@@ -225,11 +194,11 @@ export function plan(s: Snapshot, p: Policy): Plan {
     for (const { address, round } of rs.rounds) {
       const feed = s.feeds.get(key(round.feed));
       if (!feed) continue; // a round the keeper paid for on a feed it no longer reads
-      if (awaitsSync(round, feed, now)) {
+      if (roundAwaitsSync(round, feed, now)) {
         const entry = byFeed.get(key(round.feed)) ?? { feed: round.feed, windows: [] };
         entry.windows.push(round.windowStart);
         byFeed.set(key(round.feed), entry);
-      } else if (startedOutOfSync(round, feed, now))
+      } else if (roundStartedOutOfSync(round, feed, now))
         alerts.push({
           kind: "unsyncedRound",
           message: `round ${key(address)} of ${feed.name} (window ${iso(round.windowStart)}) started reading ${formatSource(round.source)}, not the feed's ${formatSource(feed.source)}: it was not synced before its window, or the source changed after the window started`,

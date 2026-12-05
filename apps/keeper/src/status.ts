@@ -4,12 +4,20 @@
 // which are the keeper's own record: they are read back from the previous file at start, so a restart keeps them. A
 // previous file that cannot be read is moved aside (and alerted on) rather than stopping the keeper.
 
-import { feedTag, isSettled, operatingWindowAtOrAfter, outcome, type Feed } from "@parallax/chain";
+import {
+  feedTag,
+  isSettled,
+  operatingWindowAtOrAfter,
+  outcome,
+  roundAwaitsSync,
+  roundStartedOutOfSync,
+  type Feed,
+} from "@parallax/chain";
 import { formatSource } from "@parallax/core";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { PublicKey } from "@solana/web3.js";
 import type { Action, Alert } from "./plan";
-import { awaitsSync, iso, sol, startedOutOfSync, usdc } from "./plan";
+import { iso, sol, usdc } from "./plan";
 import type { Snapshot } from "./snapshot";
 
 const RECENT = 100;
@@ -186,9 +194,11 @@ export class StatusBook {
             live: rounds.length,
             pending: rounds.length - settled.length,
             settled: settled.length,
-            awaitingSync: rounds.filter((r) => awaitsSync(r.round, feed, now)).map((r) => iso(r.round.windowStart)),
+            awaitingSync: rounds
+              .filter((r) => roundAwaitsSync(r.round, feed, now))
+              .map((r) => iso(r.round.windowStart)),
             startedOutOfSync: rounds
-              .filter((r) => startedOutOfSync(r.round, feed, now))
+              .filter((r) => roundStartedOutOfSync(r.round, feed, now))
               .map((r) => iso(r.round.windowStart)),
           },
           ...(last && {
