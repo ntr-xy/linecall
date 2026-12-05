@@ -309,6 +309,21 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 export const feedTag = (feed: Feed): string =>
   new TextDecoder().decode(feed.tag.subarray(0, Math.min(feed.tagLen, feed.tag.length)));
 
+/**
+ * Who may change what the feed's markets will see (`Feed::custodian`): its spec, hours, retirement and source
+ * operator. The creator until the config authority vets the feed for rewards, then the config authority.
+ */
+export const feedCustodian = (feed: Feed, config: Pick<Config, "authority">): PublicKey =>
+  feed.rewarded ? config.authority : feed.creator;
+
+/**
+ * Whether the feed's source operator may change its source now (`set_feed_source`'s constraint): only while whoever
+ * appointed it is the feed's custodian. Any change of custody (vetting, unvetting, a new config authority) leaves it
+ * stale until the custodian appoints one.
+ */
+export const sourceOperatorCurrent = (feed: Feed, config: Pick<Config, "authority">): boolean =>
+  feed.sourceOperatorAppointer.equals(feedCustodian(feed, config));
+
 /** Whether `windowStart` is on the feed's cadence. */
 export const isAligned = (feed: Feed, windowStart: bigint | number): boolean =>
   remEuclid(BigInt(windowStart) - BigInt(feed.offsetSecs), BigInt(feed.cadenceSecs)) === 0n;

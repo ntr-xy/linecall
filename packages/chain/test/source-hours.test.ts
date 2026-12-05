@@ -9,6 +9,7 @@ import { Keypair, type PublicKey, type TransactionInstruction } from "@solana/we
 import { describe, expect, test } from "bun:test";
 import {
   ALL_HOURS,
+  feedCustodian,
   fetchOracleAccount,
   isProgramError,
   operatingWindowAtOrAfter,
@@ -21,6 +22,7 @@ import {
   type OracleEventName,
   type OracleEvents,
   type ProgramEvent,
+  sourceOperatorCurrent,
 } from "../src";
 import { OracleEnv, T0, TEST_SOURCE } from "../src/testing";
 
@@ -230,5 +232,58 @@ describe("a market on a round of an earlier stats epoch", async () => {
     await env.openRound(feed, current);
     await openMarket(current, 2n);
     expect((await chain.accounts([pmAmmPda.market(2n)]))[0]).not.toBeNull();
+  });
+});
+
+describe("custody of a feed and its source operator", async () => {
+  const env = await OracleEnv.create();
+  const { chain, admin } = env;
+  const creator = Keypair.generate();
+  const watcher = Keypair.generate();
+  for (const k of [creator, watcher]) chain.airdrop(k.publicKey, 1);
+  const feed = oraclePda.feed("custody");
+  const config = (await fetchOracleAccount(chain, "config", oraclePda.config()))!;
+  const getFeed = async () => (await fetchOracleAccount(chain, "feed", feed))!;
+  const setSource = async (source = JACKSON) =>
+    chain.send([await oracleIx.setFeedSource({ operator: watcher.publicKey, feed, source })], [watcher]);
+
+  test("feedCustodian and sourceOperatorCurrent agree with the oracle through vetting and re-appointment", async () => {
+    await chain.send(
+      [
+        await oracleIx.registerFeed({
+          creator: creator.publicKey,
+          mint: env.mint,
+          creatorToken: await env.fund(creator.publicKey, env.params.feedBond),
+          name: "custody",
+          tag: "custody",
+          specHash: SPEC,
+          specUri: "specs/test.json",
+          cadenceSecs: 600,
+          offsetSecs: 0,
+          hours: ALL_HOURS,
+          source: TEST_SOURCE,
+          sourceOperator: watcher.publicKey,
+        }),
+      ],
+      [creator],
+    );
+    // Unvetted: the creator is custodian and appointed the watcher, which may change the source.
+    expect(feedCustodian(await getFeed(), config).toBase58()).toBe(creator.publicKey.toBase58());
+    expect(sourceOperatorCurrent(await getFeed(), config)).toBe(true);
+    await setSource();
+
+    // Vetted: the config authority is custodian, and the creator's appointee is stale.
+    await env.setFeedRewarded(feed);
+    expect(feedCustodian(await getFeed(), config).toBase58()).toBe(admin.publicKey.toBase58());
+    expect(sourceOperatorCurrent(await getFeed(), config)).toBe(false);
+    expect(isProgramError(await fail(setSource(TEST_SOURCE)), "staleSourceOperator")).toBe(true);
+
+    // The new custodian re-appoints it.
+    await chain.send(
+      [await oracleIx.setFeedSourceOperator({ authority: admin.publicKey, feed, operator: watcher.publicKey })],
+      [admin],
+    );
+    expect(sourceOperatorCurrent(await getFeed(), config)).toBe(true);
+    await setSource(TEST_SOURCE);
   });
 });
