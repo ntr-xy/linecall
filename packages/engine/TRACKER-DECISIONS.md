@@ -1145,3 +1145,23 @@ turn in from the right edge above the line). One edge adjudication: the van cros
 Truth file `packages/engine/handcounts/jackson-dev-2026-12-04T1730Z.json`, sha256
 `16a308a22d2b05d9ac61917d5c1c051e066f45a31b4f9139301dbb13193dc765`. Dev data, in-sample: it chose nothing (the
 geometry was fixed before it) and is no accuracy claim.
+
+### The dev window against the engine (in-sample, recorded after the run; dev data, not an accuracy claim)
+
+After the truth commit (6b898f3), one read of the window with dump-detections.ts under the Jackson fixture spec
+`20dbab9b…` (engine 0.3.0, 640x320; dump gzip sha256 `15f6b1653d280d0dc782d061dd4a5d535cbba70b400844a985eadd3d328abd9f`,
+not committed), scored by `score.ts` with the test fixture lock:
+
+- **Reading ok**, view matches (identity 946 vs threshold 797; aim measured, tx ty scale roll all 0).
+- **Count 5 (5 down / 0 up) against the hand count's 5 (5/0)**, under both trackers (no joins). Four vehicles pair
+  within 143, 26, 128 and 73 ms. The fifth, the van, is counted at 2.54 s and hand-timed at 3.54 s: 1.0 s apart,
+  beyond the 534 ms tolerance, so it scores as an extra and a miss (pooled 2/5; underpowered: 1 window, 5 vehicles).
+- **Why the van differs:** it crossed from the right lane while the SUV leaving the left lane ahead of it hid its
+  lower front; the hand count timed it by its lowest *visible* point, its rear wheel at the frame edge (frame 393),
+  while the detector's box, bottom at y 598–615 px over frames 359–371, puts its front on the line at about frame 362.
+  The truth is not revised (HANDCOUNT.md). It is not a geometry mistake (the line crosses the approach lanes where the
+  queue leaves, as intended), so the geometry is not adjusted. It does show a gap in the procedure: the anchor of a
+  vehicle whose lowest edge is occluded is not defined by "its lowest point in the image"; left for the lead to settle
+  before any held-out count.
+- The window's traffic across this line is light (one green phase of the approach; nothing from 12 s to 60 s), so this
+  window checks the geometry and the pipeline end to end, not the tracker.
