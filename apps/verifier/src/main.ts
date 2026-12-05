@@ -14,7 +14,7 @@
 // another: then `run` takes the operator's key and `--authority <the authority's public key>`, and refuses to start
 // unless the Verifier account's operator is that key. Token amounts are whole tokens of the config's mint (mock USDC
 // on devnet), to and from the authority's associated token account. Approval is separate: the config authority runs
-// `bun programs/oracle/scripts/devnet-setup.ts approve <verifier>`.
+// `parallax-admin setup <manifest.json> --apply` with the Verifier account listed in the manifest's `verifiers`.
 //
 // Key files must be private (no group or other access). The data directory (salts and Readings) is kept 0700 with
 // 0600 files.
@@ -113,7 +113,9 @@ async function main(argv: string[]): Promise<number> {
       });
       const sig = await chain.send([ix], [signer]);
       console.log(`registered verifier ${verifier.toBase58()}: ${explorerTx(sig)}`);
-      console.log(`approve with: bun programs/oracle/scripts/devnet-setup.ts approve ${verifier.toBase58()}`);
+      console.log(
+        `approval: the config authority lists ${verifier.toBase58()} in the deployment manifest's verifiers and runs parallax-admin setup <manifest.json> --apply`,
+      );
       return 0;
     }
     case "stake":
