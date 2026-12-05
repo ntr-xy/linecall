@@ -10,7 +10,7 @@ import { formatSource, parseSource } from "@parallax/core";
 import { Keypair } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
 import { parseHours } from "../src/hours";
-import { apply, setupPlan, type Plan } from "../src/operations";
+import { apply, approveVerifierPlan, revokeVerifierPlan, setupPlan, type Plan } from "../src/operations";
 import { CADENCE, feedOf, manifest, OTHER_SPEC, TOKYO_SPEC, watcher, whats } from "./support";
 
 describe("the manifest", () => {
@@ -140,6 +140,23 @@ describe("setup on a fresh deployment", async () => {
     // Back to the manifest as reviewed.
     await run(await setupPlan(env.chain, me, manifest({ verifiers: [pending.verifier.toBase58()] })));
     const again = await setupPlan(env.chain, me, manifest({ verifiers: [pending.verifier.toBase58()] }));
+    expect([again.steps, again.refusals]).toEqual([[], []]);
+  });
+
+  test("refuses to re-admit a listed verifier that was revoked; approve-verifier re-admits it explicitly", async () => {
+    const v = await env.addVerifier();
+    const listed = manifest({ verifiers: [v.verifier.toBase58()] });
+    await run(await revokeVerifierPlan(env.chain, me, v.verifier));
+    const plan = await setupPlan(env.chain, me, listed);
+    expect(plan.steps).toEqual([]);
+    expect(plan.refusals).toEqual([
+      expect.stringContaining(
+        `verifier ${v.verifier.toBase58()} was revoked; setup does not re-admit it: drop it from the manifest, or re-admit it deliberately with parallax-admin approve-verifier ${v.verifier.toBase58()}`,
+      ),
+    ]);
+    await run(await approveVerifierPlan(env.chain, me, v.verifier));
+    expect((await fetchOracleAccount(env.chain, "verifier", v.verifier))!.status).toBe("approved");
+    const again = await setupPlan(env.chain, me, listed);
     expect([again.steps, again.refusals]).toEqual([[], []]);
   });
 });

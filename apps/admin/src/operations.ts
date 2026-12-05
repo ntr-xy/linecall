@@ -7,7 +7,7 @@
 // `setup` converges a fresh deployment to its manifest (manifest.ts): it creates what is missing (the config with its
 // reward pool and vaults, then each feed), converges what the config authority declares (each feed's quorum and
 // tolerance, whether it is rewarded, which registered verifiers are approved), lists verifiers not registered yet as
-// pending approvals, notes a source that differs (its source operator manages it), and refuses everything else that
+// pending approvals, refuses a listed verifier that was revoked (approve-verifier re-admits it), notes a source that differs (its source operator manages it), and refuses everything else that
 // differs, naming the command that changes it: an existing config's parameters, a feed created by another key, and a
 // feed's spec, spec URI, tag, cadence, offset, source operator (or a stale one) or hours. It never changes a spec,
 // hours or source implicitly, and warns before it un-rewards a feed.
@@ -307,6 +307,11 @@ export async function setupPlan(chain: Chain, signer: PublicKey, manifest: Manif
         `pending approval: verifier ${b58(verifier)} has not registered yet; once it has: parallax-admin approve-verifier ${b58(verifier)}`,
       );
     else if (v.status === "approved") plan.notes.push(`verifier ${b58(verifier)}: approved`);
+    // A revocation is a decision of the config authority: setup never undoes it implicitly.
+    else if (v.status === "revoked")
+      plan.refusals.push(
+        `verifier ${b58(verifier)} was revoked; setup does not re-admit it: drop it from the manifest, or re-admit it deliberately with parallax-admin approve-verifier ${b58(verifier)}`,
+      );
     else
       plan.steps.push({
         what: `approve_verifier ${b58(verifier)} (operator ${b58(v.operator)}, stake ${usdc(v.stake)})`,
