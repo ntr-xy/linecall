@@ -9,6 +9,7 @@
 import { BN, type IdlAccounts, type IdlTypes } from "@anchor-lang/core";
 import { PublicKey, type AccountInfo } from "@solana/web3.js";
 import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram, type Oracle, type Pmamm } from "./programs";
+import { remEuclid } from "./ints";
 import { isOperating } from "./schedule";
 import { withSources, type WithSources } from "./source";
 
@@ -237,8 +238,6 @@ export function missingRound(hours: number, windowStart: bigint | number, now: b
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Feed semantics (mirrors of oracle::state::Feed)
-
-const remEuclid = (a: bigint, m: bigint) => ((a % m) + m) % m;
 
 /** The feed's display tag (`Feed::tag`). */
 export const feedTag = (feed: Feed): string =>

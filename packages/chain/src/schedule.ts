@@ -8,11 +8,11 @@
 // followed by markets.
 
 import type { Feed } from "./accounts";
+import { i64, remEuclid, u32 } from "./ints";
 
 const SECONDS_PER_HOUR = 3_600n;
 const SECONDS_PER_DAY = 86_400n;
 const HOURS_PER_DAY = 24;
-const I64_MIN = -(1n << 63n);
 const I64_MAX = (1n << 63n) - 1n;
 
 /** Every hour of the day operating (`oracle::schedule::ALL_HOURS`). */
@@ -20,19 +20,6 @@ export const ALL_HOURS = (1 << HOURS_PER_DAY) - 1;
 
 /** What the schedule depends on: a Feed's cadence, offset and operating hours. */
 export type Schedule = Pick<Feed, "cadenceSecs" | "offsetSecs" | "hours">;
-
-function i64(v: bigint | number, what: string): bigint {
-  const n = BigInt(v);
-  if (n < I64_MIN || n > I64_MAX) throw new RangeError(`${what} is not an i64: ${n}`);
-  return n;
-}
-
-function u32(v: number, what: string): number {
-  if (!Number.isInteger(v) || v < 0 || v > 0xffff_ffff) throw new RangeError(`${what} is not a u32: ${v}`);
-  return v;
-}
-
-const remEuclid = (a: bigint, m: bigint) => ((a % m) + m) % m;
 
 /** UTC hour of day (0..24) of a unix timestamp: the feed histogram's index (`oracle::state::hour_of_day`). */
 export const hourOfDay = (unixSecs: bigint | number): number =>

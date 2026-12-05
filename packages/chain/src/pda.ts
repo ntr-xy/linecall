@@ -4,6 +4,7 @@
 
 import { u64le } from "@parallax/core";
 import { PublicKey } from "@solana/web3.js";
+import { i64 } from "./ints";
 import { ORACLE_PROGRAM_ID, PM_AMM_PROGRAM_ID, PMAMM_PROGRAM_ID, TOKEN_METADATA_PROGRAM_ID } from "./programs";
 
 const text = (s: string) => Buffer.from(s, "utf8");
@@ -11,9 +12,7 @@ const find = (program: PublicKey, ...seeds: Uint8Array[]) => PublicKey.findProgr
 
 /** An i64 as the 8 little-endian bytes Rust's `to_le_bytes` gives (two's complement). */
 export function i64le(v: bigint | number): Uint8Array {
-  const n = BigInt(v);
-  if (n < -(1n << 63n) || n >= 1n << 63n) throw new Error(`i64 out of range: ${n}`);
-  return u64le(BigInt.asUintN(64, n));
+  return u64le(BigInt.asUintN(64, i64(v, "seed")));
 }
 
 const oracle = (...seeds: Uint8Array[]) => find(ORACLE_PROGRAM_ID, ...seeds);

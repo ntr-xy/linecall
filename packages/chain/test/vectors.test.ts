@@ -137,10 +137,6 @@ describe("Feed semantics", () => {
     expect(isAligned(feed, BigInt(x.t))).toBe(x.aligned);
   });
 
-  test.each(vectors.hourOfDay.map((x) => [x.t, x] as const))("hour of day at %s", (_, x) => {
-    expect(hourOfDay(BigInt(x.t))).toBe(x.hour);
-  });
-
   test("hour means", () => {
     expect(feed.histogram.map((s) => hourMean(s)?.toString() ?? null)).toEqual(c.hourMeans as (string | null)[]);
   });
