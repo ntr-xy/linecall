@@ -32,6 +32,7 @@
 // the stored secrets, and a round's salt is generated exactly once.
 
 import {
+  ALL_HOURS,
   clockUnixTimestamp,
   DeadlineReached,
   decodeOracle,
@@ -252,13 +253,16 @@ export class Agent {
       log.error(`feed ${name} (${feedAddress.toBase58()}) does not exist`);
       return;
     }
-    // Every operating window whose commit phase may still be open, and any up to one cadence ahead (a round is opened
-    // only for an operating window; the oracle's schedule rule, mirrored by operatingWindowAtOrAfter).
+    // Every window of the feed's cadence whose commit phase may still be open, and any up to one cadence ahead. The
+    // round account's existence is the truth, not the feed's current hours: those gate only opening, and a round opened
+    // before an hour was dropped still runs and settles (set_feed_hours), so it is read like any other. The windows
+    // are the schedule's own (operatingWindowAtOrAfter with every hour operating), all in one batched read.
+    const everyWindow = { ...feed, hours: ALL_HOURS };
     const windows: bigint[] = [];
     for (
-      let w = operatingWindowAtOrAfter(feed, BigInt(now - horizonSecs));
+      let w = operatingWindowAtOrAfter(everyWindow, BigInt(now - horizonSecs));
       w !== null && w <= BigInt(now) + BigInt(feed.cadenceSecs);
-      w = operatingWindowAtOrAfter(feed, w + 1n)
+      w = operatingWindowAtOrAfter(everyWindow, w + 1n)
     )
       windows.push(w);
     const addresses = windows.map((w) => oraclePda.round(feedAddress, w));

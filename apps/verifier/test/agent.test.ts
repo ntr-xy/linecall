@@ -3,11 +3,11 @@
 // Reading), spec refusal, and a crash at every step resuming from the chain and the store.
 
 import {
+  ALL_HOURS,
   allDecoded,
   commitsOfRound,
   fetchOracleAccount,
   hourOfDay,
-  isOperating,
   oracleIx,
   oraclePda,
   outcome,
@@ -24,7 +24,6 @@ import {
   at,
   CrashAfterSend,
   engineOf,
-  FaultyChain,
   exits,
   FEED,
   finalize,
@@ -281,34 +280,26 @@ describe("the stream is the round's, read at read time", () => {
   });
 });
 
-describe("operating hours", () => {
-  test("discovery looks only at operating windows: none outside the feed's hours is waited for or read", async () => {
-    // The feed operates in W's UTC hour (23:00Z) only, every 25 min: discovery at W + 100 spans W and W + 25 min
-    // (00:02Z, outside the hours).
-    const hours = 1 << hourOfDay(W);
-    const w = await world(1, { hours, cadenceSecs: 1500 });
-    const asked: string[] = [];
-    const chain = new FaultyChain(w.env.chain, {
-      accounts: (addresses) => {
-        asked.push(...addresses.map((a) => a.toBase58()));
-        return null;
-      },
-    });
+describe("operating hours gate opening, not reading", () => {
+  test("a round opened before its hour was dropped is still read and committed", async () => {
+    const w = await world(1);
     const engine = engineOf(returns(fixture().ok));
-    const agent = agentFor(w, w.verifiers[0]!, { engine, chain });
-    at(w, W + 100);
+    const agent = agentFor(w, w.verifiers[0]!, { engine });
+    // The round of W is open; then W's UTC hour leaves the feed's hours (the oracle lets the open round run and settle).
+    const hours = ALL_HOURS & ~(1 << hourOfDay(W));
+    await w.env.chain.send(
+      [await oracleIx.setFeedHours({ authority: w.env.admin.publicKey, feed: w.feed, hours })],
+      [w.env.admin],
+    );
+    expect(await fetchOracleAccount(w.env.chain, "round", w.round)).not.toBeNull();
+    at(w, W + 70);
     await pass(agent);
-    const feed = (await fetchOracleAccount(w.env.chain, "feed", w.feed))!;
-    const cadence = BigInt(feed.cadenceSecs);
-    // Every window of the feed's cadence from discovery's horizon to one cadence ahead, and which of them operate.
-    const all: bigint[] = [];
-    for (let t = BigInt(W) - 20n * cadence; t <= BigInt(W) + cadence; t += cadence) all.push(t);
-    const pda = (t: bigint) => oraclePda.round(w.feed, t).toBase58();
-    const operating = all.filter((t) => isOperating(hours, t));
-    expect(operating).toContain(BigInt(W));
-    expect(isOperating(hours, BigInt(W) + cadence)).toBe(false);
-    expect(all.some((t) => !isOperating(hours, t) && asked.includes(pda(t)))).toBe(false);
-    expect(asked).toContain(pda(BigInt(W)));
-    expect(agent.store.active().map((r) => r.round)).toEqual([w.round.toBase58()]);
+    expect(agent.store.get(w.round.toBase58())?.state).toBe("prepared");
+    at(w, W + 90);
+    await pass(agent);
+    expect(agent.store.get(w.round.toBase58())?.state).toBe("committed");
+    expect(
+      await fetchOracleAccount(w.env.chain, "commit", oraclePda.commit(w.round, w.verifiers[0]!.verifier)),
+    ).not.toBeNull();
   });
 });
