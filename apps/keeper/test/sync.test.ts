@@ -128,3 +128,36 @@ describe("a round whose window starts before the next tick", async () => {
     for (const w of upcoming.slice(1)) expect(await sourceOf(h, w)).toBe(formatSource(MOVED));
   });
 });
+
+describe("a feed whose source keeps changing", async () => {
+  const h = await harness({ config: { alerts: { sourceChangesMax: 2, sourceChangesWindowSecs: 3600 } } });
+  const { env } = h;
+  const setSource = async (source: SourceLocator) =>
+    env.chain.send(
+      [await oracleIx.setFeedSource({ operator: env.admin.publicKey, feed: h.feed, source })],
+      [env.admin],
+    );
+  // A fresh process every tick: the record of changes lives in the status file.
+  const tick = async () => (await h.keeper().tick()).alerts.filter((a) => a.kind === "sourceChurn");
+  const recentChanges = async () => JSON.parse(await Bun.file(h.config.statusPath).text()).feeds[0].recentSourceChanges;
+
+  test("is alerted on past the declared number of changes within the declared window, across restarts", async () => {
+    expect(await tick()).toEqual([]); // the source as first seen
+    for (const [i, source] of [MOVED, TEST_SOURCE].entries()) {
+      await setSource(source);
+      env.chain.setTime(T0 + 60 * (i + 1));
+      expect(await tick()).toEqual([]);
+    }
+    expect(await recentChanges()).toBe(2);
+    await setSource(MOVED);
+    env.chain.setTime(T0 + 180);
+    expect(await tick()).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("changed 3 times within 3600 s") }),
+    ]);
+    expect(await recentChanges()).toBe(3);
+    // An hour after the first change was seen, it has left the window.
+    env.chain.setTime(T0 + 60 + 3600);
+    expect(await tick()).toEqual([]);
+    expect(await recentChanges()).toBe(2);
+  });
+});

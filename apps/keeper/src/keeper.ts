@@ -125,7 +125,13 @@ export class Keeper {
       paused,
       refused: (round, feed) => this.#refusals.has(refusalKey(round, feed)),
     });
-    alerts.push(...extra);
+    alerts.push(
+      ...extra,
+      ...status.observeSources(snapshot, {
+        max: config.alerts.sourceChangesMax,
+        windowSecs: config.alerts.sourceChangesWindowSecs,
+      }),
+    );
 
     let failed = 0;
     for (const action of actions) {

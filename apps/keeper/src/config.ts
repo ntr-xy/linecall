@@ -85,6 +85,16 @@ export const KeeperConfigSchema = z.strictObject({
       unresolvedSecs: z.number().int().positive().default(3600),
       /** Alert on a round still settling this long after its reveal phase ended. */
       stuckSettlingSecs: z.number().int().positive().default(900),
+      /**
+       * Alert when a served feed's source has been seen to change more than `sourceChangesMax` times within the last
+       * `sourceChangesWindowSecs` (chain time): a source operator flapping, or a compromised one.
+       */
+      sourceChangesMax: z.number().int().nonnegative().default(3),
+      sourceChangesWindowSecs: z
+        .number()
+        .int()
+        .positive()
+        .default(24 * 3600),
     })
     .prefault({}),
 });

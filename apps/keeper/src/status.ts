@@ -1,8 +1,12 @@
 // The keeper's health and status file, rewritten atomically after every tick, for operators and the API.
 //
-// Everything in it is derived from the tick's chain snapshot except the activity counters and the recent transactions,
-// which are the keeper's own record: they are read back from the previous file at start, so a restart keeps them. A
-// previous file that cannot be read is moved aside (and alerted on) rather than stopping the keeper.
+// Everything in it is derived from the tick's chain snapshot except the activity counters, the recent transactions and
+// the sources each served feed was seen with, which are the keeper's own record: they are read back from the previous
+// file at start, so a restart keeps them. A previous file that cannot be read is moved aside (and alerted on) rather
+// than stopping the keeper.
+//
+// Source changes are counted as the keeper sees them, tick to tick (chain time of the tick that first sees the new
+// source): a change and its reversal both between two ticks, or while the keeper is down, are not seen.
 
 import {
   feedTag,
@@ -24,6 +28,8 @@ const RECENT = 100;
 
 type Counts = Record<string, number>;
 type Recent = { at: string; action: string; target: string; signature?: string; error?: string };
+/** A served feed's source as last seen, and the chain times its changes were seen (within the alert window). */
+type SourceSeen = { source: string; changedAt: string[] };
 
 export type Status = {
   version: 1;
@@ -51,6 +57,8 @@ export type Status = {
     /** The stream verifiers read (`youtube:<id>`), and the key that may change it. */
     source?: string;
     sourceOperator?: string;
+    /** How many times the keeper has seen the source change within the alert window (`alerts.sourceChangesWindowSecs`). */
+    recentSourceChanges?: number;
     /** Null only if the feed has no operating window ahead (never, for a registered feed). */
     nextWindowStart?: string | null;
     pausedForMarkets: boolean;
@@ -88,6 +96,8 @@ export type Status = {
   };
   /** Per feed name (or address, for a feed not served) and action kind; markets under "markets". */
   counts: Record<string, Counts>;
+  /** Per served feed name: its source as last seen and when it was seen to change (within the alert window). */
+  sources: Record<string, SourceSeen>;
   alerts: Alert[];
   recent: Recent[];
 };
@@ -97,6 +107,7 @@ export class StatusBook {
   readonly #keeper: PublicKey;
   #counts: Record<string, Counts> = {};
   #recent: Recent[] = [];
+  #sources: Record<string, SourceSeen> = {};
   #pending: Alert[] = [];
   #last: Status | null = null;
 
@@ -108,8 +119,18 @@ export class StatusBook {
       const previous = JSON.parse(readFileSync(path, "utf8")) as Partial<Status>;
       if (typeof previous.counts !== "object" || !Array.isArray(previous.recent))
         throw new Error("no counts or recent transactions");
+      // Files written before source changes were recorded have none: the record starts empty.
+      const sources = previous.sources ?? {};
+      if (
+        typeof sources !== "object" ||
+        !Object.values(sources).every(
+          (x) => typeof x?.source === "string" && Array.isArray(x.changedAt) && x.changedAt.every(isIso),
+        )
+      )
+        throw new Error("malformed sources");
       this.#counts = previous.counts as Record<string, Counts>;
       this.#recent = previous.recent;
+      this.#sources = sources;
     } catch (e) {
       const aside = `${path}.unreadable-${Date.now()}`;
       renameSync(path, aside);
@@ -129,6 +150,29 @@ export class StatusBook {
     const out = this.#pending;
     this.#pending = [];
     return out;
+  }
+
+  /**
+   * Records each served feed's source as this tick sees it, and alerts on a feed whose source has been seen to change
+   * more than `max` times within the last `windowSecs` of chain time.
+   */
+  observeSources(s: Snapshot, limits: { max: number; windowSecs: number }): Alert[] {
+    const alerts: Alert[] = [];
+    const since = (s.now - limits.windowSecs) * 1000;
+    for (const { name, feed } of s.served) {
+      if (!feed) continue;
+      const source = formatSource(feed.source);
+      const seen = this.#sources[name];
+      const changedAt = (seen?.changedAt ?? []).filter((t) => Date.parse(t) > since);
+      if (seen && seen.source !== source) changedAt.push(iso(s.now));
+      this.#sources[name] = { source, changedAt };
+      if (changedAt.length > limits.max)
+        alerts.push({
+          kind: "sourceChurn",
+          message: `feed ${name}'s source changed ${changedAt.length} times within ${limits.windowSecs} s (now ${source}; more than ${limits.max}): check its source operator ${feed.sourceOperator.toBase58()}`,
+        });
+    }
+    return alerts;
   }
 
   /** Records one action's transaction (or its failure). */
@@ -180,6 +224,7 @@ export class StatusBook {
           statsEpoch: feed.statsEpoch,
           source: formatSource(feed.source),
           sourceOperator: feed.sourceOperator.toBase58(),
+          recentSourceChanges: this.#sources[name]?.changedAt.length ?? 0,
           nextWindowStart: next === null ? null : iso(next),
         };
         if (!rs) return described;
@@ -226,6 +271,7 @@ export class StatusBook {
         })),
       },
       counts: this.#counts,
+      sources: this.#sources,
       alerts: t.alerts,
       recent: this.#recent,
     };
@@ -236,6 +282,8 @@ export class StatusBook {
     return status;
   }
 }
+
+const isIso = (t: unknown) => typeof t === "string" && !Number.isNaN(Date.parse(t));
 
 function describeOutcome(round: Parameters<typeof outcome>[0]): string {
   const o = outcome(round);
