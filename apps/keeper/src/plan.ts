@@ -6,8 +6,10 @@
 // the round side was read (snapshot.ts):
 //   - copy a feed's source onto each of its rounds opened before the source last changed (`sync_round_source`), first
 //     of all: exactly the rounds the oracle syncs (pending, window not started, the feed's current spec, another
-//     source), several per transaction (`SYNC_ROUNDS_PER_TX`), each transaction due by its earliest window. A round
-//     whose window started out of sync is alerted on;
+//     source), earliest window first, each transaction due by its earliest window: a round whose window starts within
+//     the next tick plus `syncAloneMarginSecs` alone (landing late, it reverts only itself), the rest several per
+//     transaction (`SYNC_ROUNDS_PER_TX`; @parallax/chain's syncBatches). A round whose window started out of sync is
+//     alerted on;
 //   - open each operating window (the feed's hours, `operatingWindowAtOrAfter`) of a served Active feed from now up to
 //     the round lead (at most the oracle's max_open_lead_secs ahead), earliest window first across feeds;
 //   - open late every operating window of a served Active feed that started without a round and is still creatable
@@ -60,7 +62,7 @@ import {
   retainedUntil,
   roundAwaitsSync,
   roundStartedOutOfSync,
-  SYNC_ROUNDS_PER_TX,
+  syncBatches,
   type Feed,
 } from "@parallax/chain";
 import { formatSource } from "@parallax/core";
@@ -204,11 +206,13 @@ export function plan(s: Snapshot, p: Policy): Plan {
           message: `round ${key(address)} of ${feed.name} (window ${iso(round.windowStart)}) started reading ${formatSource(round.source)}, not the feed's ${formatSource(feed.source)}: it was not synced before its window, or the source changed after the window started`,
         });
     }
+    // A round whose window starts before the next tick (plus the margin) is synced alone: if it lands late, it reverts
+    // only itself, and every later round still syncs this tick.
+    const aloneBefore = now + BigInt(cfg.tickSecs + cfg.syncAloneMarginSecs);
     for (const [feedKey, { feed, windows }] of byFeed) {
       syncing.add(feedKey);
-      windows.sort(compare);
-      for (let i = 0; i < windows.length; i += SYNC_ROUNDS_PER_TX)
-        syncs.push({ kind: "syncRoundSource", feed, windowStarts: windows.slice(i, i + SYNC_ROUNDS_PER_TX) });
+      for (const windowStarts of syncBatches(windows, aloneBefore))
+        syncs.push({ kind: "syncRoundSource", feed, windowStarts });
     }
     syncs.sort((a, b) => compare(a.windowStarts[0]!, b.windowStarts[0]!));
   }

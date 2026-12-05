@@ -92,3 +92,39 @@ describe("syncing rounds to their feed's source", async () => {
     expect((refused as { errorName?: string }).errorName).toBe("roundSpecOutdated");
   });
 });
+
+describe("a round whose window starts before the next tick", async () => {
+  const h = await harness({ cadenceSecs: CADENCE });
+  const { env } = h;
+  await h.keeper().tick();
+  const upcoming = Array.from({ length: LEAD / CADENCE }, (_, i) => T0 + (i + 1) * CADENCE);
+
+  test("is synced alone, so its landing late cannot revert the syncs of later rounds", async () => {
+    await env.chain.send(
+      [await oracleIx.setFeedSource({ operator: env.admin.publicKey, feed: h.feed, source: MOVED })],
+      [env.admin],
+    );
+    // The first window starts within the next tick plus the margin; the second does not.
+    const [first, second] = [upcoming[0]!, upcoming[1]!];
+    const now = first - h.config.tickSecs - h.config.syncAloneMarginSecs + 1;
+    expect(second - now).toBeGreaterThan(h.config.tickSecs + h.config.syncAloneMarginSecs);
+    env.chain.setTime(now);
+    // The first transaction the tick sends lands only once the first window has started (the deadline missed).
+    let sends = 0;
+    const late = overrideChain(env.chain, {
+      send: (ixs, signers, options) => {
+        if (sends++ > 0) return env.chain.send(ixs, signers, options);
+        env.chain.setTime(first + 1);
+        return env.chain.send(ixs, signers);
+      },
+    });
+    const { actions, failed } = await h.keeper(late).tick();
+    const syncs = actions.filter((a) => a.kind === "syncRoundSource");
+    expect(syncs[0]!.windowStarts).toEqual([BigInt(first)]);
+    expect(syncs.slice(1).flatMap((a) => a.windowStarts)).toEqual(upcoming.slice(1).map(BigInt));
+    expect(failed).toBe(1);
+    // The late round kept its source; every later one was synced.
+    expect(await sourceOf(h, first)).toBe(formatSource(TEST_SOURCE));
+    for (const w of upcoming.slice(1)) expect(await sourceOf(h, w)).toBe(formatSource(MOVED));
+  });
+});

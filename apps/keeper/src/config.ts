@@ -31,6 +31,12 @@ export const KeeperConfigSchema = z.strictObject({
   /** Seconds between ticks. */
   tickSecs: z.number().int().positive().default(20),
   /**
+   * A round to sync whose window starts within the next tick plus this margin is synced in a transaction of its own:
+   * a transaction is due by its earliest window, and one landing after that window started would revert the syncs of
+   * every later round batched with it. The margin covers sending and confirmation.
+   */
+  syncAloneMarginSecs: z.number().int().nonnegative().default(60),
+  /**
    * A settled round's commits are closed by their verifiers (who get the rent back); the keeper closes whatever is left
    * this long after settlement, so unrevealed commits are penalized and exposure is released even if a verifier is
    * gone.
