@@ -1097,3 +1097,41 @@ unchanged. Written before the code, and before any blind count of a held-out win
   new side, and a track's own side, once known, is its last known side; so a count "by a track whose own last side
   equals the counting side" cannot happen, and its check (always 0) proved nothing. The census is `crossed` and
   `inherited`.
+
+## 2026-12-05 — Jackson Town Square geometry, from its dev window only
+
+`3MUS7A8OTXo` (1280x720, `avc1.4d401f`, 30 fps: the protocol's rung, so the template shares the protocol's `read`
+and every other field of `tokyo-yasukuni`: detector, tracker, band, window, decode). Chosen by looking at frames of the
+dev window (2026-12-04 17:29:55Z `C@95+dev`) and the 16:43Z probe, and at a motion map of the dev window (per-pixel
+fraction of 5 fps frames differing from the median by more than 30 grey levels); no detector, engine output or count
+of any Jackson window was seen. Template `jackson-town-square` in calibration/spec-templates.json.
+
+- **The scene.** The camera looks up the street that runs past the square's east side (the antler arch on the left):
+  it recedes diagonally from the intersection at the bottom right to a vanishing point near (870, 290) px, lanes
+  running about 41° below the horizontal. The road along the bottom edge is cut off by the frame (only roofs of its
+  near lanes are seen) and is not counted. Approaching (southbound) traffic uses two lanes, the left one next to the
+  signal pole and the right one beyond a lane line from (1020, 442) to (1150, 555) px; it queues at a red light with
+  the front of the first vehicle at about y 532–545 px. Departing (northbound) traffic enters mostly from the right
+  frame edge (turning in) or from the bottom right. A traffic-signal pole leans across the lower middle of the frame
+  from (925, 447) px to the bottom edge at about x 1080–1110 px, with two signal heads at (955–985, 430–480) and
+  (1015–1055, 480–570) px; angled parking lines the street's right side above y ≈ 460 px.
+- **Counting line** `[8400, 8540, 9990, 8330]` (1e-4 frame units): from (1075, 615) px, just right of the signal pole,
+  to (1279, 600) px at the right frame edge, across both approach lanes, between where the queue stops and the
+  intersection, through the crosswalk (about 70 px beyond the first queued vehicle in either lane), so a vehicle stopped
+  at the light is never in the band; clear of the pole, the signal heads, the parked cars and the overlay (rows 0–36
+  px). Oriented so that side +1 is the side toward the camera: **dir +1 = approaching (southbound, down the image), −1 =
+  departing**, as Tokyo's +1 is toward the camera. A first candidate, `[8400, 8540, 9990, 7640]` (to (1279, 550) px,
+  closer to perpendicular to the lanes), was dropped before any count, when its slit-scan (scripts/slitscan.ts, nothing
+  drawn) showed departing vehicles turning in from the right frame edge brushing its right end at y 510–560 px, clipped
+  by the edge: whether such a vehicle's anchor crossed the segment would have depended on a few pixels of a clipped box.
+  At y 600 px the right end is below every such entry (their bottoms are at y 510–560 px).
+- **ROI** `[6500, 5556, 10000, 10000]`: x 832–1280, y 400–720 px (448×320), so the 640×320 input sees it at scale 1.0
+  (native pixels), with every approaching vehicle in view from the queue onward.
+- **What is not counted, by the geometry** (the same for the hand count, which counts anchors crossing the segment):
+  vehicles turning right from the left approach lane that pass left of the line's start (under the pole), traffic on
+  the cut-off road along the bottom, and departing vehicles that turn in from the right frame edge (they enter above
+  the line). A departing vehicle counts only if its anchor crosses the segment in view (one coming up from the bottom
+  right).
+- **Risk recorded**: the line's right end is at the frame edge, where a box is clipped (its anchor x moves with the
+  clipping); a vehicle crossing there may count or not by a few pixels, and the hand count adjudicates such cases on
+  frames.

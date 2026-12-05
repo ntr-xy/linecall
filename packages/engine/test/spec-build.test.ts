@@ -25,7 +25,7 @@ import {
 } from "../src/spec-build";
 import { storeBlob } from "../src/view";
 import { AIM_TOLERANCE } from "../src/view-calibration";
-import { DECISIONS_FILE, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
+import { DECISIONS_FILE, parseProtocol, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
 import { REPO, TEMPLATES_FILE } from "./fixtures";
 import { scene } from "./support/scene";
 
@@ -38,6 +38,21 @@ const CALIBRATED = "packages/engine/calibration/specs.lock.json";
 const FIXTURES = "packages/engine/test/specs/lock.json";
 const sha256Of = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const TOKYO = "ErHJBXTmm2Q";
+const JACKSON = "3MUS7A8OTXo";
+
+test("every template is of a protocol target camera and reads as the protocol reads (rung and decode)", () => {
+  // Calibration reads every window with the protocol's `read`, and a final spec is built only from a template that
+  // reads the same (viewsFromReport): a template of another rung or decode could never get a view.
+  const { protocol } = parseProtocol(PROTOCOL);
+  for (const t of TEMPLATES) {
+    expect(
+      protocol.targets.map((x) => x.video),
+      t.name,
+    ).toContain(t.camera);
+    expect({ rung: t.spec.source.rung, decode: t.spec.decode }, t.name).toEqual(protocol.read);
+  }
+  expect(TEMPLATES.map((t) => t.name)).toContain("jackson-town-square");
+});
 
 describe("every committed lock agrees with the repository", () => {
   test("the test fixture lock: no report, its specs rebuild, its directory holds nothing else", async () => {
@@ -62,6 +77,10 @@ describe("a final report gives every template its camera's view, or is refused",
     identity: { kind: "sobel_orientation_v1", mask: "a".repeat(64), reference: "b".repeat(64), threshold: 700 },
     aim: { kind: "edge_alignment_v1", reference: "c".repeat(64), ...AIM_TOLERANCE },
   };
+  const jacksonView: Spec["view"] = {
+    identity: { ...view.identity, mask: "d".repeat(64), reference: "e".repeat(64) },
+    aim: { ...view.aim, reference: "f".repeat(64) },
+  };
   const t = TEMPLATES[0]!;
   const report = (): ReportForBuild => ({
     status: "final",
@@ -69,7 +88,7 @@ describe("a final report gives every template its camera's view, or is refused",
     read: structuredClone({ rung: t.spec.source.rung, decode: t.spec.decode }),
     cameras: [
       { name: "Tokyo", video: TOKYO, view },
-      { name: "Jackson", video: "3MUS7A8OTXo", view: null },
+      { name: "Jackson", video: JACKSON, view: jacksonView },
     ],
   });
   const refused = (change: (r: ReportForBuild) => void, why: RegExp, bound = BOUND) => {
@@ -81,10 +100,13 @@ describe("a final report gives every template its camera's view, or is refused",
 
   test("a final report under the last recorded protocol, read as the templates read", () => {
     const views = viewsFromReport(report(), BOUND, TEMPLATES);
-    expect([...views]).toEqual([[TOKYO, view]]);
+    expect([...views]).toEqual([
+      [TOKYO, view],
+      [JACKSON, jacksonView],
+    ]);
     const built = buildSpecs(TEMPLATES, views);
     expect(built.map((b) => b.name)).toEqual(TEMPLATES.map((x) => x.name));
-    for (const b of built) expect(b.encoded.spec.view).toEqual(view);
+    for (const b of built) expect(b.encoded.spec.view).toEqual(b.camera === TOKYO ? view : jacksonView);
   });
 
   test("refused: provisional, an earlier protocol, another rung or decode, a camera absent or failed", () => {
@@ -94,6 +116,7 @@ describe("a final report gives every template its camera's view, or is refused",
     refused((r) => (r.read.decode.sampleEvery = 2), /reads .*; the report read/);
     refused((r) => (r.cameras = r.cameras.slice(1)), /the report has no camera ErHJBXTmm2Q/);
     refused((r) => (r.cameras[0]!.view = null), /camera Tokyo did not pass both checks/);
+    refused((r) => (r.cameras[1]!.view = null), /camera Jackson did not pass both checks/);
   });
 
   test("refused: an embedded protocol text that does not hash to its sha256, or is not the committed file", () => {
@@ -156,7 +179,10 @@ describe("build-specs.ts", () => {
     status,
     protocol: { sha256: RECORDED.at(-1)!, text: PROTOCOL_TEXT },
     read: { rung: TEMPLATES[0]!.spec.source.rung, decode: TEMPLATES[0]!.spec.decode },
-    cameras: [{ name: "Tokyo", video: TOKYO, view }],
+    cameras: [
+      { name: "Tokyo", video: TOKYO, view },
+      { name: "Jackson", video: JACKSON, view },
+    ],
   });
 
   test("refuses a provisional report (exit 65) and blobs a kind may not pin (exit 78), writing nothing", async () => {
@@ -194,7 +220,13 @@ describe("build-specs.ts", () => {
   test("a final report: the specs, their blobs, the report and a lock that verifies against them", async () => {
     const { dir, out, lockFile, view, r } = await build();
     expect([r.code, r.err.includes("refusing")]).toEqual([0, false]);
-    const built = buildSpecs(TEMPLATES, new Map([[TOKYO, view]]));
+    const built = buildSpecs(
+      TEMPLATES,
+      new Map([
+        [TOKYO, view],
+        [JACKSON, view],
+      ]),
+    );
     expect(r.out).toBe(built.map((b) => `${b.name}: ${b.encoded.hash}\n`).join(""));
     const lock = await verifyLock(REPO, relative(REPO, lockFile), TEMPLATES, BOUND);
     const reportBytes = await Bun.file(join(dir, "final.json")).bytes();

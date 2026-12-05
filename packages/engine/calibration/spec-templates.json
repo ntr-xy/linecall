@@ -115,5 +115,64 @@
         "prerollS": 5
       }
     }
+  },
+  {
+    "name": "jackson-town-square",
+    "camera": "3MUS7A8OTXo",
+    "spec": {
+      "decode": {
+        "convert": {
+          "chroma": "bilinear",
+          "fullChromaInterpolation": false,
+          "matrix": "bt709",
+          "range": "tv",
+          "rounding": "accurate"
+        },
+        "ffmpeg": "9.0",
+        "resize": {
+          "scaler": "bilinear"
+        },
+        "sampleEvery": 3
+      },
+      "detector": {
+        "classes": [2, 5, 7],
+        "conf": 300,
+        "contain": 800,
+        "input": [640, 320],
+        "kind": "yolox",
+        "nms": 500,
+        "ort": "1.31.1",
+        "provider": "cpu",
+        "roi": [6500, 5556, 10000, 10000],
+        "sha256": "255ab6b6f02ffd49da9f5d31901060b7de53cd08f2a45c1edd3e4628e84bd074",
+        "threads": 8
+      },
+      "metric": {
+        "band": 60,
+        "kind": "line_crossing",
+        "line": [8400, 8540, 9990, 8330],
+        "tracker": {
+          "contain": 800,
+          "iouMin": 200,
+          "kind": "greedy_iou_v2",
+          "maxAgeSamples": 4
+        }
+      },
+      "schema": 1,
+      "source": {
+        "platform": "youtube",
+        "rung": {
+          "codec": "avc1.4d401f",
+          "fps": 30,
+          "height": 720,
+          "width": 1280
+        }
+      },
+      "window": {
+        "lengthS": 60,
+        "postrollS": 5,
+        "prerollS": 5
+      }
+    }
   }
 ]

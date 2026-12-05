@@ -41,6 +41,26 @@
           "maxRoll": 34
         }
       }
+    },
+    {
+      "name": "jackson-town-square",
+      "camera": "3MUS7A8OTXo",
+      "spec": "20dbab9bd1e5d7909656a0b87b07a6146a82d0f2746f5eb604530a1882f1c794",
+      "view": {
+        "identity": {
+          "kind": "sobel_orientation_v1",
+          "mask": "0e828d9786e8e603c4cc6c4d30ed1eeb00fd32a1a6509048ee6e5a95d43c97e8",
+          "reference": "223cc49b0adf4ed069fdca4420f096ec1b6fea85bae9138801e26dc9581df76c",
+          "threshold": 797
+        },
+        "aim": {
+          "kind": "edge_alignment_v1",
+          "reference": "55d785d4632a7d6030c9caaed1c40fdde32e869888187fdbc26b94042e3496c5",
+          "maxShift": 2,
+          "maxScale": 34,
+          "maxRoll": 34
+        }
+      }
     }
   ]
 }

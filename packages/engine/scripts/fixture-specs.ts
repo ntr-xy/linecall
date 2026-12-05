@@ -1,12 +1,15 @@
 // The test fixture specs, until calibration produces the real ones: every template of calibration/spec-templates.json
-// with an in-sample view of its camera built from the three dev windows of test/golden.json (the golden fixtures).
+// with an in-sample view of its camera built from its dev windows.
 //
-//   bun packages/engine/scripts/fixture-specs.ts
+//   bun packages/engine/scripts/fixture-specs.ts --captures <spike capture root, e.g. spikes/s1-segments/out>
 //
 // Writes packages/engine/test/specs/<hash>.json, test/specs/blobs/<sha256>.bin and test/specs/lock.json (never specs/:
-// these specs are never registered). The view is built by the calibration protocol's own rules
-// (TRACKER-DECISIONS.md, "view calibration protocol" and its amendments) over the three dev windows, which the protocol
-// declares as `always` positives of Tokyo:
+// these specs are never registered). A camera's dev windows are its golden windows (test/golden.json: Tokyo's three,
+// pinned by sha256 and materialized) if it has any, else its `always` positives in the protocol file (Jackson: the
+// 16:43 probe and the 17:29:55 dev window), read from --captures by calibration's own reader (captureWindow: the
+// held-out refusals, every segment validated, the window's five pictures); both are declared positives of the camera.
+// The view is built by the calibration protocol's own rules (TRACKER-DECISIONS.md, "view calibration protocol" and its
+// amendments) over those windows:
 //   identity  reference and mask from all three windows (calibrate, the camera's overlay cells excluded); threshold by
 //             thresholdRule: P the least leave-one-window-out score, N the greatest score of the identity policy's
 //             required negatives that need no other capture (its transforms of each window and its synthetic
@@ -17,6 +20,7 @@
 import { trackingRange, viewMatches, type Spec } from "@parallax/core";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { Deadline, READ_BUDGET_MS } from "../src/deadline";
 import { FfmpegDecoder } from "../src/decode";
 import { DirectorySource } from "../src/directory-source";
@@ -39,6 +43,7 @@ import {
   TRANSFORMS,
 } from "../src/view-calibration";
 import { viewOf } from "../src/view-calibration-camera";
+import { captureWindow } from "../src/view-calibration-input";
 import { parseProtocol, PROTOCOL_FILE } from "../src/view-calibration-protocol";
 import { loadGoldenWindows, verifiedWindowDir } from "../test/fixtures";
 
@@ -46,6 +51,7 @@ const REPO = join(import.meta.dir, "../../..");
 const OUT = join(import.meta.dir, "../test/specs");
 const SELF_TEST = join(REPO, "vectors/mpegts/boston-4849211-itag95-whole.mpegts");
 const log = (l: string) => process.stderr.write(`fixture-specs: ${l}\n`);
+const { values } = parseArgs({ options: { captures: { type: "string" } } });
 
 const templates = SpecTemplates.parse(
   await Bun.file(join(import.meta.dir, "../calibration/spec-templates.json")).json(),
@@ -71,18 +77,27 @@ for (const camera of new Set(templates.map((t) => t.camera))) {
   const decoder = await FfmpegDecoder.create(decode);
   await decoder.selfTest(await Bun.file(SELF_TEST).bytes());
 
-  // The dev windows as the engine reads them: the tracking range's segments, the view check's five pictures.
+  // The dev windows as the engine reads them: the tracking range's segments (a golden window) or the capture's span (a
+  // declared positive), the view check's five pictures.
+  const read: { name: string; pictures: Uint8Array[]; span: { startMs: number; endMs: number } }[] = [];
   const devs = goldenWindows.filter((g) => g.source.id === camera);
-  if (devs.length < 2) throw new Error(`camera ${camera} has ${devs.length} dev windows; calibration needs two`);
-  const read = [];
   for (const g of devs) {
     const capture = await DirectorySource.open(await verifiedWindowDir(g), g.source, rung);
     const range = trackingRange({ window }, g.startMs);
     const fetched = [];
     for (const s of await capture.plan(range)) fetched.push(await capture.fetch(s));
     const pictures = await viewPictures(fetched, rung, decoder, Deadline.after(READ_BUDGET_MS));
-    read.push({ name: g.name, fetched, pictures, span: { startMs: range.beginMs, endMs: range.endMs } });
+    read.push({ name: g.name, pictures, span: { startMs: range.beginMs, endMs: range.endMs } });
   }
+  if (!devs.length) {
+    if (!values.captures) throw new Error(`camera ${camera} has no golden window: its positives need --captures`);
+    for (const p of target.positives.filter((x) => x.required === "always")) {
+      const w = await captureWindow(join(values.captures, camera, p.start, p.capture), true, rung, decoder);
+      if (w.video !== camera) throw new Error(`${w.path} is a capture of ${w.video}, not ${camera}`);
+      read.push({ name: `${camera} ${p.start} ${p.capture}`, pictures: w.pictures, span: w.span! });
+    }
+  }
+  if (read.length < 2) throw new Error(`camera ${camera} has ${read.length} dev windows; calibration needs two`);
 
   // Identity.
   const featuresOf = (pictures: readonly Uint8Array[]) => pictures.map((p) => features(p, w, h));
@@ -128,7 +143,7 @@ for (const camera of new Set(templates.map((t) => t.camera))) {
   for (const b of built.blobs) await storeBlob(BLOBS, b);
   const check = await IdentityAndAim.load(built.view, rung, BLOBS);
   for (const r of read) {
-    const view = await check.check(r.fetched, decoder, Deadline.after(READ_BUDGET_MS));
+    const view = check.score(r.pictures);
     log(`${r.name}: ${JSON.stringify(view)}`);
     if (!viewMatches(view)) throw new Error(`dev window ${r.name} does not match the fixture view in-sample`);
   }
