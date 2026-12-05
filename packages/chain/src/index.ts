@@ -10,5 +10,6 @@ export * from "./reads";
 export * from "./schedule";
 export * from "./source";
 export * from "./pm-amm";
+export * from "./pm-amm-math";
 export * from "./filters";
 export * from "./constants";
