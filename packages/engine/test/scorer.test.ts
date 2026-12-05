@@ -1,8 +1,17 @@
-// The held-out scorer (src/replay.ts): a maximum matching of counted events to hand-counted crossings per direction,
-// the tolerance derived from the spec, and the pre-declared pass rule.
+// The held-out scorer (src/replay.ts): a direction-agnostic maximum matching of counted events to hand-counted crossings
+// (the gate), a per-direction one (wrong directions, reported), the tolerance derived from the spec, and the
+// pre-declared pass rule with the protocol's minimums.
 
 import { describe, expect, test } from "bun:test";
-import { compareToTruth, matchMsOf, verdictOf, type ScoreError, type TruthEvent } from "../src/replay";
+import {
+  compareToTruth,
+  matchMsOf,
+  MIN_VEHICLES,
+  MIN_WINDOWS,
+  verdictOf,
+  type ScoreError,
+  type TruthEvent,
+} from "../src/replay";
 import { goldenSpecs, loadGolden } from "./fixtures";
 
 const primary = (await goldenSpecs(await loadGolden())).primary.spec;
@@ -23,18 +32,18 @@ describe("compareToTruth", () => {
     expect(compareToTruth(events, truth, 350)).toEqual([]);
   });
 
-  test("the same number of pairs as an exhaustive maximum matching, on random instances", () => {
+  test("as many pairs as an exhaustive maximum matching, regardless of direction; wrong directions are the rest", () => {
     let seed = 12345;
     const rand = (n: number) => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
       return seed % n;
     };
-    // Kuhn's augmenting paths: an independent maximum bipartite matching.
-    const maximum = (es: number[], ts: number[], m: number) => {
+    // Kuhn's augmenting paths from an empty matching: an independent maximum bipartite matching.
+    const maximum = (es: Ev[], ts: Ev[], m: number) => {
       const owner = new Array<number>(ts.length).fill(-1);
       const augment = (e: number, seen: Set<number>): boolean => {
         for (let t = 0; t < ts.length; t++) {
-          if (Math.abs(es[e]! - ts[t]!) > m || seen.has(t)) continue;
+          if (Math.abs(es[e]!.tMs - ts[t]!.tMs) > m || seen.has(t)) continue;
           seen.add(t);
           if (owner[t] === -1 || augment(owner[t]!, seen)) {
             owner[t] = e;
@@ -45,20 +54,39 @@ describe("compareToTruth", () => {
       };
       return es.filter((_, e) => augment(e, new Set())).length;
     };
-    for (let k = 0; k < 2000; k++) {
-      const es = Array.from({ length: 1 + rand(6) }, () => rand(3000));
-      const ts = Array.from({ length: 1 + rand(6) }, () => rand(3000));
-      const errors = compareToTruth(
-        es.map((tMs) => ({ tMs, dir: 1 as const })),
-        ts.map((tMs) => ({ tMs, dir: 1 as const })),
-        350,
-      );
-      const extras = errors.filter((e) => e.kind === "extra").length;
-      expect(es.length - extras, JSON.stringify({ es, ts })).toBe(maximum(es, ts, 350));
+    const random = (): Ev[] =>
+      Array.from({ length: 1 + rand(7) }, () => ({ tMs: rand(3000), dir: rand(2) ? 1 : -1 }) as Ev);
+    const sameDir = (xs: Ev[], dir: 1 | -1) => xs.filter((x) => x.dir === dir);
+    for (let k = 0; k < 3000; k++) {
+      const es = random();
+      const ts = random();
+      const errors = compareToTruth(es, ts, 350);
+      const count = (kind: ScoreError["kind"]) => errors.filter((e) => e.kind === kind).length;
+      const all = maximum(es, ts, 350);
+      const directed = maximum(sameDir(es, 1), sameDir(ts, 1), 350) + maximum(sameDir(es, -1), sameDir(ts, -1), 350);
+      const instance = JSON.stringify({ es, ts });
+      expect(es.length - count("extra"), instance).toBe(all);
+      expect(ts.length - count("miss"), instance).toBe(all);
+      expect(count("wrong_direction"), instance).toBe(all - directed);
     }
   });
 
-  test("directions: same-direction pairs first; a leftover event against a leftover opposite crossing is a wrong direction", () => {
+  test("the gate is direction-agnostic: a two-stage matching's miss and extra are one wrong direction", () => {
+    const err = (kind: ScoreError["kind"], tMs: number, dir: 1 | -1) => ({ kind, tMs, dir });
+    // The amendment's example: pairing the downs first (1000 with 1300) strands the up event at 1500 and the up
+    // crossing at 700; both events have a crossing in reach, so nothing gates and one direction is wrong.
+    const events: Ev[] = [
+      { tMs: 1000, dir: 1 },
+      { tMs: 1500, dir: -1 },
+    ];
+    const truth: TruthEvent[] = [
+      { tMs: 700, dir: -1 },
+      { tMs: 1300, dir: 1 },
+    ];
+    expect(compareToTruth(events, truth, 350)).toEqual([err("wrong_direction", 1500, -1)]);
+  });
+
+  test("directions: a same-direction pair stands; an event paired only across directions is a wrong direction", () => {
     const err = (kind: ScoreError["kind"], tMs: number, dir: 1 | -1) => ({ kind, tMs, dir });
     // The up crossing at 1100 is not taken by the down event, which has its own crossing.
     expect(
@@ -113,5 +141,12 @@ describe("verdictOf: each window within ±1, pooled misses and extras ≤ 2%", (
   });
   test("no hand-counted vehicles is no pass", () => {
     expect(verdictOf([]).pass).toBe(false);
+  });
+  test("fewer than 6 windows or 250 hand-counted vehicles is underpowered, and still judged", () => {
+    expect([MIN_WINDOWS, MIN_VEHICLES]).toEqual([6, 250]);
+    const windows = (n: number, hand: number) => Array.from({ length: n }, () => window(hand, hand));
+    expect(verdictOf(windows(6, 42))).toMatchObject({ pass: true, underpowered: false }); // 252 vehicles
+    expect(verdictOf(windows(5, 60))).toMatchObject({ pass: true, underpowered: true });
+    expect(verdictOf(windows(6, 41))).toMatchObject({ pass: true, underpowered: true }); // 246 vehicles
   });
 });

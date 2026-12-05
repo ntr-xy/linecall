@@ -155,38 +155,70 @@ export function matchMsOf(spec: Spec): number {
 }
 
 /**
- * Pair events with hand-counted crossings within matchMs, as many as possible, in time order: each event, earliest
- * first, takes the earliest unpaired crossing within matchMs. With one tolerance for every event this is a maximum
- * matching (the events' windows are ordered by both ends, so taking the earliest reachable crossing never blocks a
- * later event that a different choice would have served). Returns the paired indices of each list.
+ * A maximum matching of events to hand-counted crossings within matchMs, in time order: each event, earliest first,
+ * takes the earliest unpaired crossing within matchMs. With one tolerance for every event this is a maximum matching
+ * (the events' windows are ordered by both ends, so taking the earliest reachable crossing never blocks a later event
+ * that a different choice would have served). Returns the crossing each paired event takes.
  */
 function matchInTime(
   events: readonly { tMs: number; i: number }[],
   truth: readonly { tMs: number; i: number }[],
   matchMs: number,
-): { e: Set<number>; t: Set<number> } {
+): Map<number, number> {
   const byTime = <T extends { tMs: number; i: number }>(xs: readonly T[]) =>
     [...xs].sort((a, b) => a.tMs - b.tMs || a.i - b.i);
   const es = byTime(events);
   const ts = byTime(truth);
-  const paired = { e: new Set<number>(), t: new Set<number>() };
+  const pairs = new Map<number, number>();
   let j = 0;
   for (const e of es) {
     while (j < ts.length && ts[j]!.tMs < e.tMs - matchMs) j++; // too early for this event and every later one
-    if (j < ts.length && ts[j]!.tMs <= e.tMs + matchMs) {
-      paired.e.add(e.i);
-      paired.t.add(ts[j]!.i);
-      j++;
-    }
+    if (j < ts.length && ts[j]!.tMs <= e.tMs + matchMs) pairs.set(e.i, ts[j++]!.i);
   }
-  return paired;
+  return pairs;
 }
 
 /**
- * The differences between counted events and the hand count. Per direction, events and hand-counted crossings are
- * paired by a maximum matching within matchMs (matchInTime). Unpaired events are then matched the same way against
- * the unpaired crossings of the other direction: such a pair is a `wrong_direction` (at the event's time and
- * direction). Remaining events are `extra`s and remaining crossings `miss`es. Ordered by time, then direction.
+ * Grow a matching of events to crossings (event index → crossing index, every pair within matchMs) to a maximum one,
+ * whatever the directions, by augmenting paths from each unpaired event in time order (Kuhn). An augmentation
+ * re-pairs events along the path but never unpairs one, nor a crossing; and an event that finds no augmenting path
+ * never finds one later, so one pass ends at a maximum matching.
+ */
+function augmentToMaximum(
+  events: readonly { tMs: number; i: number }[],
+  truth: readonly { tMs: number; i: number }[],
+  matchMs: number,
+  start: ReadonlyMap<number, number>,
+): Map<number, number> {
+  const eventOf = new Map<number, number>([...start].map(([e, t]) => [t, e]));
+  const reach = new Map(
+    events.map((e) => [e.i, truth.filter((t) => Math.abs(t.tMs - e.tMs) <= matchMs).map((t) => t.i)] as const),
+  );
+  const augment = (e: number, seen: Set<number>): boolean => {
+    for (const t of reach.get(e)!) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      const holder = eventOf.get(t);
+      if (holder === undefined || augment(holder, seen)) {
+        eventOf.set(t, e);
+        return true;
+      }
+    }
+    return false;
+  };
+  const paired = new Set(start.keys());
+  for (const e of [...events].sort((a, b) => a.tMs - b.tMs || a.i - b.i))
+    if (!paired.has(e.i) && augment(e.i, new Set())) paired.add(e.i);
+  return new Map([...eventOf].map(([t, e]) => [e, t]));
+}
+
+/**
+ * The differences between counted events and the hand count (TRACKER-DECISIONS.md, the scorer as amended on
+ * 2026-12-05). The direction matching is a maximum matching within matchMs per direction (matchInTime); the gate
+ * matching grows it to a maximum matching of all events to all crossings regardless of direction (augmentToMaximum).
+ * The gate matching's unpaired events are `extra`s and its unpaired crossings `miss`es (these gate); the events it
+ * pairs and the direction matching does not are `wrong_direction`s (reported, not gating), at the event's time and
+ * direction. Ordered by time, then direction.
  */
 export function compareToTruth(
   events: readonly { tMs: number; dir: 1 | -1 }[],
@@ -195,27 +227,21 @@ export function compareToTruth(
 ): ScoreError[] {
   const ev = events.map((e, i) => ({ tMs: e.tMs, dir: e.dir, i }));
   const tr = truth.map((t, i) => ({ tMs: t.tMs, dir: t.dir, i }));
-  const pairedE = new Set<number>();
-  const pairedT = new Set<number>();
-  const wrong = new Set<number>();
-  for (const cross of [false, true])
-    for (const dir of [1, -1] as const) {
-      const p = matchInTime(
-        ev.filter((e) => e.dir === dir && !pairedE.has(e.i)),
-        tr.filter((t) => (cross ? t.dir !== dir : t.dir === dir) && !pairedT.has(t.i)),
-        matchMs,
-      );
-      for (const i of p.e) {
-        pairedE.add(i);
-        if (cross) wrong.add(i);
-      }
-      for (const i of p.t) pairedT.add(i);
-    }
+  const direction = new Map<number, number>();
+  for (const dir of [1, -1] as const)
+    for (const [e, t] of matchInTime(
+      ev.filter((e) => e.dir === dir),
+      tr.filter((t) => t.dir === dir),
+      matchMs,
+    ))
+      direction.set(e, t);
+  const gate = augmentToMaximum(ev, tr, matchMs, direction);
+  const pairedT = new Set(gate.values());
   const errors: ScoreError[] = [
     ...ev
-      .filter((e) => wrong.has(e.i) || !pairedE.has(e.i))
+      .filter((e) => !direction.has(e.i))
       .map((e) => ({
-        kind: wrong.has(e.i) ? ("wrong_direction" as const) : ("extra" as const),
+        kind: gate.has(e.i) ? ("wrong_direction" as const) : ("extra" as const),
         tMs: e.tMs,
         dir: e.dir,
       })),
@@ -227,13 +253,19 @@ export function compareToTruth(
 /** One scored window: the engine's count, the hand count, and their differences (compareToTruth). */
 export type WindowScore = { window: string; value: number; hand: number; errors: ScoreError[] };
 
+/** The protocol's minimums (architecture §12): below either, a verdict is underpowered and no accuracy claim. */
+export const MIN_WINDOWS = 6;
+export const MIN_VEHICLES = 250;
+
 /**
  * The pass rule (architecture §12, pre-declared before held-out truth is unsealed): every window's count is within
  * ±1 of its hand count, and the pooled misses and extras (doubles and false positives) are at most 2% of the
- * hand-counted vehicles over all scored windows. Wrong directions are reported and do not gate.
+ * hand-counted vehicles over all scored windows. Wrong directions are reported and do not gate. Fewer than MIN_WINDOWS
+ * windows or MIN_VEHICLES hand-counted vehicles mark the verdict underpowered (it is still computed).
  */
 export function verdictOf(windows: readonly WindowScore[]): {
   pass: boolean;
+  underpowered: boolean;
   windows: { window: string; value: number; hand: number; pass: boolean }[];
   pooled: { errors: number; vehicles: number; pass: boolean };
   wrongDirections: number;
@@ -245,6 +277,7 @@ export function verdictOf(windows: readonly WindowScore[]): {
   const pooled = { errors, vehicles, pass: vehicles > 0 && 100 * errors <= 2 * vehicles };
   return {
     pass: pooled.pass && ws.every((w) => w.pass),
+    underpowered: windows.length < MIN_WINDOWS || vehicles < MIN_VEHICLES,
     windows: ws,
     pooled,
     wrongDirections: all.length - errors,
