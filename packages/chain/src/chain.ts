@@ -382,20 +382,25 @@ export class RpcChain implements Chain, ChainHistory, PreparedSends {
   }
 
   /**
-   * PreparedSends. The finalized block height is read first, then the status (searching the history): once the
-   * finalized chain is past the last valid height, a landing could only be in a finalized block, which the status read
-   * after it would show. Executed outcomes count only at confirmed commitment or better: a processed status (success
-   * or failure) may be on a fork that is dropped, and the same bytes could then execute differently elsewhere.
+   * PreparedSends. Both reads go to one endpoint (a call that fails on either is retried, both reads, on the next): the
+   * finalized block height with the slot it was read at (getEpochInfo), then the status (searching the history). Once
+   * the finalized chain is past the last valid height, a landing could only be in a finalized block, which a status
+   * read of a view at least as new as that slot would show; a status answered from an older view (a lagging node behind
+   * a load balancer) cannot rule it out, so the fate stays pending. Executed outcomes count only at confirmed commitment
+   * or better: a processed status (success or failure) may be on a fork that is dropped, and the same bytes could then
+   * execute differently elsewhere.
    */
-  async fate(tx: Pick<PreparedTransaction, "signature" | "lastValidBlockHeight">): Promise<TransactionFate> {
-    const height = await this.call("getBlockHeight", (c) => c.getBlockHeight("finalized"));
-    const { value } = await this.call("getSignatureStatuses", (c) =>
-      c.getSignatureStatuses([tx.signature], { searchTransactionHistory: true }),
-    );
-    const status = value[0];
-    if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized"))
-      return status.err ? "failed" : "confirmed";
-    return !status && height > tx.lastValidBlockHeight ? "expired" : "pending";
+  fate(tx: Pick<PreparedTransaction, "signature" | "lastValidBlockHeight">): Promise<TransactionFate> {
+    return this.#attempt("fate", async ({ connection: c }) => {
+      const finalized = await c.getEpochInfo("finalized");
+      if (finalized.blockHeight === undefined) throw new Error("getEpochInfo answered no block height");
+      const { context, value } = await c.getSignatureStatuses([tx.signature], { searchTransactionHistory: true });
+      const status = value[0];
+      if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized"))
+        return status.err ? "failed" : "confirmed";
+      if (status || context.slot < finalized.absoluteSlot) return "pending";
+      return finalized.blockHeight > tx.lastValidBlockHeight ? "expired" : "pending";
+    });
   }
 
   /**

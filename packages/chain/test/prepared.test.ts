@@ -85,12 +85,22 @@ describe("RpcChain", () => {
     expect(a.calls.map((c) => c.method)).not.toContain("getLatestBlockhash");
   });
 
+  /** getEpochInfo at finalized: block height `height` read at slot `slot`. */
+  const epoch = (height: number, slot = 100) => ({
+    epoch: 1,
+    slotIndex: slot,
+    slotsInEpoch: 432_000,
+    absoluteSlot: slot,
+    blockHeight: height,
+    transactionCount: 0,
+  });
+
   /** fate against a cluster at finalized height `height` serving `status` for the signature. */
   async function fate(height: number, status: unknown) {
     const a = fake((method, params) => {
-      if (method === "getBlockHeight") {
+      if (method === "getEpochInfo") {
         expect(params[0]).toMatchObject({ commitment: "finalized" });
-        return height;
+        return epoch(height);
       }
       if (method === "getSignatureStatuses") {
         expect(params[1]).toEqual({ searchTransactionHistory: true });
@@ -101,7 +111,7 @@ describe("RpcChain", () => {
     const chain = new RpcChain({ endpoints: [a.url], ...options, commitment: "confirmed" });
     const got = await chain.fate({ signature: "S", lastValidBlockHeight: 50 });
     // The height is read before the status: a landing before the height would show in the status read after it.
-    expect(a.calls.map((c) => c.method)).toEqual(["getBlockHeight", "getSignatureStatuses"]);
+    expect(a.calls.map((c) => c.method)).toEqual(["getEpochInfo", "getSignatureStatuses"]);
     return got;
   }
   const st = (confirmationStatus: string, err: unknown = null) => ({
@@ -123,6 +133,42 @@ describe("RpcChain", () => {
     expect(await fate(51, null)).toBe("expired");
     expect(await fate(50, null)).toBe("pending");
     expect(await fate(10, null)).toBe("pending");
+  });
+
+  test("fate: a status read from a view older than the height's slot never makes it expired", async () => {
+    // One node behind a load balancer answers the height at finalized slot 100, a lagging one the status at slot 95.
+    const lagging = fake((method) => {
+      if (method === "getEpochInfo") return epoch(60, 100);
+      if (method === "getSignatureStatuses") return { context: { slot: 95 }, value: [null] };
+      throw new Error(`unexpected ${method}`);
+    });
+    const chain = new RpcChain({ endpoints: [lagging.url], ...options });
+    expect(await chain.fate({ signature: "S", lastValidBlockHeight: 50 })).toBe("pending");
+    const current = fake((method) => {
+      if (method === "getEpochInfo") return epoch(60, 100);
+      if (method === "getSignatureStatuses") return { context: { slot: 100 }, value: [null] };
+      throw new Error(`unexpected ${method}`);
+    });
+    expect(
+      await new RpcChain({ endpoints: [current.url], ...options }).fate({ signature: "S", lastValidBlockHeight: 50 }),
+    ).toBe("expired");
+  });
+
+  test("fate: both reads come from one endpoint, retried together on the next", async () => {
+    // The first endpoint is past the last valid height, then fails the status read; the second, lagging, is not past
+    // it. Its height must not be combined with the first's: pending, not expired.
+    const ahead = fake((method) => {
+      if (method === "getEpochInfo") return epoch(60, 100);
+      throw new Error("down");
+    });
+    const behind = fake((method) => {
+      if (method === "getEpochInfo") return epoch(40, 90);
+      if (method === "getSignatureStatuses") return { context: { slot: 90 }, value: [null] };
+      throw new Error(`unexpected ${method}`);
+    });
+    const chain = new RpcChain({ endpoints: [ahead.url, behind.url], ...options });
+    expect(await chain.fate({ signature: "S", lastValidBlockHeight: 50 })).toBe("pending");
+    expect(behind.calls.map((c) => c.method)).toEqual(["getEpochInfo", "getSignatureStatuses"]);
   });
 
   test("fate: a processed status is pending, success or failure, even past the last valid height", async () => {
