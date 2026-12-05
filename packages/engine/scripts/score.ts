@@ -60,6 +60,12 @@ const windows = await Promise.all(
     truth: ((await Bun.file(values.truth![i]!).json()) as { events: TruthEvent[] }).events,
   })),
 );
+// Held-out windows are scored only from dumps read under this very spec, not merely under its detection recipe.
+for (const w of windows)
+  if (w.dump.header.reading.spec !== spec.hash) {
+    console.error(`${w.name}: its reading was made under spec ${w.dump.header.reading.spec}, not ${spec.hash}`);
+    process.exit(65);
+  }
 const fmt = (e: { tMs: number; dir: number }) => `${(e.tMs / 1000).toFixed(2)} s ${e.dir > 0 ? "down" : "up"}`;
 const passed = new Map<string, boolean>();
 for (const { name, config } of configs) {

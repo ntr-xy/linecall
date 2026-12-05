@@ -5,8 +5,12 @@
 // metric (LineCrossing) with any parameters, so a configuration of (pixels and model: which dump; NMS: nms and
 // contain; tracker: kind and parameters) is scored in seconds, without inference. The same harness scores held-out
 // windows from their dumps against their hand counts (scripts/score.ts).
+//
+// A dump is keyed by the detection recipe of the spec it was made under (core detectionRecipe: the source's platform
+// and rung, window, decode, and the detector without its suppression): its rows are the same under every spec with
+// that recipe, so it replays under any of them. Its footage is pinned by the reading's evidence root.
 
-import type { EncodedSpec, Spec } from "@parallax/core";
+import { detectionRecipeHash, SourceLocatorJson, type EncodedSpec, type Spec } from "@parallax/core";
 import { z } from "zod";
 import { LineCrossing, type CountCensus, type TrackerExperiment } from "./line-crossing";
 import type { MetricResult } from "./pipeline";
@@ -16,8 +20,10 @@ const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 const nat = z.int().min(0);
 
 export const DumpHeader = z.strictObject({
-  spec: sha256Hex,
-  model: sha256Hex,
+  /** detectionRecipeHash of the spec the dump was made under. */
+  recipe: sha256Hex,
+  /** The stream the window was read from. */
+  source: SourceLocatorJson,
   startMs: nat,
   firstPdtMs: nat,
   fps: z.int().min(1),
@@ -26,9 +32,10 @@ export const DumpHeader = z.strictObject({
   frames: nat,
   engine: z.strictObject({ version: z.string(), ort: z.string(), ffmpeg: z.string(), modelSha256: sha256Hex }),
   platform: z.string(),
-  reading: z.strictObject({ value: nat, evidenceRoot: sha256Hex }),
+  /** The reading the dump was made with: its spec's hash, its value and its evidence root. */
+  reading: z.strictObject({ spec: sha256Hex, value: nat, evidenceRoot: sha256Hex }),
 });
-export type DumpHeader = z.infer<typeof DumpHeader>;
+export type DumpHeader = z.output<typeof DumpHeader>;
 /** One sampled frame: candidates [x1, y1, x2, y2, cls, score] in anchor order. */
 const DumpRow = z.strictObject({
   f: nat,
@@ -79,8 +86,8 @@ export function configOf(spec: Spec): ReplayConfig {
 
 /**
  * The spec's NMS and metric over a dump: the same calls, in the same order, a read makes. The dump must have been made
- * under this spec (its hash, model, frame rate and sampling); replayed with the spec's own configuration and no
- * experiment, it must give the value the engine's reading gave when it was made.
+ * under this spec's detection recipe. Under the very spec its reading was made with, replayed with that spec's own
+ * configuration and no experiment, it must give the value the reading gave.
  */
 export function replay(
   dump: Dump,
@@ -91,17 +98,11 @@ export function replay(
   const { header } = dump;
   const spec = encoded.spec;
   if (spec.metric.kind !== "line_crossing") throw new Error("replay scores line_crossing specs");
-  const made = {
-    spec: encoded.hash,
-    model: spec.detector.sha256,
-    fps: spec.source.rung.fps,
-    sampleEvery: spec.decode.sampleEvery,
-  } as const;
-  for (const [k, v] of Object.entries(made))
-    if (header[k as keyof typeof made] !== v)
-      throw new Error(
-        `the dump was not made under spec ${encoded.hash}: its ${k} is ${header[k as keyof typeof made]}, not ${v}`,
-      );
+  const recipe = detectionRecipeHash(spec);
+  if (header.recipe !== recipe)
+    throw new Error(
+      `the dump was not made under the detection recipe of spec ${encoded.hash}: its recipe is ${header.recipe}, not ${recipe}`,
+    );
   const lc = new LineCrossing(
     { ...spec.metric, tracker: config.tracker },
     { w: spec.source.rung.width, h: spec.source.rung.height },
@@ -113,7 +114,12 @@ export function replay(
     lc.observe({ step, frame: r.f, detections: suppress(cands, config.nms, config.contain) });
   });
   const result = lc.finish();
-  if (!experiment.joinPolicy && Bun.deepEquals(config, configOf(spec)) && result.value !== header.reading.value)
+  if (
+    header.reading.spec === encoded.hash &&
+    !experiment.joinPolicy &&
+    Bun.deepEquals(config, configOf(spec)) &&
+    result.value !== header.reading.value
+  )
     throw new Error(
       `the dump's reading gave ${header.reading.value}; replaying it under its own spec gives ${result.value} (a stale dump, or the replay is not the engine)`,
     );

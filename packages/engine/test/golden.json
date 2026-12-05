@@ -719,7 +719,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x320.jsonl.gz",
-      "dumpSha256": "9e91ea898b7942fc2a0acdb809086a685ab2f51fcd4d6da8624025a6c9fa8bf7",
+      "dumpSha256": "4a619a86d5b970baa0d6fdb49108a3a5ffb79ea453d19bc94b800f17408f8bd3",
       "rowsSha256": "9ae6d47e976523c8ccad8bbae045131defe5d2a0d0daa6f8602356f664137e27",
       "tracker": "greedy_iou_v1",
       "value": 39,
@@ -982,7 +982,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x320.jsonl.gz",
-      "dumpSha256": "9e91ea898b7942fc2a0acdb809086a685ab2f51fcd4d6da8624025a6c9fa8bf7",
+      "dumpSha256": "4a619a86d5b970baa0d6fdb49108a3a5ffb79ea453d19bc94b800f17408f8bd3",
       "rowsSha256": "9ae6d47e976523c8ccad8bbae045131defe5d2a0d0daa6f8602356f664137e27",
       "tracker": "greedy_iou_v2",
       "value": 39,
@@ -1235,7 +1235,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x640.jsonl.gz",
-      "dumpSha256": "f928662b623152d8c69a8bd0f39bc86c8517fb5a356dc809a5e21d2285367840",
+      "dumpSha256": "aa82f02ef24e63dfb2ad1dc4acf80b206531d0d5af1692c3664c2a9eee7979cf",
       "rowsSha256": "600e02a0a05185ef0ae5645a217cc07bd27f6123a30d654a87f5c9b469e0e8d2",
       "tracker": "greedy_iou_v1",
       "value": 41,
@@ -1515,7 +1515,7 @@
     {
       "window": "tokyo-w1",
       "dump": "tokyo-w1-640x640.jsonl.gz",
-      "dumpSha256": "f928662b623152d8c69a8bd0f39bc86c8517fb5a356dc809a5e21d2285367840",
+      "dumpSha256": "aa82f02ef24e63dfb2ad1dc4acf80b206531d0d5af1692c3664c2a9eee7979cf",
       "rowsSha256": "600e02a0a05185ef0ae5645a217cc07bd27f6123a30d654a87f5c9b469e0e8d2",
       "tracker": "greedy_iou_v2",
       "value": 40,
@@ -1779,7 +1779,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x320.jsonl.gz",
-      "dumpSha256": "88c596d3d19932e613f4fc8692b70041499d79f1268983cd57ed48161dc5a48a",
+      "dumpSha256": "616c9b3ceac6bceb59c0ed33264423593065fc43c5bde590d17d18eab4ce9780",
       "rowsSha256": "bf108c191c58ecb9a9335caf1949f4100bea0f0e81f5271d900a233879315a7c",
       "tracker": "greedy_iou_v1",
       "value": 52,
@@ -2104,7 +2104,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x320.jsonl.gz",
-      "dumpSha256": "88c596d3d19932e613f4fc8692b70041499d79f1268983cd57ed48161dc5a48a",
+      "dumpSha256": "616c9b3ceac6bceb59c0ed33264423593065fc43c5bde590d17d18eab4ce9780",
       "rowsSha256": "bf108c191c58ecb9a9335caf1949f4100bea0f0e81f5271d900a233879315a7c",
       "tracker": "greedy_iou_v2",
       "value": 52,
@@ -2429,7 +2429,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x640.jsonl.gz",
-      "dumpSha256": "0d3e81411371fac53894cf39c61855d3e301c0e2be70d44a18f824f152329653",
+      "dumpSha256": "477df92fd9ed2ddc10f42156023a17aea1380d4cb7fbefe07e7783afa68fcc22",
       "rowsSha256": "d7645fe816337c0882b8a0bfc7d0ef85dfb60d31dcf9bd0255ce301b514af764",
       "tracker": "greedy_iou_v1",
       "value": 52,
@@ -2754,7 +2754,7 @@
     {
       "window": "tokyo-w2",
       "dump": "tokyo-w2-640x640.jsonl.gz",
-      "dumpSha256": "0d3e81411371fac53894cf39c61855d3e301c0e2be70d44a18f824f152329653",
+      "dumpSha256": "477df92fd9ed2ddc10f42156023a17aea1380d4cb7fbefe07e7783afa68fcc22",
       "rowsSha256": "d7645fe816337c0882b8a0bfc7d0ef85dfb60d31dcf9bd0255ce301b514af764",
       "tracker": "greedy_iou_v2",
       "value": 52,
@@ -3079,7 +3079,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x320.jsonl.gz",
-      "dumpSha256": "5873f6166f3b81f90fb4d0927d9b2a80b7405a71b236b8d0ceac58252fe20056",
+      "dumpSha256": "520b1a5aaef658778bc11fa8667041520c18948cb71e6b127c3e76be249adade",
       "rowsSha256": "b1265907a2719bf941f080b8c347c6cbce04153979dc6a3be477da3d46d5df67",
       "tracker": "greedy_iou_v1",
       "value": 5,
@@ -3122,7 +3122,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x320.jsonl.gz",
-      "dumpSha256": "5873f6166f3b81f90fb4d0927d9b2a80b7405a71b236b8d0ceac58252fe20056",
+      "dumpSha256": "520b1a5aaef658778bc11fa8667041520c18948cb71e6b127c3e76be249adade",
       "rowsSha256": "b1265907a2719bf941f080b8c347c6cbce04153979dc6a3be477da3d46d5df67",
       "tracker": "greedy_iou_v2",
       "value": 5,
@@ -3165,7 +3165,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x640.jsonl.gz",
-      "dumpSha256": "3096ee4ee4ae33842169fecaa0ff0602b2cbf7ac444c9a083e0f439e9c042476",
+      "dumpSha256": "3cbfb650676ff468117f847d886cace02fd976fde827fd9fb177e6a2d21ffa25",
       "rowsSha256": "0ac3ec3c0df426c410a61a079eaee1a0b43983e2dd04248396c888323a55f6ac",
       "tracker": "greedy_iou_v1",
       "value": 5,
@@ -3208,7 +3208,7 @@
     {
       "window": "tokyo-night",
       "dump": "tokyo-night-640x640.jsonl.gz",
-      "dumpSha256": "3096ee4ee4ae33842169fecaa0ff0602b2cbf7ac444c9a083e0f439e9c042476",
+      "dumpSha256": "3cbfb650676ff468117f847d886cace02fd976fde827fd9fb177e6a2d21ffa25",
       "rowsSha256": "0ac3ec3c0df426c410a61a079eaee1a0b43983e2dd04248396c888323a55f6ac",
       "tracker": "greedy_iou_v2",
       "value": 5,

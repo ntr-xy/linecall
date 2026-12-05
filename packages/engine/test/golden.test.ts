@@ -54,8 +54,9 @@ for (const w of golden.windows)
       expect(reading.status).toBe("ok");
       if (reading.status !== "ok") return;
       expect(reading.evidenceRoot).toBe(dump.header.reading.evidenceRoot);
-      // The dump's header is this engine's reading of the window.
-      expect(reading.engine).toEqual(dump.header.engine);
+      // The dump's detections are this machine's: same ORT, ffmpeg and model (the engine's version may have moved on).
+      const pinned = ({ ort, ffmpeg, modelSha256 }: typeof reading.engine) => ({ ort, ffmpeg, modelSha256 });
+      expect(pinned(reading.engine)).toEqual(pinned(dump.header.engine));
       expect(reading.value).toBe(dump.header.reading.value);
       expect(reading.metric.events).toEqual(run.events);
       expect(reading.value).toBe(run.value);

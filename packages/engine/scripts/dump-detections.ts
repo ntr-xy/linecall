@@ -5,16 +5,17 @@
 //       --start <YYYY-MM-DDTHH:MM:SSZ> --out <file.jsonl.gz>
 //
 // Output, gzip-compressed JSONL: a header line, then one line per sampled frame in order:
-//   {"spec", "model", "startMs", "firstPdtMs", "fps", "firstSampled", "sampleEvery", "frames", "engine", "platform",
-//    "reading": {"value", "evidenceRoot"}}
+//   {"recipe", "source", "startMs", "firstPdtMs", "fps", "firstSampled", "sampleEvery", "frames", "engine", "platform",
+//    "reading": {"spec", "value", "evidenceRoot"}}       recipe: core detectionRecipeHash of the spec (src/replay.ts)
 //   {"f": frame, "c": [[x1, y1, x2, y2, cls, score], ...]}   candidates in anchor order, boxes in 1e-4 frame units
 
-import { decodeSpec } from "@parallax/core";
+import { decodeSpec, detectionRecipeHash } from "@parallax/core";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DirectorySource } from "../src/directory-source";
 import { Engine } from "../src/engine";
 import type { Decoder, Detector } from "../src/pipeline";
+import { DumpHeader } from "../src/replay";
 import { parseRfc3339Ms } from "../src/time";
 import { OrtYolox, suppress, type Candidate } from "../src/yolox";
 
@@ -65,9 +66,9 @@ const source = await DirectorySource.open(
 );
 const reading = await Engine.assemble(spec, { ...parts, detector: recording, decoder: decoding }).read(startMs, source);
 if (reading.status !== "ok") throw new Error(`reading is ${reading.status}`);
-const header = {
-  spec: spec.hash,
-  model: det.sha256,
+const header: DumpHeader = {
+  recipe: detectionRecipeHash(spec.spec),
+  source: source.locator,
   startMs,
   firstPdtMs: reading.segments[0]!.pdtMs,
   fps: spec.spec.source.rung.fps,
@@ -76,7 +77,7 @@ const header = {
   frames: rows.length,
   engine: reading.engine,
   platform: `${process.platform}-${process.arch}`,
-  reading: { value: reading.value, evidenceRoot: reading.evidenceRoot },
+  reading: { spec: spec.hash, value: reading.value, evidenceRoot: reading.evidenceRoot },
 };
 const lines = [JSON.stringify(header)];
 for (const r of rows) lines.push(JSON.stringify({ f: r.f, c: r.c.map((x) => [...x.det.box, x.det.cls, x.score]) }));

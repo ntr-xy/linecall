@@ -3,7 +3,7 @@
 // the hand count must be exactly the explained known errors, and the w1 long-vehicle cases must behave as described.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec, type EncodedSpec } from "@parallax/core";
+import { decodeSpec, detectionRecipeHash, encodeSpec, type EncodedSpec } from "@parallax/core";
 import { compareToTruth, configOf, loadDump, matchMsOf, replay, type ReplayConfig } from "../src/replay";
 import { dumpFile, loadGolden, specFile, type Run } from "./fixtures";
 
@@ -87,11 +87,15 @@ describe("w1 long vehicles (640x320 dump): boxes of one vehicle feeding several 
   });
 });
 
-test("a dump replays only under the spec it was made with, to the value its reading gave", async () => {
+test("a dump replays under every spec of its detection recipe, to its reading's value under the reading's spec", async () => {
   const dump = await loadDump(dumpFile("tokyo-w1-640x320.jsonl.gz"));
   const own = specOfDump("tokyo-w1-640x320.jsonl.gz");
   const other = specOfDump("tokyo-w1-640x640.jsonl.gz");
-  expect(() => replay(dump, other)).toThrow(`the dump was not made under spec ${other.hash}: its spec is ${own.hash}`);
+  expect(dump.header.recipe).toBe(detectionRecipeHash(own.spec));
+  expect(() => replay(dump, other)).toThrow(
+    `the dump was not made under the detection recipe of spec ${other.hash}: its recipe is ${dump.header.recipe}, ` +
+      `not ${detectionRecipeHash(other.spec)}`,
+  );
   expect(replay(dump, own).value).toBe(dump.header.reading.value);
   const stale = { ...dump, header: { ...dump.header, reading: { ...dump.header.reading, value: 37 } } };
   expect(() => replay(stale, own)).toThrow(/the dump's reading gave 37; replaying it under its own spec gives 39/);
@@ -99,6 +103,12 @@ test("a dump replays only under the spec it was made with, to the value its read
   const v1 = { kind: "greedy_iou_v1" as const, iouMin: 200, maxAgeSamples: 4 };
   expect(replay(stale, own, { ...configOf(own.spec), tracker: v1 }).value).toBe(39);
   expect(replay(stale, own, configOf(own.spec), { joinPolicy: () => true }).value).toBe(39);
+  // Another spec of the same recipe (another tracker, other suppression) replays with no value to agree with.
+  const sibling = encodeSpec({ ...own.spec, metric: { ...own.spec.metric, tracker: v1 } });
+  expect(detectionRecipeHash(sibling.spec)).toBe(dump.header.recipe);
+  expect(replay(stale, sibling).value).toBe(39);
+  const looser = encodeSpec({ ...own.spec, detector: { ...own.spec.detector, nms: 450 } });
+  expect(() => replay(stale, looser)).not.toThrow();
 });
 
 test("the experiment hook is neutral: allowing every join is v2, vetoing every join is v1", async () => {
