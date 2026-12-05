@@ -1013,3 +1013,22 @@ Slice 4 of the source-locator redesign (docs: slice-4-design). Engine 0.3.0.
   in-sample from the three dev windows by the protocol's rules (identity threshold by thresholdRule over the
   leave-one-window-out scores and the identity policy's required negatives that need no other capture); golden.json
   names them through a lock file. `d69b…` and `5908…` are deleted.
+
+## 2026-12-05 — view calibration protocol: a known limit recorded (review of slice 4), not an amendment
+
+Recorded before the final calibration run; the protocol file is unchanged (its recorded sha256 still binds) and no
+rule changes.
+
+- **Calibration and a deployed read can sample different segments of the same camera.** Rule 1 picks a window's five
+  pictures from the capture's own span: for the 20 s `calib` captures (`C@95+calib`, 4 segments) and the 10 s
+  Jackson probe (2), positions floor((2k + 1) × N / 10) of those few segments, repeats included
+  (view-calibration-input.ts captureWindow over the capture's `report.json` span). A deployed read picks them from the
+  spec's tracking range, 70 s (5 s preroll, 60 s window, 5 s postroll), so from many more segments spread over a
+  longer stretch. Only the 70 s positives (`C@95+roll2`, `+night`, `+dev`) are sampled exactly as the engine samples
+  their windows. A threshold or tolerance judged on a short capture's pictures is therefore judged on moments a
+  deployed read of that window would not all pick.
+- **Why it stands**: the thresholds carry margin (identity: pass only if P − N ≥ 100 milli, threshold the midpoint;
+  aim: every positive measured within the declared tolerance), and the scenery the checks score is static over a
+  minute. **The held-out view results measure the deployed path**: the held-out windows are read by the engine itself
+  over the tracking range, so any effect of the shorter calibration spans shows there, reported per check (identity,
+  aim), not here.
