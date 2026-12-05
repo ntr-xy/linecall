@@ -4,7 +4,7 @@
 // arguments that decode back through the oracle's own coder, a locator as its binary form; and integer arguments
 // outside their Rust type refused before encoding.
 
-import { BorshInstructionCoder } from "@anchor-lang/core";
+import { BN, BorshInstructionCoder, type Idl } from "@anchor-lang/core";
 import { encodeSource, parseSource, Reveal, toHex } from "@parallax/core";
 import { Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
@@ -20,6 +20,7 @@ import {
   pmammProgram,
   PMAMM_PROGRAM_ID,
 } from "../src";
+import { checkArgs } from "../src/args";
 import { TEST_PARAMS } from "../src/testing";
 
 const feed = oraclePda.feed("tokyo-yasukuni");
@@ -260,4 +261,32 @@ test("an integer argument outside its Rust type is refused before encoding, whic
     /threshold is not a u64/,
   );
   expect(() => pmAmmIx.depositLiquidity({ signer, pmAmmMarket: other, amount: 1n << 64n })).toThrow(RangeError);
+});
+
+test("every element of a vec argument is range-checked", () => {
+  // No instruction of ours takes a vec of integers yet: a synthetic IDL with a vec<u32> and a vec<struct { u64 }>.
+  const idl = {
+    address: ORACLE_PROGRAM_ID.toBase58(),
+    metadata: { name: "synthetic", version: "0.0.0", spec: "0.1.0" },
+    instructions: [
+      {
+        name: "take",
+        discriminator: [0, 0, 0, 0, 0, 0, 0, 0],
+        accounts: [],
+        args: [
+          { name: "counts", type: { vec: "u32" } },
+          { name: "amounts", type: { vec: { defined: { name: "amount" } } } },
+        ],
+      },
+    ],
+    types: [{ name: "amount", type: { kind: "struct", fields: [{ name: "value", type: "u64" }] } }],
+  } as unknown as Idl;
+  const amounts = (...values: BN[]) => values.map((value) => ({ value }));
+  const take = (counts: number[], values: BN[]) => () => checkArgs(idl, "take", [counts, amounts(...values)]);
+  const u64Max = new BN(2).pow(new BN(64)).subn(1);
+  expect(take([0, 2 ** 32 - 1], [new BN(0), u64Max])).not.toThrow();
+  expect(take([0, 1, 2 ** 32], [])).toThrow(/take\.counts\[2\] is not a u32/);
+  expect(take([0, -1], [])).toThrow(/take\.counts\[1\] is not a u32/);
+  expect(take([], [new BN(1), u64Max.addn(1)])).toThrow(/take\.amounts\[1\]\.value is not a u64/);
+  expect(take([], [new BN(-1)])).toThrow(/take\.amounts\[0\]\.value is not a u64/);
 });
