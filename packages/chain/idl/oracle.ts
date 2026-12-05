@@ -48,6 +48,12 @@ export type Oracle = {
               }
             ]
           }
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -130,6 +136,12 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -183,6 +195,12 @@ export type Oracle = {
         {
           "name": "verifier",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -286,6 +304,12 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -401,6 +425,12 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -428,6 +458,12 @@ export type Oracle = {
           "relations": [
             "round"
           ]
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -506,6 +542,12 @@ export type Oracle = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -592,6 +634,12 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -688,6 +736,12 @@ export type Oracle = {
         {
           "name": "round",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -714,7 +768,10 @@ export type Oracle = {
           "signer": true
         },
         {
-          "name": "program",
+          "name": "oracleProgram",
+          "docs": [
+            "This program, whose program data names its upgrade authority. Not `program`: `#[event_cpi]` appends that name."
+          ],
           "address": "2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ"
         },
         {
@@ -848,6 +905,12 @@ export type Oracle = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -930,6 +993,12 @@ export type Oracle = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -980,6 +1049,12 @@ export type Oracle = {
               }
             ]
           }
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1093,6 +1168,12 @@ export type Oracle = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1244,6 +1325,12 @@ export type Oracle = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1341,6 +1428,12 @@ export type Oracle = {
             "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
           ],
           "signer": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -1395,6 +1488,12 @@ export type Oracle = {
               }
             ]
           }
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1470,6 +1569,12 @@ export type Oracle = {
         {
           "name": "verifier",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -1519,6 +1624,12 @@ export type Oracle = {
             "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
           ],
           "signer": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1573,6 +1684,12 @@ export type Oracle = {
         {
           "name": "feed",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1628,6 +1745,12 @@ export type Oracle = {
             "custodian controls the source by appointing the operator, and a change of custody retires the old one."
           ],
           "signer": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1685,6 +1808,12 @@ export type Oracle = {
             "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
           ],
           "signer": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1720,6 +1849,12 @@ export type Oracle = {
         {
           "name": "feed",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1752,6 +1887,12 @@ export type Oracle = {
         {
           "name": "verifier",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1784,6 +1925,12 @@ export type Oracle = {
         {
           "name": "round",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -1829,6 +1976,12 @@ export type Oracle = {
               }
             ]
           }
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1886,6 +2039,12 @@ export type Oracle = {
             "`Feed::custodian`: the creator, or the config authority once the feed is rewarded."
           ],
           "signer": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -1948,6 +2107,12 @@ export type Oracle = {
         {
           "name": "feed",
           "writable": true
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -2043,6 +2208,12 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -2129,6 +2300,12 @@ export type Oracle = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [

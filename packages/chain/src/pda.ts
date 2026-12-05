@@ -17,7 +17,18 @@ export function i64le(v: bigint | number): Uint8Array {
 
 const oracle = (...seeds: Uint8Array[]) => find(ORACLE_PROGRAM_ID, ...seeds);
 
+/**
+ * A program's event authority: Anchor's `["__event_authority"]` PDA, the only account of every event self-CPI
+ * (`emit_cpi!`), which only that program can sign for. Every instruction of the oracle and the adapter takes its own
+ * (`#[event_cpi]`); Anchor 1.2.2's IDL does not give its seeds, so they are spelled here, once.
+ */
+const eventAuthority = (program: PublicKey) => find(program, text("__event_authority"));
+const ORACLE_EVENT_AUTHORITY = eventAuthority(ORACLE_PROGRAM_ID);
+const PMAMM_EVENT_AUTHORITY = eventAuthority(PMAMM_PROGRAM_ID);
+
 export const oraclePda = {
+  /** The oracle's event authority (`oracle::EVENT_AUTHORITY_AND_BUMP`). */
+  eventAuthority: () => ORACLE_EVENT_AUTHORITY,
   config: () => oracle(text("config")),
   pool: () => oracle(text("pool")),
   /** Token account holding stakes and feed bonds in `mint` (the config's mint). */
@@ -34,6 +45,8 @@ export const oraclePda = {
 };
 
 export const pmammPda = {
+  /** The adapter's event authority (`pmamm::EVENT_AUTHORITY_AND_BUMP`). */
+  eventAuthority: () => PMAMM_EVENT_AUTHORITY,
   /** pm-AMM `market.authority` of every adapter market; owns the creator-fee token accounts. */
   authority: () => find(PMAMM_PROGRAM_ID, text("authority")),
   /** The adapter's Market account for a pm-AMM market. */

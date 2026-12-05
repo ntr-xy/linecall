@@ -6,6 +6,8 @@
     "pmAmmProgram": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
     "collateralMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
     "tokenMetadataProgram": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s",
+    "oracleEventAuthority": "DWYVGmU7cFawRXruGa2DohZG2DLdTEUMTMiSsQGrCREV",
+    "pmammEventAuthority": "8QnBHyiKRtPKavo58jKBuQHe53Mx8QQzeVGc4FMNMEHB",
     "oracle": [
       {
         "kind": "config",

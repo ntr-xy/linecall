@@ -16,6 +16,7 @@ import {
   ORACLE_PROGRAM_ID,
   oracleProgram,
   PM_AMM_PROGRAM_ID,
+  PMAMM_PROGRAM_ID,
   pmammProgram,
   TOKEN_METADATA_PROGRAM_ID,
 } from "./programs";
@@ -38,6 +39,8 @@ function bytes32(b: Uint8Array, what: string): number[] {
 
 const m = oracleProgram.methods;
 const config = () => oraclePda.config();
+/** The accounts `#[event_cpi]` gives every oracle instruction: its event authority and the oracle itself. */
+const ORACLE_EVENT_ACCOUNTS = { eventAuthority: oraclePda.eventAuthority(), program: ORACLE_PROGRAM_ID };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Oracle: config authority
@@ -49,7 +52,7 @@ export const oracleIx = {
       .initConfig(arg(a.params))
       .accountsStrict({
         authority: a.authority,
-        program: ORACLE_PROGRAM_ID,
+        oracleProgram: ORACLE_PROGRAM_ID,
         programData: PublicKey.findProgramAddressSync([ORACLE_PROGRAM_ID.toBytes()], BPF_LOADER_UPGRADEABLE)[0],
         config: config(),
         pool: oraclePda.pool(),
@@ -59,17 +62,27 @@ export const oracleIx = {
         treasury: oraclePda.treasury(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
   updateConfig: (a: { authority: PublicKey; params: ConfigParams }) =>
-    m.updateConfig(arg(a.params)).accountsStrict({ authority: a.authority, config: config() }).instruction(),
+    m
+      .updateConfig(arg(a.params))
+      .accountsStrict({ authority: a.authority, config: config(), ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   proposeAuthority: (a: { authority: PublicKey; newAuthority: PublicKey | null }) =>
-    m.proposeAuthority(a.newAuthority).accountsStrict({ authority: a.authority, config: config() }).instruction(),
+    m
+      .proposeAuthority(a.newAuthority)
+      .accountsStrict({ authority: a.authority, config: config(), ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   acceptAuthority: (a: { newAuthority: PublicKey }) =>
-    m.acceptAuthority().accountsStrict({ newAuthority: a.newAuthority, config: config() }).instruction(),
+    m
+      .acceptAuthority()
+      .accountsStrict({ newAuthority: a.newAuthority, config: config(), ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   withdrawTreasury: (a: { authority: PublicKey; mint: PublicKey; destination: PublicKey; amount: bigint }) =>
     m
@@ -80,28 +93,32 @@ export const oracleIx = {
         treasury: oraclePda.treasury(a.mint),
         destination: a.destination,
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
   approveVerifier: (a: { authority: PublicKey; verifier: PublicKey }) =>
     m
       .approveVerifier()
-      .accountsStrict({ authority: a.authority, config: config(), verifier: a.verifier })
+      .accountsStrict({ authority: a.authority, config: config(), verifier: a.verifier, ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   revokeVerifier: (a: { authority: PublicKey; verifier: PublicKey }) =>
-    m.revokeVerifier().accountsStrict({ authority: a.authority, config: config(), verifier: a.verifier }).instruction(),
+    m
+      .revokeVerifier()
+      .accountsStrict({ authority: a.authority, config: config(), verifier: a.verifier, ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   updateFeedTerms: (a: { authority: PublicKey; feed: PublicKey; quorum: number; tolerance: Tolerance }) =>
     m
       .updateFeedTerms(a.quorum, arg(a.tolerance))
-      .accountsStrict({ authority: a.authority, config: config(), feed: a.feed })
+      .accountsStrict({ authority: a.authority, config: config(), feed: a.feed, ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   setFeedRewarded: (a: { authority: PublicKey; feed: PublicKey; rewarded: boolean }) =>
     m
       .setFeedRewarded(a.rewarded)
-      .accountsStrict({ authority: a.authority, config: config(), feed: a.feed })
+      .accountsStrict({ authority: a.authority, config: config(), feed: a.feed, ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -147,6 +164,7 @@ export const oracleIx = {
         stakeVault: oraclePda.stakeVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -164,6 +182,7 @@ export const oracleIx = {
         stakeVault: oraclePda.stakeVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
         authority: a.authority,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -171,24 +190,30 @@ export const oracleIx = {
   updateFeedSpec: (a: { authority: PublicKey; feed: PublicKey; specHash: Uint8Array; specUri: string }) =>
     m
       .updateFeedSpec(bytes32(a.specHash, "spec hash"), a.specUri)
-      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority })
+      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority, ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   setFeedSpecUri: (a: { creator: PublicKey; feed: PublicKey; specUri: string }) =>
-    m.setFeedSpecUri(a.specUri).accountsStrict({ creator: a.creator, feed: a.feed }).instruction(),
+    m
+      .setFeedSpecUri(a.specUri)
+      .accountsStrict({ creator: a.creator, feed: a.feed, ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   /**
    * Sets an active feed's operating hours and starts a new stats epoch (its history and failure rate start over).
    * Signed by the feed's custodian.
    */
   setFeedHours: (a: { authority: PublicKey; feed: PublicKey; hours: number }) =>
-    m.setFeedHours(a.hours).accountsStrict({ config: config(), feed: a.feed, authority: a.authority }).instruction(),
+    m
+      .setFeedHours(a.hours)
+      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority, ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   /** Names the key that may change the feed's source. Signed by the feed's custodian, who becomes its appointer. */
   setFeedSourceOperator: (a: { authority: PublicKey; feed: PublicKey; operator: PublicKey }) =>
     m
       .setFeedSourceOperator(a.operator)
-      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority })
+      .accountsStrict({ config: config(), feed: a.feed, authority: a.authority, ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   /**
@@ -198,7 +223,7 @@ export const oracleIx = {
   setFeedSource: (a: { operator: PublicKey; feed: PublicKey; source: SourceLocator }) =>
     m
       .setFeedSource(arg(sourceToParts(a.source)))
-      .accountsStrict({ config: config(), feed: a.feed, operator: a.operator })
+      .accountsStrict({ config: config(), feed: a.feed, operator: a.operator, ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -222,6 +247,7 @@ export const oracleIx = {
         stakeVault: oraclePda.stakeVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -235,6 +261,7 @@ export const oracleIx = {
         authorityToken: a.authorityToken,
         stakeVault: oraclePda.stakeVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -248,13 +275,14 @@ export const oracleIx = {
         authorityToken: a.authorityToken,
         stakeVault: oraclePda.stakeVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
   setOperator: (a: { authority: PublicKey; operator: PublicKey }) =>
     m
       .setOperator(a.operator)
-      .accountsStrict({ authority: a.authority, verifier: oraclePda.verifier(a.authority) })
+      .accountsStrict({ authority: a.authority, verifier: oraclePda.verifier(a.authority), ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -270,6 +298,7 @@ export const oracleIx = {
         feed: a.feed,
         round: oraclePda.round(a.feed, a.windowStart),
         systemProgram: SystemProgram.programId,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -281,7 +310,7 @@ export const oracleIx = {
   syncRoundSource: (a: { feed: PublicKey; windowStart: bigint }) =>
     m
       .syncRoundSource()
-      .accountsStrict({ feed: a.feed, round: oraclePda.round(a.feed, a.windowStart) })
+      .accountsStrict({ feed: a.feed, round: oraclePda.round(a.feed, a.windowStart), ...ORACLE_EVENT_ACCOUNTS })
       .instruction(),
 
   /** `commitment` from @parallax/core's `commitment({ round, verifier, reveal, salt })`. Signed by the operator. */
@@ -295,6 +324,7 @@ export const oracleIx = {
         round: a.round,
         commit: oraclePda.commit(a.round, a.verifier),
         systemProgram: SystemProgram.programId,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -312,6 +342,7 @@ export const oracleIx = {
         verifier: a.verifier,
         round: a.round,
         commit: oraclePda.commit(a.round, a.verifier),
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -328,6 +359,7 @@ export const oracleIx = {
         rewardVault: oraclePda.rewardVault(a.mint),
         feed: a.feed,
         round: a.round,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .remainingAccounts(ascending(a.revealedCommits).map((pubkey) => ({ pubkey, isSigner: false, isWritable: false })))
       .instruction(),
@@ -345,12 +377,16 @@ export const oracleIx = {
         stakeVault: oraclePda.stakeVault(a.mint),
         treasury: oraclePda.treasury(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
   /** Closes a settled round whose commits are all closed, after retention; rent to `payer` (the Round's payer). */
   closeRound: (a: { round: PublicKey; payer: PublicKey }) =>
-    m.closeRound().accountsStrict({ round: a.round, payer: a.payer }).instruction(),
+    m
+      .closeRound()
+      .accountsStrict({ round: a.round, payer: a.payer, ...ORACLE_EVENT_ACCOUNTS })
+      .instruction(),
 
   // -------------------------------------------------------------------------------------------------------------------
   // Rewards
@@ -364,6 +400,7 @@ export const oracleIx = {
         depositorToken: a.depositorToken,
         rewardVault: oraclePda.rewardVault(a.mint),
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -378,6 +415,7 @@ export const oracleIx = {
         rewardVault: oraclePda.rewardVault(a.mint),
         destination: a.destination,
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...ORACLE_EVENT_ACCOUNTS,
       })
       .instruction(),
 };
@@ -395,6 +433,8 @@ export function ascending(addresses: readonly PublicKey[]): PublicKey[] {
 // pm-AMM adapter
 
 const pm = pmammProgram.methods;
+/** The accounts `#[event_cpi]` gives every adapter instruction: its event authority and the adapter itself. */
+const PMAMM_EVENT_ACCOUNTS = { eventAuthority: pmammPda.eventAuthority(), program: PMAMM_PROGRAM_ID };
 
 export const pmammIx = {
   /**
@@ -426,6 +466,7 @@ export const pmammIx = {
         systemProgram: SystemProgram.programId,
         tokenProgram: TOKEN_PROGRAM_ID,
         rent: SYSVAR_RENT_PUBKEY,
+        ...PMAMM_EVENT_ACCOUNTS,
       })
       .instruction();
   },
@@ -444,6 +485,7 @@ export const pmammIx = {
         authority: pmammPda.authority(),
         pmAmmMarket: a.pmAmmMarket,
         pmAmmProgram: PM_AMM_PROGRAM_ID,
+        ...PMAMM_EVENT_ACCOUNTS,
       })
       .instruction(),
 
@@ -459,6 +501,7 @@ export const pmammIx = {
         feeAccount: a.feeAccount,
         destination: oraclePda.rewardVault(COLLATERAL_MINT),
         tokenProgram: TOKEN_PROGRAM_ID,
+        ...PMAMM_EVENT_ACCOUNTS,
       })
       .instruction(),
 };

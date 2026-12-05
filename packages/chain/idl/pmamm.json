@@ -65,13 +65,13 @@
         {
           "name": "feed",
           "docs": [
-            "The oracle feed (owner checked by `Account`)."
+            "The oracle feed (owner checked by `Account`), at its address by its stored bump."
           ]
         },
         {
           "name": "round",
           "docs": [
-            "The feed's round the market opens on (owner checked by `Account`)."
+            "The feed's round the market opens on (owner checked by `Account`), at its address by its stored bump."
           ]
         },
         {
@@ -144,6 +144,12 @@
         {
           "name": "rent",
           "address": "SysvarRent111111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -227,6 +233,12 @@
         {
           "name": "pm_amm_program",
           "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -286,6 +298,12 @@
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []

@@ -71,13 +71,13 @@ export type Pmamm = {
         {
           "name": "feed",
           "docs": [
-            "The oracle feed (owner checked by `Account`)."
+            "The oracle feed (owner checked by `Account`), at its address by its stored bump."
           ]
         },
         {
           "name": "round",
           "docs": [
-            "The feed's round the market opens on (owner checked by `Account`)."
+            "The feed's round the market opens on (owner checked by `Account`), at its address by its stored bump."
           ]
         },
         {
@@ -150,6 +150,12 @@ export type Pmamm = {
         {
           "name": "rent",
           "address": "SysvarRent111111111111111111111111111111111"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -233,6 +239,12 @@ export type Pmamm = {
         {
           "name": "pmAmmProgram",
           "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []
@@ -292,6 +304,12 @@ export type Pmamm = {
         {
           "name": "tokenProgram",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "eventAuthority"
+        },
+        {
+          "name": "program"
         }
       ],
       "args": []

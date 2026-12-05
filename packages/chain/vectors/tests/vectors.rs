@@ -127,6 +127,9 @@ fn pdas() -> Value {
         "pmAmmProgram": b58(&pmamm::pm_amm::ID),
         "collateralMint": b58(&pmamm::COLLATERAL_MINT),
         "tokenMetadataProgram": b58(&pmamm::TOKEN_METADATA_PROGRAM),
+        // Anchor's `["__event_authority"]` PDA of each program (`#[event_cpi]`), as the programs derive it.
+        "oracleEventAuthority": b58(&oracle::EVENT_AUTHORITY_AND_BUMP.0),
+        "pmammEventAuthority": b58(&pmamm::EVENT_AUTHORITY_AND_BUMP.0),
         "oracle": oracle_cases,
         "pmamm": [
             { "kind": "authority", "address": b58(&pmamm_authority) },

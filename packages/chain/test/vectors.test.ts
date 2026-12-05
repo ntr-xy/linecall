@@ -63,6 +63,11 @@ describe("PDAs equal the Rust helpers'", () => {
     expect(TOKEN_METADATA_PROGRAM_ID.toBase58()).toBe(vectors.pdas.tokenMetadataProgram);
   });
 
+  test("each program's event authority", () => {
+    expect(oraclePda.eventAuthority().toBase58()).toBe(vectors.pdas.oracleEventAuthority);
+    expect(pmammPda.eventAuthority().toBase58()).toBe(vectors.pdas.pmammEventAuthority);
+  });
+
   test.each(vectors.pdas.oracle.map((c) => [c.kind, c] as const))("oracle %s", (_, c) => {
     const x = c as Record<string, string>;
     const got = {
