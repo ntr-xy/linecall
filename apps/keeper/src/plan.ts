@@ -16,7 +16,8 @@
 //     (6 h): it settles at once as Failed { NotOpened }, so a window nobody opened always counts as a failure in the
 //     feed's statistics (its rent comes back when it closes). Windows outside the hours are never opened (the oracle
 //     refuses them, and they are not failures). At most `lateOpensPerTick` per tick, oldest first, and only while the
-//     wallet keeps `reserveSol` after them, so coming back from a long outage cannot spend the wallet at once;
+//     wallet keeps `reserveSol` after them, so coming back from a long outage cannot spend the wallet at once (syncs
+//     are bounded by the same reserve, before late opens, earliest first; deferred ones are alerted on);
 //   - open (late if need be) the window an unresolved market follows on any feed, if it operates, before the cadence's
 //     opens, so the market rolls on instead of waiting for absence to become provable;
 //   - every open of a window still in the future is sent with the window start as its deadline: landing later would
@@ -111,7 +112,9 @@ export type Alert = {
     | "stuckRound"
     | "statusFile"
     | "marketId"
-    | "lateOpensDeferred";
+    | "lateOpensDeferred"
+    | "syncsDeferred"
+    | "sourceChurn";
   message: string;
 };
 
@@ -350,12 +353,24 @@ export function plan(s: Snapshot, p: Policy): Plan {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Late opens, bounded by count and by the reserve after everything else this tick sends. Their rent is a Round's,
-  // read from the snapshot: with no round to read it from, none is opened late this tick (the cadence's rounds give
-  // one next tick).
+  // Source syncs, then late opens, bounded by the reserve after everything else this tick sends (late opens also by
+  // count). A late open's rent is a Round's, read from the snapshot: with no round to read it from, none is opened
+  // late this tick (the cadence's rounds give one next tick).
 
   const roundRent = rs && rs.rounds.length > 0 ? BigInt(Math.max(...rs.rounds.map((r) => r.lamports))) : null;
-  let spent = BigInt(urgent.length) * ((roundRent ?? 0n) + TX_FEE) + BigInt(syncs.length + actions.length) * TX_FEE;
+  let spent = BigInt(urgent.length) * ((roundRent ?? 0n) + TX_FEE) + BigInt(actions.length) * TX_FEE;
+  // Syncs, earliest first, likewise only while the wallet keeps the reserve after them.
+  const syncsTaken: typeof syncs = [];
+  for (const a of syncs) {
+    if (s.wallet.lamports - spent - TX_FEE < cfg.reserveSol) break;
+    spent += TX_FEE;
+    syncsTaken.push(a);
+  }
+  if (syncsTaken.length < syncs.length)
+    alerts.push({
+      kind: "syncsDeferred",
+      message: `${syncs.length - syncsTaken.length} source-sync transaction(s) wait for a later tick: the wallet would fall below its reserve of ${sol(cfg.reserveSol)} SOL (a round whose window starts before then keeps reading the old source)`,
+    });
   const lateTaken: typeof late = [];
   for (const o of late) {
     if (roundRent === null || lateTaken.length >= cfg.lateOpensPerTick) break;
@@ -369,7 +384,7 @@ export function plan(s: Snapshot, p: Policy): Plan {
       message: `${late.length - lateTaken.length} window(s) that started without a round wait for a later tick (at most ${cfg.lateOpensPerTick} per tick, ${roundRent === null ? "no round rent known yet" : `reserve ${sol(cfg.reserveSol)} SOL`})`,
     });
   // Syncs first: they are due before their windows, the earliest of which may be the next to start.
-  actions.unshift(...syncs, ...urgent, ...lateTaken);
+  actions.unshift(...syncsTaken, ...urgent, ...lateTaken);
 
   // ---------------------------------------------------------------------------------------------------------------
   // New markets, while the wallet keeps its reserve after this tick's spending

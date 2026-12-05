@@ -176,6 +176,27 @@ describe("planning on an altered snapshot", async () => {
     expect(plan(s, policy).actions.filter((a) => a.kind === "syncRoundSource")).toEqual([]);
   });
 
+  test("source syncs keep the SOL reserve as late opens do: earliest first, the rest deferred and alerted", async () => {
+    const moved = withFeed(await snapshotOf(h), { source: parseSource("youtube:3MUS7A8OTXo") });
+    // A wide alone-margin: several sync transactions.
+    const wide = { ...policy, config: { ...h.config, syncAloneMarginSecs: 1800 } };
+    const all = plan(moved, wide).actions;
+    const syncs = all.filter((a) => a.kind === "syncRoundSource");
+    expect(syncs.length).toBeGreaterThan(1);
+    // Everything else the tick sends comes first: rounds to open (rent and fee) and other actions (a fee each).
+    const fee = 5_000n;
+    const rent = BigInt(Math.max(...roundSide(moved).rounds.map((r) => r.lamports)));
+    const opens = all.filter((a) => a.kind === "openRound").length;
+    const before = BigInt(opens) * (rent + fee) + BigInt(all.length - opens - syncs.length) * fee;
+    const funded = (lamports: bigint) => plan({ ...moved, wallet: { ...moved.wallet, lamports } }, wide);
+    const exact = funded(h.config.reserveSol + before + BigInt(syncs.length) * fee);
+    expect(exact.actions.filter((a) => a.kind === "syncRoundSource")).toEqual(syncs);
+    expect(exact.alerts.map((a) => a.kind)).not.toContain("syncsDeferred");
+    const short = funded(h.config.reserveSol + before + BigInt(syncs.length) * fee - 1n);
+    expect(short.actions.filter((a) => a.kind === "syncRoundSource")).toEqual(syncs.slice(0, -1));
+    expect(short.alerts.map((a) => a.kind)).toContain("syncsDeferred");
+  });
+
   test("finalize waits until the snapshot shows every reveal", async () => {
     const [a, b] = [await env.addVerifier(), await env.addVerifier()];
     const w = T0 + 600;
