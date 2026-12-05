@@ -208,6 +208,16 @@ export function median(scores: readonly number[]): number {
   return [...scores].sort((a, b) => a - b)[(scores.length - 1) / 2]!;
 }
 
+/** A window's score: the median of its frames' scores (see the file header), and those scores. */
+export function windowScore(
+  frames: readonly CellHistograms[],
+  reference: CellHistograms,
+  mask: Mask,
+): { score: number; frames: number[] } {
+  const scores = frames.map((f) => frameScore(f, reference, mask));
+  return { score: median(scores), frames: scores };
+}
+
 /** The lower median: element floor((n - 1) / 2) of the ascending order (the median for an odd count). */
 export function lowerMedian(xs: readonly number[]): number {
   if (xs.length === 0) throw new Error("an empty list has no median");

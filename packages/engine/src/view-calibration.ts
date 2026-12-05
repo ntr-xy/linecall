@@ -27,14 +27,13 @@ import {
   CELLS,
   CELLS_X,
   CELLS_Y,
-  frameScore,
   GRID_H,
   GRID_W,
   boxSide,
   lowerMedian,
-  median,
   MIN_MASK_CELLS,
   VIEW_FRAMES,
+  windowScore,
   type CellHistograms,
   type Mask,
 } from "./sobel-orientation";
@@ -101,16 +100,6 @@ export function maskRule(frames: readonly CellHistograms[], reference: CellHisto
 }
 
 export const maskCells = (mask: Mask) => mask.filter(Boolean).length;
-
-/** A window's score: the median of its frames' scores (the kind's aggregation), and those scores. */
-export function windowScore(
-  frames: readonly CellHistograms[],
-  reference: CellHistograms,
-  mask: Mask,
-): { score: number; frames: number[] } {
-  const scores = frames.map((f) => frameScore(f, reference, mask));
-  return { score: median(scores), frames: scores };
-}
 
 /**
  * A reference and its mask, built from the frames of `windows`: the mask rule (rule 4), then the `excluded` cells (the

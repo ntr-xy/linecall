@@ -16,10 +16,9 @@ import {
   decodeMask,
   decodeReference,
   features,
-  frameScore,
-  median,
   sampledSegments,
   ViewBlobError,
+  windowScore,
   type CellHistograms,
   type Mask,
 } from "./sobel-orientation";
@@ -82,7 +81,11 @@ export class SobelOrientationV1 implements ViewCheck {
     const pictures = await viewPictures(segments, this.rung, decoder, deadline);
     const view = {
       kind: "sobel_orientation_v1" as const,
-      score: median(pictures.map((p) => frameScore(features(p, w, h), this.reference, this.mask))),
+      score: windowScore(
+        pictures.map((p) => features(p, w, h)),
+        this.reference,
+        this.mask,
+      ).score,
       threshold: this.threshold,
     };
     return viewMatches(view) ? { matches: true, view } : { matches: false, view };

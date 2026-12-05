@@ -13,6 +13,7 @@ import {
   lowerMedian,
   MIN_MASK_CELLS,
   Q,
+  windowScore,
   type CellHistograms,
 } from "../src/sobel-orientation";
 import {
@@ -32,7 +33,6 @@ import {
   thresholdRule,
   translate,
   uniform,
-  windowScore,
   xorshift32,
   zoom,
   zoomSource,

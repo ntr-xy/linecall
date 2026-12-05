@@ -7,7 +7,7 @@
 
 import { aim, aimMatches, checkAim, edgeMap, regionEdges, type EdgeMap } from "./edge-alignment";
 import { EngineRefusal } from "./errors";
-import { features, type CellHistograms, type Mask } from "./sobel-orientation";
+import { features, windowScore, type CellHistograms, type Mask } from "./sobel-orientation";
 import {
   aimMask,
   aimReference,
@@ -26,7 +26,6 @@ import {
   SYNTHETICS,
   thresholdRule,
   TRANSFORMS,
-  windowScore,
   type AimWindow,
 } from "./view-calibration";
 import type { CalibrationWindow } from "./view-calibration-input";

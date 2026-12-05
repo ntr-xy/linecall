@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { aim } from "../src/edge-alignment";
-import { features } from "../src/sobel-orientation";
+import { features, windowScore } from "../src/sobel-orientation";
 import {
   aimMask,
   aimReference,
@@ -16,7 +16,6 @@ import {
   overlayCells,
   sunElevation,
   translate,
-  windowScore,
   calibrate,
 } from "../src/view-calibration";
 import { calibrateCameras } from "../src/view-calibration-camera";
