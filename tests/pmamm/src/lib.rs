@@ -469,8 +469,21 @@ impl Env {
 
     // -- transactions ------------------------------------------------------------------------------------------------
 
+    /// Sends `ixs` after a compute-unit limit of 1 400 000, the most a transaction may request: tests that are not
+    /// about compute never run out of it.
     pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TransactionResult {
-        let mut all = vec![ComputeBudgetInstruction::set_compute_unit_limit(1_400_000)];
+        self.send_with_compute_limit(ixs, signers, 1_400_000)
+    }
+
+    /// Sends `ixs` after a compute-unit limit of `limit`, as a client requests it: the transaction fails if it needs
+    /// more.
+    pub fn send_with_compute_limit(
+        &mut self,
+        ixs: &[Instruction],
+        signers: &[&Keypair],
+        limit: u32,
+    ) -> TransactionResult {
+        let mut all = vec![ComputeBudgetInstruction::set_compute_unit_limit(limit)];
         all.extend_from_slice(ixs);
         let tx =
             Transaction::new_signed_with_payer(&all, Some(&signers[0].pubkey()), signers, self.svm.latest_blockhash());

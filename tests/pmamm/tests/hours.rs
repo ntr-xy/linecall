@@ -9,8 +9,13 @@ use oracle::histogram::shrink_toward_half_bps;
 use oracle::odds::OPENING_PRIOR_SAMPLES;
 use oracle::schedule::ALL_HOURS;
 use oracle::state::{hour_of_day, FailReason, Feed, Outcome, Round};
-use pmamm::{MarketOpened, MarketResolved, MarketRolled, MarketStatus, WindowFailure};
+use pmamm::name::MAX_THRESHOLD;
+use pmamm::{
+    MarketOpened, MarketResolved, MarketRolled, MarketStatus, WindowFailure, OPEN_MARKET_COMPUTE_HEADROOM_PERCENT,
+    OPEN_MARKET_COMPUTE_UNITS,
+};
 use pmamm_tests::*;
+use solana_signer::Signer;
 
 const H: i64 = 3_600;
 /// 14:00Z on the harness's day (`NOW` is 14:10Z).
@@ -226,21 +231,43 @@ fn open_market_prices_with_the_hour_s_dispersion_ratio_shrunk_toward_the_pool() 
     assert_fails(refused, &pmamm::ID, OracleError::IneligibleThreshold.into());
 }
 
-/// Most compute open_market may take on a feed with every hour of the day recorded (measured 174 291 CU: pm-AMM's
-/// initialize_market and Metaplex take ~150 000, pooling 24 hours' dispersion ratios ~20 000, the MarketOpened event
-/// self-CPI ~3 200). Pooling twice would exceed it. Above the 200 000 CU default a keeper must request a limit.
-const OPEN_MARKET_MAX_CU: u64 = 180_000;
+/// open_market's compute varies with the market id, which seeds pm-AMM's market PDA and so every address derived from
+/// it (each failed bump of a PDA search costs ~1 500 CU). Every id of `SWEEP` opens a market on a feed with every hour
+/// of the day recorded (pooling 24 hours' dispersion ratios is the expensive path), the longest feed tag and a
+/// five-digit K (the longest names pm-AMM and Metaplex store), each in a transaction requesting
+/// `OPEN_MARKET_COMPUTE_UNITS`, so one that needs more fails. The most any takes keeps the constant's headroom: a
+/// change that costs more (pooling twice would, ~20 000 CU) fails here until the constant is derived again.
+const SWEEP: std::ops::Range<u64> = 0..1_024;
 
 #[test]
-fn open_market_pools_a_full_day_of_history_once_within_its_compute_bound() {
+fn open_market_fits_its_compute_limit_with_headroom_for_every_market_id_of_the_sweep() {
     let mut env = Env::default();
-    let feed = env.register_feed("rich", "RICH", CADENCE, 0);
+    let keeper = env.keeper.insecure_clone();
+    env.svm.airdrop(&keeper.pubkey(), 100_000_000_000).unwrap(); // rent of 1 024 markets
+    let tag = "ABCD-FGH";
+    assert_eq!(tag.len(), oracle::constants::MAX_FEED_TAG);
+    let feed = env.register_feed("rich", tag, CADENCE, 0);
     env.set_feed_rewarded(feed, true);
     for hour in 0..24 {
-        let values: Vec<u64> = (0..40).map(|i| 30 + (i * 7 + hour as u64 * 3) % 50).collect();
+        let values: Vec<u64> = (0..40).map(|i| 99_970 + (i * 7 + hour as u64 * 3) % 50).collect();
         env.record_hour(feed, hour, &values);
     }
     let round = env.open_round(feed, WINDOW_START);
-    let meta = env.open_market(&OpenArgs { market_id: 31, threshold: 55, feed, round }).unwrap();
-    assert!(meta.compute_units_consumed <= OPEN_MARKET_MAX_CU, "{} CU", meta.compute_units_consumed);
+    let threshold = MAX_THRESHOLD;
+
+    let (mut least, mut most) = ((u64::MAX, 0), (0, 0));
+    for market_id in SWEEP {
+        let ix = env.open_market_ix(&OpenArgs { market_id, threshold, feed, round });
+        let meta = env
+            .send_with_compute_limit(&[ix], &[&keeper], OPEN_MARKET_COMPUTE_UNITS)
+            .unwrap_or_else(|failed| panic!("market {market_id}: {:?}, logs {:#?}", failed.err, failed.meta.logs));
+        least = least.min((meta.compute_units_consumed, market_id));
+        most = most.max((meta.compute_units_consumed, market_id));
+    }
+    let (cu, market_id) = most;
+    println!("open_market over market ids {SWEEP:?}: least {least:?}, most {most:?} (CU, market id)");
+    assert!(
+        cu * OPEN_MARKET_COMPUTE_HEADROOM_PERCENT as u64 <= OPEN_MARKET_COMPUTE_UNITS as u64 * 100,
+        "{cu} CU (market {market_id}): OPEN_MARKET_COMPUTE_UNITS no longer has its headroom"
+    );
 }

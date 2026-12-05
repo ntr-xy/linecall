@@ -45,6 +45,21 @@ pub const MARKET_SEED: &[u8] = b"market";
 pub const COLLATERAL_MINT: Pubkey = pubkey!("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 /// Metaplex Token Metadata, which pm-AMM's `initialize_market` CPIs with the authority PDA as payer.
 pub const TOKEN_METADATA_PROGRAM: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+/// The compute-unit limit a client requests for a transaction that opens a market: its compute-budget instructions and
+/// one `open_market`. More than the 200 000 CU a transaction gets by default, which some markets need.
+///
+/// The cost varies with the caller-chosen `market_id`, which seeds pm-AMM's market PDA and every address derived from
+/// it: each failed bump of an on-chain PDA search costs ~1 500 CU. The value is the most measured over a declared
+/// sweep times [`OPEN_MARKET_COMPUTE_HEADROOM_PERCENT`], rounded up to a multiple of 1 000 CU. The sweep
+/// (`SWEEP` in `tests/pmamm/tests/hours.rs`) opens markets with ids 0..1024 on a feed with every hour of the day
+/// recorded and the longest market names, each transaction requesting this limit: at most 208 990 CU (least 165 490),
+/// × 1.25 = 261 238 → 262 000. The 53 000 CU of headroom is ~35 failed bumps more than the worst of the 1 024 ids;
+/// a keeper's ids, derived by hash, are draws from the same distribution. The sweep fails once the most it measures
+/// is above this limit / 1.25: derive the value again then.
+pub const OPEN_MARKET_COMPUTE_UNITS: u32 = 262_000;
+/// Headroom of [`OPEN_MARKET_COMPUTE_UNITS`] over the most compute measured for `open_market`, in percent.
+pub const OPEN_MARKET_COMPUTE_HEADROOM_PERCENT: u32 = 125;
+
 /// How long an outage of a feed a market rides out before it resolves NO, in the feed's operating time: it follows
 /// as many windows as start within this long on its cadence ([`max_attempts`]), skipping windows outside the feed's
 /// operating hours.
