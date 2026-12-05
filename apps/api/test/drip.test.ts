@@ -203,6 +203,12 @@ describe("limits", () => {
     });
     clock.now += 86_400 - 7_200;
     await drip.request(wallet(), "198.51.100.4");
+
+    // A budget that is not a whole number of drips is never overrun.
+    const odd = setup({ hourlyLamports: 2.5 * DRIP_LAMPORTS });
+    await odd.drip.request(wallet(), "198.51.100.1");
+    await odd.drip.request(wallet(), "198.51.100.2");
+    expect(await refusal(odd.drip.request(wallet(), "198.51.100.3"))).toMatchObject({ code: "hourlyBudget" });
   });
 
   test("budgets, the client limit and once-per-wallet survive a restart", async () => {
