@@ -127,13 +127,10 @@ export class Engine {
    * within `deadline` (deadline.ts); a read that reaches it throws ReadTimedOut, whichever stage it is in.
    */
   async read(startMs: number, source: SegmentSource, deadline = Deadline.after(READ_BUDGET_MS)): Promise<Reading> {
-    const spec = this.spec.spec;
-    const lengthMs = spec.window.lengthS * 1000;
-    const fetched: FetchedSegment[] = [];
-    this.log(`window ${iso(startMs)} +${lengthMs} ms from ${source.description}`);
+    this.log(`window ${iso(startMs)} +${this.spec.spec.window.lengthS * 1000} ms from ${source.description}`);
+    let fetched: FetchedSegment[];
     try {
-      const planned = await deadline.race(source.plan(trackingRange(spec, startMs)), "planning the window");
-      for (const seg of planned) fetched.push(await deadline.race(source.fetch(seg), `fetching sq ${seg.sq}`));
+      fetched = await this.fetch(startMs, source, deadline);
     } catch (e) {
       if (e instanceof FeedDown) {
         this.log(`feed_down: ${e.message}`);
@@ -147,14 +144,44 @@ export class Engine {
     }
     this.log(`fetched sq ${fetched[0]!.sq}..${fetched.at(-1)!.sq} (${fetched.length} segments)`);
 
-    const { decoder, detector, viewCheck } = this.parts;
+    const { decoder, viewCheck } = this.parts;
     const view = await deadline.race(viewCheck.check(fetched, decoder, deadline), "the view check");
     if (!viewMatches(view)) {
       this.log(`view_mismatch: ${JSON.stringify(view)}`);
       return this.reading({ status: "view_mismatch", view }, startMs, fetched, source.locator);
     }
+    const { value, metric } = await this.count(fetched, startMs, deadline);
+    return this.reading({ status: "ok", value, view, metric }, startMs, fetched, source.locator);
+  }
 
-    const clock: FrameClock = { offsetMs: fetched[0]!.pdtMs - startMs, fps: spec.source.rung.fps, lengthMs };
+  /**
+   * The segments of the window's tracking range, planned and fetched from `source`. Throws FeedDown or FootageMissing
+   * (which read() turns into failed Readings), or whatever else planning or fetching throws.
+   */
+  async fetch(startMs: number, source: SegmentSource, deadline: Deadline): Promise<FetchedSegment[]> {
+    const fetched: FetchedSegment[] = [];
+    const planned = await deadline.race(source.plan(trackingRange(this.spec.spec, startMs)), "planning the window");
+    for (const seg of planned) fetched.push(await deadline.race(source.fetch(seg), `fetching sq ${seg.sq}`));
+    return fetched;
+  }
+
+  /**
+   * The spec's metric over the window's fetched segments (fetch()): every sampled frame decoded and detected, in order.
+   * read() runs it once the view matches; a dump of a window whose view does not match runs it too
+   * (scripts/dump-detections.ts), so that its count is scored apart from its view.
+   */
+  async count(
+    fetched: readonly FetchedSegment[],
+    startMs: number,
+    deadline: Deadline,
+  ): Promise<Pick<OkOutcome, "value" | "metric">> {
+    const spec = this.spec.spec;
+    const { decoder, detector } = this.parts;
+    const clock: FrameClock = {
+      offsetMs: fetched[0]!.pdtMs - startMs,
+      fps: spec.source.rung.fps,
+      lengthMs: spec.window.lengthS * 1000,
+    };
     const metric = this.metric(clock);
     const every = spec.decode.sampleEvery;
     const plan = {
@@ -177,7 +204,7 @@ export class Engine {
     const { value, metric: result } = metric.finish();
     for (const line of metric.diagnostics()) this.log(line);
     this.log(`${step} frames detected in ${((performance.now() - t0) / 1000).toFixed(1)} s; value ${value}`);
-    return this.reading({ status: "ok", value, view, metric: result }, startMs, fetched, source.locator);
+    return { value, metric: result };
   }
 
   private metric(clock: FrameClock): Metric {

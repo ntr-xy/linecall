@@ -116,7 +116,11 @@ export class IdentityAndAim implements ViewCheck {
 
   /** Decodes the five pictures once (viewPictures: only the sampled segments, each on its own) and runs both checks. */
   async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewResult> {
-    const pictures = await viewPictures(segments, this.rung, decoder, deadline);
+    return this.score(await viewPictures(segments, this.rung, decoder, deadline));
+  }
+
+  /** Both checks on a window's five pictures (viewPictures). */
+  score(pictures: readonly Uint8Array[]): ViewResult {
     return {
       identity: this.identity.result(pictures),
       aim: aimViewResult(aim(pictures, this.rung.width, this.rung.height, this.reference), this.tolerance),
