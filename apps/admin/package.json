@@ -1,0 +1,25 @@
+{
+  "name": "@parallax/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax admin: sets up a fresh oracle deployment from a reviewed manifest (config, feeds, vetting, verifier approval) and runs the feed operations (source, source operator, operating hours, round sync); dry-run by default",
+  "bin": {
+    "parallax-admin": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@parallax/chain": "workspace:*",
+    "@parallax/core": "workspace:*",
+    "@solana/spl-token": "^0.4.13",
+    "@solana/web3.js": "^1.98.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "litesvm": "1.6.3",
+    "@solana/kit": "^8.0.0"
+  }
+}

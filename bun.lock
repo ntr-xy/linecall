@@ -18,6 +18,24 @@
         "typescript": "^7.0.2",
       },
     },
+    "apps/admin": {
+      "name": "@parallax/admin",
+      "version": "0.1.0",
+      "bin": {
+        "parallax-admin": "./src/main.ts",
+      },
+      "dependencies": {
+        "@parallax/chain": "workspace:*",
+        "@parallax/core": "workspace:*",
+        "@solana/spl-token": "^0.4.13",
+        "@solana/web3.js": "^1.98.4",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@solana/kit": "^8.0.0",
+        "litesvm": "1.6.3",
+      },
+    },
     "apps/keeper": {
       "name": "@parallax/keeper",
       "version": "0.1.0",
@@ -78,7 +96,7 @@
     },
     "packages/engine": {
       "name": "@parallax/engine",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "bin": {
         "parallax": "./src/cli.ts",
       },
@@ -106,6 +124,8 @@
     "@noble/curves": ["@noble/curves@2.4.0", "", { "dependencies": { "@noble/hashes": "2.4.0" } }, "sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew=="],
 
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
+
+    "@parallax/admin": ["@parallax/admin@workspace:apps/admin"],
 
     "@parallax/chain": ["@parallax/chain@workspace:packages/chain"],
 
