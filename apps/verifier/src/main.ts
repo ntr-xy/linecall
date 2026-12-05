@@ -14,7 +14,7 @@
 // another: then `run` takes the operator's key and `--authority <the authority's public key>`, and refuses to start
 // unless the Verifier account's operator is that key. Token amounts are whole tokens of the config's mint (mock USDC
 // on devnet), to and from the authority's associated token account. Approval is separate: the config authority runs
-// `parallax-admin setup <manifest.json> --apply` with the Verifier account listed in the manifest's `verifiers`.
+// `parallax-admin approve-verifier <verifier account> --apply`.
 //
 // Key files must be private (no group or other access). The data directory (salts and Readings) is kept 0700 with
 // 0600 files.
@@ -114,7 +114,7 @@ async function main(argv: string[]): Promise<number> {
       const sig = await chain.send([ix], [signer]);
       console.log(`registered verifier ${verifier.toBase58()}: ${explorerTx(sig)}`);
       console.log(
-        `approval: the config authority lists ${verifier.toBase58()} in the deployment manifest's verifiers and runs parallax-admin setup <manifest.json> --apply`,
+        `approval: the config authority runs parallax-admin approve-verifier ${verifier.toBase58()} --key <its keypair> --apply`,
       );
       return 0;
     }
