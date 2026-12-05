@@ -8,11 +8,13 @@
 //     at or above it.
 //
 // A send is recorded `pending`, with its signature and its blockhash's last valid height, in the same SQLite
-// transaction (taken IMMEDIATE: the write lock first) that re-checks every limit and the reserve, before it is
-// broadcast (PreparedSends). One process serves the drip of a database: it holds an exclusive lock on
-// `<database>.drip-lock` while it lives (the OS releases it if the process dies), and a second one refuses to start. From then on only its fate changes
-// its state: `landed` (confirmed), `failed` (executed and failed: only the fee was spent), `expired` (the finalized
-// chain is past its last valid height and it is nowhere: it never will land). The reconciler asks the fate of every
+// transaction that re-checks every limit and the reserve, before it is broadcast (PreparedSends). One process serves
+// the drip of a database: it holds an exclusive lock on `<database>.drip-lock` while it lives (the OS releases it if
+// the process dies), and a second one refuses to start. That lock is the one mechanism against a concurrent writer:
+// the drip's own requests take turns, and the re-check and the record run synchronously on the process's one
+// connection, so nothing can run between them. From then on only its fate changes its state: `landed` (confirmed),
+// `failed` (executed and failed: only the fee was spent), `expired` (the finalized chain is past its last valid height
+// and it is nowhere: it never will land). The reconciler asks the fate of every
 // pending send at start and periodically, so a send broadcast just before a crash is found landed (or expired) after
 // the restart. Pending and landed sends count against the wallet, the client and the budgets; failed and expired ones
 // do not, and only they let a wallet ask again: a send whose fate is unknown is never repeated.
@@ -386,23 +388,22 @@ export class Drip {
     }
 
     // Recorded before it can exist on chain, in the transaction that re-checks the limits and the reserve against the
-    // balance read above, holding the write lock from its start (IMMEDIATE).
-    this.#db
-      .transaction(() => {
-        const again = this.#refusal(key, client, now) ?? this.#reserveRefusal(own, now);
-        if (again) throw again;
-        // The same transfer signed with the same blockhash is the same transaction: one recorded already (it failed or
-        // expired) cannot be recorded again. A fresh blockhash comes within a slot.
-        if (this.#db.query("SELECT 1 FROM drips WHERE signature = ?").get(tx.signature))
-          throw new DripRefused(503, "busy", "the drip is busy; try again shortly", 2);
-        this.#db
-          .query(
-            `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
+    // balance read above (sends recorded or settled since that read count). It runs synchronously on this process's
+    // one connection, and the drip lock keeps every other process out.
+    this.#db.transaction(() => {
+      const again = this.#refusal(key, client, now) ?? this.#reserveRefusal(own, now);
+      if (again) throw again;
+      // The same transfer signed with the same blockhash is the same transaction: one recorded already (it failed or
+      // expired) cannot be recorded again. A fresh blockhash comes within a slot.
+      if (this.#db.query("SELECT 1 FROM drips WHERE signature = ?").get(tx.signature))
+        throw new DripRefused(503, "busy", "the drip is busy; try again shortly", 2);
+      this.#db
+        .query(
+          `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
            VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-          )
-          .run(tx.signature, key, client, DRIP_LAMPORTS, tx.lastValidBlockHeight, now);
-      })
-      .immediate();
+        )
+        .run(tx.signature, key, client, DRIP_LAMPORTS, tx.lastValidBlockHeight, now);
+    })();
     this.#log.info(`drip ${tx.signature}: ${DRIP_LAMPORTS} lamports to ${key}, recorded`);
     return tx;
   }

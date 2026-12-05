@@ -305,12 +305,13 @@ pending or landed, not once failed or expired:
 
 **Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
 `prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
-transaction, IMMEDIATE (it holds the write lock from its start), re-checks every limit and the reserve (against the
-balance read, counting the sends pending or settled since that read) and records the send `pending`** with its
-signature and its blockhash's last valid block height; only then is it broadcast. **One process serves a database's
-drip:** it holds an exclusive SQLite lock on `<database>.drip-lock` for as long as it lives (the OS releases it when
-the process dies), and a second process (or a second Drip) refuses to start (`DripLocked`), so no other writer can
-record sends the turn and the reserve do not see. From then on only its **fate** (`PreparedSends.fate`) changes its state:
+transaction re-checks every limit and the reserve (against the balance read, counting the sends pending or settled
+since that read) and records the send `pending`** with its signature and its blockhash's last valid block height; only
+then is it broadcast. **One process serves a database's drip:** it holds an exclusive SQLite lock on
+`<database>.drip-lock` for as long as it lives (the OS releases it when the process dies), and a second process (or a
+second Drip) refuses to start (`DripLocked`), so no other writer can record sends the turn and the reserve do not see.
+That lock is the one mechanism: within the process the re-check and the record run synchronously on its one
+connection, so nothing interleaves with them. From then on only its **fate** (`PreparedSends.fate`) changes its state:
 `landed` (confirmed or finalized success), `failed` (confirmed failure: only the fee was spent), `expired` (no status
 and the **finalized** block height past the last valid one, read in that order, so it can never land). A processed-only
 status, success or failure, stays pending (it may be on a dropped fork). The request waits up to 20 s for the

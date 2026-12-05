@@ -2,7 +2,7 @@
 // counted from the recorded sends (across restarts), the reserve, every refusal; a send is recorded before it is
 // broadcast and only its fate settles it, so a send broadcast before a crash is found landed after the restart, one
 // never broadcast expires and frees its wallet, and nothing is sent twice. The record re-checks every limit and the
-// reserve under SQLite's write lock, and one process serves a database's drip (a lock file). Through the app: the route, its client key
+// reserve in the transaction that records it, and one process serves a database's drip (a lock file). Through the app: the route, its client key
 // (spoofed X-Forwarded-For ignored, IPv6 per /64) and Retry-After.
 
 import type { Database } from "bun:sqlite";
