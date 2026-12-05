@@ -2,8 +2,9 @@
 // of step with the program) halts the oracle's history at that transaction: nothing of it is written, the cursor stays
 // on the transaction before, later ones wait, the halt is reported, and current state stays fresh. The halt is retried
 // from the bytes held (never fetched twice by one process); once the transaction reads (a fix, then a restart),
-// ingestion resumes where it stopped. A pm-AMM instruction that only appends our market (and our
-// programs) as remaining accounts halts nothing: attribution reads the IDL's slots only.
+// ingestion resumes where it stopped. A transaction served without its stack heights is an incomplete answer, not a
+// halt: refused, kept nowhere, fetched again. A pm-AMM instruction that only appends our market (and our programs) as
+// remaining accounts halts nothing: attribution reads the IDL's slots only.
 
 import { BN } from "@anchor-lang/core";
 import {
@@ -91,6 +92,54 @@ test("an undecodable event halts its address there, loudly, and ingestion resume
   const clean = indexed(w);
   await clean.indexer.sync();
   expect(snapshot(ix.db)).toEqual(snapshot(clean.db));
+}, 120_000);
+
+test("a transaction served without stack heights is refused, not read: the pass fails, nothing is kept", async () => {
+  const w = await world();
+  await w.round(window(3));
+  const served = w.chain.signatures().at(-1)!;
+  // The oracle's transaction before it: where its cursor must stay.
+  const before = (await w.chain.signaturesFor(ORACLE_PROGRAM_ID, { before: served, limit: 1 }))[0]!.signature;
+  let incomplete = true;
+  let fetches = 0;
+  const history: ChainHistory = {
+    signaturesFor: (a, o) => w.chain.signaturesFor(a, o),
+    fetchTransaction: async (s) => {
+      const tx = await w.chain.fetchTransaction(s);
+      if (s !== served || !tx) return tx;
+      fetches++;
+      expect(tx.meta!.innerInstructions!.length).toBeGreaterThan(0);
+      return incomplete
+        ? {
+            ...tx,
+            meta: tx.meta && {
+              ...tx.meta,
+              innerInstructions: tx.meta.innerInstructions!.map((inner) => ({
+                ...inner,
+                instructions: inner.instructions.map((ix) => ({ ...ix, stackHeight: null })),
+              })),
+            },
+          }
+        : tx;
+    },
+  };
+  const ix = indexed(w, { history });
+  for (let pass = 1; pass <= 2; pass++) {
+    await expect(ix.indexer.sync()).rejects.toThrow(/without its inner instructions' stack heights/);
+    // Not a halt, and not read: no row, the cursor stays, and the next poll fetches it again.
+    expect(ix.indexer.halts()).toEqual([]);
+    expect(ix.db.query("SELECT COUNT(*) AS n FROM transactions WHERE signature = ?").get(served)).toEqual({ n: 0 });
+    expect(ix.db.query("SELECT signature FROM cursors WHERE address = ?").get(ORACLE_PROGRAM_ID.toBase58())).toEqual({
+      signature: before,
+    });
+    expect(fetches).toBe(pass);
+    const health = await ix.request("/v1/health");
+    expect([health.status, health.body.history.error]).toEqual([503, expect.stringContaining("stack heights")]);
+  }
+  incomplete = false;
+  await ix.indexer.sync();
+  expect(ix.db.query("SELECT COUNT(*) AS n FROM transactions WHERE signature = ?").get(served)).toEqual({ n: 1 });
+  expect((await ix.request("/v1/health")).status).toBe(200);
 }, 120_000);
 
 /**

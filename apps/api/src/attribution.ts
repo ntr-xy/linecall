@@ -158,10 +158,10 @@ function executed(tx: RecordedTransaction): Executed[] {
 
 /**
  * The indexes (into `all`) of the inner instructions `all[at]` invoked itself (DESIGN.md §3 step 3). Without recorded
- * stack heights an instruction invoked by CPI has no exact subtree: `bound` then answers every later inner instruction
- * of its top-level instruction (a superset), otherwise it throws.
+ * stack heights an instruction invoked by CPI has no exact subtree: it throws (the indexer refuses such a response
+ * before it gets here).
  */
-function subtree(all: readonly Executed[], at: number, bound = false): number[] {
+function subtree(all: readonly Executed[], at: number): number[] {
   const self = all[at]!;
   const out: number[] = [];
   for (let j = at + 1; j < all.length; j++) {
@@ -171,16 +171,11 @@ function subtree(all: readonly Executed[], at: number, bound = false): number[] 
       out.push(j);
       continue;
     }
-    if (self.stackHeight === null || x.stackHeight === null) {
-      if (bound) {
-        out.push(j);
-        continue;
-      }
+    if (self.stackHeight === null || x.stackHeight === null)
       throw new AttributionError(
         `pm-AMM instruction ${self.instruction}.${self.inner} was invoked by CPI and the transaction does not record ` +
           `stack heights: its own inner instructions cannot be told apart`,
       );
-    }
     if (x.stackHeight <= self.stackHeight) break;
     out.push(j);
   }
@@ -317,7 +312,7 @@ export function pmAmmFlows(tx: RecordedTransaction, ours: OurMarkets): PmFlow[] 
     });
   });
   for (const { at, where } of others)
-    for (const j of subtree(all, at, true)) {
+    for (const j of subtree(all, at)) {
       const x = all[j]!;
       if (attributed.has(j) || !x.programId.equals(TOKEN_PROGRAM_ID)) continue;
       const touched = x.accounts.find((a) => ours.guarded(a.toBase58()));

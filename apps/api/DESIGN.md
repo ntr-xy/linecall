@@ -25,7 +25,8 @@ amplifier), except `POST /v1/drip`, which must send (§7), behind its own limits
 - **Per address:** `getSignaturesForAddress` at `finalized`, newer than what is already listed (the cursor after a
   restart), then each transaction oldest first, `getTransaction` at `finalized` (JSON encoding, which keeps inner
   instructions' stack heights), both through `@parallax/chain`'s `ChainHistory` (`RpcChain`; `LiteSvmChain` in tests).
-  A transaction's rows and the cursor move in one SQLite transaction.
+  A transaction's rows and the cursor move in one SQLite transaction. A response whose inner instructions lack stack
+  heights is refused (not a halt: nothing is kept, the pass fails and the next poll fetches it again; §3 step 3).
 - **Each signature is fetched at most once**, whichever addresses list it: a transaction with a row is not fetched
   again. A successful transaction that executed pm-AMM keeps its recorded form (`pm_amm_transactions`, the
   getTransaction JSON), and when another address lists it, it is re-attributed from that against our markets now (the
@@ -137,8 +138,9 @@ order-dependence).
    stop the index), and halts if it does (the ledger would be incomplete).
 3. Its **own subtree** is the inner instructions it invoked: for a top-level instruction, every inner instruction
    recorded under its index; for one invoked by CPI at stack height h, the inner instructions after it with stack
-   height > h, up to the first with height <= h (no stack height recorded: halt for an instruction on our market; for
-   any other, step 1's guard reads every later inner instruction of its top-level instruction, a superset).
+   height > h, up to the first with height <= h. A `getTransaction` response with any inner instruction lacking its
+   stack height is **refused**, not read (§2): every transaction of our programs records them, so it is an incomplete
+   answer; the pass fails (`/v1/health` reports it) and the next poll fetches it again.
    Instructions outside the subtree (other swaps, transfers, other programs) never count.
 4. The flows are the **net SPL Token movements in that subtree** (`Transfer`, `TransferChecked`, `MintTo`,
    `MintToChecked`, `Burn`, `BurnChecked`, decoded by `@solana/spl-token`) on the instruction's own

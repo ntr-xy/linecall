@@ -71,6 +71,26 @@ export class IngestHalt extends Error {
 }
 
 /**
+ * A transaction the RPC served without what reading it needs: refused, not read. The pass fails (health reports it)
+ * and the next poll fetches it again; nothing of it is kept.
+ */
+export class IncompleteTransaction extends Error {
+  override name = "IncompleteTransaction";
+}
+
+/**
+ * Refuses a fetched transaction any of whose inner instructions lacks its stack height: without them an instruction
+ * invoked by CPI has no exact subtree (DESIGN.md §3), and every transaction of our (recent) programs has them.
+ */
+function requireStackHeights(tx: RecordedTransaction): void {
+  for (const inner of tx.meta?.innerInstructions ?? [])
+    if (inner.instructions.some((ix) => ix.stackHeight === null))
+      throw new IncompleteTransaction(
+        `${tx.signature} was served without its inner instructions' stack heights: refused, fetched again next poll`,
+      );
+}
+
+/**
  * The transaction's events and its pm-AMM flows on our markets (`ours`): none if it failed. Throws IngestHalt when it
  * cannot be read in full.
  */
@@ -636,6 +656,7 @@ export class Indexer {
           const got = await this.#history.fetchTransaction(signature);
           this.fetched++;
           if (got === null) throw new Error(`${signature} is listed for ${address} but not served yet`);
+          requireStackHeights(got);
           tx = got;
         }
         this.#held.set(signature, tx);
