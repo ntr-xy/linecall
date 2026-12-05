@@ -9,13 +9,17 @@
 //   - and either the verifier committed and revealed and the reading is exactly what it revealed (kind `revealed`), or
 //     it did not commit and is approved (kind `observation`: a verifier that abstained, e.g. on `feed_down`, publishes
 //     its failure reading signed but uncommitted; these explain a NoQuorum on chain). A commit not yet revealed, or
-//     never revealed, has nothing to check the reading against: refused.
+//     never revealed, has nothing to check the reading against: refused. An observation carries a failure status:
+//     a footage-derived one (`ok`, `view_mismatch`) is what verifiers commit, never publish uncommitted (commit policy).
+//   - When the verifier's commit is not among the accounts (it was closed, or never made), only the oracle's history
+//     can tell committed from not: the decision waits until that history is read past the reveal end with no halt
+//     (every commit and reveal is then indexed); before, 409 with a Retry-After.
 // Requests never reach the chain: everything is checked against the reconciled index, so a reading posted before the
 // index has caught up is refused with 409 and a Retry-After.
 
 import type { Database } from "bun:sqlite";
 import { decodeOracle, ORACLE_PROGRAM_ID } from "@parallax/chain";
-import { ReadingMismatch, toHex, type SourceLocator } from "@parallax/core";
+import { isFootageDerived, ReadingMismatch, toHex, type SourceLocator } from "@parallax/core";
 import { ZodError } from "zod";
 import {
   canonicalEnvelope,
@@ -103,6 +107,18 @@ export class Readings {
       );
 
     const commit = r.commits.find((c) => c.verifier === env.verifier);
+    if (!commit || commit.closed) {
+      // Not in the accounts: committed or not is known only once the oracle's history covers the reveal phase. Its
+      // cursor's block time past the reveal end means every earlier transaction (every commit and reveal) is indexed.
+      const readTo = views.historyReadTo(ORACLE_PROGRAM_ID.toBase58());
+      if (readTo === null || readTo <= r.revealEnd)
+        throw new ReadingRefused(
+          409,
+          `the verifier's commit is not among the accounts and the oracle's history is read to ` +
+            `${readTo ?? "nothing (or is halted)"}, not past the reveal end ${r.revealEnd}: retry`,
+          pollSecs,
+        );
+    }
     let kind: ReadingKind;
     if (commit) {
       if (!commit.reveal) {
@@ -138,6 +154,12 @@ export class Readings {
     } else {
       if (verifier.status !== "approved")
         throw new ReadingRefused(403, `observations are accepted from approved verifiers only (${verifier.status})`);
+      if (isFootageDerived(of.status))
+        throw new ReadingRefused(
+          422,
+          `an uncommitted reading must be a failure observation; ${of.status} is footage-derived, which verifiers ` +
+            `commit and reveal`,
+        );
       kind = "observation";
     }
 

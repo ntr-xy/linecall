@@ -197,7 +197,13 @@ time), feed schedule (next operating window), market aggregates, quotes, eligibi
 every commit is in it, and publishing cannot help anyone commit); and either the verifier committed and revealed and
 the reading reveals exactly that (`revealed`), or it did not commit and is approved (`observation`: the signed,
 uncommitted failure reading of a verifier that abstained under the commit policy, §12; it explains a NoQuorum on
-chain). A commit not yet revealed (or not yet indexed) is 409 with `Retry-After`; never revealed, 409. Stored once
+chain). An observation must carry a failure status: `ok` and `view_mismatch` are footage-derived, which verifiers
+commit and reveal, never publish uncommitted (422). A commit not yet revealed (or not yet indexed) is 409 with
+`Retry-After`; never revealed, 409. When the verifier's commit is not among the accounts (closed after retention, or
+never made), committed-or-not is decided from the oracle's history only once that history is read **past the reveal
+end with no halt** (the block time of the transaction at its cursor is later than the reveal end, so every commit and
+reveal, all earlier, is indexed); before, 409 with `Retry-After`. Otherwise a lagging or halted history would let a
+verifier that committed pass a different reading off as an observation. Stored once
 per (round, verifier) as the exact canonical JSON (same envelope again: 200; a different one: 409). Requests never
 reach the chain: everything is checked against the index. Limits: 512 KiB body (64 KiB elsewhere), checked before
 parsing; 30 posts per client key (§8) per minute (`PARALLAX_READINGS_PER_MIN`), checked before parsing or verifying.

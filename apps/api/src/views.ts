@@ -127,6 +127,18 @@ export class Views {
     return row?.chain_now ?? null;
   }
 
+  /**
+   * The block time of the last transaction ingested from `address`'s history (its cursor): every transaction listed
+   * for it in an earlier slot is indexed. Null when unknown, or when that history is halted.
+   */
+  historyReadTo(address: string): number | null {
+    if (this.db.query("SELECT 1 FROM halts WHERE address = ?").get(address)) return null;
+    const row = this.db
+      .query("SELECT t.block_time FROM cursors c JOIN transactions t ON t.signature = c.signature WHERE c.address = ?")
+      .get(address) as { block_time: number | null } | null;
+    return row?.block_time ?? null;
+  }
+
   /** The YES price now in basis points, as a swap would see it; null once it cannot trade (resolved, ended). */
   #priceBps(pm: PmAmmMarket): number | null {
     const now = this.now();

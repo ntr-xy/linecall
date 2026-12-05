@@ -1,8 +1,19 @@
 // Readings verifiers publish, and their failure observations: accepted only against the reconciled index (never the
 // chain), once commits are sealed; a revealed reading must be exactly what was revealed; an approved verifier that did
-// not commit publishes an observation; everything else is refused with its reason. Specs and blobs are served by hash.
+// not commit publishes an observation (a failure status only), decided only once the oracle's history covers the
+// reveal phase when the commit is not among the accounts; everything else is refused with its reason. Specs and
+// blobs are served by hash.
 
 import { evidenceRoot, fromHex, ReadingV1, revealOf, signReading, toHex, type Reading } from "@parallax/core";
+import {
+  commitsOfRound,
+  fetchOracleAccount,
+  MIN_ROUND_RETENTION_SECS,
+  ORACLE_PROGRAM_ID,
+  oracleIx,
+  oraclePda,
+  type ChainHistory,
+} from "@parallax/chain";
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -84,6 +95,17 @@ describe("readings and observations", () => {
     const tweaked = ReadingV1.parse({ ...ok, engine: { ...ok.engine, ffmpeg: "9.0.3" } });
     expect((await post(sign(tweaked, 0))).status).toBe(409);
 
+    // Verifier 2 has no commit account: whether it committed is known only from the oracle's history, which has not
+    // been read past the reveal end yet.
+    const early = await post(sign(down, 2));
+    expect(early.status).toBe(409);
+    expect(Number(early.headers.get("retry-after"))).toBeGreaterThan(0);
+    w.chain.setTime(Number(r.revealEnd) + 1);
+    await w.round(window(8)); // any oracle transaction after the reveal end
+    await ix.indexer.sync();
+    // An uncommitted reading must be a failure: a footage-derived one is what verifiers commit.
+    const footage = await post(sign(ok, 2));
+    expect([footage.status, footage.body.error]).toEqual([422, expect.stringContaining("footage-derived")]);
     const observation = await post(sign(down, 2));
     expect([observation.status, observation.body.kind]).toEqual([201, "observation"]);
     const all = (await ix.request(`/v1/rounds/${round.toBase58()}/readings`)).body.readings;
@@ -176,4 +198,70 @@ describe("readings and observations", () => {
     expect([blob.status, Buffer.from(blob.body as Uint8Array).toString()]).toEqual([200, "a view mask"]);
     expect((await ix.request("/v1/blobs/nothex")).status).toBe(404);
   });
+});
+
+describe("a closed commit", () => {
+  test("is told from an abstention only once the oracle's history covers the reveal phase", async () => {
+    const w = await world();
+    const feed = await w.env.registerFeed({ name: "tokyo-v1", tag: "tokyo", specHash: fromHex(SPEC.hash) });
+    const start = window(3);
+    const round = await w.env.openRound(feed, start);
+    const opened = w.chain.signatures().at(-1)!;
+    const ok = moved(vectorReading("ok follows tokyo"), start);
+    const down = moved(vectorReading("feed down follows tokyo"), start);
+    const r = await w.roundAccount(round);
+    w.chain.setTime(Number(r.commitStart));
+    for (const i of [0, 1, 2])
+      await w.chain.send([await w.commit(round, i, revealOf(ok))], [w.verifiers[i]!.authority]);
+    w.chain.setTime(Number(r.commitEnd));
+    for (const i of [0, 1, 2])
+      await w.chain.send([await w.reveal(round, i, revealOf(ok))], [w.verifiers[i]!.authority]);
+    w.chain.setTime(Number(r.revealEnd));
+    const revealedCommits = (await commitsOfRound(w.chain, round)).map((c) => c.address);
+    await w.chain.send([await oracleIx.finalize({ mint: w.env.mint, feed, round, revealedCommits })], [w.admin]);
+    const settled = (await fetchOracleAccount(w.chain, "round", round))!;
+    w.chain.setTime(Number(settled.settledAt) + MIN_ROUND_RETENTION_SECS + 60);
+    for (const v of w.verifiers) {
+      const commit = (await fetchOracleAccount(w.chain, "commit", oraclePda.commit(round, v.verifier)))!;
+      await w.chain.send(
+        [await oracleIx.closeCommit({ mint: w.env.mint, round, verifier: v.verifier, payer: commit.payer })],
+        [w.admin],
+      );
+    }
+    await w.chain.send([await oracleIx.closeRound({ round, payer: w.admin.publicKey })], [w.admin]);
+
+    // A node whose oracle history stops at the round's opening: no commit, no reveal, no close indexed yet, while the
+    // accounts (all closed) are current.
+    let behind = true;
+    const sigs = w.chain.signatures();
+    const afterOpened = sigs[sigs.indexOf(opened) + 1]!;
+    const history: ChainHistory = {
+      fetchTransaction: (s) => w.chain.fetchTransaction(s),
+      signaturesFor: async (a, o) =>
+        behind && a.equals(ORACLE_PROGRAM_ID) && o.before === undefined
+          ? w.chain.signaturesFor(a, { ...o, before: afterOpened })
+          : w.chain.signaturesFor(a, o),
+    };
+    const x = indexed(w, { history });
+    await x.indexer.sync();
+    const post = (body: unknown) =>
+      x.request(`/v1/rounds/${round.toBase58()}/readings`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const sign = (reading: Reading, i: number) =>
+      signReading(reading, w.verifiers[i]!.verifier.toBase58(), w.verifiers[i]!.authority.secretKey.slice(0, 32));
+    expect(x.views.round(round.toBase58())).toMatchObject({ closed: true, commits: [] });
+    // Verifier 2 committed and revealed ok: its feed_down reading must not pass as an observation.
+    const waiting = await post(sign(down, 2));
+    expect([waiting.status, waiting.body.error]).toEqual([409, expect.stringContaining("reveal end")]);
+    expect(Number(waiting.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    behind = false;
+    await x.indexer.sync();
+    expect((await post(sign(down, 2))).status).toBe(422);
+    const revealed = await post(sign(ok, 2));
+    expect([revealed.status, revealed.body.kind]).toEqual([201, "revealed"]);
+  }, 60_000);
 });
