@@ -1,10 +1,11 @@
-// A captured window on disk: `index.json` lists the segments (sq, PDT, duration) of one video, and `<sq>.ts` holds
+// A captured window on disk: `index.json` names the stream (its source locator) and lists its segments (sq, PDT,
+// duration), and `<sq>.ts` holds
 // each segment's bytes exactly as the feed served them. Readings replayed from a capture are the same Readings the
 // live source would have produced from the same bytes. writeCapture() produces the layout (archives, fixtures).
 // A capture that lacks the window, or holds bytes that are not its segments, is a local problem (CaptureIncomplete),
 // never a statement about the feed.
 
-import type { Spec, TrackingRange } from "@parallax/core";
+import { formatSource, SourceLocatorJson, type SourceLocator, type Spec, type TrackingRange } from "@parallax/core";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -15,10 +16,10 @@ import { selectWindow, type SegmentInfo } from "./window";
 
 const nat = z.int().min(0);
 export const CaptureIndex = z.strictObject({
-  video: z.string().min(1),
+  source: SourceLocatorJson,
   segments: z.array(z.strictObject({ sq: nat, pdtMs: nat, durMs: z.int().min(1) })),
 });
-export type CaptureIndex = z.infer<typeof CaptureIndex>;
+export type CaptureIndex = z.output<typeof CaptureIndex>;
 
 export class DirectorySource implements SegmentSource {
   readonly description: string;
@@ -31,8 +32,12 @@ export class DirectorySource implements SegmentSource {
     this.description = `capture ${dir}`;
   }
 
-  /** Opens a capture of the spec's source; refuses a capture of any other video. */
-  static async open(dir: string, source: Spec["source"]): Promise<DirectorySource> {
+  get locator(): SourceLocator {
+    return this.captured.source;
+  }
+
+  /** Opens a capture of `locator`'s stream, read in `rung`; refuses a capture of any other stream. */
+  static async open(dir: string, locator: SourceLocator, rung: Spec["source"]["rung"]): Promise<DirectorySource> {
     let raw: unknown;
     try {
       raw = await Bun.file(join(dir, "index.json")).json();
@@ -42,9 +47,11 @@ export class DirectorySource implements SegmentSource {
     const parsed = CaptureIndex.safeParse(raw);
     if (!parsed.success) throw new CaptureIncomplete(`${dir}/index.json: ${parsed.error.message}`);
     const captured = parsed.data;
-    if (captured.video !== source.video)
-      throw new CaptureIncomplete(`${dir} is a capture of ${captured.video}, not ${source.video}`);
-    return new DirectorySource(dir, captured, source.rung);
+    if (formatSource(captured.source) !== formatSource(locator))
+      throw new CaptureIncomplete(
+        `${dir} is a capture of ${formatSource(captured.source)}, not ${formatSource(locator)}`,
+      );
+    return new DirectorySource(dir, captured, rung);
   }
 
   async plan(range: TrackingRange): Promise<SegmentInfo[]> {
@@ -66,12 +73,16 @@ export class DirectorySource implements SegmentSource {
   }
 }
 
-/** Write segments as a capture directory (index.json + <sq>.ts). */
-export async function writeCapture(dir: string, video: string, segments: readonly FetchedSegment[]): Promise<void> {
+/** Write segments of `locator`'s stream as a capture directory (index.json + <sq>.ts). */
+export async function writeCapture(
+  dir: string,
+  locator: SourceLocator,
+  segments: readonly FetchedSegment[],
+): Promise<void> {
   await mkdir(dir, { recursive: true });
   for (const s of segments) await Bun.write(join(dir, `${s.sq}.ts`), s.bytes);
   const index: CaptureIndex = {
-    video,
+    source: { platform: locator.platform, id: locator.id },
     segments: segments.map(({ sq, pdtMs, durMs }) => ({ sq, pdtMs, durMs })),
   };
   await Bun.write(join(dir, "index.json"), JSON.stringify(CaptureIndex.parse(index), null, 2) + "\n");

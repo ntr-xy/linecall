@@ -58,7 +58,11 @@ const decoding: Decoder = {
     }
   },
 };
-const source = await DirectorySource.open(values.segments, spec.spec.source);
+const source = await DirectorySource.open(
+  values.segments,
+  { platform: spec.spec.source.platform, id: spec.spec.source.video },
+  spec.spec.source.rung,
+);
 const reading = await Engine.assemble(spec, { ...parts, detector: recording, decoder: decoding }).read(startMs, source);
 if (reading.status !== "ok") throw new Error(`reading is ${reading.status}`);
 const header = {

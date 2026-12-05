@@ -127,7 +127,7 @@ function harness(
     },
   };
   const now = opts.now ?? at(EDGE.default + 2);
-  const src = new YouTubeSource("ErHJBXTmm2Q", RUNG, { transport: t, now: () => now });
+  const src = new YouTubeSource({ platform: "youtube", id: "ErHJBXTmm2Q" }, RUNG, { transport: t, now: () => now });
   return { src, log, sleeps: () => sleeps };
 }
 

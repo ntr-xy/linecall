@@ -48,7 +48,7 @@ for (const w of golden.windows)
       };
       const reading = await Engine.assemble(spec, { ...parts, detector: recording }).read(
         w.startMs,
-        await DirectorySource.open(dir, spec.spec.source),
+        await DirectorySource.open(dir, w.source, spec.spec.source.rung),
       );
       expect(seen).toEqual(dump.rows.map((r) => r.c));
       expect(reading.status).toBe("ok");

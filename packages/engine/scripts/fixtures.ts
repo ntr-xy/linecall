@@ -92,7 +92,7 @@ for (const w of golden.windows) {
     segments.push({ ...s, bytes, payloadHash: validateSegment(bytes, s, spec.source.rung) });
   }
   if (segments.length !== w.segments.length) continue;
-  await writeCapture(windowDir(w), w.video, segments);
+  await writeCapture(windowDir(w), w.source, segments);
   console.log(`ok ${w.name}: ${segments.length} segments -> ${windowDir(w)}`);
 }
 process.exit(failed ? 1 : 0);

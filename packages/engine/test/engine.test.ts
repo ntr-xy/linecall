@@ -76,6 +76,7 @@ const fetched = (s: SegmentInfo) => ({
 /** A source planning INDEX's window and fetching the Boston segment, failing as told. */
 const fake = (opts: { plan?: Error; failAt?: { sq: number; error: Error } }): SegmentSource => ({
   description: "fake",
+  locator: { platform: "youtube", id: tokyo.spec.source.video },
   plan: async (range) => {
     if (opts.plan) throw opts.plan;
     const sel = selectWindow(INDEX, range);
@@ -222,7 +223,10 @@ describe("cli", () => {
   test("read on a capture that lacks the window prints no reading (exit 66)", async () => {
     // A capture listing the window's segments without their files.
     const dir = await tmp();
-    await Bun.write(join(dir, "index.json"), JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX }));
+    await Bun.write(
+      join(dir, "index.json"),
+      JSON.stringify({ source: { platform: "youtube", id: tokyo.spec.source.video }, segments: INDEX }),
+    );
     const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", dir);
     expect(r.code).toBe(66);
     expect(r.out).toBe("");
@@ -230,11 +234,26 @@ describe("cli", () => {
     const partial = await tmp();
     await Bun.write(
       join(partial, "index.json"),
-      JSON.stringify({ video: tokyo.spec.source.video, segments: INDEX.slice(5) }),
+      JSON.stringify({ source: { platform: "youtube", id: tokyo.spec.source.video }, segments: INDEX.slice(5) }),
     );
     expect(
       (await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", partial)).code,
     ).toBe(66);
+  });
+
+  test("read refuses a capture of another stream, or one that does not name its stream (exit 66)", async () => {
+    const other = await tmp();
+    await Bun.write(
+      join(other, "index.json"),
+      JSON.stringify({ source: { platform: "youtube", id: "DoUOrTJbIu4" }, segments: INDEX }),
+    );
+    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", other);
+    expect([r.code, r.out]).toEqual([66, ""]);
+    expect(r.err).toMatch(/is a capture of youtube:DoUOrTJbIu4, not youtube:ErHJBXTmm2Q/);
+    const unnamed = await tmp();
+    await Bun.write(join(unnamed, "index.json"), JSON.stringify({ video: "ErHJBXTmm2Q", segments: INDEX }));
+    const u = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", unnamed);
+    expect([u.code, u.out]).toEqual([66, ""]);
   });
 
   test("read refuses a superseded spec by name (exit 78), not as an invalid one", async () => {

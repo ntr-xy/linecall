@@ -9,7 +9,10 @@
   "windows": [
     {
       "name": "tokyo-w1",
-      "video": "ErHJBXTmm2Q",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "startMs": 1796337840000,
       "provenance": "spike S1 capture out/ErHJBXTmm2Q/2026-12-03T22:43:55.000Z/C@95+roll2 (android_vr, itag 95, fetched 2026-12-04T00:13:13.176Z)",
       "segments": [
@@ -267,7 +270,10 @@
     },
     {
       "name": "tokyo-w2",
-      "video": "ErHJBXTmm2Q",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "startMs": 1796341020000,
       "provenance": "spike S1 capture out/ErHJBXTmm2Q/2026-12-03T23:36:55.000Z/C@95+roll2 (android_vr, itag 95, fetched 2026-12-04T00:13:38.867Z)",
       "segments": [
@@ -581,7 +587,10 @@
     },
     {
       "name": "tokyo-night",
-      "video": "ErHJBXTmm2Q",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "startMs": 1796329800000,
       "provenance": "spike S1 capture out/ErHJBXTmm2Q/2026-12-03T20:29:55.000Z/C@95+roll2 (android_vr, itag 95, fetched 2026-12-04T00:12:50.504Z)",
       "segments": [

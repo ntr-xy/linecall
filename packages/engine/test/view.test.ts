@@ -50,6 +50,7 @@ const fetched = (s: SegmentInfo): FetchedSegment => ({
 });
 const source = {
   description: "boston x40",
+  locator: { platform: "youtube" as const, id: tokyo.spec.source.video },
   plan: async (range: Parameters<typeof selectWindow>[1]) => {
     const sel = selectWindow(INDEX, range);
     if (!sel.ok) throw new Error(sel.reason);

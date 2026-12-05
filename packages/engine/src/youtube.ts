@@ -14,7 +14,7 @@
 // that only describes the present (private, removed, ended, not live, no such rendition) is SourceUnreachable, as is
 // anything this machine could not find out. A positive status needs a positive answer from every client.
 
-import type { Spec, TrackingRange } from "@parallax/core";
+import { formatSource, type SourceLocator, type Spec, type TrackingRange } from "@parallax/core";
 import {
   FeedDown,
   FeedInconsistent,
@@ -142,7 +142,7 @@ export class YouTubeSource implements SegmentSource {
   private range: TrackingRange | null = null;
 
   constructor(
-    readonly video: string,
+    readonly locator: SourceLocator,
     readonly rung: Rung,
     opts: YouTubeOptions,
   ) {
@@ -151,7 +151,7 @@ export class YouTubeSource implements SegmentSource {
     this.t = opts.transport;
     this.log = opts.log ?? (() => {});
     this.now = opts.now ?? Date.now;
-    this.description = `youtube ${video} ${rung.width}x${rung.height}@${rung.fps} ${rung.codec}`;
+    this.description = `${formatSource(locator)} ${rung.width}x${rung.height}@${rung.fps} ${rung.codec}`;
   }
 
   /** The segments covering `range` from the first client whose playlist covers it. */
@@ -174,7 +174,7 @@ export class YouTubeSource implements SegmentSource {
       this.log(v.why);
       verdicts.push(v);
     }
-    throw conclude(this.video, verdicts);
+    throw conclude(this.locator.id, verdicts);
   }
 
   /** Fetch by sq from the planning client, then the others. */
@@ -313,7 +313,7 @@ export class YouTubeSource implements SegmentSource {
     if (!range) throw new Error("plan() before fetch()");
     let r: Resolution;
     try {
-      r = await this.t.resolve(this.video, client);
+      r = await this.t.resolve(this.locator.id, client);
     } catch (e) {
       if (e instanceof YouTubeStatement) throw this.statementVerdict(client, e);
       throw e;

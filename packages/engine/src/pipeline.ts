@@ -5,7 +5,7 @@
 // Each stage is an interface chosen by the spec's `kind` fields (see engine.ts); new detectors, metrics and view
 // checks are new implementations plus a new spec, never changes here.
 
-import type { Reading, TrackingRange } from "@parallax/core";
+import type { Reading, SourceLocator, TrackingRange } from "@parallax/core";
 import type { Deadline } from "./deadline";
 import type { Box } from "./geometry";
 import type { FetchedSegment } from "./segment";
@@ -21,6 +21,8 @@ import type { SegmentInfo } from "./window";
 export interface SegmentSource {
   /** For diagnostics. */
   readonly description: string;
+  /** The stream it serves: every segment it plans and fetches is this stream's. */
+  readonly locator: SourceLocator;
   /** The contiguous segments covering `range` (window.ts), ascending sq. */
   plan(range: TrackingRange): Promise<SegmentInfo[]>;
   /** A planned segment's validated bytes (segment.ts) and payload hash. */

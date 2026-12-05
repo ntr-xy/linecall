@@ -18,7 +18,7 @@
 //       superseded (written for an earlier spec schema); no Reading
 //   1   anything else (a bug); no Reading
 
-import { canonicalize, decodeSpec, encodeSpec, SupersededSpec } from "@parallax/core";
+import { canonicalize, decodeSpec, encodeSpec, SupersededSpec, type SourceLocator } from "@parallax/core";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -81,12 +81,13 @@ async function read(args: string[]): Promise<number> {
   const spec = decodeSpec(await Bun.file(values.spec).bytes());
   const engine = await Engine.create(spec, { modelsDir: values.models, blobsDir: values.blobs, log });
 
+  const locator: SourceLocator = { platform: spec.spec.source.platform, id: spec.spec.source.video };
   let source: SegmentSource;
-  if (values.segments) source = await DirectorySource.open(values.segments, spec.spec.source);
+  if (values.segments) source = await DirectorySource.open(values.segments, locator, spec.spec.source.rung);
   else {
     const tools = await pinnedSourceTools(REPO);
     log(`yt-dlp ${tools.ytDlpVersion} (${tools.ytDlp}), deno ${tools.denoVersion} (${tools.deno})`);
-    source = new YouTubeSource(spec.spec.source.video, spec.spec.source.rung, {
+    source = new YouTubeSource(locator, spec.spec.source.rung, {
       transport: cliTransport({ tools, family: Number(values.ip) as 4 | 6 }),
       log,
     });
@@ -102,7 +103,7 @@ async function read(args: string[]): Promise<number> {
     killChildren();
   }
   if (values.save) {
-    await writeCapture(values.save, spec.spec.source.video, saved);
+    await writeCapture(values.save, locator, saved);
     log(`saved ${saved.length} segments to ${values.save}`);
   }
   process.stdout.write(canonicalize(reading) + "\n");
@@ -113,6 +114,7 @@ async function read(args: string[]): Promise<number> {
 function recording(source: SegmentSource, into: FetchedSegment[]): SegmentSource {
   return {
     description: source.description,
+    locator: source.locator,
     plan: (range) => source.plan(range),
     fetch: async (seg) => {
       const s = await source.fetch(seg);

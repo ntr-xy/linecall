@@ -13,6 +13,7 @@
 // - ORT's floats differ across CPUs, so the dumps pin one platform; the slow golden test refuses another.
 // Tests fail, never skip, when fixtures are absent or altered.
 
+import { SourceLocatorJson } from "@parallax/core";
 import { join } from "node:path";
 import { z } from "zod";
 import { CaptureIndex } from "../src/directory-source";
@@ -24,7 +25,7 @@ const events = z.array(z.strictObject({ tMs: nat, track: nat, dir, cls: nat }));
 
 const GoldenWindow = z.strictObject({
   name: z.string().regex(/^[a-z0-9-]+$/),
-  video: z.string(),
+  source: SourceLocatorJson,
   startMs: nat,
   /** Where the segment bytes come from. */
   provenance: z.string(),
@@ -38,7 +39,7 @@ const GoldenWindow = z.strictObject({
     events: z.array(z.strictObject({ tMs: z.int(), dir })),
   }),
 });
-export type GoldenWindow = z.infer<typeof GoldenWindow>;
+export type GoldenWindow = z.output<typeof GoldenWindow>;
 
 const Run = z.strictObject({
   window: z.string(),
@@ -78,7 +79,7 @@ export const Golden = z.strictObject({
     }),
   ),
 });
-export type Golden = z.infer<typeof Golden>;
+export type Golden = z.output<typeof Golden>;
 
 export const GOLDEN_FILE = join(import.meta.dir, "golden.json");
 export const SEGMENTS_DIR = join(import.meta.dir, ".segments");
@@ -99,7 +100,7 @@ export const sha256 = (b: Uint8Array | string) => new Bun.CryptoHasher("sha256")
 
 /** The capture index a materialized window must have. */
 export const captureIndexOf = (w: GoldenWindow): CaptureIndex => ({
-  video: w.video,
+  source: w.source,
   segments: w.segments.map(({ sq, pdtMs, durMs }) => ({ sq, pdtMs, durMs })),
 });
 
