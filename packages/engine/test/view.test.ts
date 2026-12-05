@@ -1,6 +1,6 @@
 // sobel_orientation_v1 through the pinned decoder and the engine: the luma it scores, which segments it decodes, and
 // the Readings it leads to. The window is the Boston vector segment repeated (as in engine.test.ts); detection is
-// replaced by a stub, so no inference runs.
+// replaced by a stub, so no inference runs. IdentityAndAim (both kinds on one decode) on synthetic pictures.
 
 import { describe, expect, test } from "bun:test";
 import { decodeSpec, encodeSpec, ReadingV1, type Spec } from "@parallax/core";
@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Deadline } from "../src/deadline";
 import { FfmpegDecoder } from "../src/decode";
+import { buildAppearance, edgeMap, encodeAimReference } from "../src/edge-alignment";
 import { Engine } from "../src/engine";
 import { EngineRefusal } from "../src/errors";
 import type { Decoder, Detector, FramePlan } from "../src/pipeline";
@@ -21,10 +22,13 @@ import {
   features,
   frameScore,
   ViewBlobError,
+  windowScore,
   type CellHistograms,
 } from "../src/sobel-orientation";
-import { blobPath, loadBlob, SobelOrientationV1, storeBlob } from "../src/view";
+import { blobPath, IdentityAndAim, loadBlob, SobelOrientationV1, storeBlob, type AimView } from "../src/view";
+import { translate } from "../src/view-calibration";
 import { selectWindow, type SegmentInfo } from "../src/window";
+import { scene } from "./support/scene";
 
 const ROOT = join(import.meta.dir, "../../..");
 const MODELS = join(ROOT, "models");
@@ -233,5 +237,110 @@ describe("the engine", () => {
     const created = Engine.create(withView(view), { modelsDir: MODELS, blobsDir: blobs });
     await expect(created).rejects.toThrow(EngineRefusal);
     await expect(created).rejects.toThrow(/not a sobel_orientation_v1 reference/);
+  });
+});
+
+describe("identity and aim", () => {
+  // Synthetic 1280x720 pictures: a street-like scene, the same scene moved 64 px (8 grid pixels) and 160 px (beyond
+  // the aim's search), and diagonal stripes (another view). A window of five segments: each is sampled once.
+  const [W, H] = [1280, 720];
+  const P = scene(7);
+  const moved = translate({ luma: P, width: W, height: H }, 64, 0);
+  const jumped = translate({ luma: P, width: W, height: H }, 160, 0);
+  const diagonal = new Uint8Array(W * H).map((_, i) => (((i % W) + Math.floor(i / W)) % 320 < 160 ? 16 : 235));
+  const window = INDEX.slice(0, 5).map(fetched);
+  const tolerance = { maxShift: 2, maxScale: 30, maxRoll: 10 };
+  const aimOf = async (picture: Uint8Array): Promise<AimView> => ({
+    kind: "edge_alignment_v1",
+    reference: await storeBlob(
+      blobs,
+      encodeAimReference([buildAppearance([edgeMap(picture, W, H)], new Array(CELLS).fill(true))]),
+    ),
+    ...tolerance,
+  });
+  /** A decoder serving `pictures` as the first frames of the window's segments, in order, recording its calls. */
+  const serving = (pictures: Uint8Array[]) => {
+    const calls: number[][] = [];
+    const d: Decoder = {
+      async *frames(segments, plan) {
+        calls.push(segments.map((s) => s.sq));
+        expect(plan.pixelFormat).toBe("luma");
+        yield { index: 0, pixels: pictures[segments[0]!.sq - INDEX[0]!.sq]! };
+      },
+    };
+    return { decoder: d, calls };
+  };
+  const run = async (identity: Uint8Array, aimReference: Uint8Array, pictures: Uint8Array[]) => {
+    const check = await IdentityAndAim.load(
+      { identity: await sobel(features(identity, W, H)), aim: await aimOf(aimReference) },
+      rung,
+      blobs,
+    );
+    const { decoder: d, calls } = serving(pictures);
+    const outcome = await check.check(window, d, soon());
+    // One decode of the five pictures serves both checks.
+    expect(calls).toEqual([[500], [501], [502], [503], [504]]);
+    return outcome;
+  };
+  const identity = (score: number) => ({ kind: "sobel_orientation_v1" as const, score, threshold: 700 });
+  const aligned = {
+    kind: "edge_alignment_v1" as const,
+    measured: true as const,
+    tx: 0,
+    ty: 0,
+    scale: 0,
+    roll: 0,
+    ...tolerance,
+  };
+
+  test("both pass: the same scene as both references", async () => {
+    expect(await run(P, P, [P, P, P, P, P])).toEqual({
+      identity: identity(1000),
+      identityMatches: true,
+      aim: aligned,
+      aimMatches: true,
+    });
+  });
+
+  test("identity fails, aim passes: the aim is still measured", async () => {
+    const d = features(diagonal, W, H);
+    const score = windowScore(Array(5).fill(features(P, W, H)), d, edgedCells(d)).score;
+    expect(score).toBeLessThan(700);
+    expect(await run(diagonal, P, [P, P, P, P, P])).toEqual({
+      identity: identity(score),
+      identityMatches: false,
+      aim: aligned,
+      aimMatches: true,
+    });
+  });
+
+  test("identity passes, aim fails: moved beyond the tolerance", async () => {
+    expect(await run(moved, P, [moved, moved, moved, moved, moved])).toEqual({
+      identity: identity(1000),
+      identityMatches: true,
+      aim: { ...aligned, tx: 8 },
+      aimMatches: false,
+    });
+  });
+
+  test("identity passes, aim fails: unmeasured (two frames jumped beyond the search)", async () => {
+    expect(await run(P, P, [P, P, P, jumped, jumped])).toEqual({
+      identity: identity(1000),
+      identityMatches: true,
+      aim: { kind: "edge_alignment_v1" as const, measured: false as const, ...tolerance },
+      aimMatches: false,
+    });
+  });
+
+  test("an aim blob or tolerance edge_alignment_v1 may not pin is refused before any read (exit 78)", async () => {
+    const view = { identity: await sobel(features(P, W, H)), aim: await aimOf(P) };
+    // The identity's mask pinned as the aim reference.
+    const wrong = IdentityAndAim.load({ ...view, aim: { ...view.aim, reference: view.identity.mask } }, rung, blobs);
+    await expect(wrong).rejects.toThrow(ViewBlobError);
+    await expect(wrong).rejects.toThrow(EngineRefusal);
+    await expect(wrong).rejects.toThrow(/not an edge_alignment_v1 reference/);
+    await expect(IdentityAndAim.load({ ...view, aim: { ...view.aim, maxShift: 7 } }, rung, blobs)).rejects.toThrow(
+      /maxShift must be 0\.\.6, not 7/,
+    );
   });
 });
