@@ -119,6 +119,7 @@ test("feeds, rounds and markets, from the index only", async () => {
     "/v1/rounds/{address}",
     "/v1/rounds/{address}/readings",
     "/v1/specs/{hash}",
+    "/v1/stats",
     "/v1/wallets/{address}",
   ]);
   expect((await ix.request(`/v1/feeds/jackson-hole/eligibility?threshold=10`)).body).toMatchObject({

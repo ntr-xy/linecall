@@ -183,6 +183,12 @@ export const routes = {
     request: { params: Address },
     responses: { 200: json(S.Wallet, "The wallet"), 400: error("Not an address"), 404: error("No recorded trades") },
   }),
+  stats: createRoute({
+    method: "get",
+    path: "/v1/stats",
+    summary: "Volume, markets, rounds finalized and failed per feed, verifier participation",
+    responses: { 200: json(S.Stats, "Figures (cached up to 15 s)") },
+  }),
   postReading: createRoute({
     method: "post",
     path: "/v1/rounds/{address}/readings",
@@ -395,6 +401,8 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
   app.openapi(routes.leaderboard, (c) =>
     c.json({ leaderboard: d.views.leaderboard(limitOf(c.req.valid("query").limit, 100, 1000)) }, 200),
   );
+
+  app.openapi(routes.stats, (c) => c.json(d.views.stats(), 200));
 
   app.openapi(routes.wallet, (c) => {
     const { address } = c.req.valid("param");

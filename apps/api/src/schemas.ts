@@ -295,3 +295,47 @@ export const DripStatus = z
     z.strictObject({ enabled: z.literal(false) }),
   ])
   .openapi("DripStatus");
+
+const count = z.int().min(0);
+export const Stats = z
+  .strictObject({
+    computedAt: unix.openapi({ description: "local time the figures were computed (cached up to 15 s)" }),
+    markets: z
+      .strictObject({
+        opened: count,
+        resolvedYes: count,
+        resolvedNo: count,
+        trades: count,
+        traders: count.openapi({ description: "distinct wallets that swapped" }),
+        volume: u64.openapi({ description: "collateral swapped, both ways, base units" }),
+      })
+      .openapi({ description: "every market of ours, from its events and the pm-AMM flows" }),
+    feeds: z.array(
+      z.strictObject({
+        address: pubkey,
+        name: z.string().nullable(),
+        rounds: z.strictObject({
+          opened: count,
+          finalized: count.openapi({ description: "settled Final" }),
+          failed: count.openapi({ description: "settled Failed, whatever the reason" }),
+          failedBy: z.record(z.string(), count).openapi({ description: "failed rounds by reason" }),
+        }),
+        markets: z.strictObject({ opened: count, trades: count, volume: u64 }),
+      }),
+    ),
+    verifiers: z.array(
+      z.strictObject({
+        address: pubkey,
+        operator: pubkey,
+        status: z.string(),
+        stake: u64,
+        commits: count.openapi({ description: "commits recorded (events)" }),
+        reveals: count.openapi({ description: "reveals recorded (events)" }),
+        roundsServed: u64.openapi({ description: "settled commits (the Verifier account)" }),
+        agreements: u64,
+        slashes: u64,
+        slashed: u64,
+      }),
+    ),
+  })
+  .openapi("Stats");

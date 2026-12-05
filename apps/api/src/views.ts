@@ -39,6 +39,7 @@ type Quote = z.infer<typeof S.Quote>;
 type LeaderboardEntry = z.infer<typeof S.LeaderboardEntry>;
 type Wallet = z.infer<typeof S.Wallet>;
 type Eligibility = z.infer<typeof S.Eligibility>;
+type Stats = z.infer<typeof S.Stats>;
 
 /** A stored event: its transaction and its data in the API's JSON form. */
 type EventRow = { signature: string; slot: number; block_time: number | null; data: string };
@@ -83,6 +84,7 @@ export class Views {
   readonly #ttl: number;
   readonly #clock: () => number;
   #board: { at: number; entries: LeaderboardEntry[] } | null = null;
+  #stats: Stats | null = null;
 
   constructor(
     readonly db: Database,
@@ -199,6 +201,139 @@ export class Views {
       this.#board = { at: this.#clock(), entries };
     }
     return this.#board.entries.slice(0, limit);
+  }
+
+  /**
+   * Activity figures (GET /v1/stats): markets and trading from events and flows (complete history), rounds per feed
+   * from `roundOpened`/`roundFinalized` events, verifiers from their accounts (current) and commit events. Computed at
+   * most every leaderboardTtlSecs.
+   */
+  stats(): Stats {
+    const at = this.#clock();
+    if (this.#stats && at - this.#stats.computedAt < this.#ttl) return this.#stats;
+    const db = this.db;
+    const abs = (v: bigint) => (v < 0n ? -v : v);
+    // Our markets' feeds, by pm-AMM market (from marketOpened: complete, even for closed markets).
+    const opened = db
+      .query(
+        `SELECT json_extract(data, '$.pmAmmMarket') AS pm, json_extract(data, '$.feed') AS feed FROM events
+         WHERE name = 'marketOpened'`,
+      )
+      .all() as { pm: string; feed: string }[];
+    const feedOfMarket = new Map(opened.map((o) => [o.pm, o.feed]));
+    const swaps = db.query("SELECT pm_amm_market, trader, collateral FROM pm_flows WHERE kind = 'swap'").all() as {
+      pm_amm_market: string;
+      trader: string;
+      collateral: string;
+    }[];
+    const resolved = db
+      .query(
+        `SELECT json_extract(data, '$.outcome') AS outcome, COUNT(*) AS n FROM events WHERE name = 'marketResolved'
+         GROUP BY outcome`,
+      )
+      .all() as { outcome: string; n: number }[];
+    const resolvedAs = (o: string) => resolved.find((r) => r.outcome === o)?.n ?? 0;
+
+    type FeedStats = Stats["feeds"][number];
+    const feeds = new Map<string, FeedStats>();
+    const names = this.#feedNames();
+    const registered = db
+      .query(`SELECT feed, json_extract(data, '$.name') AS name FROM events WHERE name = 'feedRegistered'`)
+      .all() as { feed: string; name: string }[];
+    for (const r of registered) if (!names.has(r.feed)) names.set(r.feed, r.name);
+    const feed = (address: string) => {
+      let f = feeds.get(address);
+      if (!f) {
+        f = {
+          address,
+          name: names.get(address) ?? null,
+          rounds: { opened: 0, finalized: 0, failed: 0, failedBy: {} },
+          markets: { opened: 0, trades: 0, volume: "0" },
+        };
+        feeds.set(address, f);
+      }
+      return f;
+    };
+    for (const address of names.keys()) feed(address);
+    const roundsOpened = db
+      .query("SELECT feed, COUNT(*) AS n FROM events WHERE name = 'roundOpened' GROUP BY feed")
+      .all() as { feed: string; n: number }[];
+    for (const r of roundsOpened) feed(r.feed).rounds.opened = r.n;
+    const settled = db
+      .query(
+        `SELECT feed, json_extract(data, '$.outcome.final') IS NOT NULL AS final,
+           json_extract(data, '$.outcome.failed.reason') AS reason, COUNT(*) AS n
+         FROM events WHERE name = 'roundFinalized' GROUP BY feed, final, reason`,
+      )
+      .all() as { feed: string; final: number; reason: string | null; n: number }[];
+    for (const r of settled) {
+      const f = feed(r.feed);
+      if (r.final) f.rounds.finalized += r.n;
+      else if (r.reason !== null) {
+        f.rounds.failed += r.n;
+        f.rounds.failedBy[r.reason] = (f.rounds.failedBy[r.reason] ?? 0) + r.n;
+      }
+    }
+    for (const o of opened) feed(o.feed).markets.opened += 1;
+    let volume = 0n;
+    for (const sw of swaps) {
+      const v = abs(BigInt(sw.collateral));
+      volume += v;
+      const f = feedOfMarket.get(sw.pm_amm_market);
+      if (f === undefined) continue;
+      const m = feed(f).markets;
+      m.trades += 1;
+      m.volume = (BigInt(m.volume) + v).toString();
+    }
+
+    const commits = (name: string) =>
+      new Map(
+        (
+          db
+            .query(
+              `SELECT json_extract(data, '$.verifier') AS verifier, COUNT(*) AS n FROM events WHERE name = ?
+               GROUP BY verifier`,
+            )
+            .all(name) as { verifier: string; n: number }[]
+        ).map((r) => [r.verifier, r.n]),
+      );
+    const committed = commits("committed");
+    const revealed = commits("commitRevealed");
+    const verifiers = (
+      db.query("SELECT address, data FROM verifier_accounts ORDER BY address").all() as {
+        address: string;
+        data: Uint8Array;
+      }[]
+    ).map((r) => {
+      const v = decodeOracle("verifier", { ...oracleAccount, data: r.data });
+      return {
+        address: r.address,
+        operator: v.operator.toBase58(),
+        status: v.status,
+        stake: v.stake.toString(),
+        commits: committed.get(r.address) ?? 0,
+        reveals: revealed.get(r.address) ?? 0,
+        roundsServed: v.roundsServed.toString(),
+        agreements: v.agreements.toString(),
+        slashes: v.slashes.toString(),
+        slashed: v.slashed.toString(),
+      };
+    });
+
+    this.#stats = {
+      computedAt: at,
+      markets: {
+        opened: opened.length,
+        resolvedYes: resolvedAs("yes"),
+        resolvedNo: resolvedAs("no"),
+        trades: swaps.length,
+        traders: new Set(swaps.map((s) => s.trader)).size,
+        volume: volume.toString(),
+      },
+      feeds: [...feeds.values()].sort((a, b) => (a.name ?? a.address).localeCompare(b.name ?? b.address)),
+      verifiers,
+    };
+    return this.#stats;
   }
 
   /** One wallet's ledgers and their valuation; null if it has none. */
