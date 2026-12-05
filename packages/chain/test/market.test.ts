@@ -7,6 +7,7 @@ import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAd
 import { ComputeBudgetProgram } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
 import {
+  allDecoded,
   COLLATERAL_MINT,
   commitsOfRound,
   decodeLpPosition,
@@ -82,7 +83,7 @@ describe("a market, end to end", async () => {
     expect([m.threshold, m.windowStart, m.status]).toEqual([45n, BigInt(windowStart), "unresolved"]);
     const [lp] = await chain.accounts([pmAmmPda.lpPosition(pmAmmMarket, admin.publicKey)]);
     expect(decodeLpPosition(lp!).shares > 0n).toBe(true);
-    expect((await lpPositionsOf(chain, admin.publicKey)).map((p) => p.position.market.toBase58())).toEqual([
+    expect(allDecoded(await lpPositionsOf(chain, admin.publicKey)).map((p) => p.account.market.toBase58())).toEqual([
       pmAmmMarket.toBase58(),
     ]);
     expect((await unresolvedMarkets(chain)).map((x) => x.address.toBase58())).toEqual([market.toBase58()]);

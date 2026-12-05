@@ -11,7 +11,7 @@
 import { BN } from "@anchor-lang/core";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
-import { AccountDecodeError } from "./accounts";
+import { AccountDecodeError, decodeScan, type Scanned } from "./accounts";
 import { checkedMethods } from "./args";
 import type { Chain } from "./chain";
 import { accountFilter } from "./filters";
@@ -86,13 +86,10 @@ export function decodeLpPosition(info: { data: Uint8Array; owner: PublicKey }): 
   };
 }
 
-/** Every liquidity position `owner` holds in any pm-AMM market, with its address. */
-export async function lpPositionsOf(
-  chain: Chain,
-  owner: PublicKey,
-): Promise<{ address: PublicKey; position: LpPosition }[]> {
+/** Every liquidity position `owner` holds in any pm-AMM market (a scan: each decoded or with its error). */
+export async function lpPositionsOf(chain: Chain, owner: PublicKey): Promise<Scanned<LpPosition>[]> {
   const found = await chain.programAccounts(PM_AMM_PROGRAM_ID, accountFilter("pmAmm", "lpPosition", { owner }));
-  return found.map(({ address, account }) => ({ address, position: decodeLpPosition(account) }));
+  return decodeScan(found, decodeLpPosition);
 }
 
 const m = checkedMethods(pmAmmProgram);

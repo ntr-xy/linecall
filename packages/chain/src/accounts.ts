@@ -90,6 +90,40 @@ export class AccountDecodeError extends Error {
   override name = "AccountDecodeError";
 }
 
+/**
+ * One account a scan (getProgramAccounts) found: decoded, or, if it does not decode, its address with the error. A
+ * scan never throws for one account (any program-owned account can hold anything a bug or an attack left there); the
+ * caller decides what an undecodable one means (`allDecoded` treats it as fatal). Point reads still throw.
+ */
+export type Scanned<T> =
+  { address: PublicKey; account: T; lamports: number } | { address: PublicKey; error: AccountDecodeError };
+
+/** Every account of a scan through `decode`, each decoded or with its AccountDecodeError (any other error throws). */
+export function decodeScan<T>(
+  found: readonly { address: PublicKey; account: { data: Uint8Array; owner: PublicKey; lamports: number } }[],
+  decode: (info: { data: Uint8Array; owner: PublicKey }) => T,
+): Scanned<T>[] {
+  return found.map(({ address, account }) => {
+    try {
+      return { address, account: decode(account), lamports: account.lamports };
+    } catch (e) {
+      if (e instanceof AccountDecodeError) return { address, error: e };
+      throw e;
+    }
+  });
+}
+
+/**
+ * A scan's accounts, all decoded; throws the first undecodable one's AccountDecodeError otherwise (for a caller that
+ * cannot act on a partial view, such as a money path).
+ */
+export function allDecoded<T>(scan: readonly Scanned<T>[]): { address: PublicKey; account: T; lamports: number }[] {
+  return scan.map((x) => {
+    if ("error" in x) throw x.error;
+    return x;
+  });
+}
+
 function decodeWith<T>(
   program: typeof oracleProgram | typeof pmammProgram,
   owner: PublicKey,

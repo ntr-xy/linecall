@@ -1,14 +1,19 @@
 // The client against the oracle's SBF build in LiteSVM: a full round built only from this package's instruction
-// builders and reads, with @parallax/core's commitment, and program errors decoded by name.
+// builders and reads, with @parallax/core's commitment, and program errors decoded by name; and a scan that finds an
+// account it cannot decode.
 
 import { commitment, Reveal } from "@parallax/core";
+import { address } from "@solana/kit";
 import { describe, expect, test } from "bun:test";
 import {
+  allDecoded,
+  AccountDecodeError,
   commitsOfRound,
   fetchConfig,
   fetchOracleAccount,
   fetchOracleAccounts,
   isProgramError,
+  oracleAccountsWhere,
   oracleIx,
   oraclePda,
   outcome,
@@ -86,8 +91,8 @@ describe("a round, end to end", async () => {
         ],
         [authority],
       );
-    const commits = await commitsOfRound(chain, round);
-    expect(commits.map((c) => c.commit.reveal?.value).sort()).toEqual([57n, 57n, 58n]);
+    const commits = allDecoded(await commitsOfRound(chain, round));
+    expect(commits.map((c) => c.account.reveal?.value).sort()).toEqual([57n, 57n, 58n]);
 
     chain.setTime(Number(r0.revealEnd));
     const { mint } = await fetchConfig(chain);
@@ -116,5 +121,27 @@ describe("a round, end to end", async () => {
       expect(v!.agreements).toBe(1n);
     }
     expect(await fetchOracleAccount(chain, "commit", oraclePda.commit(round, verifiers[0]!.verifier))).toBeNull();
+  });
+});
+
+describe("a scan with an account that does not decode", async () => {
+  const env = await OracleEnv.create();
+  const feed = await env.registerFeed({ name: "tokyo-yasukuni", specHash: SPEC });
+  const [good, bad] = [await env.openRound(feed, T0 + 600), await env.openRound(feed, T0 + 1200)];
+  // A Round cut after its feed: still found by a scan on its feed, but no Round.
+  const account = env.svm.getAccount(address(bad.toBase58()));
+  if (!account.exists) throw new Error("no round");
+  env.svm.setAccount({ ...account, data: account.data.subarray(0, 8 + 32) });
+
+  test("returns it with its error beside the rest, which the caller may refuse; a point read throws", async () => {
+    const scan = await oracleAccountsWhere(env.chain, "round", { feed });
+    const byAddress = new Map(scan.map((x) => [x.address.toBase58(), x]));
+    expect(scan.length).toBe(2);
+    const ok = byAddress.get(good.toBase58())!;
+    expect("account" in ok && ok.account.windowStart).toBe(BigInt(T0 + 600));
+    const refused = byAddress.get(bad.toBase58())!;
+    expect("error" in refused && refused.error).toBeInstanceOf(AccountDecodeError);
+    expect(() => allDecoded(scan)).toThrow(AccountDecodeError);
+    await expect(fetchOracleAccount(env.chain, "round", bad)).rejects.toThrow(AccountDecodeError);
   });
 });

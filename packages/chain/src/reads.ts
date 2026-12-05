@@ -6,12 +6,14 @@ import { accountFilter, variantByte } from "./filters";
 import {
   decodeOracle,
   decodePmamm,
+  decodeScan,
   type Commit,
   type Market,
   type OracleAccountName,
   type OracleAccounts,
   type PmammAccountName,
   type PmammAccounts,
+  type Scanned,
 } from "./accounts";
 import type { Chain } from "./chain";
 import { oraclePda } from "./pda";
@@ -58,43 +60,39 @@ export function firstFieldFilter(name: OracleAccountName, field: string, value: 
   return accountFilter("oracle", name, { [field]: value });
 }
 
-/** Oracle accounts of one type whose fields equal the given values (every one of that type without any), decoded. */
+// Scans (getProgramAccounts) return every account found, each decoded or with its decode error (`Scanned`); point
+// reads (fetch*) throw.
+
+/** Oracle accounts of one type whose fields equal the given values (every one of that type without any). */
 export async function oracleAccountsWhere<K extends OracleAccountName>(
   chain: Chain,
   name: K,
   fields: Record<string, PublicKey | Uint8Array> = {},
-): Promise<{ address: PublicKey; account: OracleAccounts[K]; lamports: number }[]> {
+): Promise<Scanned<OracleAccounts[K]>[]> {
   const found = await chain.programAccounts(ORACLE_PROGRAM_ID, accountFilter("oracle", name, fields));
-  return found.map(({ address, account }) => ({
-    address,
-    account: decodeOracle(name, account),
-    lamports: account.lamports,
-  }));
+  return decodeScan(found, (info) => decodeOracle(name, info));
 }
 
-/** Every oracle account of one type, decoded, with its address. */
+/** Every oracle account of one type. */
 export const allOracleAccounts = <K extends OracleAccountName>(chain: Chain, name: K) =>
   oracleAccountsWhere(chain, name);
 
 async function marketsWhere(chain: Chain, fields: Record<string, PublicKey | Uint8Array>) {
   const found = await chain.programAccounts(PMAMM_PROGRAM_ID, accountFilter("pmamm", "market", fields));
-  return found.map(({ address, account }) => ({ address, market: decodePmamm("market", account) }));
+  return decodeScan(found, (info) => decodePmamm("market", info));
 }
 
-/** Every adapter Market, decoded, with its address. */
-export const allMarkets = (chain: Chain): Promise<{ address: PublicKey; market: Market }[]> => marketsWhere(chain, {});
+/** Every adapter Market. */
+export const allMarkets = (chain: Chain): Promise<Scanned<Market>[]> => marketsWhere(chain, {});
 
 /** The adapter Markets not yet resolved (the only ones whose rounds still matter). */
-export const unresolvedMarkets = (chain: Chain): Promise<{ address: PublicKey; market: Market }[]> =>
+export const unresolvedMarkets = (chain: Chain): Promise<Scanned<Market>[]> =>
   marketsWhere(chain, { status: variantByte("pmamm", "marketStatus", "unresolved") });
 
-/** Every Commit account of a round (revealed or not), with its address. */
-export async function commitsOfRound(
-  chain: Chain,
-  round: PublicKey,
-): Promise<{ address: PublicKey; commit: Commit }[]> {
+/** Every Commit account of a round (revealed or not). */
+export async function commitsOfRound(chain: Chain, round: PublicKey): Promise<Scanned<Commit>[]> {
   const found = await chain.programAccounts(ORACLE_PROGRAM_ID, firstFieldFilter("commit", "round", round));
-  return found.map(({ address, account }) => ({ address, commit: decodeOracle("commit", account) }));
+  return decodeScan(found, (info) => decodeOracle("commit", info));
 }
 
 /** An SPL token account's balance in base units, or null if there is no such account. */
