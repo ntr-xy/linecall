@@ -10,10 +10,20 @@
 // and rung, window, decode, and the detector without its suppression): its rows are the same under every spec with
 // that recipe, so it replays under any of them. Its footage is pinned by the reading's evidence root.
 
-import { detectionRecipeHash, SourceLocatorJson, type EncodedSpec, type Spec } from "@parallax/core";
+import {
+  checkEngineIdentity,
+  detectionRecipeHash,
+  formatSource,
+  SourceLocatorJson,
+  type EncodedSpec,
+  type Reading,
+  type Spec,
+} from "@parallax/core";
 import { z } from "zod";
+import { firstSampled, sampledCount } from "./decode";
 import { LineCrossing, type CountCensus, type TrackerExperiment } from "./line-crossing";
 import type { MetricResult } from "./pipeline";
+import { framesIn } from "./segment";
 import { suppress } from "./yolox";
 
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -32,7 +42,10 @@ export const DumpHeader = z.strictObject({
   frames: nat,
   engine: z.strictObject({ version: z.string(), ort: z.string(), ffmpeg: z.string(), modelSha256: sha256Hex }),
   platform: z.string(),
-  /** The reading the dump was made with: its spec's hash, its value and its evidence root. */
+  /**
+   * The reading the dump was made with: its spec's hash, the count of the dump's rows under that spec (the reading's
+   * value when the reading is ok; a window whose view does not match is counted too) and its evidence root.
+   */
   reading: z.strictObject({ spec: sha256Hex, value: nat, evidenceRoot: sha256Hex }),
 });
 export type DumpHeader = z.output<typeof DumpHeader>;
@@ -124,6 +137,56 @@ export function replay(
       `the dump's reading gave ${header.reading.value}; replaying it under its own spec gives ${result.value} (a stale dump, or the replay is not the engine)`,
     );
   return { ...result, joins: lc.joinCensus(), counts: lc.countCensus() };
+}
+
+/**
+ * Why a window's dump cannot be scored as the count of its reading under `encoded` (TRACKER-DECISIONS.md, the scorer as
+ * amended on 2026-12-05); empty if it can. The reading must have footage (a feed failure has no dump); the dump must
+ * have been made under that very spec, of the reading's stream, window, first segment and evidence root, by engine
+ * `engineVersion` running the spec's pins and the reading's engine; at the spec's fps and sampling, its first sampled
+ * frame the one its first PDT gives and its frame count the reading's segments' sampled frames; and for an ok reading,
+ * its count the reading's value. (Its detection recipe is replay()'s check.)
+ */
+export function dumpIssues(
+  header: DumpHeader,
+  reading: Reading,
+  encoded: EncodedSpec,
+  engineVersion: string,
+): string[] {
+  const spec = encoded.spec;
+  const issues: string[] = [];
+  if (reading.status !== "ok" && reading.status !== "view_mismatch")
+    return [`the reading is ${reading.status}: a feed failure has no footage to count`];
+  if (header.reading.spec !== encoded.hash)
+    issues.push(`its reading was made under spec ${header.reading.spec}, not ${encoded.hash}`);
+  if (formatSource(header.source) !== formatSource(reading.source))
+    issues.push(`it is of ${formatSource(header.source)}, the reading of ${formatSource(reading.source)}`);
+  if (header.startMs !== reading.window.startMs)
+    issues.push(`its window starts at ${header.startMs}, the reading's at ${reading.window.startMs}`);
+  if (header.firstPdtMs !== reading.segments[0]!.pdtMs)
+    issues.push(`its first PDT is ${header.firstPdtMs}, the reading's first segment's ${reading.segments[0]!.pdtMs}`);
+  if (header.reading.evidenceRoot !== reading.evidenceRoot) issues.push("its evidence root is not the reading's");
+  if (header.engine.version !== engineVersion)
+    issues.push(`it was made by engine ${header.engine.version}, not ${engineVersion}`);
+  try {
+    checkEngineIdentity(header.engine, spec);
+  } catch (e) {
+    issues.push(`its engine does not run the spec's pins: ${(e as Error).message}`);
+  }
+  if (!Bun.deepEquals(header.engine, reading.engine, true)) issues.push("its engine is not the reading's");
+  if (header.fps !== spec.source.rung.fps) issues.push(`its fps ${header.fps} is not the spec's`);
+  if (header.sampleEvery !== spec.decode.sampleEvery)
+    issues.push(`it samples every ${header.sampleEvery}, not the spec's`);
+  const first = firstSampled(header.firstPdtMs, header.fps, header.sampleEvery);
+  if (header.firstSampled !== first)
+    issues.push(`its first sampled frame is ${header.firstSampled}; its first PDT gives ${first}`);
+  const frames = reading.segments.reduce((n, s) => n + framesIn(s.durMs, header.fps), 0);
+  const sampled = sampledCount(frames, first, header.sampleEvery);
+  if (header.frames !== sampled)
+    issues.push(`it holds ${header.frames} sampled frames; the reading's segments ${sampled}`);
+  if (reading.status === "ok" && header.reading.value !== reading.value)
+    issues.push(`its count is ${header.reading.value}, the reading's value ${reading.value}`);
+  return issues;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

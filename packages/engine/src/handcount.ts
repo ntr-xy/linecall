@@ -1,0 +1,46 @@
+// A blind hand count of one window (packages/engine/HANDCOUNT.md): the truth file scripts/score.ts scores against.
+//
+// Each counted vehicle is recorded by its anchor row: the source frame (counted from the first frame of the first
+// segment of the window's tracking range, as the engine counts frames) at which its anchor, the bottom edge of its box,
+// is on the counting line. Its time from window start is derived, never written: the footage's first PDT and frame rate
+// fix it, as they fix the engine's (line-crossing.ts timeMs).
+
+import { z } from "zod";
+import type { TruthEvent } from "./replay";
+import { parseRfc3339Ms } from "./time";
+
+const nat = z.int().min(0);
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const HandCount = z.strictObject({
+  /** The window: its feed (the primary template's name) and its start (RFC 3339, a whole second). */
+  window: z.strictObject({ feed: z.string().regex(/^[a-z0-9-]+$/), start: z.string() }),
+  /** The footage counted: the video, the PDT of its first segment (frame 0) and its frame rate. */
+  footage: z.strictObject({ video: z.string().min(1), firstPdtMs: nat, fps: z.int().min(1) }),
+  /** The slit-scan images counted (scripts/slitscan.ts), by file name and sha256. */
+  slitscans: z.array(z.strictObject({ file: z.string().min(1), sha256: sha256Hex })).min(1),
+  /** Every vehicle whose anchor row is in [0, 60 s) of the window, in frame order. */
+  vehicles: z.array(
+    z.strictObject({
+      frame: nat,
+      /** +1 down (toward the camera, or as the feed's lane rule says), −1 up; by the vehicle's lane. */
+      dir: z.union([z.literal(1), z.literal(-1)]),
+      class: z.enum(["car", "bus", "truck"]),
+      lane: z.string().min(1),
+      note: z.string(),
+    }),
+  ),
+  /** Edge (±0.3 s) and unclear-blob adjudications, made on the frames before any engine output was seen. */
+  adjudications: z.array(z.string()),
+});
+export type HandCount = z.infer<typeof HandCount>;
+
+/** The time (ms from window start, floored) of a source frame of the footage. */
+export function frameTimeMs(h: HandCount, frame: number): number {
+  const offsetMs = h.footage.firstPdtMs - parseRfc3339Ms(h.window.start);
+  return Math.floor((offsetMs * h.footage.fps + frame * 1000) / h.footage.fps);
+}
+
+/** The hand count's crossings as the scorer takes them. */
+export const truthEvents = (h: HandCount): TruthEvent[] =>
+  h.vehicles.map((v) => ({ tMs: frameTimeMs(h, v.frame), dir: v.dir }));

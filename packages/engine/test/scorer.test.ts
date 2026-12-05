@@ -3,8 +3,12 @@
 // pre-declared pass rule with the protocol's minimums.
 
 import { describe, expect, test } from "bun:test";
+import { detectionRecipeHash, type Reading } from "@parallax/core";
+import { firstSampled, sampledCount } from "../src/decode";
 import {
   compareToTruth,
+  DumpHeader,
+  dumpIssues,
   matchMsOf,
   MIN_VEHICLES,
   MIN_WINDOWS,
@@ -148,5 +152,64 @@ describe("verdictOf: each window within ±1, pooled misses and extras ≤ 2%", (
     expect(verdictOf(windows(6, 42))).toMatchObject({ pass: true, underpowered: false }); // 252 vehicles
     expect(verdictOf(windows(5, 60))).toMatchObject({ pass: true, underpowered: true });
     expect(verdictOf(windows(6, 41))).toMatchObject({ pass: true, underpowered: true }); // 246 vehicles
+  });
+});
+
+describe("dumpIssues: a held-out window's dump is the count of its reading, under its feed's spec", async () => {
+  const encoded = (await goldenSpecs(await loadGolden())).primary;
+  const spec = encoded.spec;
+  const firstPdtMs = 1796337834433;
+  const first = firstSampled(firstPdtMs, 30, 3);
+  const header = DumpHeader.parse({
+    recipe: detectionRecipeHash(spec),
+    source: { platform: "youtube", id: "ErHJBXTmm2Q" },
+    startMs: 1796337840000,
+    firstPdtMs,
+    fps: 30,
+    firstSampled: first,
+    sampleEvery: 3,
+    frames: sampledCount(15 * 150, first, 3),
+    engine: { version: "0.3.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: spec.detector.sha256 },
+    platform: "darwin-arm64",
+    reading: { spec: encoded.hash, value: 2, evidenceRoot: "e".repeat(64) },
+  });
+  // Only the fields dumpIssues reads; checkReading is score.ts's separate check.
+  const reading = {
+    status: "ok",
+    value: 2,
+    source: header.source,
+    window: { startMs: header.startMs, lengthMs: 60_000 },
+    segments: Array.from({ length: 15 }, (_, i) => ({ sq: i, pdtMs: firstPdtMs + 5000 * i, durMs: 5000 })),
+    evidenceRoot: "e".repeat(64),
+    engine: header.engine,
+  } as unknown as Reading;
+  const issues = (h: Partial<DumpHeader>, r: Partial<Reading> = {}) =>
+    dumpIssues({ ...header, ...h }, { ...reading, ...r } as Reading, encoded, "0.3.0");
+
+  test("a consistent pair has none; each inconsistency is named", () => {
+    expect(issues({})).toEqual([]);
+    expect(issues({}, { status: "view_mismatch" } as Partial<Reading>)).toEqual([]); // counted all the same
+    expect(issues({}, { status: "missing_segments" } as Partial<Reading>)).toEqual([
+      "the reading is missing_segments: a feed failure has no footage to count",
+    ]);
+    const one = (h: Partial<DumpHeader>, r: Partial<Reading> = {}) => {
+      const found = issues(h, r);
+      expect(found).toHaveLength(1);
+      return found[0];
+    };
+    expect(one({ reading: { ...header.reading, spec: "f".repeat(64) } })).toContain("made under spec");
+    expect(one({ startMs: header.startMs + 1000 })).toContain("window starts");
+    expect(one({ reading: { ...header.reading, evidenceRoot: "0".repeat(64) } })).toContain("evidence root");
+    expect(one({ reading: { ...header.reading, value: 3 } })).toContain("count is 3");
+    expect(one({ frames: header.frames - 1 })).toContain("sampled frames");
+    expect(one({ firstSampled: (first + 1) % 3, frames: sampledCount(15 * 150, (first + 1) % 3, 3) })).toContain(
+      "first PDT gives",
+    );
+    // An engine other than the scorer's: its version, and so the reading's too (both made by it).
+    expect(issues({ engine: { ...header.engine, version: "0.2.0" } })).toEqual([
+      "it was made by engine 0.2.0, not 0.3.0",
+      "its engine is not the reading's",
+    ]);
+    expect(issues({ engine: { ...header.engine, ort: "1.30.0" } })[0]).toContain("spec's pins");
   });
 });
