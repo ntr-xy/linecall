@@ -1,0 +1,376 @@
+// The indexer (DESIGN.md §1-§3). Two independent jobs, one poll:
+//
+//   reconcile  current state: every Feed, Round, Commit and adapter Market account, and our markets' pm-AMM accounts,
+//              read at finalized and written wholesale (a closed account disappears), with the chain clock.
+//   history    for the oracle, the adapter and each of our pm-AMM markets: the finalized signatures newer than the
+//              address's cursor, oldest first; each transaction's rows (readTransaction) and the cursor move in one
+//              SQLite transaction. Rows are insert-or-ignore and a pure function of the transaction and the set of our
+//              markets, so order, overlap and restarts change nothing (backfill == live).
+//
+// A transaction that cannot be read (an event of ours that does not decode, a pm-AMM instruction on our market that
+// cannot be attributed) halts its address there: nothing of it is written, the cursor stays, the halt is recorded and
+// logged at ERROR, and the next poll retries it. Other addresses go on.
+
+import type { Database } from "bun:sqlite";
+import {
+  accountFilter,
+  decodeOracle,
+  decodePmamm,
+  decodePmAmmMarket,
+  EventDecodeError,
+  ORACLE_PROGRAM_ID,
+  PMAMM_PROGRAM_ID,
+  transactionEvents,
+  type Chain,
+  type ProgramEvent,
+} from "@parallax/chain";
+import { PublicKey } from "@solana/web3.js";
+import { AttributionError, pmAmmFlows, type PmFlow } from "./attribution";
+import type { History, IndexedTransaction } from "./history";
+import { toJson, type Json } from "./json";
+import type { Logger } from "./log";
+
+/** What a transaction yields for the index. */
+export type ReadTransaction = {
+  signature: string;
+  slot: number;
+  blockTime: number | null;
+  failed: boolean;
+  events: ProgramEvent[];
+  flows: PmFlow[];
+};
+
+/** Why ingestion stopped at a transaction. */
+export class IngestHalt extends Error {
+  override name = "IngestHalt";
+}
+
+/**
+ * The transaction's events and its pm-AMM flows on our markets (`ours`): none if it failed. Throws IngestHalt when it
+ * cannot be read in full.
+ */
+export function readTransaction(tx: IndexedTransaction, ours: (pmAmmMarket: string) => boolean): ReadTransaction {
+  const base = { signature: tx.signature, slot: tx.slot, blockTime: tx.blockTime };
+  try {
+    const got = transactionEvents(tx);
+    if (got.status === "failed") return { ...base, failed: true, events: [], flows: [] };
+    return { ...base, failed: false, events: got.events, flows: pmAmmFlows(tx, ours) };
+  } catch (e) {
+    if (e instanceof EventDecodeError || e instanceof AttributionError)
+      throw new IngestHalt(`${e.name}: ${e.message}`, { cause: e });
+    throw e;
+  }
+}
+
+export type Halt = { address: string; signature: string; error: string };
+export type PassState = { at: number; ok: true } | { at: number; ok: false; error: string };
+
+export type IndexerOptions = {
+  db: Database;
+  chain: Chain;
+  history: History;
+  log: Logger;
+  /** Signatures per page (getSignaturesForAddress allows up to 1000). */
+  pageSize?: number;
+  /** Local time, unix seconds (tests). */
+  clock?: () => number;
+};
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The adapter market, round and feed an event names, when it names one. */
+function eventKeys(e: ProgramEvent): { round: string | null; feed: string | null; market: string | null } {
+  const data = e.data as Record<string, unknown>;
+  const key = (field: string) => (data[field] instanceof PublicKey ? (data[field] as PublicKey).toBase58() : null);
+  return { round: key("round"), feed: key("feed"), market: e.program === "pmamm" ? key("market") : null };
+}
+
+export class Indexer {
+  readonly #db: Database;
+  readonly #chain: Chain;
+  readonly #history: History;
+  readonly #log: Logger;
+  readonly #pageSize: number;
+  readonly #clock: () => number;
+  #running: Promise<void> | null = null;
+  #again = false;
+  #timer: ReturnType<typeof setInterval> | null = null;
+  /** The last reconcile and history pass (local clock), for health. */
+  lastReconcile: PassState | null = null;
+  lastHistory: PassState | null = null;
+  /** The chain clock at the last reconcile, and the local time then. */
+  #chainClock: { chainNow: number; localAt: number } | null = null;
+
+  constructor(o: IndexerOptions) {
+    this.#db = o.db;
+    this.#chain = o.chain;
+    this.#history = o.history;
+    this.#log = o.log;
+    this.#pageSize = o.pageSize ?? 1000;
+    this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
+  }
+
+  /** Chain time now, estimated from the last reconcile's clock reading (null before the first). */
+  chainNow(): number | null {
+    const c = this.#chainClock;
+    if (c) return c.chainNow + (this.#clock() - c.localAt);
+    const row = this.#db.query("SELECT chain_now FROM reconciled WHERE id = 1").get() as { chain_now: number } | null;
+    return row?.chain_now ?? null;
+  }
+
+  /** The recorded halts, one per halted address. */
+  halts(): Halt[] {
+    return this.#db.query("SELECT address, signature, error FROM halts ORDER BY address").all() as Halt[];
+  }
+
+  /** Our pm-AMM markets: named by an adapter Market account or a marketOpened event. */
+  ourMarkets(): Set<string> {
+    const rows = this.#db
+      .query(
+        `SELECT pm_amm_market AS m FROM market_accounts
+         UNION SELECT json_extract(data, '$.pmAmmMarket') AS m FROM events WHERE name = 'marketOpened'`,
+      )
+      .all() as { m: string }[];
+    return new Set(rows.map((r) => r.m));
+  }
+
+  /** Reconciles and reads history now and every `pollSecs`. */
+  start(pollSecs: number): void {
+    this.#timer = setInterval(() => void this.#background(), pollSecs * 1000);
+    void this.#background();
+  }
+
+  stop(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+  }
+
+  async #background(): Promise<void> {
+    try {
+      await this.sync();
+    } catch (e) {
+      this.#log.error(`sync failed (retried on the next poll): ${message(e)}`);
+    }
+  }
+
+  /**
+   * Reconciles the accounts, then reads every followed address's new history. Concurrent calls share one run, which
+   * makes another pass if a call arrived during it. Rejects if either job failed (halts are not failures of the pass:
+   * they are recorded, see `halts`).
+   */
+  sync(): Promise<void> {
+    if (this.#running) {
+      this.#again = true;
+      return this.#running;
+    }
+    this.#running = (async () => {
+      try {
+        do {
+          this.#again = false;
+          const errors: string[] = [];
+          await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
+          await this.ingestHistory().catch((e) => errors.push(`history: ${message(e)}`));
+          if (errors.length > 0) throw new Error(errors.join("; "));
+        } while (this.#again);
+      } finally {
+        this.#running = null;
+      }
+    })();
+    return this.#running;
+  }
+
+  /** Current state from the accounts, replacing the previous snapshot in one SQLite transaction. */
+  async reconcile(): Promise<void> {
+    try {
+      const scan = (program: PublicKey, kind: "oracle" | "pmamm", name: string) =>
+        this.#chain.programAccounts(program, accountFilter(kind, name));
+      const [feeds, rounds, commits, markets, chainNow] = await Promise.all([
+        scan(ORACLE_PROGRAM_ID, "oracle", "feed"),
+        scan(ORACLE_PROGRAM_ID, "oracle", "round"),
+        scan(ORACLE_PROGRAM_ID, "oracle", "commit"),
+        scan(PMAMM_PROGRAM_ID, "pmamm", "market"),
+        this.#chain.now(),
+      ]);
+      // Every account must decode: an oracle- or adapter-owned account that does not is a client out of step with
+      // the programs, and a partial view would be served as if it were whole.
+      const feedRows = feeds.map(({ address, account }) => ({
+        address,
+        account,
+        feed: decodeOracle("feed", account),
+      }));
+      const roundRows = rounds.map(({ address, account }) => ({
+        address,
+        account,
+        round: decodeOracle("round", account),
+      }));
+      const commitRows = commits.map(({ address, account }) => ({
+        address,
+        account,
+        commit: decodeOracle("commit", account),
+      }));
+      const marketRows = markets.map(({ address, account }) => ({
+        address,
+        account,
+        market: decodePmamm("market", account),
+      }));
+      const pmAmmAddresses = marketRows.map((m) => m.market.pmAmmMarket);
+      const pmAmm = (await this.#chain.accounts(pmAmmAddresses)).map((account, i) => {
+        if (account === null) throw new Error(`our pm-AMM market ${pmAmmAddresses[i]!.toBase58()} has no account`);
+        decodePmAmmMarket(account);
+        return { address: pmAmmAddresses[i]!, account };
+      });
+      const db = this.#db;
+      db.transaction(() => {
+        for (const table of [
+          "feed_accounts",
+          "round_accounts",
+          "commit_accounts",
+          "market_accounts",
+          "pm_amm_market_accounts",
+        ])
+          db.exec(`DELETE FROM ${table}`);
+        const bytes = (a: { data: Uint8Array }) => Uint8Array.from(a.data);
+        const feed = db.query("INSERT INTO feed_accounts (address, name, data) VALUES (?, ?, ?)");
+        for (const r of feedRows) feed.run(r.address.toBase58(), r.feed.name, bytes(r.account));
+        const round = db.query("INSERT INTO round_accounts (address, feed, window_start, data) VALUES (?, ?, ?, ?)");
+        for (const r of roundRows)
+          round.run(r.address.toBase58(), r.round.feed.toBase58(), Number(r.round.windowStart), bytes(r.account));
+        const commit = db.query("INSERT INTO commit_accounts (address, round, verifier, data) VALUES (?, ?, ?, ?)");
+        for (const r of commitRows)
+          commit.run(r.address.toBase58(), r.commit.round.toBase58(), r.commit.verifier.toBase58(), bytes(r.account));
+        const market = db.query("INSERT INTO market_accounts (address, pm_amm_market, feed, data) VALUES (?, ?, ?, ?)");
+        for (const r of marketRows)
+          market.run(r.address.toBase58(), r.market.pmAmmMarket.toBase58(), r.market.feed.toBase58(), bytes(r.account));
+        const pm = db.query("INSERT INTO pm_amm_market_accounts (address, data) VALUES (?, ?)");
+        for (const r of pmAmm) pm.run(r.address.toBase58(), bytes(r.account));
+        db.query(
+          "INSERT INTO reconciled (id, chain_now) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET chain_now = excluded.chain_now",
+        ).run(chainNow);
+      })();
+      this.#chainClock = { chainNow, localAt: this.#clock() };
+      this.lastReconcile = { at: this.#clock(), ok: true };
+    } catch (e) {
+      this.lastReconcile = { at: this.#clock(), ok: false, error: message(e) };
+      throw e;
+    }
+  }
+
+  /**
+   * New history of the oracle, the adapter and every market of ours (a market newly known is read from its first
+   * transaction). Returns the halts left after the pass.
+   */
+  async ingestHistory(): Promise<Halt[]> {
+    try {
+      const done = new Set<string>();
+      const pending = () =>
+        [ORACLE_PROGRAM_ID.toBase58(), PMAMM_PROGRAM_ID.toBase58(), ...[...this.ourMarkets()].sort()].filter(
+          (a) => !done.has(a),
+        );
+      // Reading an address can make markets known (marketOpened), so go on until no address is left.
+      for (let next = pending(); next.length > 0; next = pending())
+        for (const address of next) {
+          await this.#ingestAddress(new PublicKey(address));
+          done.add(address);
+        }
+      this.lastHistory = { at: this.#clock(), ok: true };
+      return this.halts();
+    } catch (e) {
+      this.lastHistory = { at: this.#clock(), ok: false, error: message(e) };
+      throw e;
+    }
+  }
+
+  async #ingestAddress(address: PublicKey): Promise<void> {
+    const key = address.toBase58();
+    const db = this.#db;
+    const cursor = (
+      db.query("SELECT signature FROM cursors WHERE address = ?").get(key) as { signature: string } | null
+    )?.signature;
+    const newer: { signature: string; slot: number; failed: boolean }[] = [];
+    let before: string | undefined;
+    for (;;) {
+      const page = await this.#history.signatures(address, {
+        limit: this.#pageSize,
+        ...(before === undefined ? {} : { before }),
+        ...(cursor === undefined ? {} : { until: cursor }),
+      });
+      newer.push(...page);
+      if (page.length < this.#pageSize) break;
+      before = page.at(-1)!.signature;
+    }
+    for (const listed of newer.reverse()) {
+      const tx = await this.#history.transaction(listed.signature);
+      if (tx === null) throw new Error(`${listed.signature} is listed for ${key} but not served yet`);
+      let read: ReadTransaction;
+      try {
+        const ours = this.ourMarkets();
+        read = readTransaction(tx, (m) => ours.has(m));
+      } catch (e) {
+        if (!(e instanceof IngestHalt)) throw e;
+        this.#log.error(`history of ${key} halted at ${listed.signature}: ${e.message}`);
+        db.query(
+          `INSERT INTO halts (address, signature, error) VALUES (?, ?, ?)
+           ON CONFLICT (address) DO UPDATE SET signature = excluded.signature, error = excluded.error`,
+        ).run(key, listed.signature, e.message);
+        return;
+      }
+      db.transaction(() => {
+        this.#write(read);
+        db.query(
+          "INSERT INTO cursors (address, signature) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET signature = excluded.signature",
+        ).run(key, listed.signature);
+        db.query("DELETE FROM halts WHERE address = ?").run(key);
+      })();
+    }
+  }
+
+  /** A transaction's rows, insert-or-ignore (a pure function of the transaction and our markets). */
+  #write(t: ReadTransaction): void {
+    const db = this.#db;
+    db.query("INSERT OR IGNORE INTO transactions (signature, slot, block_time, failed) VALUES (?, ?, ?, ?)").run(
+      t.signature,
+      t.slot,
+      t.blockTime,
+      t.failed ? 1 : 0,
+    );
+    const event = db.query(
+      `INSERT OR IGNORE INTO events (signature, position, instruction, slot, block_time, program, name, data, round,
+         feed, market) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const e of t.events) {
+      const k = eventKeys(e);
+      event.run(
+        t.signature,
+        e.position,
+        e.instruction,
+        t.slot,
+        t.blockTime,
+        e.program,
+        e.name,
+        JSON.stringify(toJson(e.data) as Json),
+        k.round,
+        k.feed,
+        k.market,
+      );
+    }
+    const flow = db.query(
+      `INSERT OR IGNORE INTO pm_flows (signature, instruction, inner, slot, block_time, pm_amm_market, kind, trader,
+         args, collateral, yes, no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const f of t.flows)
+      flow.run(
+        t.signature,
+        f.instruction,
+        f.inner,
+        t.slot,
+        t.blockTime,
+        f.pmAmmMarket.toBase58(),
+        f.kind,
+        f.trader.toBase58(),
+        JSON.stringify(f.args),
+        f.collateral.toString(),
+        f.yes.toString(),
+        f.no.toString(),
+      );
+  }
+}
