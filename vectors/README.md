@@ -6,7 +6,7 @@ Both test suites read these files; neither generates them from its own code.
 | File | Locks | Checked by |
 |---|---|---|
 | `jcs.json` | integer-only RFC 8785 canonical JSON: outputs, refused values, refused non-canonical bytes | TS (Rust when the engine is ported) |
-| `spec_hash.json` | `sha256("parallax/spec/v1\n" ‖ canonical bytes)`; spec v1 schema accept/reject cases | Rust (hash), TS (hash + schema) |
+| `spec_hash.json` | `sha256("parallax/spec/v1\n" ‖ canonical bytes)`; spec v1 schema accept/reject cases; each valid spec's detection recipe and `sha256("parallax/detection-recipe/v1\n" ‖ JCS(recipe))`, and the fields that do and do not change it | Rust (hash), TS (hash + schema + recipe) |
 | `status.json` | reading status names ↔ u8 codes | Rust, TS |
 | `commitment.json` | commit preimage (156 bytes) and hash; reveals that must be refused | Rust, TS |
 | `evidence.json` | evidence root over `(sq u64 LE ‖ payload sha256)*`, including a real S1 window | Rust, TS |

@@ -212,6 +212,7 @@ def spec_vectors():
     ]
     for v in valid:
         v["hash"] = sha256(SPEC_TAG, v["canonical"].encode()).hex()
+        v["recipe"] = recipe_of(json.loads(v["canonical"]))
     # Schema violations (canonical JSON, wrong content): decodeSpec must refuse them.
     invalid = [
         ("unknown top-level field", dict(TOKYO_SPEC, consensus={"quorum": 2})),
@@ -253,7 +254,69 @@ def spec_vectors():
         "valid": valid,
         "invalid": [{"name": n, "canonical": jcs(s)} for n, s in invalid],
         "notCanonical": [{"name": "pretty-printed tokyo", "text": json.dumps(TOKYO_SPEC, indent=2)}],
+        "recipe": recipe_vectors(),
     }
+
+
+# --- Detection recipe --------------------------------------------------------------------------------------------------
+# The part of a spec that decides the detector's raw output (pre-NMS candidates) on a window's footage; dumped
+# detections are keyed by its hash. In: source {platform, rung} (not which stream), window, decode, the detector without
+# nms and contain. Out: nms, contain, metric, view.
+
+DETECTION_RECIPE_TAG = b"parallax/detection-recipe/v1\n"
+
+
+def detection_recipe(spec):
+    return {
+        "source": {"platform": spec["source"]["platform"], "rung": spec["source"]["rung"]},
+        "window": spec["window"],
+        "decode": spec["decode"],
+        "detector": {k: v for k, v in spec["detector"].items() if k not in ("nms", "contain")},
+    }
+
+
+def recipe_of(spec):
+    canonical = jcs(detection_recipe(spec))
+    return {"canonical": canonical, "hash": sha256(DETECTION_RECIPE_TAG, canonical.encode()).hex()}
+
+
+def recipe_vectors():
+    # (name, path, value, whether the recipe changes): one field of TOKYO_SPEC changed at a time.
+    cases = [
+        ("view", ["view"], {"kind": "sobel_orientation_v1", "mask": label_bytes("mask").hex(),
+                            "reference": label_bytes("ref").hex(), "threshold": 700}, False),
+        ("metric line", ["metric", "line"], [2500, 7000, 8000, 7000], False),
+        ("metric band", ["metric", "band"], 90, False),
+        ("tracker", ["metric", "tracker"], {"kind": "greedy_iou_v2", "iouMin": 200, "maxAgeSamples": 4, "contain": 800},
+         False),
+        ("nms", ["detector", "nms"], 450, False),
+        ("contain", ["detector", "contain"], 900, False),
+        ("another stream of the same rung", ["source", "video"], "DoUOrTJbIu4", False),
+        ("roi", ["detector", "roi"], [2300, 5000, 8200, 9700], True),
+        ("conf", ["detector", "conf"], 250, True),
+        ("threads", ["detector", "threads"], 4, True),
+        ("classes", ["detector", "classes"], [2, 7], True),
+        ("input", ["detector", "input"], [640, 320], True),
+        ("model sha256", ["detector", "sha256"], "255ab6b6f02ffd49da9f5d31901060b7de53cd08f2a45c1edd3e4628e84bd074",
+         True),
+        ("ort", ["detector", "ort"], "1.31.2", True),
+        ("sampleEvery", ["decode", "sampleEvery"], 2, True),
+        ("ffmpeg", ["decode", "ffmpeg"], "9.1", True),
+        ("color matrix", ["decode", "convert", "matrix"], "bt601", True),
+        ("resize scaler", ["decode", "resize", "scaler"], "bicubic", True),
+        ("rung", ["source", "rung"], {"width": 1920, "height": 1080, "fps": 30, "codec": "avc1.640028"}, True),
+        ("window length", ["window", "lengthS"], 30, True),
+        ("preroll", ["window", "prerollS"], 10, True),
+    ]
+    base = recipe_of(TOKYO_SPEC)
+    out = []
+    for name, path, value, changes in cases:
+        spec = with_change(path, value)
+        assert jcs(spec) != jcs(TOKYO_SPEC), name
+        recipe = recipe_of(spec)
+        assert (recipe["hash"] != base["hash"]) == changes, name
+        out.append({"name": name, "canonical": jcs(spec), "recipe": recipe, "changes": changes})
+    return {"tag": DETECTION_RECIPE_TAG.decode(), "base": "tokyo-yasukuni v1", "cases": out}
 
 
 # --- Status ------------------------------------------------------------------------------------------------------------

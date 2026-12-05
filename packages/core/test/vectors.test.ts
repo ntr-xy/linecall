@@ -9,6 +9,9 @@ import {
   commitment,
   commitmentPreimage,
   decodeSpec,
+  DETECTION_RECIPE_TAG,
+  detectionRecipe,
+  detectionRecipeHash,
   encodeSpec,
   EVIDENCE_TAG,
   evidenceRoot,
@@ -116,6 +119,23 @@ describe("spec", () => {
   for (const c of v.notCanonical)
     test(`not canonical: ${c.name}`, () => {
       expect(() => decodeSpec(utf8(c.text))).toThrow(JcsError);
+    });
+});
+
+describe("detection recipe", () => {
+  const v = V.spec.recipe;
+  type Recipe = { canonical: string; hash: string };
+  const same = (spec: EncodedSpec, want: Recipe) => {
+    expect(canonicalize(detectionRecipe(spec.spec))).toBe(want.canonical);
+    expect(detectionRecipeHash(spec.spec)).toBe(want.hash);
+  };
+  const base: Recipe = V.spec.valid.find((c: { name: string }) => c.name === v.base).recipe;
+  test("tag", () => expect(text(DETECTION_RECIPE_TAG)).toBe(v.tag));
+  for (const c of V.spec.valid) test(`of ${c.name}`, () => same(decodeSpec(utf8(c.canonical)), c.recipe));
+  for (const c of v.cases)
+    test(`${c.name} ${c.changes ? "changes" : "does not change"} it`, () => {
+      same(encodeSpec(JSON.parse(c.canonical)), c.recipe);
+      expect(c.recipe.hash !== base.hash).toBe(c.changes);
     });
 });
 

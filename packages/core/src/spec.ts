@@ -166,6 +166,30 @@ export function encodeSpec(value: unknown): EncodedSpec {
   return { spec, bytes, hash: toHex(sha256(SPEC_TAG, bytes)) };
 }
 
+export const DETECTION_RECIPE_TAG = ascii("parallax/detection-recipe/v1\n");
+
+/**
+ * The part of a spec that decides the detector's raw output on a window's footage: which encode is read (the source's
+ * platform and rung, not which stream: the footage itself is pinned by the evidence root), the window, the decode and
+ * the detector up to its pre-suppression candidates. Not in it: the detector's suppression (nms, contain), the metric
+ * and the view, all applied after detection. Detections dumped under one recipe replay under every spec with the same
+ * recipe (keyed by detectionRecipeHash); a new detector field is in the recipe unless it is excluded here.
+ */
+export function detectionRecipe(spec: Spec) {
+  const { nms, contain, ...detector } = spec.detector;
+  return {
+    source: { platform: spec.source.platform, rung: spec.source.rung },
+    window: spec.window,
+    decode: spec.decode,
+    detector,
+  };
+}
+export type DetectionRecipe = ReturnType<typeof detectionRecipe>;
+
+/** sha256("parallax/detection-recipe/v1\n" || JCS(detectionRecipe(spec))), lowercase hex. */
+export const detectionRecipeHash = (spec: Spec): string =>
+  toHex(sha256(DETECTION_RECIPE_TAG, canonicalBytes(detectionRecipe(spec))));
+
 /**
  * Specs registered on-chain that this schema cannot read: they were written for an earlier one. They stay in specs/
  * under their hash, as registered, and decodeSpec refuses them by name (SupersededSpec) rather than as invalid.
