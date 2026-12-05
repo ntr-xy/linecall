@@ -14,11 +14,14 @@
 import type { Database } from "bun:sqlite";
 import {
   accountFilter,
+  decodeLpPosition,
   decodeOracle,
   decodePmamm,
   decodePmAmmMarket,
   EventDecodeError,
   ORACLE_PROGRAM_ID,
+  PM_AMM_PROGRAM_ID,
+  pmAmmPda,
   PMAMM_PROGRAM_ID,
   transactionEvents,
   type Chain,
@@ -26,6 +29,7 @@ import {
   type ProgramEvent,
   type RecordedTransaction,
 } from "@parallax/chain";
+import { unpackAccount, unpackMint } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import { AttributionError, pmAmmFlows, type PmFlow } from "./attribution";
 import { toJson, type Json } from "./json";
@@ -73,6 +77,11 @@ export type IndexerOptions = {
   log: Logger;
   /** Signatures per page (getSignaturesForAddress allows up to 1000). */
   pageSize?: number;
+  /**
+   * How often a resolved market's history and liquidity positions are read (default 600 s); a live market's, every
+   * poll. History stays complete (a settled market is still read, less often).
+   */
+  settledPollSecs?: number;
   /** Local time, unix seconds (tests). */
   clock?: () => number;
 };
@@ -99,6 +108,9 @@ export class Indexer {
   /** The last reconcile and history pass (local clock), for health. */
   lastReconcile: PassState | null = null;
   lastHistory: PassState | null = null;
+  /** When each per-market read last ran (local clock): `history <market>`, `lp <market>`. */
+  readonly #polled = new Map<string, number>();
+  readonly #settledPollSecs: number;
   /** The chain clock at the last reconcile, and the local time then. */
   #chainClock: { chainNow: number; localAt: number } | null = null;
 
@@ -108,6 +120,7 @@ export class Indexer {
     this.#history = o.history;
     this.#log = o.log;
     this.#pageSize = o.pageSize ?? 1000;
+    this.#settledPollSecs = o.settledPollSecs ?? 600;
     this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
   }
 
@@ -122,6 +135,26 @@ export class Indexer {
   /** The recorded halts, one per halted address. */
   halts(): Halt[] {
     return this.#db.query("SELECT address, signature, error FROM halts ORDER BY address").all() as Halt[];
+  }
+
+  /**
+   * Whether a per-market read (`key`) is due: always for a live market (and a market not yet read), at most every
+   * `settledPollSecs` for one that is settled (its state then changes only by claims and redemptions).
+   */
+  #due(key: string, live: boolean): boolean {
+    const last = this.#polled.get(key);
+    return live || last === undefined || this.#clock() - last >= this.#settledPollSecs;
+  }
+
+  /** Our pm-AMM markets that are resolved, by their pm-AMM account (as of the last reconcile). */
+  #settledMarkets(): Set<string> {
+    const rows = this.#db.query("SELECT address, data FROM pm_amm_market_accounts").all() as {
+      address: string;
+      data: Uint8Array;
+    }[];
+    return new Set(
+      rows.filter((r) => decodePmAmmMarket({ owner: PM_AMM_PROGRAM_ID, data: r.data }).resolved).map((r) => r.address),
+    );
   }
 
   /** Our pm-AMM markets: named by an adapter Market account or a marketOpened event. */
@@ -185,10 +218,11 @@ export class Indexer {
     try {
       const scan = (program: PublicKey, kind: "oracle" | "pmamm", name: string) =>
         this.#chain.programAccounts(program, accountFilter(kind, name));
-      const [feeds, rounds, commits, markets, chainNow] = await Promise.all([
+      const [feeds, rounds, commits, verifiers, markets, chainNow] = await Promise.all([
         scan(ORACLE_PROGRAM_ID, "oracle", "feed"),
         scan(ORACLE_PROGRAM_ID, "oracle", "round"),
         scan(ORACLE_PROGRAM_ID, "oracle", "commit"),
+        scan(ORACLE_PROGRAM_ID, "oracle", "verifier"),
         scan(PMAMM_PROGRAM_ID, "pmamm", "market"),
         this.#chain.now(),
       ]);
@@ -209,17 +243,45 @@ export class Indexer {
         account,
         commit: decodeOracle("commit", account),
       }));
+      for (const v of verifiers) decodeOracle("verifier", v.account);
       const marketRows = markets.map(({ address, account }) => ({
         address,
         account,
         market: decodePmamm("market", account),
       }));
+      // Each pm-AMM market of ours with its mints and vault (what a quote's solvency check reads).
       const pmAmmAddresses = marketRows.map((m) => m.market.pmAmmMarket);
-      const pmAmm = (await this.#chain.accounts(pmAmmAddresses)).map((account, i) => {
-        if (account === null) throw new Error(`our pm-AMM market ${pmAmmAddresses[i]!.toBase58()} has no account`);
-        decodePmAmmMarket(account);
-        return { address: pmAmmAddresses[i]!, account };
+      const related = pmAmmAddresses.flatMap((m) => {
+        return [m, pmAmmPda.yesMint(m), pmAmmPda.noMint(m), pmAmmPda.vault(m)];
       });
+      const fetched = await this.#chain.accounts(related);
+      const pmAmm = pmAmmAddresses.map((address, i) => {
+        const [m, yes, no, vault] = fetched.slice(4 * i, 4 * i + 4);
+        if (!m || !yes || !no || !vault) throw new Error(`our pm-AMM market ${address.toBase58()} is missing accounts`);
+        const market = decodePmAmmMarket(m);
+        const supply = (a: typeof yes, at: PublicKey) => unpackMint(at, { ...a, data: Buffer.from(a.data) }).supply;
+        return {
+          address,
+          account: m,
+          resolved: market.resolved,
+          yesSupply: supply(yes, related[4 * i + 1]!),
+          noSupply: supply(no, related[4 * i + 2]!),
+          vault: unpackAccount(related[4 * i + 3]!, { ...vault, data: Buffer.from(vault.data) }).amount,
+        };
+      });
+      // Liquidity positions, per market when it is due (resolved markets change rarely: claims only).
+      const due = pmAmm.filter((m) => this.#due(`lp ${m.address.toBase58()}`, !m.resolved));
+      const positions = await Promise.all(
+        due.map(async (m) => ({
+          market: m.address,
+          found: (
+            await this.#chain.programAccounts(
+              PM_AMM_PROGRAM_ID,
+              accountFilter("pmAmm", "lpPosition", { market: m.address }),
+            )
+          ).map((p) => ({ ...p, position: decodeLpPosition(p.account) })),
+        })),
+      );
       const db = this.#db;
       db.transaction(() => {
         for (const table of [
@@ -228,6 +290,7 @@ export class Indexer {
           "commit_accounts",
           "market_accounts",
           "pm_amm_market_accounts",
+          "verifier_accounts",
         ])
           db.exec(`DELETE FROM ${table}`);
         const bytes = (a: { data: Uint8Array }) => Uint8Array.from(a.data);
@@ -242,13 +305,27 @@ export class Indexer {
         const market = db.query("INSERT INTO market_accounts (address, pm_amm_market, feed, data) VALUES (?, ?, ?, ?)");
         for (const r of marketRows)
           market.run(r.address.toBase58(), r.market.pmAmmMarket.toBase58(), r.market.feed.toBase58(), bytes(r.account));
-        const pm = db.query("INSERT INTO pm_amm_market_accounts (address, data) VALUES (?, ?)");
-        for (const r of pmAmm) pm.run(r.address.toBase58(), bytes(r.account));
+        const pm = db.query(
+          "INSERT INTO pm_amm_market_accounts (address, data, yes_supply, no_supply, vault) VALUES (?, ?, ?, ?, ?)",
+        );
+        for (const r of pmAmm)
+          pm.run(r.address.toBase58(), bytes(r.account), `${r.yesSupply}`, `${r.noSupply}`, `${r.vault}`);
+        const verifier = db.query("INSERT INTO verifier_accounts (address, data) VALUES (?, ?)");
+        for (const v of verifiers) verifier.run(v.address.toBase58(), bytes(v.account));
+        const lp = db.query(
+          "INSERT INTO lp_position_accounts (address, pm_amm_market, owner, data) VALUES (?, ?, ?, ?)",
+        );
+        for (const { market, found } of positions) {
+          db.query("DELETE FROM lp_position_accounts WHERE pm_amm_market = ?").run(market.toBase58());
+          for (const p of found)
+            lp.run(p.address.toBase58(), market.toBase58(), p.position.owner.toBase58(), bytes(p.account));
+        }
         db.query(
           "INSERT INTO reconciled (id, chain_now) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET chain_now = excluded.chain_now",
         ).run(chainNow);
       })();
       this.#chainClock = { chainNow, localAt: this.#clock() };
+      for (const m of due) this.#polled.set(`lp ${m.address.toBase58()}`, this.#clock());
       this.lastReconcile = { at: this.#clock(), ok: true };
     } catch (e) {
       this.lastReconcile = { at: this.#clock(), ok: false, error: message(e) };
@@ -263,15 +340,19 @@ export class Indexer {
   async ingestHistory(): Promise<Halt[]> {
     try {
       const done = new Set<string>();
+      const settled = this.#settledMarkets();
       const pending = () =>
-        [ORACLE_PROGRAM_ID.toBase58(), PMAMM_PROGRAM_ID.toBase58(), ...[...this.ourMarkets()].sort()].filter(
-          (a) => !done.has(a),
-        );
+        [
+          ORACLE_PROGRAM_ID.toBase58(),
+          PMAMM_PROGRAM_ID.toBase58(),
+          ...[...this.ourMarkets()].sort().filter((m) => this.#due(`history ${m}`, !settled.has(m))),
+        ].filter((a) => !done.has(a));
       // Reading an address can make markets known (marketOpened), so go on until no address is left.
       for (let next = pending(); next.length > 0; next = pending())
         for (const address of next) {
           await this.#ingestAddress(new PublicKey(address));
           done.add(address);
+          this.#polled.set(`history ${address}`, this.#clock());
         }
       this.lastHistory = { at: this.#clock(), ok: true };
       return this.halts();

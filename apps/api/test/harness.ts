@@ -46,7 +46,10 @@ export function snapshot(db: Database): Record<string, string[]> {
 export type Indexed = ReturnType<typeof indexed>;
 
 /** A fresh index of the world (an in-memory database), whose chain and history count their calls. */
-export function indexed(w: World, o: { history?: ChainHistory; pageSize?: number } = {}) {
+export function indexed(
+  w: World,
+  o: { history?: ChainHistory; pageSize?: number; settledPollSecs?: number; clock?: () => number } = {},
+) {
   const calls = { chain: 0, history: 0 };
   const chain = overrideChain(w.chain, {
     accounts: (a) => (calls.chain++, w.chain.accounts(a)),
@@ -59,7 +62,15 @@ export function indexed(w: World, o: { history?: ChainHistory; pageSize?: number
     fetchTransaction: (s) => (calls.history++, base.fetchTransaction(s)),
   };
   const db = openDatabase(":memory:");
-  const indexer = new Indexer({ db, chain, history, log: quiet, ...(o.pageSize ? { pageSize: o.pageSize } : {}) });
+  const indexer = new Indexer({
+    db,
+    chain,
+    history,
+    log: quiet,
+    settledPollSecs: o.settledPollSecs ?? 0,
+    ...(o.pageSize ? { pageSize: o.pageSize } : {}),
+    ...(o.clock ? { clock: o.clock } : {}),
+  });
   const views = new Views(db, () => indexer.chainNow());
   const app = createApp({ views, indexer, log: quiet, corsOrigins: ["https://parallax.example"], pollSecs: 15 });
 

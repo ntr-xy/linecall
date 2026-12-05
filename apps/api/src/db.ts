@@ -9,6 +9,7 @@
 //   pm_flows     pm-AMM instructions on our markets with their own token flows, keyed (signature, instruction, inner)
 //   cursors      per followed address, the newest signature up to which its history is ingested
 //   halts        per address, the transaction ingestion stopped at, and why
+//   readings     signed readings verifiers published (not chain data: kept across everything else)
 //
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
@@ -89,6 +90,43 @@ export const MIGRATIONS: readonly string[] = [
 
   CREATE TABLE cursors (address TEXT PRIMARY KEY, signature TEXT NOT NULL);
   CREATE TABLE halts (address TEXT PRIMARY KEY, signature TEXT NOT NULL, error TEXT NOT NULL);
+  `,
+  // 2: what quotes, the leaderboard and readings need: our pm-AMM markets with their mints' supplies and vault,
+  // liquidity positions, Verifier accounts, and the readings verifiers publish.
+  `
+  DROP TABLE pm_amm_market_accounts;
+  CREATE TABLE pm_amm_market_accounts (
+    address TEXT PRIMARY KEY,
+    data BLOB NOT NULL,
+    yes_supply TEXT NOT NULL,
+    no_supply TEXT NOT NULL,
+    vault TEXT NOT NULL
+  );
+  -- Replaced per market whenever that market's positions are read (resolved markets less often).
+  CREATE TABLE lp_position_accounts (
+    address TEXT PRIMARY KEY,
+    pm_amm_market TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    data BLOB NOT NULL
+  );
+  CREATE INDEX lp_position_accounts_market ON lp_position_accounts (pm_amm_market);
+  CREATE INDEX lp_position_accounts_owner ON lp_position_accounts (owner);
+  CREATE TABLE verifier_accounts (address TEXT PRIMARY KEY, data BLOB NOT NULL);
+
+  -- Signed readings, accepted once per (round, verifier); the envelope is its exact canonical JSON.
+  CREATE TABLE readings (
+    round TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    feed TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    operator TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('revealed', 'observation')),
+    status TEXT NOT NULL,
+    envelope TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    PRIMARY KEY (round, verifier)
+  );
+  CREATE INDEX readings_feed ON readings (feed, kind, window_start);
   `,
 ];
 
