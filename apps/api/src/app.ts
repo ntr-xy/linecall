@@ -3,18 +3,34 @@
 // request reaches the RPC.
 
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { PmAmmMathError } from "@parallax/chain";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import type { Context } from "hono";
 import type { Halt, PassState } from "./indexer";
+import { clientIp, RateLimit } from "./limits";
+import { EnvelopeSchema } from "./reading-version";
+import { ReadingRefused, type Readings } from "./readings";
+import type { SpecStore } from "./specs";
 import type { Logger } from "./log";
 import * as S from "./schemas";
 import type { Views } from "./views";
 
-/** The largest request body any route accepts until a route sets its own (B1 has no request bodies). */
+/** The largest request body a route accepts unless it sets its own. */
 export const MAX_BODY_BYTES = 64 * 1024;
+/** POST /v1/rounds/{address}/readings: a Reading lists every counted crossing (some 50 bytes each). */
+export const MAX_READING_BYTES = 512 * 1024;
+
+export type AppEnv = { Bindings: { ip: string | null } };
 
 export type AppDeps = {
   views: Views;
+  readings: Readings;
+  specs: SpecStore;
+  /** Readings a client address may post per minute. */
+  readingsPerMinute: number;
+  /** Reverse proxies in front of the API whose X-Forwarded-For entries are trusted. */
+  trustedProxies: number;
   /** The indexer's state, for health. */
   indexer: { lastReconcile: PassState | null; lastHistory: PassState | null; halts(): Halt[] };
   log: Logger;
@@ -45,6 +61,11 @@ const Address = z.object({
     .openapi({ param: { name: "address", in: "path" } }),
 });
 const decimal = z.string().regex(/^\d{1,15}$/);
+const Hash = z.object({ hash: z.string().openapi({ param: { name: "hash", in: "path" } }) });
+const u64Query = z
+  .string()
+  .regex(/^\d{1,20}$/)
+  .refine((v) => /^\d{1,20}$/.test(v) && BigInt(v) < 1n << 64n, "not a u64");
 
 export const routes = {
   feeds: createRoute({
@@ -72,6 +93,23 @@ export const routes = {
     },
     responses: {
       200: json(z.strictObject({ rounds: z.array(S.RoundSummary) }), "Rounds"),
+      400: error("Invalid query"),
+      404: error("No such feed"),
+    },
+  }),
+  eligibility: createRoute({
+    method: "get",
+    path: "/v1/feeds/{name}/eligibility",
+    summary: "Whether a market 'value > threshold' may open on a window, and at what price (the oracle's rule)",
+    request: {
+      params: FeedName,
+      query: z.object({
+        threshold: u64Query,
+        windowStart: decimal.optional().openapi({ description: "unix seconds; default the next operating window" }),
+      }),
+    },
+    responses: {
+      200: json(S.Eligibility, "Eligibility"),
       400: error("Invalid query"),
       404: error("No such feed"),
     },
@@ -105,6 +143,112 @@ export const routes = {
     request: { params: Address },
     responses: { 200: json(S.Market, "The market"), 400: error("Not an address"), 404: error("No such market") },
   }),
+  quote: createRoute({
+    method: "get",
+    path: "/v1/markets/{address}/quote",
+    summary: "What a swap would do now: pm-AMM's own maths on the market's last reconciled state",
+    request: {
+      params: Address,
+      query: z.object({
+        direction: S.SWAP_DIRECTION,
+        amount: u64Query.openapi({ description: "amount in, base units" }),
+        minOutput: u64Query.optional().openapi({ description: "refuse less (after the fee); default 0" }),
+      }),
+    },
+    responses: {
+      200: json(S.Quote, "The quote"),
+      400: error("Invalid query"),
+      404: error("No such market"),
+      422: json(z.strictObject({ error: z.string(), refusal: z.string() }), "pm-AMM would refuse the swap"),
+      503: error("The index has not read the chain yet"),
+    },
+  }),
+  leaderboard: createRoute({
+    method: "get",
+    path: "/v1/leaderboard",
+    summary: "Wallets by profit from their recorded pm-AMM trades (realized on resolved markets, unrealized at exit)",
+    request: { query: z.object({ limit: decimal.optional().openapi({ description: "default 100, at most 1000" }) }) },
+    responses: {
+      200: json(z.strictObject({ leaderboard: z.array(S.LeaderboardEntry) }), "Ranking"),
+      400: error("Invalid query"),
+    },
+  }),
+  wallet: createRoute({
+    method: "get",
+    path: "/v1/wallets/{address}",
+    summary: "A wallet's ledgers on our markets and their valuation",
+    request: { params: Address },
+    responses: { 200: json(S.Wallet, "The wallet"), 400: error("Not an address"), 404: error("No recorded trades") },
+  }),
+  postReading: createRoute({
+    method: "post",
+    path: "/v1/rounds/{address}/readings",
+    summary: "Publish a verifier's signed Reading (after commits are sealed); idempotent",
+    request: {
+      params: Address,
+      body: { content: { "application/json": { schema: EnvelopeSchema } }, required: true },
+    },
+    responses: {
+      201: json(S.StoredReading, "Stored"),
+      200: json(S.StoredReading, "Already stored (the same envelope)"),
+      400: error("Not a signed Reading"),
+      401: error("The signature does not verify"),
+      403: error("Not the verifier's operator, or not an approved verifier"),
+      404: error("No such round"),
+      409: error("Too early (see Retry-After), never revealed, or a different reading is stored"),
+      413: error("Body too large"),
+      422: error("Not of this round, not following its spec, or not what the verifier revealed"),
+      429: error("Too many readings from this address"),
+      503: error("The API does not serve the round's spec, or has not read the chain yet"),
+    },
+  }),
+  readings: createRoute({
+    method: "get",
+    path: "/v1/rounds/{address}/readings",
+    summary: "The round's published readings, each with every counted crossing",
+    request: { params: Address, query: z.object({ kind: z.enum(["revealed", "observation"]).optional() }) },
+    responses: {
+      200: json(z.strictObject({ readings: z.array(S.StoredReading) }), "Readings"),
+      400: error("Invalid request"),
+    },
+  }),
+  observations: createRoute({
+    method: "get",
+    path: "/v1/feeds/{name}/observations",
+    summary: "Verifiers' failure observations on the feed (signed, uncommitted readings), newest window first",
+    request: {
+      params: FeedName,
+      query: z.object({
+        before: decimal.optional().openapi({ description: "only windows starting before (unix s)" }),
+        limit: decimal.optional().openapi({ description: "default 50, at most 500" }),
+      }),
+    },
+    responses: {
+      200: json(z.strictObject({ observations: z.array(S.Observation) }), "Observations"),
+      400: error("Invalid query"),
+      404: error("No such feed"),
+    },
+  }),
+  spec: createRoute({
+    method: "get",
+    path: "/v1/specs/{hash}",
+    summary: "A spec's exact canonical bytes: sha256('parallax/spec/v1\\n' || body) is its hash",
+    request: { params: Hash },
+    responses: {
+      200: { content: { "application/json": { schema: z.any() } }, description: "The spec (immutable)" },
+      404: error("No such spec"),
+    },
+  }),
+  blob: createRoute({
+    method: "get",
+    path: "/v1/blobs/{hash}",
+    summary: "A view-check blob by its sha256",
+    request: { params: Hash },
+    responses: {
+      200: { content: { "application/octet-stream": { schema: z.any() } }, description: "The blob (immutable)" },
+      404: error("No such blob"),
+    },
+  }),
   livez: createRoute({
     method: "get",
     path: "/v1/livez",
@@ -121,9 +265,10 @@ export const routes = {
 
 const limitOf = (s: string | undefined, fallback: number, max: number) => Math.min(s ? Number(s) : fallback, max);
 
-export function createApp(d: AppDeps): OpenAPIHono {
+export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
   const clock = d.clock ?? (() => Math.floor(Date.now() / 1000));
-  const app = new OpenAPIHono({
+  const limiter = new RateLimit(d.readingsPerMinute);
+  const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success)
         return c.json(
@@ -133,13 +278,25 @@ export function createApp(d: AppDeps): OpenAPIHono {
     },
   });
 
-  app.use(
-    "*",
-    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "request body too large" }, 413) }),
-  );
+  const tooLarge = (c: Context) => c.json({ error: "request body too large" }, 413);
+  const readingsBody = bodyLimit({ maxSize: MAX_READING_BYTES, onError: tooLarge });
+  const otherBody = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge });
+  const isReadingPost = (c: Context) => c.req.method === "POST" && /^\/v1\/rounds\/[^/]+\/readings$/.test(c.req.path);
+  app.use("*", (c, next) => (isReadingPost(c) ? readingsBody(c, next) : otherBody(c, next)));
+  // Rate limited before anything is parsed or verified.
+  app.use("/v1/rounds/:address/readings", async (c, next) => {
+    if (c.req.method !== "POST") return next();
+    const ip = clientIp(c.env?.ip ?? null, c.req.header("x-forwarded-for"), d.trustedProxies) ?? "unknown";
+    if (!limiter.take(ip)) return c.json({ error: "too many readings from this address; retry in a minute" }, 429);
+    return next();
+  });
   app.use("*", cors({ origin: d.corsOrigins.includes("*") ? "*" : d.corsOrigins }));
   app.onError((e, c) => {
     if (e instanceof NotFound) return c.json({ error: e.message }, 404);
+    if (e instanceof ReadingRefused) {
+      if (e.retryAfter !== undefined) c.header("Retry-After", String(Math.ceil(e.retryAfter)));
+      return c.json({ error: e.message }, e.status);
+    }
     d.log.error(`${c.req.method} ${c.req.path}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
     return c.json({ error: "internal error" }, 500);
   });
@@ -161,6 +318,14 @@ export function createApp(d: AppDeps): OpenAPIHono {
     return c.json({ rounds }, 200);
   });
 
+  app.openapi(routes.eligibility, (c) => {
+    const { name } = c.req.valid("param");
+    const q = c.req.valid("query");
+    const e = d.views.eligibility(name, BigInt(q.threshold), q.windowStart ? Number(q.windowStart) : null);
+    if (!e) throw new NotFound(`no feed ${name}`);
+    return c.json(e, 200);
+  });
+
   app.openapi(routes.round, (c) => {
     const { address } = c.req.valid("param");
     const round = d.views.round(address);
@@ -179,6 +344,76 @@ export function createApp(d: AppDeps): OpenAPIHono {
     const market = d.views.market(address);
     if (!market) throw new NotFound(`no market ${address}`);
     return c.json(market, 200);
+  });
+
+  app.openapi(routes.quote, (c) => {
+    const { address } = c.req.valid("param");
+    const q = c.req.valid("query");
+    if (d.views.now() === null) return c.json({ error: "the index has not read the chain yet" }, 503);
+    try {
+      const quote = d.views.quote(address, q.direction, BigInt(q.amount), BigInt(q.minOutput ?? "0"));
+      if (!quote) throw new NotFound(`no market ${address}`);
+      return c.json(quote, 200);
+    } catch (e) {
+      if (e instanceof PmAmmMathError)
+        return c.json({ error: `pm-AMM would refuse this swap: ${e.error}`, refusal: e.error }, 422);
+      throw e;
+    }
+  });
+
+  app.openapi(routes.leaderboard, (c) =>
+    c.json({ leaderboard: d.views.leaderboard(limitOf(c.req.valid("query").limit, 100, 1000)) }, 200),
+  );
+
+  app.openapi(routes.wallet, (c) => {
+    const { address } = c.req.valid("param");
+    const wallet = d.views.wallet(address);
+    if (!wallet) throw new NotFound(`no recorded trades by ${address}`);
+    return c.json(wallet, 200);
+  });
+
+  app.openapi(routes.postReading, async (c) => {
+    const { address } = c.req.valid("param");
+    const { created, ...stored } = await d.readings.submit(address, c.req.valid("json"));
+    return created ? c.json(stored, 201) : c.json(stored, 200);
+  });
+
+  app.openapi(routes.readings, (c) => {
+    const { address } = c.req.valid("param");
+    return c.json({ readings: d.readings.list(address, c.req.valid("query").kind) }, 200);
+  });
+
+  app.openapi(routes.observations, (c) => {
+    const f = feedOr404(c.req.valid("param").name);
+    const q = c.req.valid("query");
+    const observations = d.readings.observations(
+      f.address,
+      q.before ? Number(q.before) : null,
+      limitOf(q.limit, 50, 500),
+    );
+    return c.json({ observations }, 200);
+  });
+
+  const immutable = { "cache-control": "public, max-age=31536000, immutable" };
+  app.openapi(routes.spec, (c) => {
+    const { hash } = c.req.valid("param");
+    const spec = d.specs.spec(hash);
+    if (!spec) throw new NotFound(`no spec ${hash}`);
+    // The exact canonical bytes, not a re-serialization: they are what the hash is over.
+    return c.body(spec.bytes as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": "application/json",
+      ...immutable,
+    }) as never;
+  });
+
+  app.openapi(routes.blob, (c) => {
+    const { hash } = c.req.valid("param");
+    const blob = d.specs.blob(hash);
+    if (!blob) throw new NotFound(`no blob ${hash}`);
+    return c.body(blob as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": "application/octet-stream",
+      ...immutable,
+    }) as never;
   });
 
   app.openapi(routes.livez, (c) => c.json({ ok: true as const }, 200));

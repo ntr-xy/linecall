@@ -2,6 +2,7 @@
 // them. Objects are strict, so a field the schema does not document cannot be served.
 
 import { z } from "@hono/zod-openapi";
+import { EnvelopeSchema } from "./reading-version";
 
 export const ErrorBody = z.strictObject({ error: z.string() }).openapi("Error");
 
@@ -144,13 +145,112 @@ export const Market = z
       .nullable()
       .openapi({ description: "From its marketResolved event" }),
     pmAmm: z
-      .strictObject({ endTs: unix, resolved: z.boolean(), winningSide: z.int(), totalLpShares: u64 })
+      .strictObject({
+        endTs: unix,
+        resolved: z.boolean(),
+        winningSide: z.int(),
+        totalLpShares: u64,
+        priceBps: z
+          .int()
+          .nullable()
+          .openapi({ description: "The YES price now, as a swap would see it; null once it cannot trade" }),
+      })
       .nullable()
       .openapi({ description: "The pm-AMM market account" }),
     trades: z.int().openapi({ description: "Swaps recorded" }),
     volume: u64.openapi({ description: "Collateral moved by swaps, fees included (base units, 6 decimals)" }),
   })
   .openapi("Market");
+
+const i64 = z
+  .string()
+  .regex(/^-?\d+$/)
+  .openapi({ description: "signed integer as a decimal string" });
+
+export const SWAP_DIRECTION = z.enum(["usdcToYes", "usdcToNo", "yesToUsdc", "noToUsdc", "yesToNo", "noToYes"]);
+
+export const Quote = z
+  .strictObject({
+    market: pubkey,
+    direction: SWAP_DIRECTION,
+    amountIn: u64,
+    minOutput: u64,
+    output: u64.openapi({ description: "What the curve pays (base units of the side bought), before an output fee" }),
+    fee: u64.openapi({ description: "The 2% fee on the collateral leg (base units of collateral)" }),
+    received: u64.openapi({ description: "What the trader receives" }),
+    priceBeforeBps: z.int(),
+    priceAfterBps: z.int(),
+    priceImpactBps: z.int(),
+    chainTime: unix.openapi({ description: "The chain time the quote is computed at (accrual included)" }),
+  })
+  .openapi("Quote", { description: "pm-AMM's own maths on the market's last reconciled state" });
+
+export const LeaderboardEntry = z
+  .strictObject({
+    rank: z.int(),
+    wallet: pubkey,
+    profit: i64.openapi({ description: "realized + unrealized, collateral base units" }),
+    realized: i64.openapi({ description: "over resolved markets" }),
+    unrealized: i64.openapi({ description: "over open markets, at what exiting now would return" }),
+    markets: z.int(),
+  })
+  .openapi("LeaderboardEntry");
+
+export const Wallet = z
+  .strictObject({
+    wallet: pubkey,
+    house: z.boolean().openapi({ description: "Not ranked (the keeper's liquidity)" }),
+    profit: i64,
+    realized: i64,
+    unrealized: i64,
+    markets: z.array(
+      z.strictObject({
+        market: pubkey.nullable(),
+        pmAmmMarket: pubkey,
+        collateral: i64.openapi({ description: "net collateral from its recorded pm-AMM flows" }),
+        yes: i64,
+        no: i64,
+        lp: z
+          .strictObject({ yes: u64, no: u64 })
+          .nullable()
+          .openapi({ description: "What its open liquidity position would release now" }),
+        resolved: z.boolean(),
+        profit: i64,
+      }),
+    ),
+  })
+  .openapi("Wallet");
+
+export const Eligibility = z
+  .strictObject({
+    feed: z.string(),
+    windowStart: unix,
+    threshold: u64,
+    eligible: z.boolean(),
+    refusal: z
+      .string()
+      .nullable()
+      .openapi({ description: "The oracle's error an open_market would fail with (check_eligible), or null" }),
+    probabilityBps: z.int().nullable().openapi({ description: "P(value > threshold) from the hour's history" }),
+    openingPriceBps: z.int().openapi({ description: "The YES price a market would open at" }),
+  })
+  .openapi("Eligibility", {
+    description: "oracle::odds, mirrored in @parallax/chain and pinned by the oracle's vectors",
+  });
+
+export const StoredReading = z
+  .strictObject({
+    kind: z.enum(["revealed", "observation"]).openapi({
+      description: "revealed: what the verifier revealed on chain; observation: published without a commit",
+    }),
+    receivedAt: unix,
+    envelope: EnvelopeSchema,
+  })
+  .openapi("StoredReading");
+
+export const Observation = StoredReading.extend({ round: pubkey }).openapi("Observation", {
+  description: "A verifier's signed, uncommitted reading (a failure it abstained on): why a round may lack a quorum",
+});
 
 export const Health = z
   .strictObject({
