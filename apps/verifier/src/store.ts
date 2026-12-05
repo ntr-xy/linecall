@@ -80,6 +80,8 @@ export type ReadAttempt = {
   exitCode: number | null;
   status: string | null;
   detail: string | null;
+  /** The stream read (the Round's source at read time, `<platform>:<id>`), or null before the Round was read. */
+  source: string | null;
 };
 
 export class StateConflict extends Error {
@@ -120,7 +122,10 @@ CREATE TABLE IF NOT EXISTS reads (
   engine_ms INTEGER NOT NULL,
   exit_code INTEGER,
   status TEXT,
-  detail TEXT
+  detail TEXT,
+  -- The stream the engine was asked to read (the Round's source at read time), as <platform>:<id>; NULL if the read
+  -- failed before the Round was read.
+  source TEXT
 );
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY,
@@ -181,6 +186,9 @@ export class Store {
     this.db = new Database(path, { create: true, strict: true });
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
     this.db.exec(SCHEMA);
+    // A store written before reads recorded their source gains the column (its earlier reads have none).
+    const readColumns = this.db.query("SELECT name FROM pragma_table_info('reads')").all() as { name: string }[];
+    if (!readColumns.some((c) => c.name === "source")) this.db.exec("ALTER TABLE reads ADD COLUMN source TEXT");
   }
 
   close(): void {
@@ -313,8 +321,8 @@ export class Store {
   recordRead(a: ReadAttempt): void {
     this.db
       .query(
-        `INSERT INTO reads (round, started_at, lock_wait_ms, engine_ms, exit_code, status, detail)
-         VALUES ($round, $startedAt, $lockWaitMs, $engineMs, $exitCode, $status, $detail)`,
+        `INSERT INTO reads (round, started_at, lock_wait_ms, engine_ms, exit_code, status, detail, source)
+         VALUES ($round, $startedAt, $lockWaitMs, $engineMs, $exitCode, $status, $detail, $source)`,
       )
       .run(a);
   }
@@ -333,6 +341,7 @@ export class Store {
       exitCode: r.exit_code as number | null,
       status: r.status as string | null,
       detail: r.detail as string | null,
+      source: r.source as string | null,
     }));
   }
 

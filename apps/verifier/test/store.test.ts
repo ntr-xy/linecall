@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,5 +131,23 @@ describe("store", () => {
     s.sent("round-1", "commit", "sig");
     expect(s.get("round-1")!.commitSig).toBe("sig");
     expect(() => s.sent("round-1", "reveal", "sig2")).toThrow(StateConflict);
+  });
+
+  test("a read records the stream it read; a store from before that gains the column", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "verifier-store-")), "v.sqlite");
+    // The reads table as stores wrote it before reads recorded their source.
+    const old = new Database(path, { create: true });
+    old.exec(`CREATE TABLE reads (id INTEGER PRIMARY KEY, round TEXT NOT NULL, started_at INTEGER NOT NULL,
+      lock_wait_ms INTEGER NOT NULL, engine_ms INTEGER NOT NULL, exit_code INTEGER, status TEXT, detail TEXT)`);
+    old.exec("INSERT INTO reads (round, started_at, lock_wait_ms, engine_ms) VALUES ('round-0', 1, 0, 0)");
+    old.close();
+    const s = new Store(path);
+    s.discover(round(1));
+    const read = { startedAt: 2, lockWaitMs: 0, engineMs: 5, exitCode: 0, status: "ok", detail: null };
+    s.recordRead({ round: "round-1", ...read, source: "youtube:DoUOrTJbIu4" });
+    expect(s.reads("round-1").map((r) => r.source)).toEqual(["youtube:DoUOrTJbIu4"]);
+    expect(s.reads("round-0").map((r) => r.source)).toEqual([null]);
+    s.close();
+    expect(() => new Store(path).close()).not.toThrow(); // reopening does not add it twice
   });
 });

@@ -9,13 +9,14 @@
 // SOLANA_RPC (comma-separated endpoints) and SOLANA_WALLET (default ~/.config/solana/id.json) override the defaults.
 
 import {
+  allDecoded,
   commitsOfRound,
   endpointsFromEnv,
   explorerTx,
   fetchConfig,
   fetchOracleAccount,
   isSettled,
-  nextWindowAfter,
+  operatingWindowAtOrAfter,
   oracleIx,
   oraclePda,
   outcome,
@@ -47,8 +48,9 @@ if (!feed) throw new Error(`no feed ${values.feed}`);
 switch (positionals[0]) {
   case "open": {
     const now = await chain.now();
-    let w = nextWindowAfter(feed, BigInt(now + 60) - 1n);
-    for (let i = 0; i < Number(values.count); i++, w += BigInt(feed.cadenceSecs)) {
+    // The feed's next operating windows (the oracle opens rounds only for those) from a minute ahead.
+    let w = operatingWindowAtOrAfter(feed, BigInt(now + 60));
+    for (let i = 0; w !== null && i < Number(values.count); i++, w = operatingWindowAtOrAfter(feed, w + 1n)) {
       const round = oraclePda.round(feedAddress, w);
       if (await fetchOracleAccount(chain, "round", round)) {
         console.log(`round ${round.toBase58()} (${new Date(Number(w) * 1000).toISOString()}) already open`);
@@ -81,16 +83,17 @@ switch (positionals[0]) {
       console.error(`waiting ${Number(round.revealEnd) - now} s for the reveal phase to end`);
       await Bun.sleep(Math.min(30, Number(round.revealEnd) - now + 2) * 1000);
     }
-    const commits = await commitsOfRound(chain, roundAddress);
+    // Every commit account must decode: finalize pays the revealed ones, so none may be silently left out.
+    const commits = allDecoded(await commitsOfRound(chain, roundAddress));
     for (const c of commits)
       console.log(
-        `commit ${c.address.toBase58()} verifier ${c.commit.verifier.toBase58()}: ` +
-          (c.commit.reveal
-            ? `revealed value ${c.commit.reveal.value} status ${c.commit.reveal.status} root ${toHex(c.commit.reveal.evidenceRoot)}`
+        `commit ${c.address.toBase58()} verifier ${c.account.verifier.toBase58()}: ` +
+          (c.account.reveal
+            ? `revealed value ${c.account.reveal.value} status ${c.account.reveal.status} root ${toHex(c.account.reveal.evidenceRoot)}`
             : "not revealed"),
       );
     const { mint } = await fetchConfig(chain);
-    const revealed = commits.filter((c) => c.commit.reveal).map((c) => c.address);
+    const revealed = commits.filter((c) => c.account.reveal).map((c) => c.address);
     const sig = await chain.send(
       [await oracleIx.finalize({ mint, feed: feedAddress, round: roundAddress, revealedCommits: revealed })],
       [wallet],

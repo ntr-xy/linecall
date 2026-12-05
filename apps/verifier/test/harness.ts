@@ -1,7 +1,7 @@
 // Shared test harness: a world (oracle in LiteSVM, a feed, verifiers, a round), scripted engines, agents, and
 // Chain wrappers that inject faults.
 
-import { commitsOfRound, fetchConfig, fetchOracleAccount, oracleIx, type Chain } from "@parallax/chain";
+import { allDecoded, commitsOfRound, fetchConfig, fetchOracleAccount, oracleIx, type Chain } from "@parallax/chain";
 import { OracleEnv, type TestVerifier } from "@parallax/chain/testing";
 import { fromHex, toHex, type Reading } from "@parallax/core";
 import type { PublicKey } from "@solana/web3.js";
@@ -83,7 +83,7 @@ export type World = { env: OracleEnv; feed: PublicKey; round: PublicKey; specs: 
 
 export async function world(
   verifierCount: number,
-  options: { cadenceSecs?: number; verifier?: Parameters<OracleEnv["addVerifier"]>[0] } = {},
+  options: { cadenceSecs?: number; hours?: number; verifier?: Parameters<OracleEnv["addVerifier"]>[0] } = {},
 ): Promise<World & { verifiers: TestVerifier[] }> {
   const env = await OracleEnv.create({ now: W - 1_200 });
   const cadenceSecs = options.cadenceSecs ?? 600;
@@ -92,6 +92,7 @@ export async function world(
     specHash: fromHex(SPEC.hash),
     cadenceSecs,
     offsetSecs: W % cadenceSecs,
+    ...(options.hours === undefined ? {} : { hours: options.hours }),
   });
   const verifiers: TestVerifier[] = [];
   for (let i = 0; i < verifierCount; i++) verifiers.push(await env.addVerifier(options.verifier));
@@ -148,7 +149,9 @@ export async function finalize(w: World) {
   const r = await round(w);
   at(w, Number(r.revealEnd));
   const { mint } = await fetchConfig(w.env.chain);
-  const revealed = (await commitsOfRound(w.env.chain, w.round)).filter((c) => c.commit.reveal).map((c) => c.address);
+  const revealed = allDecoded(await commitsOfRound(w.env.chain, w.round))
+    .filter((c) => c.account.reveal)
+    .map((c) => c.address);
   await w.env.chain.send(
     [await oracleIx.finalize({ mint, feed: w.feed, round: w.round, revealedCommits: revealed })],
     [w.env.admin],

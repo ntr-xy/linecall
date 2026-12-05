@@ -2,9 +2,18 @@
 // one machine lock, the commitment policy (abstain on failures and engine errors, never commit without a committable
 // Reading), spec refusal, and a crash at every step resuming from the chain and the store.
 
-import { commitsOfRound, fetchOracleAccount, oracleIx, oraclePda, outcome } from "@parallax/chain";
+import {
+  allDecoded,
+  commitsOfRound,
+  fetchOracleAccount,
+  hourOfDay,
+  isOperating,
+  oracleIx,
+  oraclePda,
+  outcome,
+} from "@parallax/chain";
 import type { TestVerifier } from "@parallax/chain/testing";
-import { formatSource, toHex, verifySignedReading } from "@parallax/core";
+import { formatSource, parseSource, toHex, verifySignedReading } from "@parallax/core";
 import { describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +24,7 @@ import {
   at,
   CrashAfterSend,
   engineOf,
+  FaultyChain,
   exits,
   FEED,
   finalize,
@@ -54,13 +64,13 @@ describe("three verifiers on one machine", async () => {
 
     at(w, W + 90);
     await pass(...agents);
-    const commits = await commitsOfRound(w.env.chain, w.round);
+    const commits = allDecoded(await commitsOfRound(w.env.chain, w.round));
     expect(commits.length).toBe(3);
     for (const [i, a] of agents.entries()) {
       const row = a.store.get(w.round.toBase58())!;
       expect(row.state).toBe("committed");
-      const onChain = commits.find((c) => c.commit.verifier.equals(w.verifiers[i]!.verifier))!;
-      expect(toHex(onChain.commit.commitment)).toBe(row.commitment!);
+      const onChain = commits.find((c) => c.account.verifier.equals(w.verifiers[i]!.verifier))!;
+      expect(toHex(onChain.account.commitment)).toBe(row.commitment!);
     }
   });
 
@@ -237,5 +247,68 @@ describe("a crash at any step resumes from the chain and the store", () => {
     expect(outcome(r).kind).toBe("final");
     expect(r.revealCount).toBe(2);
     expect(await fetchOracleAccount(w.env.chain, "commit", oraclePda.commit(w.round, x.verifier))).toBeNull();
+  });
+});
+
+describe("the stream is the round's, read at read time", () => {
+  test("a round whose source moves between discovery and read is read, and checked, with the new source", async () => {
+    const w = await world(1);
+    const rotated = parseSource("youtube:DoUOrTJbIu4");
+    // The engine reads whatever stream it is told to.
+    const engine = engineOf(async (job) => ({ kind: "reading", reading: { ...fixture().ok, source: job.source } }));
+    const agent = agentFor(w, w.verifiers[0]!, { engine });
+    at(w, W - 100);
+    await pass(agent);
+    expect(agent.store.get(w.round.toBase58())!.state).toBe("pending");
+    // The stream rotates before the window: the feed's source operator moves it, and the round is synced to it.
+    await w.env.chain.send(
+      [
+        await oracleIx.setFeedSource({ operator: w.env.admin.publicKey, feed: w.feed, source: rotated }),
+        await oracleIx.syncRoundSource({ feed: w.feed, windowStart: BigInt(W) }),
+      ],
+      [w.env.admin],
+    );
+    expect(formatSource((await round(w)).source)).toBe("youtube:DoUOrTJbIu4");
+    at(w, W + 70);
+    await pass(agent);
+    expect(engine.jobs.map((j) => formatSource(j.source))).toEqual(["youtube:DoUOrTJbIu4"]);
+    const row = agent.store.get(w.round.toBase58())!;
+    expect(row.state).toBe("prepared");
+    expect(row.reading!.source).toEqual(rotated);
+    expect(agent.store.reads(w.round.toBase58()).map((r) => [r.source, r.status])).toEqual([
+      ["youtube:DoUOrTJbIu4", "ok"],
+    ]);
+  });
+});
+
+describe("operating hours", () => {
+  test("discovery looks only at operating windows: none outside the feed's hours is waited for or read", async () => {
+    // The feed operates in W's UTC hour (23:00Z) only, every 25 min: discovery at W + 100 spans W and W + 25 min
+    // (00:02Z, outside the hours).
+    const hours = 1 << hourOfDay(W);
+    const w = await world(1, { hours, cadenceSecs: 1500 });
+    const asked: string[] = [];
+    const chain = new FaultyChain(w.env.chain, {
+      accounts: (addresses) => {
+        asked.push(...addresses.map((a) => a.toBase58()));
+        return null;
+      },
+    });
+    const engine = engineOf(returns(fixture().ok));
+    const agent = agentFor(w, w.verifiers[0]!, { engine, chain });
+    at(w, W + 100);
+    await pass(agent);
+    const feed = (await fetchOracleAccount(w.env.chain, "feed", w.feed))!;
+    const cadence = BigInt(feed.cadenceSecs);
+    // Every window of the feed's cadence from discovery's horizon to one cadence ahead, and which of them operate.
+    const all: bigint[] = [];
+    for (let t = BigInt(W) - 20n * cadence; t <= BigInt(W) + cadence; t += cadence) all.push(t);
+    const pda = (t: bigint) => oraclePda.round(w.feed, t).toBase58();
+    const operating = all.filter((t) => isOperating(hours, t));
+    expect(operating).toContain(BigInt(W));
+    expect(isOperating(hours, BigInt(W) + cadence)).toBe(false);
+    expect(all.some((t) => !isOperating(hours, t) && asked.includes(pda(t)))).toBe(false);
+    expect(asked).toContain(pda(BigInt(W)));
+    expect(agent.store.active().map((r) => r.round)).toEqual([w.round.toBase58()]);
   });
 });

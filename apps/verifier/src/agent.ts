@@ -37,9 +37,8 @@ import {
   decodeOracle,
   fetchConfig,
   fetchOracleAccount,
-  isAligned,
   MIN_ROUND_RETENTION_SECS,
-  nextWindowAfter,
+  operatingWindowAtOrAfter,
   oracleIx,
   oraclePda,
   ORACLE_PROGRAM_ID,
@@ -54,6 +53,7 @@ import {
   checkReading,
   commitment,
   decodeSpec,
+  formatSource,
   fromHex,
   isFootageDerived,
   revealOf,
@@ -252,14 +252,15 @@ export class Agent {
       log.error(`feed ${name} (${feedAddress.toBase58()}) does not exist`);
       return;
     }
-    // Every window whose commit phase may still be open, plus the next one.
+    // Every operating window whose commit phase may still be open, and any up to one cadence ahead (a round is opened
+    // only for an operating window; the oracle's schedule rule, mirrored by operatingWindowAtOrAfter).
     const windows: bigint[] = [];
     for (
-      let w = nextWindowAfter(feed, BigInt(now - horizonSecs) - 1n);
-      w <= BigInt(now) + BigInt(feed.cadenceSecs);
-      w += BigInt(feed.cadenceSecs)
+      let w = operatingWindowAtOrAfter(feed, BigInt(now - horizonSecs));
+      w !== null && w <= BigInt(now) + BigInt(feed.cadenceSecs);
+      w = operatingWindowAtOrAfter(feed, w + 1n)
     )
-      if (isAligned(feed, w)) windows.push(w);
+      windows.push(w);
     const addresses = windows.map((w) => oraclePda.round(feedAddress, w));
     const infos = await chain.accounts(addresses);
     for (const [i, info] of infos.entries()) {
@@ -596,6 +597,7 @@ export class Agent {
         exitCode: null,
         status: null,
         detail: `read failed: ${message(e)}`,
+        source: null,
       });
       this.#o.log.warn(`round ${row.round}: read failed: ${message(e)}; retrying`);
       this.#retryReadAt.set(row.round, Date.now() + this.#o.retryDelaySecs * 1000);
@@ -626,6 +628,7 @@ export class Agent {
         exitCode: null,
         status: null,
         detail: "engine lock held until the deadline",
+        source: formatSource(round.source),
       });
       return; // the next pass abstains: the deadline has passed
     }
@@ -669,6 +672,7 @@ export class Agent {
       exitCode: result.kind === "reading" ? 0 : result.exitCode,
       status: reading?.status ?? null,
       detail,
+      source: formatSource(round.source),
     });
 
     if (reading && isFootageDerived(reading.status)) {
