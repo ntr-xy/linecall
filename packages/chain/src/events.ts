@@ -6,10 +6,11 @@
 // record the events of the instructions that ran before it failed.
 //
 // Decoded events are normalized as accounts are (accounts.ts), the oracle's stored source locators as SourceLocators
-// (source.ts). Nothing our programs emitted is skipped silently: an event of theirs that does not decode, or a
-// transaction whose inner instructions cannot be read in full, throws EventDecodeError.
+// (source.ts). Nothing our programs emitted is skipped silently: an event of theirs that does not decode exactly (its
+// data must be the event's encoding byte for byte, nothing cut and nothing left over), or a transaction whose inner
+// instructions cannot be read in full, throws EventDecodeError.
 
-import type { IdlEvents } from "@anchor-lang/core";
+import type { Coder, IdlEvents } from "@anchor-lang/core";
 import { base58 } from "@scure/base";
 import type { PublicKey } from "@solana/web3.js";
 import { normalize, type Normalized } from "./accounts";
@@ -21,21 +22,29 @@ import { withSources, type WithSources } from "./source";
 type OracleRawEvents = IdlEvents<Oracle>;
 type PmammRawEvents = IdlEvents<Pmamm>;
 
+/**
+ * Where an event is in its transaction. `(signature, position)` is the event's identity: `position` is its index among
+ * the transaction's events (`TransactionEvents`' `events`), in execution order. `instruction` is the index of the
+ * top-level instruction whose inner instructions hold it (the meta's `innerInstructions[].index`), to attribute events
+ * to the instruction that emitted them; one instruction can emit several.
+ */
+export type EventLocation = { position: number; instruction: number };
+
 /** Every oracle event's data by event name (camelCase, as in the IDL client). */
 export type OracleEvents = { [K in keyof OracleRawEvents]: WithSources<Normalized<OracleRawEvents[K]>> };
 export type OracleEventName = keyof OracleEvents & string;
 export type OracleEvent = {
-  [K in OracleEventName]: { program: "oracle"; name: K; data: OracleEvents[K] };
+  [K in OracleEventName]: { program: "oracle"; name: K; data: OracleEvents[K] } & EventLocation;
 }[OracleEventName];
 
 /** Every adapter event's data by event name. */
 export type PmammEvents = { [K in keyof PmammRawEvents]: Normalized<PmammRawEvents[K]> };
 export type PmammEventName = keyof PmammEvents & string;
 export type PmammEvent = {
-  [K in PmammEventName]: { program: "pmamm"; name: K; data: PmammEvents[K] };
+  [K in PmammEventName]: { program: "pmamm"; name: K; data: PmammEvents[K] } & EventLocation;
 }[PmammEventName];
 
-/** An event of the oracle or the adapter, by its program. */
+/** An event of the oracle or the adapter, by its program, with its place in the transaction. */
 export type ProgramEvent = OracleEvent | PmammEvent;
 
 /**
@@ -76,7 +85,9 @@ type Emitter = {
   program: ProgramEvent["program"];
   id: PublicKey;
   authority: PublicKey;
-  coder: typeof oracleProgram.coder.events;
+  coder: Pick<Coder, "events" | "types">;
+  /** Each event's discriminator by name. */
+  discriminators: ReadonlyMap<string, readonly number[]>;
   finish: (name: string, data: unknown) => unknown;
 };
 
@@ -85,14 +96,16 @@ const EMITTERS: readonly Emitter[] = [
     program: "oracle",
     id: ORACLE_PROGRAM_ID,
     authority: oraclePda.eventAuthority(),
-    coder: oracleProgram.coder.events,
+    coder: oracleProgram.coder,
+    discriminators: new Map(oracleProgram.idl.events.map((e) => [e.name, e.discriminator])),
     finish: (name, data) => withSources(name, normalize(data)),
   },
   {
     program: "pmamm",
     id: PMAMM_PROGRAM_ID,
     authority: pmammPda.eventAuthority(),
-    coder: pmammProgram.coder.events,
+    coder: pmammProgram.coder,
+    discriminators: new Map(pmammProgram.idl.events.map((e) => [e.name, e.discriminator])),
     finish: (_, data) => normalize(data),
   },
 ];
@@ -117,16 +130,26 @@ function accountKeys(tx: FetchedTransaction, loaded: FetchedTransaction["meta"] 
 const startsWith = (data: Uint8Array, prefix: Uint8Array) =>
   data.length >= prefix.length && prefix.every((b, i) => data[i] === b);
 
-/** One of our programs' events from an inner instruction's data after the event tag. */
-function decodeEvent(emitter: Emitter, body: Uint8Array): ProgramEvent {
+/**
+ * One of our programs' events from an inner instruction's data after the event tag. Anchor's decoder reads the fields
+ * it expects and ignores whatever follows them, so the body must also be exactly what the decoded event encodes to:
+ * its discriminator then its fields, re-encoded by the program's coder, byte for byte.
+ */
+function decodeEvent(emitter: Emitter, body: Uint8Array, location: EventLocation): ProgramEvent {
   let decoded: { name: string; data: unknown } | null;
   try {
-    decoded = emitter.coder.decode(Buffer.from(body).toString("base64"));
+    decoded = emitter.coder.events.decode(Buffer.from(body).toString("base64"));
     if (decoded === null) throw new Error("no event of the IDL has this discriminator");
+    const discriminator = emitter.discriminators.get(decoded.name);
+    if (discriminator === undefined) throw new Error(`no discriminator for the event ${decoded.name}`);
+    const exact = Buffer.concat([Buffer.from(discriminator), emitter.coder.types.encode(decoded.name, decoded.data)]);
+    if (!exact.equals(body))
+      throw new Error(`${body.length} bytes are not the ${exact.length} of the ${decoded.name} they decode to`);
     return {
       program: emitter.program,
       name: decoded.name,
       data: emitter.finish(decoded.name, decoded.data),
+      ...location,
     } as ProgramEvent;
   } catch (e) {
     throw new EventDecodeError(`not an event of the ${emitter.program} program: ${(e as Error).message}`, { cause: e });
@@ -135,7 +158,7 @@ function decodeEvent(emitter: Emitter, body: Uint8Array): ProgramEvent {
 
 /**
  * The events of `tx`: `failed` if it failed; otherwise every event the oracle and the adapter emitted in it, in
- * execution order. An inner instruction is one of our events when it is a call of the oracle or the adapter whose data
+ * execution order, each with its position and the top-level instruction that emitted it (EventLocation). An inner instruction is one of our events when it is a call of the oracle or the adapter whose data
  * starts with Anchor's event tag; then its only account must be that program's event authority and the rest of its
  * data one of that program's events (EventDecodeError otherwise: only the program can sign for its authority, so such
  * an instruction in a successful transaction is the program's own). Inner instructions of any other program, and
@@ -157,7 +180,7 @@ export function transactionEvents(tx: FetchedTransaction): TransactionEvents {
   };
   const events: ProgramEvent[] = [];
   const byInstruction = [...meta.innerInstructions].sort((x, y) => x.index - y.index);
-  for (const { instructions } of byInstruction)
+  for (const { index: instruction, instructions } of byInstruction)
     for (const ix of instructions) {
       const program = key(ix.programIdIndex);
       const emitter = EMITTERS.find((e) => e.id.equals(program));
@@ -175,7 +198,7 @@ export function transactionEvents(tx: FetchedTransaction): TransactionEvents {
           `a ${emitter.program} event whose accounts are not its event authority: ` +
             accounts.map((a) => a.toBase58()).join(", "),
         );
-      events.push(decodeEvent(emitter, data.subarray(EVENT_IX_TAG.length)));
+      events.push(decodeEvent(emitter, data.subarray(EVENT_IX_TAG.length), { position: events.length, instruction }));
     }
   return { status: "ok", events };
 }

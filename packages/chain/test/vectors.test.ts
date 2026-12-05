@@ -290,6 +290,37 @@ describe("events decode as the Rust structs emit them", () => {
     expect(() => transactionEvents(tx([[{ ...own(first!), data: "0OIl" }]]))).toThrow(EventDecodeError);
   });
 
+  test("an event's data must be its encoding exactly: nothing left over, nothing cut", () => {
+    const registered = vectors.events.find((e) => e.name === "feedRegistered")!;
+    const refused = (hex: string) => () => transactionEvents(tx([[inner(ORACLE!, [ORACLE_AUTHORITY!], hex)]]));
+    expect(events(tx([[own(registered)]])).map((e) => e.name)).toEqual(["feedRegistered"]);
+    expect(refused(registered.hex + "00")).toThrow(/244 bytes are not the 243 of the feedRegistered/);
+    expect(refused(registered.hex + "00".repeat(32))).toThrow(EventDecodeError);
+    // Cut inside the spec URI (bytes 146..165 after the tag and discriminator, the feed, creator, name, tag and hash).
+    expect(refused(registered.hex.slice(0, 2 * 150))).toThrow(EventDecodeError);
+  });
+
+  test("each event names the top-level instruction that emitted it and its position in the transaction", () => {
+    // Instructions 0 and 2 emit; 1 has no inner instructions, so the meta records none for it.
+    const t: FetchedTransaction = {
+      transaction: { message: { staticAccountKeys: keys, addressTableLookups: [] } },
+      meta: {
+        err: null,
+        innerInstructions: [
+          { index: 2, instructions: [own(adapterEvent), inner(STRANGER!, [PAYER!], "00"), own(second!)] },
+          { index: 0, instructions: [own(first!)] },
+        ],
+      },
+    };
+    const got = transactionEvents(t);
+    if (got.status !== "ok") throw new Error("expected a successful transaction");
+    expect(got.events.map((e): unknown[] => [e.name, e.instruction, e.position])).toEqual([
+      [first!.name, 0, 0],
+      [adapterEvent.name, 2, 1],
+      [second!.name, 2, 2],
+    ]);
+  });
+
   test("a transaction that cannot be read in full is refused", () => {
     const ok = tx([[own(first!)]]);
     expect(() => transactionEvents({ ...ok, meta: null })).toThrow(/no meta/);
