@@ -2,14 +2,16 @@
 // alter them; the keeper's refusal handling and period fallback; the pause list, configuration paths and status file.
 
 import { T0 } from "@parallax/chain/testing";
-import { oraclePda } from "@parallax/chain";
+import { ALL_HOURS, oraclePda, type Feed } from "@parallax/chain";
+import { parseSource } from "@parallax/core";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, readPauseList } from "../src/config";
+import { eligibilityState } from "../src/keeper";
 import { periodOf, plan, type Action, type Policy } from "../src/plan";
-import { readSnapshot } from "../src/snapshot";
+import { readSnapshot, type Snapshot } from "../src/snapshot";
 import { StatusBook, type Status } from "../src/status";
 import { FEED, harness, liveWindows, round, roundSide, verify, type Harness } from "./helpers";
 
@@ -28,6 +30,14 @@ async function marketHarness(history: readonly bigint[] | ((hour: number) => rea
   await h.env.recordHistory(h.feed, history);
   await h.env.fund(h.payer.publicKey, 1000n * USDC);
   return h;
+}
+
+/** The snapshot with the served feed's account altered as given (as a later read would show it). */
+function withFeed(s: Snapshot, patch: Partial<Feed>): Snapshot {
+  const served = s.served.map((x) => (x.feed ? { ...x, feed: { ...x.feed, ...patch } } : x));
+  const feeds = new Map(s.feeds);
+  for (const x of served) if (x.feed) feeds.set(x.address.toBase58(), x.feed);
+  return { ...s, served, feeds };
 }
 
 const snapshotOf = (h: Harness) =>
@@ -118,6 +128,54 @@ describe("planning on an altered snapshot", async () => {
     expect(startsOf(plan({ ...s, now: T0 + HOUR - 900 }, policy).actions)[0]).toBe(tenOClock);
   });
 
+  test("a market opens only on a round of the feed's current stats epoch", async () => {
+    const s = await snapshotOf(h);
+    const tenOClock = BigInt(T0 + HOUR);
+    const rs = roundSide(s);
+    const feed = s.served[0]!.feed!;
+    const oldEpoch = {
+      ...s,
+      rounds: {
+        ...rs,
+        rounds: rs.rounds.map((r) =>
+          r.round.windowStart === tenOClock ? { ...r, round: { ...r.round, statsEpoch: feed.statsEpoch - 1 } } : r,
+        ),
+      },
+    };
+    // 10:00's round predates the epoch (the adapter refuses it): the period moves on to 10:10.
+    expect(startsOf(plan(oldEpoch, policy).actions)[0]).toBe(tenOClock + 600n);
+  });
+
+  test("a feed whose rounds await a source sync gets them synced first, and no market that tick", async () => {
+    const s = await snapshotOf(h);
+    const rs = roundSide(s);
+    const ahead = rs.rounds.filter((r) => r.round.windowStart > BigInt(s.now)).map((r) => r.round.windowStart);
+    // One round ahead already settled (as a retired feed's are): the oracle syncs pending rounds only.
+    const settledAhead = ahead.reduce((a, b) => (a > b ? a : b));
+    const moved = withFeed(
+      {
+        ...s,
+        rounds: {
+          ...rs,
+          rounds: rs.rounds.map((r) =>
+            r.round.windowStart === settledAhead
+              ? { ...r, round: { ...r.round, result: { ...r.round.result, tag: 2, reason: 5 } } }
+              : r,
+          ),
+        },
+      },
+      { source: parseSource("youtube:3MUS7A8OTXo") },
+    );
+    const { actions } = plan(moved, policy);
+    const syncs = actions.filter((a) => a.kind === "syncRoundSource");
+    const pending = ahead.filter((w) => w !== settledAhead).sort((a, b) => Number(a - b));
+    expect(syncs.flatMap((a) => a.windowStarts)).toEqual(pending);
+    expect(actions.slice(0, syncs.length)).toEqual(syncs);
+    expect(opensOf(actions)).toEqual([]);
+    // In sync: no syncs, and the markets are planned.
+    expect(plan(s, policy).actions.filter((a) => a.kind === "syncRoundSource")).toEqual([]);
+  });
+
   test("finalize waits until the snapshot shows every reveal", async () => {
     const [a, b] = [await env.addVerifier(), await env.addVerifier()];
     const w = T0 + 600;
@@ -129,6 +187,34 @@ describe("planning on an altered snapshot", async () => {
     const rs = roundSide(s);
     const lagging = { ...s, rounds: { ...rs, commits: new Map([[key, rs.commits.get(key)!.slice(1)]]) } };
     expect(plan(lagging, policy).actions.filter((x) => x.kind === "finalize")).toEqual([]);
+  });
+});
+
+describe("a window a market follows", () => {
+  test("a followed window without a round: opened if it operates, resolved once it started outside the hours", async () => {
+    const h = await marketHarness();
+    await h.keeper().tick();
+    await h.keeper().tick(); // markets on 10:00 and 11:00
+    const policy = policyOf(h);
+    const s = await snapshotOf(h);
+    expect(s.markets.ok && s.markets.unresolved.length).toBe(2);
+    const wA = BigInt(T0 + HOUR);
+    const rs = roundSide(s);
+    const missing = { ...s, rounds: { ...rs, rounds: rs.rounds.filter((r) => r.round.windowStart !== wA) } };
+    const offHours = withFeed(missing, { hours: ALL_HOURS & ~(1 << 10) });
+    const onWA = (snap: Snapshot, now: bigint) =>
+      plan({ ...snap, now: Number(now) }, policy).actions.flatMap((a) =>
+        a.kind === "resolve" && a.market.market.windowStart === wA
+          ? ["resolve"]
+          : a.kind === "openRound" && a.windowStart === wA
+            ? [a.why]
+            : [],
+      );
+    // Operating: opened late (it fails at once, and the market rolls on).
+    expect(onWA(missing, wA + 60n)).toEqual(["followed"]);
+    // Outside the hours: no round, ever; once the window has started it is a failed window and the market rolls.
+    expect(onWA(offHours, wA - 60n)).toEqual([]);
+    expect(onWA(offHours, wA + 60n)).toEqual(["resolve"]);
   });
 });
 
@@ -202,6 +288,18 @@ describe("refused market opens", async () => {
     expect((await liveWindows(h)).length).toBeGreaterThan(before);
     // The rest of hour 10, each once, then 11:00, which is eligible; then nothing (the period has its market).
     expect(tried).toEqual([2, 3, 4, 5, 6].map((i) => BigInt(T0 + HOUR + i * 600)));
+  });
+});
+
+describe("the refusal memo's key", () => {
+  test("changes with the feed's stats epoch and operating hours, not with rounds opened", async () => {
+    const h = await harness();
+    const feed = (await snapshotOf(h)).served[0]!.feed!;
+    const key = eligibilityState(feed);
+    expect(eligibilityState({ ...feed, roundsOpened: feed.roundsOpened + 1n })).toBe(key);
+    // A refusal under an earlier epoch or other hours says nothing about this one.
+    expect(eligibilityState({ ...feed, statsEpoch: feed.statsEpoch + 1 })).not.toBe(key);
+    expect(eligibilityState({ ...feed, hours: feed.hours & ~1 })).not.toBe(key);
   });
 });
 

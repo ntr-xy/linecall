@@ -316,4 +316,44 @@ describe("feeds that stop being served or active", async () => {
   });
 });
 
+describe("operating hours", () => {
+  // A night feed: windows starting in UTC hours 22, 23 and 0 operate, so its operating time wraps past midnight.
+  const NIGHT = (1 << 22) | (1 << 23) | (1 << 0);
+  const at = (day: number, hour: number, minute = 0) => Date.UTC(2026, 11, day, hour, minute) / 1000;
+  const every = (from: number, to: number) =>
+    Array.from({ length: (to - from) / CADENCE + 1 }, (_, i) => from + i * CADENCE);
+
+  test("rounds open only on operating windows, and the backfill after an outage covers only those, across midnight", async () => {
+    const h = await harness({ hours: NIGHT, now: at(4, 21), config: { lateOpensPerTick: 100 } });
+    const { env } = h;
+    // 21:30: the lead reaches 23:30 (included); 21:40 and 21:50 are outside the hours.
+    env.chain.setTime(at(4, 21, 30));
+    const first = await h.keeper().tick();
+    expect(first.failed).toBe(0);
+    expect(await liveWindows(h)).toEqual(every(at(4, 22), at(4, 23, 30)));
+    // Away until 02:30: 23:40 to 00:50 started without a round (operating, still creatable); 01:00 to 02:30 started
+    // outside the hours, and nothing operates within the lead (until 04:30).
+    const now = at(5, 2, 30);
+    env.chain.setTime(now);
+    const back = await h.keeper().tick();
+    expect(back.failed).toBe(0);
+    const late = back.actions.flatMap((a) =>
+      a.kind === "openRound" && a.why === "late" ? [Number(a.windowStart)] : [],
+    );
+    expect(late).toEqual(every(at(4, 23, 40), at(5, 0, 50)));
+    expect(back.actions.filter((a) => a.kind === "openRound" && a.why !== "late")).toEqual([]);
+    for (const w of late) expect(outcome((await round(h, w))!)).toEqual({ kind: "failed", reason: "notOpened" });
+    expect(await liveWindows(h)).toEqual(every(at(4, 22), at(5, 0, 50)));
+    // Nothing else to open: the off-hours windows are not failures waiting to be backfilled.
+    const after = await h.keeper().tick();
+    expect(after.actions.filter((a) => a.kind === "openRound")).toEqual([]);
+    expect(after.alerts.map((a) => a.kind)).not.toContain("lateOpensDeferred");
+    // The next operating window opens once it is within the lead: 22:00, from 20:00.
+    env.chain.setTime(at(5, 20));
+    const evening = await h.keeper().tick();
+    const opened = evening.actions.flatMap((a) => (a.kind === "openRound" ? [[a.why, Number(a.windowStart)]] : []));
+    expect(opened).toEqual([["cadence", at(5, 22)]]);
+  });
+});
+
 export type { Harness };
