@@ -1,6 +1,7 @@
 // The client against test/vectors.json, which the programs' own Rust code writes (packages/chain/vectors): program ids,
 // PDAs, account and event decoding, every field's offset, and the Round/Feed and schedule semantics mirrored here.
 
+import type { Idl, IdlDefinedFields, IdlType } from "@anchor-lang/core";
 import { toHex } from "@parallax/core";
 import { base58 } from "@scure/base";
 import { PublicKey } from "@solana/web3.js";
@@ -25,11 +26,13 @@ import {
   operatingWindowAtOrAfter,
   ORACLE_PROGRAM_ID,
   oraclePda,
+  oracleProgram,
   outcome,
   phase,
   PM_AMM_PROGRAM_ID,
   PMAMM_PROGRAM_ID,
   pmammPda,
+  pmammProgram,
   retainedUntil,
   TOKEN_METADATA_PROGRAM_ID,
   UnknownOutcome,
@@ -52,6 +55,53 @@ function jsonForm(v: unknown): unknown {
   if (v !== null && typeof v === "object")
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonForm(x)]));
   return v;
+}
+
+/** Bytes of each fixed-size IDL type. */
+const FIXED_SIZE: Record<string, number> = {
+  bool: 1,
+  u8: 1,
+  i8: 1,
+  u16: 2,
+  i16: 2,
+  u32: 4,
+  i32: 4,
+  f32: 4,
+  u64: 8,
+  i64: 8,
+  f64: 8,
+  u128: 16,
+  i128: 16,
+  u256: 32,
+  i256: 32,
+  pubkey: 32,
+};
+
+/** The most bytes a value of `type` can encode to; Infinity for a string, bytes or a vec, which the IDL leaves unbounded. */
+function maxSize(idl: Idl, type: IdlType): number {
+  const fields = (f: IdlDefinedFields | undefined) =>
+    (f ?? []).reduce((n, x) => n + maxSize(idl, typeof x === "object" && "name" in x ? x.type : x), 0);
+  if (typeof type === "string") {
+    if (type === "string" || type === "bytes") return Infinity;
+    const size = FIXED_SIZE[type];
+    if (size === undefined) throw new Error(`IDL type ${type}`);
+    return size;
+  }
+  if ("option" in type) return 1 + maxSize(idl, type.option);
+  if ("coption" in type) return 4 + maxSize(idl, type.coption);
+  if ("vec" in type) return Infinity;
+  if ("array" in type) {
+    const [inner, length] = type.array;
+    if (typeof length !== "number") throw new Error(`IDL generic array ${JSON.stringify(type)}`);
+    return length * maxSize(idl, inner);
+  }
+  if ("defined" in type) {
+    const def = idl.types?.find((t) => t.name === type.defined.name);
+    if (def === undefined) throw new Error(`IDL: no type ${type.defined.name}`);
+    if (def.type.kind === "struct") return fields(def.type.fields);
+    if (def.type.kind === "enum") return 1 + Math.max(0, ...def.type.variants.map((v) => fields(v.fields)));
+  }
+  throw new Error(`IDL type ${JSON.stringify(type)}`);
 }
 
 type Case = { account: string; case: string; hex: string; expected: unknown } & Record<string, unknown>;
@@ -288,6 +338,31 @@ describe("events decode as the Rust structs emit them", () => {
     ])
       expect(refused(hex)).toThrow(EventDecodeError);
     expect(() => transactionEvents(tx([[{ ...own(first!), data: "0OIl" }]]))).toThrow(EventDecodeError);
+  });
+
+  // events.ts re-encodes every event it decodes with Anchor's types coder, whose `encode` (BorshTypesCoder,
+  // @anchor-lang/core 1.2.2) writes into a 1000-byte buffer: an event whose fields encode to more would be refused.
+  const ANCHOR_ENCODE_BUFFER = 1000;
+
+  test.each(vectors.largestEvents.map((e) => [`${e.program} ${e.name}`, e] as const))(
+    "the largest %s, every string at its cap, decodes",
+    (_, e) => {
+      expect(events(tx([[own(e)]]))).toEqual([{ program: e.program, name: e.name, data: e.expected }]);
+      expect(e.hex.length / 2 - EVENT_IX_TAG.length - 8).toBeLessThanOrEqual(ANCHOR_ENCODE_BUFFER);
+    },
+  );
+
+  test("every event fits Anchor's encode buffer at its largest, or its largest encoding is a vector", () => {
+    const programs = [
+      ["oracle", oracleProgram.idl],
+      ["pmamm", pmammProgram.idl],
+    ] as const;
+    for (const [program, idl] of programs)
+      for (const { name } of idl.events) {
+        const size = maxSize(idl as Idl, { defined: { name } });
+        const largest = vectors.largestEvents.some((e) => e.program === program && e.name === name);
+        expect([program, name, size <= ANCHOR_ENCODE_BUFFER || largest]).toEqual([program, name, true]);
+      }
   });
 
   test("an event's data must be its encoding exactly: nothing left over, nothing cut", () => {

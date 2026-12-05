@@ -1848,6 +1848,41 @@
       }
     }
   ],
+  "largestEvents": [
+    {
+      "program": "oracle",
+      "name": "feedRegistered",
+      "hex": "e445a52e51cb9a1d607fcdf77dcb5d3c1e4d9a2b75687d19f5c8562a25d2b3518b41b8b27f1d65f5572535d6300914c80404040404040404040404040404040404040404040404040404040404040404200000006e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e080000007474747474747474b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7c80000007575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575ffffffffffffffffffffffffffffffff010b612d625f632d445f652d390000000000000000000000000000000000000000000a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0affffff00",
+      "expected": {
+        "feed": "33Hs3EsP76FjPFeXv6HacHBkTgtzTuDhQ9EHavdJ5ReP",
+        "creator": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "tag": "tttttttt",
+        "specHash": "b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
+        "specUri": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+        "cadenceSecs": 4294967295,
+        "offsetSecs": 4294967295,
+        "bond": "18446744073709551615",
+        "source": {
+          "platform": "youtube",
+          "id": "a-b_c-D_e-9"
+        },
+        "sourceOperator": "gBxS1f6uyyGPuW5MzGBukidSb71jdsCb5fZaoSzULE5",
+        "hours": 16777215
+      }
+    },
+    {
+      "program": "oracle",
+      "name": "feedSpecUpdated",
+      "hex": "e445a52e51cb9a1d85d7b1573424d8ba1e4d9a2b75687d19f5c8562a25d2b3518b41b8b27f1d65f5572535d6300914c8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8ffffffffc80000007575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575",
+      "expected": {
+        "feed": "33Hs3EsP76FjPFeXv6HacHBkTgtzTuDhQ9EHavdJ5ReP",
+        "specHash": "b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8",
+        "specVersion": 4294967295,
+        "specUri": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+      }
+    }
+  ],
   "constants": {
     "openHorizonSecs": 21600,
     "minRoundRetentionSecs": 43200,

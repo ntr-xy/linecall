@@ -15,10 +15,13 @@
 use anchor_lang::event::EVENT_IX_TAG_LE;
 use anchor_lang::prelude::Pubkey;
 use anchor_lang::{AccountSerialize, AnchorSerialize, Event, Space};
-use oracle::constants::{MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS, SECONDS_PER_DAY, SECONDS_PER_HOUR};
+use oracle::constants::{
+    MAX_FEED_NAME, MAX_FEED_TAG, MAX_SPEC_URI, MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS, SECONDS_PER_DAY,
+    SECONDS_PER_HOUR,
+};
 use oracle::events::{
-    FeedHoursSet, FeedRegistered, FeedSourceOperatorSet, FeedSourceUpdated, FeedStatsEpochStarted, RoundOpened,
-    RoundSourceSynced,
+    FeedHoursSet, FeedRegistered, FeedSourceOperatorSet, FeedSourceUpdated, FeedSpecUpdated, FeedStatsEpochStarted,
+    RoundOpened, RoundSourceSynced,
 };
 use oracle::schedule::{is_operating, operating_window_at_or_after, ALL_HOURS};
 use oracle::state::*;
@@ -754,6 +757,23 @@ fn event_case<E: Event>(program: &str, name: &str, event: &E, expected: Value) -
     json!({ "program": program, "name": name, "hex": hex::encode(data), "expected": expected })
 }
 
+fn registered_json(registered: &FeedRegistered) -> Value {
+    json!({
+        "feed": b58(&registered.feed),
+        "creator": b58(&registered.creator),
+        "name": registered.name,
+        "tag": registered.tag,
+        "specHash": hex32(&registered.spec_hash),
+        "specUri": registered.spec_uri,
+        "cadenceSecs": registered.cadence_secs,
+        "offsetSecs": registered.offset_secs,
+        "bond": registered.bond.to_string(),
+        "source": source_json(&registered.source),
+        "sourceOperator": b58(&registered.source_operator),
+        "hours": registered.hours,
+    })
+}
+
 fn events() -> Vec<Value> {
     let feed = feed_address("tokyo-yasukuni");
     let round = round_address(&feed, T0);
@@ -787,25 +807,7 @@ fn events() -> Vec<Value> {
     let hours = FeedHoursSet { feed, previous: ALL_HOURS, hours: mask(&[8, 9, 10]) };
     let epoch = FeedStatsEpochStarted { feed, stats_epoch: 7 };
     vec![
-        event_case(
-            "oracle",
-            "feedRegistered",
-            &registered,
-            json!({
-                "feed": b58(&registered.feed),
-                "creator": b58(&registered.creator),
-                "name": registered.name,
-                "tag": registered.tag,
-                "specHash": hex32(&registered.spec_hash),
-                "specUri": registered.spec_uri,
-                "cadenceSecs": registered.cadence_secs,
-                "offsetSecs": registered.offset_secs,
-                "bond": registered.bond.to_string(),
-                "source": source_json(&registered.source),
-                "sourceOperator": b58(&registered.source_operator),
-                "hours": registered.hours,
-            }),
-        ),
+        event_case("oracle", "feedRegistered", &registered, registered_json(&registered)),
         event_case(
             "oracle",
             "roundOpened",
@@ -864,6 +866,44 @@ fn events() -> Vec<Value> {
             "feedStatsEpochStarted",
             &epoch,
             json!({ "feed": b58(&epoch.feed), "statsEpoch": epoch.stats_epoch }),
+        ),
+    ]
+}
+
+/// The largest encoding of every event whose size depends on the oracle's caps: each string at its cap
+/// (`oracle::constants`), every other field fixed-size. The client re-encodes each event it decodes with Anchor's types
+/// coder, whose buffer is bounded; these are the events that must still fit it.
+fn largest_events() -> Vec<Value> {
+    let name = "n".repeat(MAX_FEED_NAME);
+    let feed = feed_address(&name);
+    let spec_uri = "u".repeat(MAX_SPEC_URI);
+    let registered = FeedRegistered {
+        feed,
+        creator: pk(4),
+        name,
+        tag: "t".repeat(MAX_FEED_TAG),
+        spec_hash: [0xb7; 32],
+        spec_uri: spec_uri.clone(),
+        cadence_secs: u32::MAX,
+        offset_secs: u32::MAX,
+        bond: u64::MAX,
+        source: locator(PUNCTUATED),
+        source_operator: pk(10),
+        hours: ALL_HOURS,
+    };
+    let spec = FeedSpecUpdated { feed, spec_hash: [0xb8; 32], spec_version: u32::MAX, spec_uri };
+    vec![
+        event_case("oracle", "feedRegistered", &registered, registered_json(&registered)),
+        event_case(
+            "oracle",
+            "feedSpecUpdated",
+            &spec,
+            json!({
+                "feed": b58(&spec.feed),
+                "specHash": hex32(&spec.spec_hash),
+                "specVersion": spec.spec_version,
+                "specUri": spec.spec_uri,
+            }),
         ),
     ]
 }
@@ -1166,6 +1206,7 @@ fn vectors_match_the_programs() {
         "refusedAccounts": refused_accounts(),
         "layouts": { "round": round_layout(), "feed": feed_layout() },
         "events": events().into_iter().chain(adapter_events()).collect::<Vec<_>>(),
+        "largestEvents": largest_events(),
         "constants": {
             "openHorizonSecs": OPEN_HORIZON_SECS,
             "minRoundRetentionSecs": MIN_ROUND_RETENTION_SECS,
