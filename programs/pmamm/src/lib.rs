@@ -15,8 +15,8 @@ use anchor_lang::system_program;
 use anchor_spl::token::{self, Token, TokenAccount};
 use oracle::constants::{MIN_ROUND_RETENTION_SECS, SECONDS_PER_HOUR};
 use oracle::state::{
-    feed_address, missing_round, reward_vault_address, round_address, FailReason, Feed, MissingRound, Outcome, Phase,
-    Round,
+    feed_address_with_bump, missing_round, reward_vault_address, round_address, round_address_with_bump, FailReason,
+    Feed, MissingRound, Outcome, Phase, Round,
 };
 use pm_amm::types::Side;
 
@@ -214,7 +214,8 @@ pub mod pmamm {
         let now = Clock::get()?.unix_timestamp;
         let market = &ctx.accounts.market;
         let window_start = market.window_start;
-        match followed(ctx.accounts.round.as_ref(), &ctx.accounts.feed, market, now)? {
+        let round = followed_round(ctx.accounts.round.as_ref(), market)?;
+        match followed(round, &ctx.accounts.feed, market, now)? {
             Followed::Final { value } => {
                 let outcome = if value > market.threshold { MarketStatus::Yes } else { MarketStatus::No };
                 settle(ctx, outcome, Some(value))
@@ -270,11 +271,16 @@ pub struct OpenMarket<'info> {
     pub payer: Signer<'info>,
     #[account(mut, seeds = [AUTHORITY_SEED], bump)]
     pub authority: SystemAccount<'info>,
-    /// The oracle feed (owner checked by `Account`).
-    #[account(address = feed_address(&feed.name) @ AdapterError::WrongFeed)]
+    /// The oracle feed (owner checked by `Account`), at its address by its stored bump.
+    #[account(
+        constraint = feed_address_with_bump(&feed.name, feed.bump) == Some(feed.key()) @ AdapterError::WrongFeed
+    )]
     pub feed: Box<Account<'info, Feed>>,
-    /// The feed's round the market opens on (owner checked by `Account`).
-    #[account(address = round_address(&feed.key(), round.window_start) @ AdapterError::WrongRound)]
+    /// The feed's round the market opens on (owner checked by `Account`), at its address by its stored bump.
+    #[account(
+        constraint = round_address_with_bump(&feed.key(), round.window_start, round.bump) == Some(round.key())
+            @ AdapterError::WrongRound
+    )]
     pub round: Box<Account<'info, Round>>,
     #[account(
         init,
@@ -334,7 +340,23 @@ enum Followed {
     Failed { failure: WindowFailure, next_window_start: i64 },
 }
 
-/// Reads the round for the market's window (already checked to be at its oracle address).
+/// The round the market follows, `None` if it does not exist, after checking `account` is at its oracle address. An
+/// existing round is checked by its stored bump, at a fixed cost. A missing one has no bump to take, so its address is
+/// searched for (`round_address`): a non-canonical bump would give an empty address that could pass for the
+/// missing round.
+fn followed_round(account: &AccountInfo, market: &Market) -> Result<Option<Round>> {
+    if account.owner == &oracle::ID {
+        let round = Round::try_deserialize(&mut &account.try_borrow_data()?[..])?;
+        let address = round_address_with_bump(&market.feed, market.window_start, round.bump);
+        require!(address == Some(account.key()), AdapterError::WrongRound);
+        return Ok(Some(round));
+    }
+    require_keys_eq!(round_address(&market.feed, market.window_start), account.key(), AdapterError::WrongRound);
+    require!(account.owner == &system_program::ID && account.data_is_empty(), ErrorCode::AccountOwnedByWrongProgram);
+    Ok(None)
+}
+
+/// Reads the round for the market's window (`followed_round`).
 ///
 /// A missing round account means, by the oracle's horizons and the feed's operating hours
 /// (`oracle::state::missing_round`): while an operating window is still creatable, not opened yet
@@ -351,9 +373,9 @@ enum Followed {
 /// and is the custodian's alone (`set_feed_hours`). It counts only once it has started (before, `RoundNotOpenedYet`:
 /// the hours may change back), so taking hours out cannot run a market through its attempts faster than its windows
 /// occur.
-fn followed(round: &AccountInfo, feed: &Feed, market: &Market, now: i64) -> Result<Followed> {
+fn followed(round: Option<Round>, feed: &Feed, market: &Market, now: i64) -> Result<Followed> {
     let window_start = market.window_start;
-    if round.owner == &system_program::ID && round.data_is_empty() {
+    let Some(round) = round else {
         let failure = match missing_round(feed.hours, window_start, now) {
             MissingRound::NeverOpened => WindowFailure::NeverOpened,
             MissingRound::OutsideHours => WindowFailure::OutsideHours,
@@ -362,9 +384,7 @@ fn followed(round: &AccountInfo, feed: &Feed, market: &Market, now: i64) -> Resu
         };
         let next_window_start = feed.next_operating_window_after(window_start)?;
         return Ok(Followed::Failed { failure, next_window_start });
-    }
-    require_keys_eq!(*round.owner, oracle::ID, ErrorCode::AccountOwnedByWrongProgram);
-    let round = Round::try_deserialize(&mut &round.try_borrow_data()?[..])?;
+    };
     let next_window_start = round.next_window_start;
     if round.spec_hash != market.spec_hash {
         return Ok(Followed::Failed { failure: WindowFailure::SpecChanged, next_window_start });
@@ -422,8 +442,7 @@ pub struct Resolve<'info> {
     /// The market's feed (owner checked by `Account`): its cadence and operating hours place the next window when a
     /// round never existed.
     pub feed: Box<Account<'info, Feed>>,
-    /// CHECK: the round the market follows, at its oracle address. It may not exist; `followed` reads it.
-    #[account(address = round_address(&market.feed, market.window_start) @ AdapterError::WrongRound)]
+    /// CHECK: the round the market follows. It may not exist; `followed_round` checks its address and reads it.
     pub round: UncheckedAccount<'info>,
     #[account(seeds = [AUTHORITY_SEED], bump)]
     pub authority: SystemAccount<'info>,

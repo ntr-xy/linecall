@@ -664,7 +664,25 @@ pub fn treasury_address(mint: &Pubkey) -> Pubkey {
 }
 
 pub fn feed_address(name: &str) -> Pubkey {
-    Pubkey::find_program_address(&[FEED_SEED, name.as_bytes()], &crate::ID).0
+    Pubkey::find_program_address(&feed_seeds(name), &crate::ID).0
+}
+
+/// [`feed_address`] from the feed's own bump (`Feed::bump`) instead of a search for it, at a fixed cost: `None` if
+/// `bump` gives no address. An account the oracle owns holding a `Feed` is one `register_feed` created at the
+/// canonical bump it stores, so checking such an account's address with its stored bump checks it is the feed `name`.
+pub fn feed_address_with_bump(name: &str, bump: u8) -> Option<Pubkey> {
+    address_with_bump(&feed_seeds(name), bump)
+}
+
+fn feed_seeds(name: &str) -> [&[u8]; 2] {
+    [FEED_SEED, name.as_bytes()]
+}
+
+/// The oracle's address for `seeds` and `bump`, if they give one (`create_program_address`: no search).
+fn address_with_bump(seeds: &[&[u8]], bump: u8) -> Option<Pubkey> {
+    let bump = [bump];
+    let seeds: Vec<&[u8]> = seeds.iter().copied().chain([&bump[..]]).collect();
+    Pubkey::create_program_address(&seeds, &crate::ID).ok()
 }
 
 pub fn verifier_address(authority: &Pubkey) -> Pubkey {
@@ -718,7 +736,19 @@ pub fn missing_round(hours: u32, window_start: i64, now: i64) -> MissingRound {
 
 /// The round for `window_start` on `feed`, whether or not it has been opened yet.
 pub fn round_address(feed: &Pubkey, window_start: i64) -> Pubkey {
-    Pubkey::find_program_address(&[ROUND_SEED, feed.as_ref(), &window_start.to_le_bytes()], &crate::ID).0
+    Pubkey::find_program_address(&round_seeds(feed, &window_start.to_le_bytes()), &crate::ID).0
+}
+
+/// [`round_address`] from the round's own bump (`Round::bump`) instead of a search for it, at a fixed cost: `None` if
+/// `bump` gives no address. An account the oracle owns holding a `Round` is one `open_round` created at the canonical
+/// bump it stores, so checking such an account's address with its stored bump checks it is this round. A round that
+/// may not exist has no bump to take: [`round_address`] searches.
+pub fn round_address_with_bump(feed: &Pubkey, window_start: i64, bump: u8) -> Option<Pubkey> {
+    address_with_bump(&round_seeds(feed, &window_start.to_le_bytes()), bump)
+}
+
+fn round_seeds<'a>(feed: &'a Pubkey, window_start: &'a [u8; 8]) -> [&'a [u8]; 3] {
+    [ROUND_SEED, feed.as_ref(), window_start]
 }
 
 pub fn commit_address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
@@ -729,6 +759,18 @@ pub fn commit_address(round: &Pubkey, verifier: &Pubkey) -> Pubkey {
 mod tests {
     use super::*;
     use anchor_lang::{AccountSerialize, Discriminator};
+
+    #[test]
+    fn addresses_from_a_stored_bump_are_the_searched_ones_for_the_canonical_bump_only() {
+        let feed = feed_address("shinjuku-1");
+        let (round, bump) = Pubkey::find_program_address(&round_seeds(&feed, &7_i64.to_le_bytes()), &crate::ID);
+        assert_eq!(round_address(&feed, 7), round);
+        assert_eq!(round_address_with_bump(&feed, 7, bump), Some(round));
+        assert_ne!(round_address_with_bump(&feed, 7, bump.wrapping_sub(1)), Some(round));
+        let bump = Pubkey::find_program_address(&feed_seeds("shinjuku-1"), &crate::ID).1;
+        assert_eq!(feed_address_with_bump("shinjuku-1", bump), Some(feed));
+        assert_ne!(feed_address_with_bump("shinjuku-1", bump.wrapping_sub(1)), Some(feed));
+    }
 
     impl Round {
         fn default_for_tests() -> Self {

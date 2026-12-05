@@ -5,7 +5,7 @@ use anchor_lang::solana_program::instruction::Instruction;
 use anchor_lang::{system_program, InstructionData, Space, ToAccountMetas};
 use oracle::error::OracleError;
 use oracle::schedule::ALL_HOURS;
-use oracle::state::{reward_vault_address, treasury_address, FailReason, Feed, Outcome};
+use oracle::state::{reward_vault_address, treasury_address, FailReason, Feed, Outcome, Round};
 use pm_amm::error::PmAmmError;
 use pmamm::cost::open_cost_bound;
 use pmamm::name::MAX_THRESHOLD;
@@ -287,6 +287,29 @@ fn open_market_rejects_feed_and_round_accounts_the_oracle_does_not_own_or_did_no
     env.svm.set_account(copy, env.svm.get_account(&env.feed).unwrap()).unwrap();
     let args = OpenArgs { feed: copy, ..args };
     assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::WrongFeed.into());
+}
+
+#[test]
+fn open_market_checks_the_feed_and_round_addresses_with_their_stored_bumps() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    // The genuine accounts, each with its stored bump changed: neither gives its address any more.
+    let (feed, round) = (env.feed, env.round);
+    let genuine = env.svm.get_account(&feed).unwrap();
+    let mut state: Feed = env.account(&feed);
+    state.bump = state.bump.wrapping_sub(1);
+    env.put_oracle_account(&feed, &state);
+    assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::WrongFeed.into());
+    env.svm.set_account(feed, genuine).unwrap();
+
+    let genuine = env.svm.get_account(&round).unwrap();
+    let mut state: Round = env.account(&round);
+    state.bump = state.bump.wrapping_sub(1);
+    env.put_oracle_account(&round, &state);
+    assert_fails(env.open_market(&args), &pmamm::ID, AdapterError::WrongRound.into());
+    env.svm.set_account(round, genuine).unwrap();
+
+    env.open_market(&args).unwrap();
 }
 
 #[test]

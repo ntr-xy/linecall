@@ -270,6 +270,24 @@ fn resolve_reads_only_the_market_s_own_round_feed_and_pm_amm_market() {
     let mut ix = env.resolve_ix(args.market_id);
     ix.accounts[4].pubkey = PmAccounts::new(8).market;
     assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, ErrorCode::ConstraintHasOne.into());
+    // An existing round of another window, and a copy of the round elsewhere, both owned by the oracle: their stored
+    // bumps do not give the market's round address.
+    let r1 = env.open_round(env.feed, WINDOW_START + CADENCE as i64);
+    let copy = Pubkey::new_unique();
+    env.svm.set_account(copy, env.svm.get_account(&r0).unwrap()).unwrap();
+    for wrong in [r1, copy] {
+        let mut ix = env.resolve_ix(args.market_id);
+        ix.accounts[2].pubkey = wrong;
+        assert_fails(env.send(&[ix], &[&keeper]), &pmamm::ID, AdapterError::WrongRound.into());
+    }
+    // The round itself, its stored bump changed: it no longer gives its address.
+    let mut state: Round = env.account(&r0);
+    let bump = state.bump;
+    state.bump = bump.wrapping_sub(1);
+    env.put_oracle_account(&r0, &state);
+    assert_fails(env.resolve(args.market_id), &pmamm::ID, AdapterError::WrongRound.into());
+    state.bump = bump;
+    env.put_oracle_account(&r0, &state);
     // The round's address, holding bytes the oracle does not own.
     let genuine = env.svm.get_account(&r0).unwrap();
     env.svm.set_account(r0, Account { owner: pmamm::ID, ..genuine.clone() }).unwrap();
