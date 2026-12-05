@@ -30,9 +30,12 @@ export const SpecRung = z.strictObject({
   codec: z.string().regex(/^avc1\.[0-9a-f]{6}$/, "lowercase RFC 6381 avc1 codec"),
 });
 
+/**
+ * What is read: the platform and the rung, not which stream. The stream is the feed's on-chain source locator (a Round
+ * names it), so one spec serves a camera across stream rotations.
+ */
 const source = z.strictObject({
   platform: z.literal("youtube"),
-  video: z.string().regex(/^[A-Za-z0-9_-]{11}$/, "YouTube video id"),
   rung: SpecRung,
 });
 
@@ -136,17 +139,34 @@ const lineCrossing = z.strictObject({
   ]),
 });
 
-const view = z.discriminatedUnion("kind", [
-  /** No view check (a feed whose reference view is not yet calibrated). */
-  z.strictObject({ kind: z.literal("none") }),
-  z.strictObject({
-    kind: z.literal("sobel_orientation_v1"),
-    /** sha256 of blobs in specs/blobs/. */
-    mask: sha256Hex,
-    reference: sha256Hex,
-    threshold: milli,
-  }),
-]);
+/**
+ * The view check: both kinds always run on the same five pictures of the window (packages/engine/src/view.ts), and the
+ * window's view matches iff both match (reading.ts viewMatches). Blobs are named by sha256 in specs/blobs/.
+ */
+const view = z.strictObject({
+  /** Which camera: sobel_orientation_v1 (packages/engine/src/sobel-orientation.ts). */
+  identity: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("sobel_orientation_v1"),
+      mask: sha256Hex,
+      reference: sha256Hex,
+      threshold: milli,
+    }),
+  ]),
+  /**
+   * Pointed the same way: edge_alignment_v1 (packages/engine/src/edge-alignment.ts; its mask is baked into the
+   * reference). The engine refuses tolerances outside the kind's ranges.
+   */
+  aim: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("edge_alignment_v1"),
+      reference: sha256Hex,
+      maxShift: nat,
+      maxScale: nat,
+      maxRoll: nat,
+    }),
+  ]),
+});
 
 export const SpecV1 = z.strictObject({
   schema: z.literal(1),
@@ -159,6 +179,10 @@ export const SpecV1 = z.strictObject({
 });
 
 export type Spec = z.infer<typeof SpecV1>;
+
+/** A spec without its view: what is fixed before calibration (calibration/spec-templates.json). */
+export const SpecTemplate = SpecV1.omit({ view: true });
+export type SpecTemplate = z.infer<typeof SpecTemplate>;
 export type EncodedSpec = { spec: Spec; bytes: Uint8Array; hash: string };
 
 /** Validate a spec value and produce its stored bytes and hash. */
@@ -177,7 +201,7 @@ export const DETECTION_RECIPE_TAG = ascii("parallax/detection-recipe/v1\n");
  * and the view, all applied after detection. Detections dumped under one recipe replay under every spec with the same
  * recipe (keyed by detectionRecipeHash); a new detector field is in the recipe unless it is excluded here.
  */
-export function detectionRecipe(spec: Spec) {
+export function detectionRecipe(spec: SpecTemplate) {
   const { nms, contain, ...detector } = spec.detector;
   return {
     source: { platform: spec.source.platform, rung: spec.source.rung },
@@ -189,7 +213,7 @@ export function detectionRecipe(spec: Spec) {
 export type DetectionRecipe = ReturnType<typeof detectionRecipe>;
 
 /** sha256("parallax/detection-recipe/v1\n" || JCS(detectionRecipe(spec))), lowercase hex. */
-export const detectionRecipeHash = (spec: Spec): string =>
+export const detectionRecipeHash = (spec: SpecTemplate): string =>
   toHex(sha256(DETECTION_RECIPE_TAG, canonicalBytes(detectionRecipe(spec))));
 
 /**
@@ -198,9 +222,10 @@ export const detectionRecipeHash = (spec: Spec): string =>
  */
 export const SUPERSEDED_SPECS: Readonly<Record<string, string>> = {
   b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76:
-    "the Tokyo (Yasukuni) spec the live feed was registered with, written for the schema before tracker kinds and " +
-    "the explicit YUV->BGR conversion (decode.scaler and scalerFlags, a tracker without a kind); its successor is " +
-    "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
+    "the Tokyo (Yasukuni) spec the live feed was registered with, written for the schema before tracker kinds, " +
+    "the explicit YUV->BGR conversion (decode.scaler and scalerFlags, a tracker without a kind), the stream named " +
+    "by the feed rather than the spec (source.video) and the view's identity and aim checks; its successor is the " +
+    "tokyo-yasukuni spec of packages/engine/calibration/specs.lock.json",
 };
 
 /** A spec in SUPERSEDED_SPECS: valid when registered, unreadable by this schema. */

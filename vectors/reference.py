@@ -140,12 +140,11 @@ def jcs_vectors():
 SPEC_TAG = b"parallax/spec/v1\n"
 
 # Tokyo Yasukuni-dori, the spike S2 recipe in the v1 schema (YOLOX-m at 640x640, the model every spike count used,
-# and the greedy_iou_v1 tracker).
+# and the greedy_iou_v1 tracker), with a view of test blobs. The stream is not in the spec: the feed names it.
 TOKYO_SPEC = {
     "schema": 1,
     "source": {
         "platform": "youtube",
-        "video": "ErHJBXTmm2Q",
         "rung": {"width": 1280, "height": 720, "fps": 30, "codec": "avc1.4d401f"},
     },
     "window": {"lengthS": 60, "prerollS": 5, "postrollS": 5},
@@ -175,7 +174,20 @@ TOKYO_SPEC = {
         "band": 60,
         "tracker": {"kind": "greedy_iou_v1", "iouMin": 200, "maxAgeSamples": 4},
     },
-    "view": {"kind": "none"},
+    "view": {
+        "identity": {"kind": "sobel_orientation_v1", "mask": label_bytes("mask").hex(),
+                     "reference": label_bytes("ref").hex(), "threshold": 700},
+        "aim": {"kind": "edge_alignment_v1", "reference": label_bytes("aim ref").hex(),
+                "maxShift": 2, "maxScale": 34, "maxRoll": 34},
+    },
+}
+
+# Another view of the same camera: other blobs, threshold and tolerances.
+ANOTHER_VIEW = {
+    "identity": {"kind": "sobel_orientation_v1", "mask": label_bytes("mask 2").hex(),
+                 "reference": label_bytes("ref 2").hex(), "threshold": 800},
+    "aim": {"kind": "edge_alignment_v1", "reference": label_bytes("aim ref 2").hex(),
+            "maxShift": 1, "maxScale": 20, "maxRoll": 20},
 }
 
 
@@ -206,9 +218,7 @@ def spec_vectors():
     valid = [
         {"name": "tokyo-yasukuni v1", "canonical": canonical.decode(), "hash": sha256(SPEC_TAG, canonical).hex()},
         {"name": "tokyo-yasukuni v2 (640x320, greedy_iou_v2)", "canonical": jcs(tokyo_v2()), "hash": None},
-        {"name": "sobel view", "canonical": jcs(with_change(["view"], {
-            "kind": "sobel_orientation_v1", "mask": label_bytes("mask").hex(), "reference": label_bytes("ref").hex(),
-            "threshold": 700})), "hash": None},
+        {"name": "another view", "canonical": jcs(with_change(["view"], ANOTHER_VIEW)), "hash": None},
     ]
     for v in valid:
         v["hash"] = sha256(SPEC_TAG, v["canonical"].encode()).hex()
@@ -246,7 +256,16 @@ def spec_vectors():
         ("uppercase codec", with_change(["source", "rung", "codec"], "avc1.4D401F")),
         ("ffmpeg patch version", with_change(["decode", "ffmpeg"], "9.0.2")),
         ("unknown detector kind", with_change(["detector", "kind"], "rtdetr")),
-        ("view none with extra field", with_change(["view"], {"kind": "none", "threshold": 700})),
+        ("view none (every spec has both checks)", with_change(["view"], {"kind": "none"})),
+        ("view without aim", with_change(["view"], {"identity": TOKYO_SPEC["view"]["identity"]})),
+        ("view without identity", with_change(["view"], {"aim": TOKYO_SPEC["view"]["aim"]})),
+        ("old single-kind view", with_change(["view"], dict(TOKYO_SPEC["view"]["identity"]))),
+        ("aim with a mask (it is in the reference)", with_change(["view", "aim", "mask"], label_bytes("mask").hex())),
+        ("aim tolerance negative", with_change(["view", "aim", "maxShift"], -1)),
+        ("aim without maxRoll", with_change(["view", "aim", "maxRoll"], None)),
+        ("identity of the aim kind", with_change(["view", "identity", "kind"], "edge_alignment_v1")),
+        ("identity threshold above 1000", with_change(["view", "identity", "threshold"], 1001)),
+        ("a stream id in the spec", with_change(["source", "video"], "ErHJBXTmm2Q")),
         ("uppercase model hash", with_change(["detector", "sha256"], TOKYO_SPEC["detector"]["sha256"].upper())),
     ]
     return {
@@ -283,15 +302,13 @@ def recipe_of(spec):
 def recipe_vectors():
     # (name, path, value, whether the recipe changes): one field of TOKYO_SPEC changed at a time.
     cases = [
-        ("view", ["view"], {"kind": "sobel_orientation_v1", "mask": label_bytes("mask").hex(),
-                            "reference": label_bytes("ref").hex(), "threshold": 700}, False),
+        ("view", ["view"], ANOTHER_VIEW, False),
         ("metric line", ["metric", "line"], [2500, 7000, 8000, 7000], False),
         ("metric band", ["metric", "band"], 90, False),
         ("tracker", ["metric", "tracker"], {"kind": "greedy_iou_v2", "iouMin": 200, "maxAgeSamples": 4, "contain": 800},
          False),
         ("nms", ["detector", "nms"], 450, False),
         ("contain", ["detector", "contain"], 900, False),
-        ("another stream of the same rung", ["source", "video"], "DoUOrTJbIu4", False),
         ("roi", ["detector", "roi"], [2300, 5000, 8200, 9700], True),
         ("conf", ["detector", "conf"], 250, True),
         ("threads", ["detector", "threads"], 4, True),
@@ -635,7 +652,7 @@ def evidence_vectors(real_window):
 
 # --- Reading -----------------------------------------------------------------------------------------------------------
 
-READING_TAG = b"parallax/reading/v1\n"
+READING_TAG = b"parallax/reading/v2\n"
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
@@ -647,11 +664,21 @@ def base58(b: bytes) -> str:
     return "1" * (len(b) - len(b.lstrip(b"\0"))) + out
 
 
+def view_matches(view):
+    """The view rule: identity's score reaches its threshold, and aim is measured within every tolerance."""
+    i, a = view["identity"], view["aim"]
+    aimed = a["measured"] and abs(a["tx"]) <= a["maxShift"] and abs(a["ty"]) <= a["maxShift"] \
+        and abs(a["scale"]) <= a["maxScale"] and abs(a["roll"]) <= a["maxRoll"]
+    return i["score"] >= i["threshold"] and aimed
+
+
 def reading_vectors(specs):
-    tokyo, sobel = specs["tokyo-yasukuni v1"], specs["sobel view"]
+    tokyo, another = specs["tokyo-yasukuni v1"], specs["another view"]
     start = 1796341020000  # a whole second
     # 15 contiguous 5 s segments covering [start - 5 s, start + 65 s), first one starting 542 ms before the range.
     segs = [(4612664 + i, start - 5542 + 5000 * i, label_bytes(f"reading payload {i}")) for i in range(15)]
+    source = {"platform": "youtube", "id": "ErHJBXTmm2Q"}
+    rotated = {"platform": "youtube", "id": "DoUOrTJbIu4"}
 
     def segments(chosen):
         return [{"sq": sq, "pdtMs": pdt, "durMs": 5000, "payloadHash": h.hex()} for sq, pdt, h in chosen]
@@ -661,24 +688,34 @@ def reading_vectors(specs):
 
     def reading(status, spec_hash, chosen, **extra):
         return dict({
-            "schema": 1, "specHash": spec_hash, "window": {"startMs": start, "lengthMs": 60000},
+            "schema": 2, "specHash": spec_hash, "source": source, "window": {"startMs": start, "lengthMs": 60000},
             "segments": segments(chosen), "evidenceRoot": root(chosen),
-            "engine": {"version": "0.1.0", "ort": "1.31.1", "ffmpeg": "9.0.2", "modelSha256": TOKYO_SPEC["detector"]["sha256"]},
+            "engine": {"version": "0.3.0", "ort": "1.31.1", "ffmpeg": "9.0.2", "modelSha256": TOKYO_SPEC["detector"]["sha256"]},
             "status": status,
         }, **extra)
 
+    tol = {k: TOKYO_SPEC["view"]["aim"][k] for k in ("maxShift", "maxScale", "maxRoll")}
+    identity = lambda score: {"kind": "sobel_orientation_v1", "score": score, "threshold": 700}
+    aimed = lambda tx=1, ty=-2, scale=-30, roll=34: {"kind": "edge_alignment_v1", "measured": True, "tx": tx, "ty": ty,
+                                                    "scale": scale, "roll": roll, **tol}
+    unmeasured = {"kind": "edge_alignment_v1", "measured": False, **tol}
+    matching = {"identity": identity(900), "aim": aimed()}
     events = [{"tMs": 412, "track": 7, "dir": 1, "cls": 2}, {"tMs": 59300, "track": 31, "dir": -1, "cls": 7}]
     line = {"kind": "line_crossing", "events": events}
-    ok = reading("ok", tokyo, segs, value=2, view={"kind": "none"}, metric=line)
-    mismatch = reading("view_mismatch", sobel, segs, view={"kind": "sobel_orientation_v1", "score": 412, "threshold": 700})
+    ok = reading("ok", tokyo, segs, value=2, view=matching, metric=line)
+    # Identity below its threshold; aim still measured and within tolerance (both are always computed).
+    mismatch = reading("view_mismatch", tokyo, segs, view={"identity": identity(412), "aim": aimed()})
+    # The same camera, moved: identity matches, aim unmeasured.
+    moved = reading("view_mismatch", tokyo, segs, view={"identity": identity(900), "aim": unmeasured})
     partial = segs[:7] + segs[9:]
     missing = reading("missing_segments", tokyo, partial)
     down = reading("feed_down", tokyo, [])
+    assert view_matches(ok["view"]) and not view_matches(mismatch["view"]) and not view_matches(moved["view"])
 
     verifier = label_bytes("verifier account")
     valid = []
-    for name, r, value in [("ok", ok, 2), ("view mismatch", mismatch, 0), ("missing segments", missing, 0),
-                           ("feed down", down, 0)]:
+    for name, r, value in [("ok", ok, 2), ("view mismatch", mismatch, 0), ("view mismatch by aim", moved, 0),
+                           ("missing segments", missing, 0), ("feed down", down, 0)]:
         c = jcs(r).encode()
         valid.append({"name": name, "reading": r, "canonical": c.decode(), "verifier": base58(verifier),
                       "digest": sha256(READING_TAG, verifier, c).hex(),
@@ -688,24 +725,44 @@ def reading_vectors(specs):
     def with_(r, **kv):
         return dict(r, **kv)
 
+    def without(r, key):
+        return {k: v for k, v in r.items() if k != key}
+
     def first_segment(r, **kv):
         return with_(r, segments=[dict(r["segments"][0], **kv)] + r["segments"][1:])
 
     def lc(evs):
         return {"kind": "line_crossing", "events": evs}
 
+    def view(identity_=None, aim_=None):
+        return {"identity": identity_ or identity(900), "aim": aim_ or aimed()}
+
     invalid = [
         ("value disagrees with events", with_(ok, value=3)),
         ("failed reading with a value", with_(down, value=0)),
         ("failed reading with a metric", with_(down, metric=line)),
+        ("failed reading with a view", with_(missing, view=matching)),
         ("feed down with segments", reading("feed_down", tokyo, segs[:1])),
-        ("ok with no segments", reading("ok", tokyo, [], value=0, view={"kind": "none"}, metric=lc([]))),
-        ("ok with a gap in its segments", reading("ok", tokyo, partial, value=2, view={"kind": "none"}, metric=line)),
-        ("ok with a view below its threshold", with_(ok, view={"kind": "sobel_orientation_v1", "score": 699, "threshold": 700})),
-        ("view mismatch whose view matches", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 700, "threshold": 700})),
-        ("view mismatch without a sobel view", with_(mismatch, view={"kind": "none"})),
-        ("view mismatch with a gap in its segments", reading("view_mismatch", sobel, partial, view=mismatch["view"])),
-        ("view mismatch with no segments", reading("view_mismatch", sobel, [], view=mismatch["view"])),
+        ("ok with no segments", reading("ok", tokyo, [], value=0, view=matching, metric=lc([]))),
+        ("ok with a gap in its segments", reading("ok", tokyo, partial, value=2, view=matching, metric=line)),
+        ("ok with identity below its threshold", with_(ok, view=view(identity(699)))),
+        ("ok with an unmeasured aim", with_(ok, view=view(aim_=unmeasured))),
+        ("ok with a shift one past its tolerance", with_(ok, view=view(aim_=aimed(tx=-3)))),
+        ("ok with a scale one past its tolerance", with_(ok, view=view(aim_=aimed(scale=35)))),
+        ("ok with a roll one past its tolerance", with_(ok, view=view(aim_=aimed(roll=-35)))),
+        ("view mismatch whose view matches", with_(mismatch, view=view(identity(700), aimed(tx=2, ty=-2, scale=-34)))),
+        ("view mismatch without a view", without(mismatch, "view")),
+        ("view mismatch with identity only", with_(mismatch, view={"identity": identity(412)})),
+        ("view mismatch with a gap in its segments", reading("view_mismatch", tokyo, partial, view=mismatch["view"])),
+        ("view mismatch with no segments", reading("view_mismatch", tokyo, [], view=mismatch["view"])),
+        ("a stored match flag", with_(ok, view=view(dict(identity(900), matches=True)))),
+        ("a measured aim without its offsets", with_(ok, view=view(aim_={k: v for k, v in aimed().items() if k != "tx"}))),
+        ("an unmeasured aim with offsets", with_(moved, view=view(aim_=dict(unmeasured, tx=0)))),
+        ("an aim offset not an integer", with_(ok, view=view(aim_=aimed(roll=1.5)))),
+        ("an aim tolerance negative", with_(moved, view=view(aim_=dict(unmeasured, maxShift=-1)))),
+        ("no source", without(ok, "source")),
+        ("source not a locator", with_(ok, source={"platform": "youtube", "id": "ErHJBXTmm2"})),
+        ("source in text form", with_(ok, source="youtube:ErHJBXTmm2Q")),
         ("evidence root does not match segments", with_(ok, evidenceRoot=evidence_root([]).hex())),
         ("evidence root over shifted times", with_(ok, evidenceRoot=evidence_root([(sq, pdt + 1, 5000, h) for sq, pdt, h in segs]).hex())),
         ("segments not ascending", with_(ok, segments=list(reversed(ok["segments"])))),
@@ -717,33 +774,46 @@ def reading_vectors(specs):
         ("bad direction", with_(ok, metric=lc([events[0], dict(events[1], dir=0)]))),
         ("engine ort not a version", with_(ok, engine=dict(ok["engine"], ort="x"))),
         ("unknown field", with_(ok, count=2)),
-        ("schema 2", with_(ok, schema=2)),
+        ("schema 1", with_(ok, schema=1)),
     ]
+    for name, r in invalid:
+        assert r is not None, name
 
-    # Schema-valid readings checked against the spec they name: (name, reading, spec name, follows the spec?)
+    # Schema-valid readings checked against the spec they name and the source their round reads:
+    # (name, reading, spec name, the round's source, follows?)
     after_first = segs[1:]
     against = [
-        ("ok follows tokyo", ok, "tokyo-yasukuni v1", True),
-        ("view mismatch follows the sobel spec", mismatch, "sobel view", True),
-        ("missing segments follows tokyo", missing, "tokyo-yasukuni v1", True),
-        ("feed down follows tokyo", down, "tokyo-yasukuni v1", True),
-        ("spec hash of another spec", ok, "sobel view", False),
-        ("model differs", with_(ok, engine=dict(ok["engine"], modelSha256=label_bytes("model").hex())), "tokyo-yasukuni v1", False),
-        ("ORT differs", with_(ok, engine=dict(ok["engine"], ort="1.31.2")), "tokyo-yasukuni v1", False),
-        ("ffmpeg series differs", with_(ok, engine=dict(ok["engine"], ffmpeg="9.1.0")), "tokyo-yasukuni v1", False),
-        ("window length differs", with_(ok, window={"startMs": start, "lengthMs": 30000}, metric=lc(events[:1]), value=1), "tokyo-yasukuni v1", False),
-        ("class not in the spec", with_(ok, metric=lc([dict(events[0], cls=3), events[1]])), "tokyo-yasukuni v1", False),
-        ("segments start after the preroll", reading("ok", tokyo, after_first, value=2, view={"kind": "none"}, metric=line), "tokyo-yasukuni v1", False),
-        ("view mismatch that does not cover the range", reading("view_mismatch", sobel, after_first, view=mismatch["view"]), "sobel view", False),
-        ("segment outside the tracking range", reading("missing_segments", tokyo, segs + [(4612679, start + 75458, label_bytes("late"))]), "tokyo-yasukuni v1", False),
-        ("view kind differs from the spec", with_(ok, view={"kind": "sobel_orientation_v1", "score": 900, "threshold": 700}), "tokyo-yasukuni v1", False),
-        ("view threshold differs from the spec", with_(mismatch, view={"kind": "sobel_orientation_v1", "score": 412, "threshold": 600}), "sobel view", False),
+        ("ok follows tokyo", ok, "tokyo-yasukuni v1", source, True),
+        ("view mismatch follows tokyo", mismatch, "tokyo-yasukuni v1", source, True),
+        ("view mismatch by aim follows tokyo", moved, "tokyo-yasukuni v1", source, True),
+        ("missing segments follows tokyo", missing, "tokyo-yasukuni v1", source, True),
+        ("feed down follows tokyo", down, "tokyo-yasukuni v1", source, True),
+        ("spec hash of another spec", ok, "another view", source, False),
+        ("another stream than the round's", ok, "tokyo-yasukuni v1", rotated, False),
+        ("feed down of another stream than the round's", down, "tokyo-yasukuni v1", rotated, False),
+        ("model differs", with_(ok, engine=dict(ok["engine"], modelSha256=label_bytes("model").hex())), "tokyo-yasukuni v1", source, False),
+        ("ORT differs", with_(ok, engine=dict(ok["engine"], ort="1.31.2")), "tokyo-yasukuni v1", source, False),
+        ("ffmpeg series differs", with_(ok, engine=dict(ok["engine"], ffmpeg="9.1.0")), "tokyo-yasukuni v1", source, False),
+        ("window length differs", with_(ok, window={"startMs": start, "lengthMs": 30000}, metric=lc(events[:1]), value=1), "tokyo-yasukuni v1", source, False),
+        ("class not in the spec", with_(ok, metric=lc([dict(events[0], cls=3), events[1]])), "tokyo-yasukuni v1", source, False),
+        ("segments start after the preroll", reading("ok", tokyo, after_first, value=2, view=matching, metric=line), "tokyo-yasukuni v1", source, False),
+        ("view mismatch that does not cover the range", reading("view_mismatch", tokyo, after_first, view=mismatch["view"]), "tokyo-yasukuni v1", source, False),
+        ("segment outside the tracking range", reading("missing_segments", tokyo, segs + [(4612679, start + 75458, label_bytes("late"))]), "tokyo-yasukuni v1", source, False),
+        ("identity threshold differs from the spec", with_(ok, view=view(dict(identity(900), threshold=600))), "tokyo-yasukuni v1", source, False),
+        ("aim maxShift differs from the spec", with_(ok, view=view(aim_=dict(aimed(), maxShift=3))), "tokyo-yasukuni v1", source, False),
+        ("aim maxScale differs from the spec", with_(moved, view=view(aim_=dict(unmeasured, maxScale=40))), "tokyo-yasukuni v1", source, False),
+        ("aim maxRoll differs from the spec", with_(mismatch, view=view(identity(412), dict(aimed(), maxRoll=35))), "tokyo-yasukuni v1", source, False),
     ]
+    for name, r, _, _, _ in against:
+        if r["status"] == "ok":
+            assert view_matches(r["view"]), name
+        if r["status"] == "view_mismatch":
+            assert not view_matches(r["view"]), name
     return {
         "tag": READING_TAG.decode(),
         "valid": valid,
         "invalid": [{"name": n, "reading": r} for n, r in invalid],
-        "againstSpec": [{"name": n, "reading": r, "spec": sp, "follows": f} for n, r, sp, f in against],
+        "againstSpec": [{"name": n, "reading": r, "spec": sp, "source": src, "follows": f} for n, r, sp, src, f in against],
     }
 
 

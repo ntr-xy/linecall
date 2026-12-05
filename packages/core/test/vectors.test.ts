@@ -23,8 +23,12 @@ import {
   READING_STATUSES,
   READING_TAG,
   ReadingMismatch,
-  ReadingV1,
+  ReadingV2,
+  aimMatches,
+  checkEngineIdentity,
   checkReading,
+  identityMatches,
+  viewMatches,
   decodeSource,
   encodeSource,
   formatSource,
@@ -258,7 +262,7 @@ describe("reading", () => {
   test("tag", () => expect(text(READING_TAG)).toBe(v.tag));
   for (const c of v.valid)
     test(c.name, () => {
-      const r = ReadingV1.parse(c.reading);
+      const r = ReadingV2.parse(c.reading);
       expect(canonicalize(r)).toBe(c.canonical);
       expect(toHex(readingDigest(r, c.verifier))).toBe(c.digest);
       if (c.reveal === null) {
@@ -273,18 +277,37 @@ describe("reading", () => {
       ]);
     });
   for (const c of v.invalid)
-    test(`invalid: ${c.name}`, () => expect(ReadingV1.safeParse(c.reading).success).toBe(false));
+    test(`invalid: ${c.name}`, () => expect(ReadingV2.safeParse(c.reading).success).toBe(false));
+  test("the view rule: an ok reading's view matches, a view mismatch's does not, by both checks", () => {
+    for (const c of v.valid) {
+      const r = ReadingV2.parse(c.reading);
+      if (r.status === "ok" || r.status === "view_mismatch") {
+        expect(viewMatches(r.view)).toBe(r.status === "ok");
+        expect(viewMatches(r.view)).toBe(identityMatches(r.view.identity) && aimMatches(r.view.aim));
+      }
+    }
+    const moved = ReadingV2.parse(v.valid.find((c: { name: string }) => c.name === "view mismatch by aim").reading);
+    if (moved.status !== "view_mismatch") throw new Error("not a view mismatch");
+    expect([identityMatches(moved.view.identity), aimMatches(moved.view.aim)]).toEqual([true, false]);
+  });
+  test("an engine identity runs the spec's pins or is refused", () => {
+    const { spec } = specs.get("tokyo-yasukuni v1")!;
+    const engine = ReadingV2.parse(v.valid[0].reading).engine;
+    expect(() => checkEngineIdentity(engine, spec)).not.toThrow();
+    expect(() => checkEngineIdentity({ ...engine, ort: "1.31.2" }, spec)).toThrow(ReadingMismatch);
+    expect(() => checkEngineIdentity({ ...engine, version: "0.3" }, spec)).toThrow(/malformed engine identity/);
+  });
   for (const c of v.againstSpec)
     test(`against spec: ${c.name}`, () => {
       const spec = specs.get(c.spec)!;
-      const check = () => checkReading(ReadingV1.parse(c.reading), spec);
+      const check = () => checkReading(ReadingV2.parse(c.reading), spec, sourceFromJson(c.source));
       if (c.follows) check();
       else expect(check).toThrow(ReadingMismatch);
     });
 });
 
 describe("signed reading", () => {
-  const reading = ReadingV1.parse(V.reading.valid[0].reading);
+  const reading = ReadingV2.parse(V.reading.valid[0].reading);
   const verifier = V.reading.valid[0].verifier as string;
   const key = sha256(utf8("operator test key"));
   test("round trip", () => {

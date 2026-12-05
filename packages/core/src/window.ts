@@ -7,7 +7,7 @@ import type { Spec } from "./spec";
 export type TrackingRange = { beginMs: number; endMs: number };
 export type TimedSegment = { sq: number; pdtMs: number; durMs: number };
 
-export function trackingRange(spec: Spec, startMs: number): TrackingRange {
+export function trackingRange(spec: Pick<Spec, "window">, startMs: number): TrackingRange {
   return {
     beginMs: startMs - spec.window.prerollS * 1000,
     endMs: startMs + (spec.window.lengthS + spec.window.postrollS) * 1000,

@@ -25,6 +25,7 @@ const alive = (pid: number) => {
 const job = (deadlineMs = Date.now() + 10_000) => ({
   specPath: "specs/x.json",
   startMs: 1_796_341_020_000,
+  source: { platform: "youtube" as const, id: "ErHJBXTmm2Q" },
   saveDir: join(dir, "save"),
   deadlineMs,
 });
@@ -33,7 +34,7 @@ test("exit 0 with a Reading on stdout; the contract's arguments are passed", asy
   const reading = fixture().ok;
   const engine = standIn(`
     const args = process.argv.slice(2);
-    if (args.join(" ") !== "read --spec specs/x.json --start 2026-12-03T23:37:00Z --save ${join(dir, "save")}") {
+    if (args.join(" ") !== "read --spec specs/x.json --start 2026-12-03T23:37:00Z --source youtube:ErHJBXTmm2Q --save ${join(dir, "save")}") {
       console.error("bad args " + args.join(" ")); process.exit(64);
     }
     process.stdout.write(${JSON.stringify(canonicalize(reading))} + "\\n");`);

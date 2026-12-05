@@ -2,14 +2,14 @@
 // can be replayed and scored in seconds (test/fixtures.ts, scripts/score.ts) instead of re-running inference.
 //
 //   bun packages/engine/scripts/dump-detections.ts --spec specs/<hash>.json --segments <capture dir> \
-//       --start <YYYY-MM-DDTHH:MM:SSZ> --out <file.jsonl.gz>
+//       --source <platform>:<id> --start <YYYY-MM-DDTHH:MM:SSZ> --out <file.jsonl.gz> [--blobs <dir>]
 //
 // Output, gzip-compressed JSONL: a header line, then one line per sampled frame in order:
 //   {"recipe", "source", "startMs", "firstPdtMs", "fps", "firstSampled", "sampleEvery", "frames", "engine", "platform",
 //    "reading": {"spec", "value", "evidenceRoot"}}       recipe: core detectionRecipeHash of the spec (src/replay.ts)
 //   {"f": frame, "c": [[x1, y1, x2, y2, cls, score], ...]}   candidates in anchor order, boxes in 1e-4 frame units
 
-import { decodeSpec, detectionRecipeHash } from "@parallax/core";
+import { decodeSpec, detectionRecipeHash, parseSource } from "@parallax/core";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DirectorySource } from "../src/directory-source";
@@ -24,18 +24,27 @@ const { values } = parseArgs({
   options: {
     spec: { type: "string" },
     segments: { type: "string" },
+    source: { type: "string" },
+    blobs: { type: "string" },
     start: { type: "string" },
     out: { type: "string" },
   },
 });
-if (!values.spec || !values.segments || !values.start || !values.out) {
-  console.error("usage: dump-detections.ts --spec <file> --segments <dir> --start <ISO> --out <file.jsonl.gz>");
+if (!values.spec || !values.segments || !values.source || !values.start || !values.out) {
+  console.error(
+    "usage: dump-detections.ts --spec <file> --segments <dir> --source <platform:id> --start <ISO> " +
+      "--out <file.jsonl.gz> [--blobs <dir>]",
+  );
   process.exit(64);
 }
 const spec = decodeSpec(await Bun.file(values.spec).bytes());
 const startMs = parseRfc3339Ms(values.start);
 const log = (l: string) => process.stderr.write(`dump: ${l}\n`);
-const parts = await Engine.parts(spec, { modelsDir: join(REPO, "models"), log });
+const parts = await Engine.parts(spec, {
+  modelsDir: join(REPO, "models"),
+  ...(values.blobs ? { blobsDir: values.blobs } : {}),
+  log,
+});
 const yolox = parts.detector;
 if (!(yolox instanceof OrtYolox)) throw new Error("dumps record YOLOX candidates");
 const det = spec.spec.detector;
@@ -59,11 +68,7 @@ const decoding: Decoder = {
     }
   },
 };
-const source = await DirectorySource.open(
-  values.segments,
-  { platform: spec.spec.source.platform, id: spec.spec.source.video },
-  spec.spec.source.rung,
-);
+const source = await DirectorySource.open(values.segments, parseSource(values.source), spec.spec.source.rung);
 const reading = await Engine.assemble(spec, { ...parts, detector: recording, decoder: decoding }).read(startMs, source);
 if (reading.status !== "ok") throw new Error(`reading is ${reading.status}`);
 const header: DumpHeader = {

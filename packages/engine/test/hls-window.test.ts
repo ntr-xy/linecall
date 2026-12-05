@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { decodeSpec, trackingRange } from "@parallax/core";
+import { trackingRange } from "@parallax/core";
 import { join } from "node:path";
 import { extinfMs, parseMediaPlaylist, PlaylistError } from "../src/hls";
 import { selectWindow, type SegmentInfo } from "../src/window";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
 const BASE = "https://example.invalid/hls_playlist/itag/232/playlist/index.m3u8";
 
@@ -89,11 +90,7 @@ test("EXTINF is exact milliseconds or refused", () => {
   expect(() => extinfMs("-5")).toThrow(PlaylistError);
 });
 
-const tokyo = decodeSpec(
-  await Bun.file(
-    join(import.meta.dir, "../../../specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json"),
-  ).bytes(),
-).spec;
+const tokyo = (await goldenSpecs(await loadGolden())).models.get("640x640")!.spec;
 
 /** 5 s segments from sq 100, the first starting at `t0`. */
 const run = (t0: number, n: number, first = 100): SegmentInfo[] =>

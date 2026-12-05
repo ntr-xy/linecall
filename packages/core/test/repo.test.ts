@@ -39,10 +39,10 @@ test("every superseded spec is in specs/ under its hash, unreadable by this sche
   }
 });
 
-test("every spec blob is stored under its sha256", async () => {
+test("every spec blob is stored as <sha256>.bin", async () => {
   for (const name of await list(join(ROOT, "specs/blobs"))) {
     const bytes = await Bun.file(join(ROOT, "specs/blobs", name)).bytes();
-    expect(name).toBe(toHex(new Bun.CryptoHasher("sha256").update(bytes).digest()));
+    expect(name).toBe(`${toHex(new Bun.CryptoHasher("sha256").update(bytes).digest())}.bin`);
   }
 });
 
@@ -52,9 +52,7 @@ test("every spec's model and view blobs are available", async () => {
   for (const name of await current()) {
     const { spec } = decodeSpec(await Bun.file(join(ROOT, "specs", name)).bytes());
     expect(manifest[spec.detector.sha256]).toBeDefined();
-    if (spec.view.kind === "sobel_orientation_v1") {
-      expect(blobs.has(spec.view.mask)).toBe(true);
-      expect(blobs.has(spec.view.reference)).toBe(true);
-    }
+    for (const sha of [spec.view.identity.mask, spec.view.identity.reference, spec.view.aim.reference])
+      expect(blobs.has(`${sha}.bin`)).toBe(true);
   }
 });

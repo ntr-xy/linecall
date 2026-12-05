@@ -2,7 +2,6 @@
 // deadline kills a hung tool.
 
 import { expect, test } from "bun:test";
-import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
 import { Deadline } from "../src/deadline";
 import { FfmpegDecoder, firstSampled, sampledCount, toolVersion } from "../src/decode";
@@ -10,11 +9,10 @@ import { EngineRefusal, ReadTimedOut } from "../src/errors";
 import { ORPHAN_GRACE_MS, runTool, ToolFailure } from "../src/proc";
 import { validateSegment } from "../src/segment";
 import { withoutPicture } from "./support/nal-edit";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
 const ROOT = join(import.meta.dir, "../../..");
-const { spec } = decodeSpec(
-  await Bun.file(join(ROOT, "specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json")).bytes(),
-);
+const { spec } = (await goldenSpecs(await loadGolden())).models.get("640x640")!;
 // A real whole segment: 2 s at 30 fps, 720p (vectors/mpegts).
 const bytes = await Bun.file(join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts")).bytes();
 const info = { sq: 4849211, pdtMs: 0, durMs: 2000 };

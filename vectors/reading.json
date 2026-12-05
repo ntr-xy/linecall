@@ -1,11 +1,15 @@
 {
-  "tag": "parallax/reading/v1\n",
+  "tag": "parallax/reading/v2\n",
   "valid": [
     {
       "name": "ok",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -104,7 +108,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -112,7 +116,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -132,9 +151,9 @@
           ]
         }
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9\",\"status\":\"ok\",\"value\":2,\"view\":{\"kind\":\"none\"},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.3.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"metric\":{\"events\":[{\"cls\":2,\"dir\":1,\"tMs\":412,\"track\":7},{\"cls\":7,\"dir\":-1,\"tMs\":59300,\"track\":31}],\"kind\":\"line_crossing\"},\"schema\":2,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"source\":{\"id\":\"ErHJBXTmm2Q\",\"platform\":\"youtube\"},\"specHash\":\"1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d\",\"status\":\"ok\",\"value\":2,\"view\":{\"aim\":{\"kind\":\"edge_alignment_v1\",\"maxRoll\":34,\"maxScale\":34,\"maxShift\":2,\"measured\":true,\"roll\":34,\"scale\":-30,\"tx\":1,\"ty\":-2},\"identity\":{\"kind\":\"sobel_orientation_v1\",\"score\":900,\"threshold\":700}},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "550951f8beca050a4773722aa792a23466c06335df6d46557d2830f5dc34255a",
+      "digest": "72b2d114542a1f375c49348dc5da031e6797865eb35fbd03af4519e3bfac5fa1",
       "reveal": {
         "value": "2",
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
@@ -144,8 +163,12 @@
     {
       "name": "view mismatch",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -244,21 +267,171 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 412,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         }
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25\",\"status\":\"view_mismatch\",\"view\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.3.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"schema\":2,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"source\":{\"id\":\"ErHJBXTmm2Q\",\"platform\":\"youtube\"},\"specHash\":\"1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d\",\"status\":\"view_mismatch\",\"view\":{\"aim\":{\"kind\":\"edge_alignment_v1\",\"maxRoll\":34,\"maxScale\":34,\"maxShift\":2,\"measured\":true,\"roll\":34,\"scale\":-30,\"tx\":1,\"ty\":-2},\"identity\":{\"kind\":\"sobel_orientation_v1\",\"score\":412,\"threshold\":700}},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "09dfa1519fe629603fc9d6486f8af6655f7bf4186ffd6fbc2ea25ca6e8f9140c",
+      "digest": "f4abee5044d990d0fb03a7cf3fca4edfa5701943c868060f76413471a523f2cb",
+      "reveal": {
+        "value": "0",
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "status": "view_mismatch"
+      }
+    },
+    {
+      "name": "view mismatch by aim",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": false,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        }
+      },
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.3.0\"},\"evidenceRoot\":\"cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0\",\"schema\":2,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f\",\"pdtMs\":1796341049458,\"sq\":4612671},{\"durMs\":5000,\"payloadHash\":\"cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9\",\"pdtMs\":1796341054458,\"sq\":4612672},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"source\":{\"id\":\"ErHJBXTmm2Q\",\"platform\":\"youtube\"},\"specHash\":\"1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d\",\"status\":\"view_mismatch\",\"view\":{\"aim\":{\"kind\":\"edge_alignment_v1\",\"maxRoll\":34,\"maxScale\":34,\"maxShift\":2,\"measured\":false},\"identity\":{\"kind\":\"sobel_orientation_v1\",\"score\":900,\"threshold\":700}},\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
+      "digest": "cedf69f523f9ca845549f99ff43d78d82b3d8a35ef17a93a39ceb24e2c9c2cc5",
       "reveal": {
         "value": "0",
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
@@ -268,8 +441,12 @@
     {
       "name": "missing segments",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -356,23 +533,27 @@
         ],
         "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "missing_segments"
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52\",\"schema\":1,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"specHash\":\"59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9\",\"status\":\"missing_segments\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.3.0\"},\"evidenceRoot\":\"06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52\",\"schema\":2,\"segments\":[{\"durMs\":5000,\"payloadHash\":\"e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b\",\"pdtMs\":1796341014458,\"sq\":4612664},{\"durMs\":5000,\"payloadHash\":\"6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c\",\"pdtMs\":1796341019458,\"sq\":4612665},{\"durMs\":5000,\"payloadHash\":\"b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1\",\"pdtMs\":1796341024458,\"sq\":4612666},{\"durMs\":5000,\"payloadHash\":\"ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55\",\"pdtMs\":1796341029458,\"sq\":4612667},{\"durMs\":5000,\"payloadHash\":\"cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281\",\"pdtMs\":1796341034458,\"sq\":4612668},{\"durMs\":5000,\"payloadHash\":\"72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce\",\"pdtMs\":1796341039458,\"sq\":4612669},{\"durMs\":5000,\"payloadHash\":\"f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa\",\"pdtMs\":1796341044458,\"sq\":4612670},{\"durMs\":5000,\"payloadHash\":\"757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2\",\"pdtMs\":1796341059458,\"sq\":4612673},{\"durMs\":5000,\"payloadHash\":\"ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407\",\"pdtMs\":1796341064458,\"sq\":4612674},{\"durMs\":5000,\"payloadHash\":\"eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83\",\"pdtMs\":1796341069458,\"sq\":4612675},{\"durMs\":5000,\"payloadHash\":\"0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd\",\"pdtMs\":1796341074458,\"sq\":4612676},{\"durMs\":5000,\"payloadHash\":\"32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785\",\"pdtMs\":1796341079458,\"sq\":4612677},{\"durMs\":5000,\"payloadHash\":\"1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf\",\"pdtMs\":1796341084458,\"sq\":4612678}],\"source\":{\"id\":\"ErHJBXTmm2Q\",\"platform\":\"youtube\"},\"specHash\":\"1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d\",\"status\":\"missing_segments\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "eb488fe4acfc3708919dd8b020b1d0216a3532bf29938e6422dd05350a570d9d",
+      "digest": "c8d5bb9a65e27d876e188819a5682083a2971512f6718761d3c62ca6ff0af8a2",
       "reveal": null
     },
     {
       "name": "feed down",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -380,16 +561,16 @@
         "segments": [],
         "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "feed_down"
       },
-      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.1.0\"},\"evidenceRoot\":\"6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f\",\"schema\":1,\"segments\":[],\"specHash\":\"59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
+      "canonical": "{\"engine\":{\"ffmpeg\":\"9.0.2\",\"modelSha256\":\"21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f\",\"ort\":\"1.31.1\",\"version\":\"0.3.0\"},\"evidenceRoot\":\"6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f\",\"schema\":2,\"segments\":[],\"source\":{\"id\":\"ErHJBXTmm2Q\",\"platform\":\"youtube\"},\"specHash\":\"1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d\",\"status\":\"feed_down\",\"window\":{\"lengthMs\":60000,\"startMs\":1796341020000}}",
       "verifier": "3Q1b53B8fweJ7MGByxDNWBgd82JzgK2NxD1M5aanTqaP",
-      "digest": "4aaad043223785045fac40494819cc8203b839c50bd2ad1bb938ff250c0e0f21",
+      "digest": "4d5ae9e38e87a67f10e3b573f412124fadc4df3413cc258a003bd2d8392f4840",
       "reveal": null
     }
   ],
@@ -397,8 +578,12 @@
     {
       "name": "value disagrees with events",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -497,7 +682,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -505,7 +690,22 @@
         "status": "ok",
         "value": 3,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -529,8 +729,12 @@
     {
       "name": "failed reading with a value",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -538,7 +742,7 @@
         "segments": [],
         "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -550,8 +754,12 @@
     {
       "name": "failed reading with a metric",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -559,7 +767,7 @@
         "segments": [],
         "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -585,65 +793,14 @@
       }
     },
     {
-      "name": "feed down with segments",
+      "name": "failed reading with a view",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
-        "window": {
-          "startMs": 1796341020000,
-          "lengthMs": 60000
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
         },
-        "segments": [
-          {
-            "sq": 4612664,
-            "pdtMs": 1796341014458,
-            "durMs": 5000,
-            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
-          }
-        ],
-        "evidenceRoot": "b69647ee128d62ec66c566b72b35f986adb1640b56e2c837a88ad511ab60cbb1",
-        "engine": {
-          "version": "0.1.0",
-          "ort": "1.31.1",
-          "ffmpeg": "9.0.2",
-          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
-        },
-        "status": "feed_down"
-      }
-    },
-    {
-      "name": "ok with no segments",
-      "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
-        "window": {
-          "startMs": 1796341020000,
-          "lengthMs": 60000
-        },
-        "segments": [],
-        "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
-        "engine": {
-          "version": "0.1.0",
-          "ort": "1.31.1",
-          "ffmpeg": "9.0.2",
-          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
-        },
-        "status": "ok",
-        "value": 0,
-        "view": {
-          "kind": "none"
-        },
-        "metric": {
-          "kind": "line_crossing",
-          "events": []
-        }
-      }
-    },
-    {
-      "name": "ok with a gap in its segments",
-      "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -730,7 +887,206 @@
         ],
         "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "missing_segments",
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        }
+      }
+    },
+    {
+      "name": "feed down with segments",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          }
+        ],
+        "evidenceRoot": "b69647ee128d62ec66c566b72b35f986adb1640b56e2c837a88ad511ab60cbb1",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down"
+      }
+    },
+    {
+      "name": "ok with no segments",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 0,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": []
+        }
+      }
+    },
+    {
+      "name": "ok with a gap in its segments",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
+        "engine": {
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -738,7 +1094,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -760,10 +1131,14 @@
       }
     },
     {
-      "name": "ok with a view below its threshold",
+      "name": "ok with identity below its threshold",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -862,7 +1237,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -870,9 +1245,622 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 699,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 699,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ok with an unmeasured aim",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": false,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ok with a shift one past its tolerance",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": -3,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ok with a scale one past its tolerance",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": 35,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ok with a roll one past its tolerance",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": -35,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -896,8 +1884,12 @@
     {
       "name": "view mismatch whose view matches",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -996,24 +1988,41 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 700,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 700,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 2,
+            "ty": -2,
+            "scale": -34,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         }
       }
     },
     {
-      "name": "view mismatch without a sobel view",
+      "name": "view mismatch without a view",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1112,22 +2121,145 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch"
+      }
+    },
+    {
+      "name": "view mismatch with identity only",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          }
         }
       }
     },
     {
       "name": "view mismatch with a gap in its segments",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1214,24 +2346,41 @@
         ],
         "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 412,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         }
       }
     },
     {
       "name": "view mismatch with no segments",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1239,24 +2388,1199 @@
         "segments": [],
         "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 412,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        }
+      }
+    },
+    {
+      "name": "a stored match flag",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700,
+            "matches": true
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a measured aim without its offsets",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an unmeasured aim with offsets",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": false,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34,
+            "tx": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "an aim offset not an integer",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 1.5,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an aim tolerance negative",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": false,
+            "maxShift": -1,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        }
+      }
+    },
+    {
+      "name": "no source",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "source not a locator",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "source in text form",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": "youtube:ErHJBXTmm2Q",
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
         }
       }
     },
     {
       "name": "evidence root does not match segments",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1355,7 +3679,7 @@
         ],
         "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -1363,7 +3687,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -1387,8 +3726,12 @@
     {
       "name": "evidence root over shifted times",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1487,7 +3830,7 @@
         ],
         "evidenceRoot": "c29bc6678820cb49ac77c14cb79df7518db997ff0b445c8068cf0c8e9b2c0911",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -1495,7 +3838,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -1519,8 +3877,12 @@
     {
       "name": "segments not ascending",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1619,7 +3981,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -1627,7 +3989,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -1651,8 +4028,12 @@
     {
       "name": "pdt not ascending",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1739,7 +4120,7 @@
         ],
         "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -1750,8 +4131,12 @@
     {
       "name": "zero duration",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -1850,7 +4235,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -1858,7 +4243,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -1882,8 +4282,12 @@
     {
       "name": "start not a whole second",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020001,
           "lengthMs": 60000
@@ -1982,7 +4386,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -1990,7 +4394,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2014,8 +4433,12 @@
     {
       "name": "event outside the window",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2114,7 +4537,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2122,7 +4545,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2146,8 +4584,12 @@
     {
       "name": "events out of order",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2246,7 +4688,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2254,7 +4696,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2278,8 +4735,12 @@
     {
       "name": "bad direction",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2378,7 +4839,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2386,7 +4847,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2410,8 +4886,12 @@
     {
       "name": "engine ort not a version",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2510,7 +4990,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "x",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2518,7 +4998,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2542,8 +5037,12 @@
     {
       "name": "unknown field",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2642,7 +5141,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2650,7 +5149,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2673,10 +5187,14 @@
       }
     },
     {
-      "name": "schema 2",
+      "name": "schema 1",
       "reading": {
-        "schema": 2,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 1,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2775,7 +5293,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2783,7 +5301,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2809,8 +5342,12 @@
     {
       "name": "ok follows tokyo",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -2909,7 +5446,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -2917,7 +5454,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -2938,13 +5490,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": true
     },
     {
-      "name": "view mismatch follows the sobel spec",
+      "name": "view mismatch follows tokyo",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3043,26 +5603,182 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 412,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         }
       },
-      "spec": "sobel view",
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
+      "follows": true
+    },
+    {
+      "name": "view mismatch by aim follows tokyo",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": false,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": true
     },
     {
       "name": "missing segments follows tokyo",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3149,7 +5865,7 @@
         ],
         "evidenceRoot": "06f67b2d0b3432a18d6879547ea818bb29f710525a723d87060f41b207c41c52",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3157,13 +5873,21 @@
         "status": "missing_segments"
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": true
     },
     {
       "name": "feed down follows tokyo",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3171,7 +5895,7 @@
         "segments": [],
         "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3179,13 +5903,21 @@
         "status": "feed_down"
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": true
     },
     {
       "name": "spec hash of another spec",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3284,7 +6016,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3292,7 +6024,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -3312,14 +6059,22 @@
           ]
         }
       },
-      "spec": "sobel view",
+      "spec": "another view",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
-      "name": "model differs",
+      "name": "another stream than the round's",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3418,7 +6173,194 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "DoUOrTJbIu4"
+      },
+      "follows": false
+    },
+    {
+      "name": "feed down of another stream than the round's",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [],
+        "evidenceRoot": "6ce910143b313181119fb70aaac6d4cdaa3048ddebc59ebaa71fe12a02ed8b7f",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "feed_down"
+      },
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "DoUOrTJbIu4"
+      },
+      "follows": false
+    },
+    {
+      "name": "model differs",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "ba39ccf894d351c2055c8e5b57ac814069bdf58d2de1299bb379c753df5af49f"
@@ -3426,7 +6368,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -3447,13 +6404,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "ORT differs",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3552,7 +6517,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.2",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3560,7 +6525,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -3581,13 +6561,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "ffmpeg series differs",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3686,7 +6674,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.1.0",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3694,7 +6682,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -3715,13 +6718,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "window length differs",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 30000
@@ -3820,7 +6831,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3828,7 +6839,22 @@
         "status": "ok",
         "value": 1,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -3843,13 +6869,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "class not in the spec",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -3948,7 +6982,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -3956,7 +6990,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -3977,13 +7026,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "segments start after the preroll",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4076,7 +7133,7 @@
         ],
         "evidenceRoot": "572d409181b4ebf7481bce83b7f9050bd73e09f5fb9945bcc8f6f54b52a2ff46",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -4084,7 +7141,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "none"
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -4105,13 +7177,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "view mismatch that does not cover the range",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4204,26 +7284,47 @@
         ],
         "evidenceRoot": "572d409181b4ebf7481bce83b7f9050bd73e09f5fb9945bcc8f6f54b52a2ff46",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 412,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         }
       },
-      "spec": "sobel view",
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
       "name": "segment outside the tracking range",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4328,7 +7429,7 @@
         ],
         "evidenceRoot": "ea57a7164f38a6199363e7f10ceb2a4cd4b1497c5bb03b35c22cea19f787d611",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -4336,13 +7437,21 @@
         "status": "missing_segments"
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
-      "name": "view kind differs from the spec",
+      "name": "identity threshold differs from the spec",
       "reading": {
-        "schema": 1,
-        "specHash": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4441,7 +7550,7 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
@@ -4449,9 +7558,22 @@
         "status": "ok",
         "value": 2,
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 900,
-          "threshold": 700
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 600
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
         },
         "metric": {
           "kind": "line_crossing",
@@ -4472,13 +7594,21 @@
         }
       },
       "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     },
     {
-      "name": "view threshold differs from the spec",
+      "name": "aim maxShift differs from the spec",
       "reading": {
-        "schema": 1,
-        "specHash": "a7e79934aa141f1679e7c970ebfcb204c9ddd5be9108cb54ce8cc4e8e5b1fe25",
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
         "window": {
           "startMs": 1796341020000,
           "lengthMs": 60000
@@ -4577,19 +7707,328 @@
         ],
         "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
         "engine": {
-          "version": "0.1.0",
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "ok",
+        "value": 2,
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 3,
+            "maxScale": 34,
+            "maxRoll": 34
+          }
+        },
+        "metric": {
+          "kind": "line_crossing",
+          "events": [
+            {
+              "tMs": 412,
+              "track": 7,
+              "dir": 1,
+              "cls": 2
+            },
+            {
+              "tMs": 59300,
+              "track": 31,
+              "dir": -1,
+              "cls": 7
+            }
+          ]
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
+      "follows": false
+    },
+    {
+      "name": "aim maxScale differs from the spec",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
           "ort": "1.31.1",
           "ffmpeg": "9.0.2",
           "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
         },
         "status": "view_mismatch",
         "view": {
-          "kind": "sobel_orientation_v1",
-          "score": 412,
-          "threshold": 600
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 900,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": false,
+            "maxShift": 2,
+            "maxScale": 40,
+            "maxRoll": 34
+          }
         }
       },
-      "spec": "sobel view",
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
+      "follows": false
+    },
+    {
+      "name": "aim maxRoll differs from the spec",
+      "reading": {
+        "schema": 2,
+        "specHash": "1c8d9fbfa72e1efdd4951bc30a7b145bdabcf24c9608355851e45e7c97d52d1d",
+        "source": {
+          "platform": "youtube",
+          "id": "ErHJBXTmm2Q"
+        },
+        "window": {
+          "startMs": 1796341020000,
+          "lengthMs": 60000
+        },
+        "segments": [
+          {
+            "sq": 4612664,
+            "pdtMs": 1796341014458,
+            "durMs": 5000,
+            "payloadHash": "e8666bba7cc14946947c96b29d641092e72bfd12da877efbdaaf8aeec4b9f65b"
+          },
+          {
+            "sq": 4612665,
+            "pdtMs": 1796341019458,
+            "durMs": 5000,
+            "payloadHash": "6f130180da4376c0a4ab19504586e196f05418125bbe049838671a0d3ad3d92c"
+          },
+          {
+            "sq": 4612666,
+            "pdtMs": 1796341024458,
+            "durMs": 5000,
+            "payloadHash": "b8871a1321596bff7896f7e112c0ac235c560451be996e970433db0431e879b1"
+          },
+          {
+            "sq": 4612667,
+            "pdtMs": 1796341029458,
+            "durMs": 5000,
+            "payloadHash": "ae820213852a335229037e0c1e3ef1771e84b672b9e4ca6eeb57652731209a55"
+          },
+          {
+            "sq": 4612668,
+            "pdtMs": 1796341034458,
+            "durMs": 5000,
+            "payloadHash": "cd12c260e302c8f753a9d8e11e9c26d91691271a5decd028e75a4fc3d3be4281"
+          },
+          {
+            "sq": 4612669,
+            "pdtMs": 1796341039458,
+            "durMs": 5000,
+            "payloadHash": "72ee2ba78a4940605fa5c32526ec01d247889414aa0242d03ec12a25433687ce"
+          },
+          {
+            "sq": 4612670,
+            "pdtMs": 1796341044458,
+            "durMs": 5000,
+            "payloadHash": "f8e2d7110e20e5f782dafbf92cbd566b2bb6073a2dac13dcff5f03c3e37a94fa"
+          },
+          {
+            "sq": 4612671,
+            "pdtMs": 1796341049458,
+            "durMs": 5000,
+            "payloadHash": "9f9ec1572b639ec071a95b16d1b4917f919aedec37fbb6dc283432aed90b749f"
+          },
+          {
+            "sq": 4612672,
+            "pdtMs": 1796341054458,
+            "durMs": 5000,
+            "payloadHash": "cf85646795f94fb63430592388271a9e9bb97bf36890743e0e5e728b003c91d9"
+          },
+          {
+            "sq": 4612673,
+            "pdtMs": 1796341059458,
+            "durMs": 5000,
+            "payloadHash": "757392eb4f240a752a7bc3c340231ad1f34cddc054ffd90d9a83666a96de91c2"
+          },
+          {
+            "sq": 4612674,
+            "pdtMs": 1796341064458,
+            "durMs": 5000,
+            "payloadHash": "ca8a16e8df91872e3e0cc7d712969348ca5b5ea7d6d003616f0f6016e8c0e407"
+          },
+          {
+            "sq": 4612675,
+            "pdtMs": 1796341069458,
+            "durMs": 5000,
+            "payloadHash": "eebcc3f51f47a75b5723b10d050edd7a8ce37b4da5ce0754f0d351bab8929a83"
+          },
+          {
+            "sq": 4612676,
+            "pdtMs": 1796341074458,
+            "durMs": 5000,
+            "payloadHash": "0e34b0cdf5ca62d67228db7cfd5cac50bf78bfc50b3962a959c130601c2b6acd"
+          },
+          {
+            "sq": 4612677,
+            "pdtMs": 1796341079458,
+            "durMs": 5000,
+            "payloadHash": "32b2d37eddf7bf4019b3b7e631924ce0e58333a5a2cc4c1cf5827d739a367785"
+          },
+          {
+            "sq": 4612678,
+            "pdtMs": 1796341084458,
+            "durMs": 5000,
+            "payloadHash": "1a9e3bc2542a4653526c948d9a9b66745923bc4a0292bb805681b933c3b74eaf"
+          }
+        ],
+        "evidenceRoot": "cf0a11a1f3564dd286ec3f120c07765cf9222083e27fb9c88f6cfdb8e1da54b0",
+        "engine": {
+          "version": "0.3.0",
+          "ort": "1.31.1",
+          "ffmpeg": "9.0.2",
+          "modelSha256": "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"
+        },
+        "status": "view_mismatch",
+        "view": {
+          "identity": {
+            "kind": "sobel_orientation_v1",
+            "score": 412,
+            "threshold": 700
+          },
+          "aim": {
+            "kind": "edge_alignment_v1",
+            "measured": true,
+            "tx": 1,
+            "ty": -2,
+            "scale": -30,
+            "roll": 34,
+            "maxShift": 2,
+            "maxScale": 34,
+            "maxRoll": 35
+          }
+        }
+      },
+      "spec": "tokyo-yasukuni v1",
+      "source": {
+        "platform": "youtube",
+        "id": "ErHJBXTmm2Q"
+      },
       "follows": false
     }
   ]

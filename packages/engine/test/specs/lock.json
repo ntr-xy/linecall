@@ -1,0 +1,45 @@
+{
+  "dir": "packages/engine/test/specs",
+  "specs": [
+    {
+      "name": "tokyo-yasukuni",
+      "camera": "ErHJBXTmm2Q",
+      "spec": "637fbaa3678df35eb8d5c09a4a9ae7b585a3e5f93633be49121038e165d64795",
+      "view": {
+        "identity": {
+          "kind": "sobel_orientation_v1",
+          "mask": "9020f1e38068593809e430e341a904108df4c34474f1b017cbf0caee8c3d069d",
+          "reference": "ec697eed96f646bed25370b70d2acc2be0bcbeeece7ec4b775413263e44cd354",
+          "threshold": 765
+        },
+        "aim": {
+          "kind": "edge_alignment_v1",
+          "reference": "2d4291c99ed095a99798d5cdebf9cda044aeeb0e2e851c39ea2d470a0c52aebd",
+          "maxShift": 2,
+          "maxScale": 34,
+          "maxRoll": 34
+        }
+      }
+    },
+    {
+      "name": "tokyo-yasukuni-640x640",
+      "camera": "ErHJBXTmm2Q",
+      "spec": "0031eec838cbb4f24698b28d940e218e56e7c0d64447da9cfb8f584acd926a17",
+      "view": {
+        "identity": {
+          "kind": "sobel_orientation_v1",
+          "mask": "9020f1e38068593809e430e341a904108df4c34474f1b017cbf0caee8c3d069d",
+          "reference": "ec697eed96f646bed25370b70d2acc2be0bcbeeece7ec4b775413263e44cd354",
+          "threshold": 765
+        },
+        "aim": {
+          "kind": "edge_alignment_v1",
+          "reference": "2d4291c99ed095a99798d5cdebf9cda044aeeb0e2e851c39ea2d470a0c52aebd",
+          "maxShift": 2,
+          "maxScale": 34,
+          "maxRoll": 34
+        }
+      }
+    }
+  ]
+}

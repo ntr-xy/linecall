@@ -3,15 +3,13 @@
 // the hand count must be exactly the explained known errors, and the w1 long-vehicle cases must behave as described.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec, detectionRecipeHash, encodeSpec, type EncodedSpec } from "@parallax/core";
+import { detectionRecipeHash, encodeSpec } from "@parallax/core";
 import { compareToTruth, configOf, loadDump, matchMsOf, replay, type ReplayConfig } from "../src/replay";
-import { dumpFile, loadGolden, specFile, type Run } from "./fixtures";
+import { dumpFile, goldenSpecs, loadGolden, modelOfDump, type Run } from "./fixtures";
 
 const golden = await loadGolden();
-const specs = new Map<string, EncodedSpec>();
-for (const h of new Set([golden.primary, ...Object.values(golden.dumpSpecs)]))
-  specs.set(h, decodeSpec(await Bun.file(specFile(h)).bytes()));
-const primary = specs.get(golden.primary)!.spec;
+const specs = await goldenSpecs(golden);
+const primary = specs.primary.spec;
 if (primary.metric.kind !== "line_crossing" || primary.metric.tracker.kind !== "greedy_iou_v2")
   throw new Error("the primary spec is line_crossing with greedy_iou_v2");
 const v2 = primary.metric.tracker;
@@ -19,7 +17,7 @@ const trackers: Record<Run["tracker"], ReplayConfig["tracker"]> = {
   greedy_iou_v1: { kind: "greedy_iou_v1", iouMin: v2.iouMin, maxAgeSamples: v2.maxAgeSamples },
   greedy_iou_v2: v2,
 };
-const specOfDump = (dump: string) => specs.get(golden.dumpSpecs[dump.replace(/^.*-(\d+x\d+)\.jsonl\.gz$/, "$1")]!)!;
+const specOfDump = (dump: string) => specs.models.get(modelOfDump(dump))!;
 
 async function rerun(run: Run) {
   const dump = await loadDump(dumpFile(run.dump));
@@ -56,7 +54,7 @@ test("count census: on every dump, every count is by a track that itself left it
 });
 
 test("the primary configuration's errors against the hand count are exactly the known, explained ones", () => {
-  const model = Object.entries(golden.dumpSpecs).find(([, h]) => h === golden.primary)![0];
+  const model = golden.primary;
   const errors = golden.runs
     .filter((r) => r.tracker === v2.kind && r.dump.endsWith(`-${model}.jsonl.gz`))
     .flatMap((r) => r.errors.map((e) => ({ window: r.window, ...e })));
@@ -96,8 +94,11 @@ test("a dump replays under every spec of its detection recipe, to its reading's 
     `the dump was not made under the detection recipe of spec ${other.hash}: its recipe is ${dump.header.recipe}, ` +
       `not ${detectionRecipeHash(other.spec)}`,
   );
+  // The dev dumps were read under the specs before the schema cut (their headers name them): the same recipe.
+  expect(dump.header.reading.spec).not.toBe(own.hash);
   expect(replay(dump, own).value).toBe(dump.header.reading.value);
-  const stale = { ...dump, header: { ...dump.header, reading: { ...dump.header.reading, value: 37 } } };
+  // As if its reading had been made under `own`, with a value the replay does not give.
+  const stale = { ...dump, header: { ...dump.header, reading: { ...dump.header.reading, spec: own.hash, value: 37 } } };
   expect(() => replay(stale, own)).toThrow(/the dump's reading gave 37; replaying it under its own spec gives 39/);
   // Another configuration, or an experiment, is not the reading's: no value to agree with.
   const v1 = { kind: "greedy_iou_v1" as const, iouMin: 200, maxAgeSamples: 4 };

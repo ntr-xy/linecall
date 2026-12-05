@@ -1,7 +1,7 @@
 // Engine refusals and failure statuses (no inference: every case ends before detection), and the CLI contract.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec, encodeSpec, ReadingV1, type Spec } from "@parallax/core";
+import { encodeSpec, type Spec, type ViewResult } from "@parallax/core";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,24 +20,28 @@ import {
 import type { Decoder, Detector, FrameGeometry, SegmentSource, ViewCheck } from "../src/pipeline";
 import { validateSegment } from "../src/segment";
 import { selectWindow, type SegmentInfo } from "../src/window";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
 const ROOT = join(import.meta.dir, "../../..");
 const MODELS = join(ROOT, "models");
-const SPEC_FILE = join(ROOT, "specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json");
-const tokyo = decodeSpec(await Bun.file(SPEC_FILE).bytes());
+const SPECS = await goldenSpecs(await loadGolden());
+const tokyo = SPECS.models.get("640x640")!;
+const SPEC_FILE = join(ROOT, SPECS.lock.dir, `${tokyo.hash}.json`);
+const BLOBS = SPECS.blobsDir;
+const TOKYO = "youtube:ErHJBXTmm2Q";
 const variant = (edit: (s: Spec) => unknown) => encodeSpec(edit(structuredClone(tokyo.spec)));
 const tmp = () => mkdtemp(join(tmpdir(), "parallax-engine-"));
 
 describe("the engine refuses to run a spec this machine does not match", () => {
   test("ffmpeg major.minor", async () => {
     const spec = variant((s) => ({ ...s, decode: { ...s.decode, ffmpeg: "8.1" } }));
-    await expect(Engine.create(spec, { modelsDir: MODELS })).rejects.toThrow(
+    await expect(Engine.create(spec, { modelsDir: MODELS, blobsDir: BLOBS })).rejects.toThrow(
       /ffmpeg 9\.0\.\d+ does not match the spec's ffmpeg 8\.1/,
     );
   });
   test("ORT version", async () => {
     const spec = variant((s) => ({ ...s, detector: { ...s.detector, ort: "1.30.0" } }));
-    await expect(Engine.create(spec, { modelsDir: MODELS })).rejects.toThrow(EngineRefusal);
+    await expect(Engine.create(spec, { modelsDir: MODELS, blobsDir: BLOBS })).rejects.toThrow(EngineRefusal);
   });
   test("model bytes", async () => {
     const dir = await tmp();
@@ -45,12 +49,14 @@ describe("the engine refuses to run a spec this machine does not match", () => {
     await Bun.write(join(dir, "manifest.json"), await Bun.file(join(MODELS, "manifest.json")).text());
     const manifest = await Bun.file(join(MODELS, "manifest.json")).json();
     await Bun.write(join(dir, manifest[sha].file), "not the model");
-    await expect(Engine.create(tokyo, { modelsDir: dir })).rejects.toThrow(/has sha256 [0-9a-f]{64}, the spec pins/);
+    await expect(Engine.create(tokyo, { modelsDir: dir, blobsDir: BLOBS })).rejects.toThrow(
+      /has sha256 [0-9a-f]{64}, the spec pins/,
+    );
   });
   test("view blobs absent from the blobs directory", async () => {
     const spec = variant((s) => ({
       ...s,
-      view: { kind: "sobel_orientation_v1", mask: "0".repeat(64), reference: "1".repeat(64), threshold: 700 },
+      view: { ...s.view, identity: { ...s.view.identity, mask: "0".repeat(64), reference: "1".repeat(64) } },
     }));
     await expect(Engine.create(spec, { modelsDir: MODELS, blobsDir: await tmp() })).rejects.toThrow(
       /view blob .*0{64}\.bin does not exist/,
@@ -76,7 +82,7 @@ const fetched = (s: SegmentInfo) => ({
 /** A source planning INDEX's window and fetching the Boston segment, failing as told. */
 const fake = (opts: { plan?: Error; failAt?: { sq: number; error: Error } }): SegmentSource => ({
   description: "fake",
-  locator: { platform: "youtube", id: tokyo.spec.source.video },
+  locator: { platform: "youtube", id: "ErHJBXTmm2Q" },
   plan: async (range) => {
     if (opts.plan) throw opts.plan;
     const sel = selectWindow(INDEX, range);
@@ -90,13 +96,18 @@ const fake = (opts: { plan?: Error; failAt?: { sq: number; error: Error } }): Se
 });
 
 describe("only positive evidence about the feed becomes a failed reading", async () => {
-  const engine = await Engine.create(tokyo, { modelsDir: MODELS });
+  const engine = await Engine.create(tokyo, { modelsDir: MODELS, blobsDir: BLOBS });
 
   test("feed_down has no segments", async () => {
     const r = await engine.read(START, fake({ plan: new FeedDown("YouTube reports post_live") }));
-    expect(r).toMatchObject({ status: "feed_down", segments: [], specHash: tokyo.hash });
+    expect(r).toMatchObject({
+      status: "feed_down",
+      segments: [],
+      specHash: tokyo.hash,
+      source: { platform: "youtube", id: "ErHJBXTmm2Q" },
+    });
     expect(r.engine).toEqual({
-      version: "0.2.0",
+      version: "0.3.0",
       ort: "1.31.1",
       ffmpeg: "9.0.2",
       modelSha256: tokyo.spec.detector.sha256,
@@ -129,8 +140,23 @@ describe("only positive evidence about the feed becomes a failed reading", async
 });
 
 describe("assembled engines", () => {
-  const identity = { version: "0.2.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
-  const noView: ViewCheck = { check: async () => ({ matches: true, view: { kind: "none" } }) };
+  const identity = { version: "0.3.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
+  const { identity: id, aim } = tokyo.spec.view;
+  const matching: ViewResult = {
+    identity: { kind: id.kind, score: 1000, threshold: id.threshold },
+    aim: {
+      kind: aim.kind,
+      measured: true,
+      tx: 0,
+      ty: 0,
+      scale: 0,
+      roll: 0,
+      maxShift: aim.maxShift,
+      maxScale: aim.maxScale,
+      maxRoll: aim.maxRoll,
+    },
+  };
+  const noView: ViewCheck = { check: async () => ({ matches: true, view: matching }) };
   const geometry: FrameGeometry = {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     scale: { w: 1, h: 1 },
@@ -145,11 +171,14 @@ describe("assembled engines", () => {
     },
   });
 
-  test("refuse an identity the Reading checks would reject, before any read", () => {
+  test("refuse an identity that does not run the spec's pins, or is malformed, before any read", () => {
+    expect(() => Engine.assemble(tokyo, { decoder: decoder(0), detector, viewCheck: noView, identity })).not.toThrow();
     for (const bad of [
       { ...identity, ffmpeg: "9.0" },
       { ...identity, ort: "1.30.0" },
       { ...identity, ffmpeg: "8.1.0" },
+      { ...identity, modelSha256: "0".repeat(64) },
+      { ...identity, version: "0.3" },
     ])
       expect(() => Engine.assemble(tokyo, { decoder: decoder(0), detector, viewCheck: noView, identity: bad })).toThrow(
         EngineRefusal,
@@ -194,6 +223,8 @@ describe("assembled engines", () => {
   });
 });
 
+/** read's arguments for the Tokyo fixture spec's window at 22:44:00Z. */
+const READ = ["--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--source", TOKYO, "--blobs", BLOBS];
 const cli = async (...args: string[]) => {
   const p = Bun.spawn(["bun", join(import.meta.dir, "../src/cli.ts"), ...args], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
@@ -225,20 +256,18 @@ describe("cli", () => {
     const dir = await tmp();
     await Bun.write(
       join(dir, "index.json"),
-      JSON.stringify({ source: { platform: "youtube", id: tokyo.spec.source.video }, segments: INDEX }),
+      JSON.stringify({ source: { platform: "youtube", id: "ErHJBXTmm2Q" }, segments: INDEX }),
     );
-    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", dir);
+    const r = await cli("read", ...READ, "--segments", dir);
     expect(r.code).toBe(66);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/sq 502: .* not in the capture/);
     const partial = await tmp();
     await Bun.write(
       join(partial, "index.json"),
-      JSON.stringify({ source: { platform: "youtube", id: tokyo.spec.source.video }, segments: INDEX.slice(5) }),
+      JSON.stringify({ source: { platform: "youtube", id: "ErHJBXTmm2Q" }, segments: INDEX.slice(5) }),
     );
-    expect(
-      (await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", partial)).code,
-    ).toBe(66);
+    expect((await cli("read", ...READ, "--segments", partial)).code).toBe(66);
   });
 
   test("read refuses a capture of another stream, or one that does not name its stream (exit 66)", async () => {
@@ -247,18 +276,18 @@ describe("cli", () => {
       join(other, "index.json"),
       JSON.stringify({ source: { platform: "youtube", id: "DoUOrTJbIu4" }, segments: INDEX }),
     );
-    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", other);
+    const r = await cli("read", ...READ, "--segments", other);
     expect([r.code, r.out]).toEqual([66, ""]);
     expect(r.err).toMatch(/is a capture of youtube:DoUOrTJbIu4, not youtube:ErHJBXTmm2Q/);
     const unnamed = await tmp();
     await Bun.write(join(unnamed, "index.json"), JSON.stringify({ video: "ErHJBXTmm2Q", segments: INDEX }));
-    const u = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", "--segments", unnamed);
+    const u = await cli("read", ...READ, "--segments", unnamed);
     expect([u.code, u.out]).toEqual([66, ""]);
   });
 
   test("read refuses a superseded spec by name (exit 78), not as an invalid one", async () => {
     const superseded = join(ROOT, "specs/b779fb27da5a7549d95ae757676e9dfdab1560cc8adb028b2b0351cee5df7f76.json");
-    const r = await cli("read", "--spec", superseded, "--start", "2026-12-03T22:44:00Z");
+    const r = await cli("read", "--spec", superseded, "--start", "2026-12-03T22:44:00Z", "--source", TOKYO);
     expect(r.code).toBe(78);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/refusing: spec b779fb27\w+ is superseded: the Tokyo \(Yasukuni\) spec the live feed/);
@@ -268,26 +297,31 @@ describe("cli", () => {
     const dir = await tmp();
     const spec = variant((s) => ({
       ...s,
-      view: { kind: "sobel_orientation_v1", mask: "0".repeat(64), reference: "1".repeat(64), threshold: 700 },
+      view: { ...s.view, identity: { ...s.view.identity, mask: "0".repeat(64), reference: "1".repeat(64) } },
     }));
     await Bun.write(join(dir, `${spec.hash}.json`), spec.bytes);
-    const r = await cli(
-      "read",
-      "--spec",
-      join(dir, `${spec.hash}.json`),
-      "--start",
-      "2026-12-03T22:44:00Z",
-      "--blobs",
-      dir,
-    );
+    const file = join(dir, `${spec.hash}.json`);
+    const r = await cli("read", "--spec", file, "--start", "2026-12-03T22:44:00Z", "--source", TOKYO, "--blobs", dir);
     expect(r.code).toBe(78);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/refusing: view blob .*0{64}\.bin does not exist/);
   });
 
   test("read rejects a start that is not UTC ISO-8601", async () => {
-    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03 22:44:00");
+    const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03 22:44:00", "--source", TOKYO);
     expect(r.code).toBe(64);
     expect(r.out).toBe("");
+  });
+
+  test("read needs --source, a valid source locator: the stream is the round's, not the spec's (exit 64)", async () => {
+    for (const source of [
+      [],
+      ["--source", "ErHJBXTmm2Q"],
+      ["--source", "youtube:ErHJBXTmm2"],
+      ["--source", "twitch:x"],
+    ]) {
+      const r = await cli("read", "--spec", SPEC_FILE, "--start", "2026-12-03T22:44:00Z", ...source);
+      expect([r.code, r.out]).toEqual([64, ""]);
+    }
   });
 });

@@ -638,6 +638,7 @@ export class Agent {
       result = await engine.read({
         specPath: join(this.#o.specsDir, `${row.specHash}.json`),
         startMs: row.windowStart * 1000,
+        source: round.source,
         saveDir: join(archiveDir, row.round),
         // This holder's own budget, within the round's deadline.
         deadlineMs: Math.min(deadlineMs, engineStart + this.#o.readBudgetSecs * 1000),
@@ -654,7 +655,7 @@ export class Agent {
       try {
         if (result.reading.window.startMs !== row.windowStart * 1000)
           throw new Error(`reading is for ${result.reading.window.startMs}, not ${row.windowStart * 1000}`);
-        checkReading(result.reading, spec);
+        checkReading(result.reading, spec, round.source);
         reading = result.reading;
       } catch (e) {
         detail = `engine printed a Reading that does not check: ${message(e)}`;

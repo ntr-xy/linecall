@@ -1,8 +1,11 @@
 #!/usr/bin/env bun
 // parallax: the reading engine's command line.
 //
-//   parallax read --spec specs/<hash>.json --start <ISO-8601 UTC> [--segments <capture dir>] [--save <dir>]
-//                 [--models <dir>] [--blobs <dir>] [--ip 4|6]
+//   parallax read --spec specs/<hash>.json --start <ISO-8601 UTC> --source <platform>:<id>
+//                 [--segments <capture dir>] [--save <dir>] [--models <dir>] [--blobs <dir>] [--ip 4|6]
+//
+// --source is the stream to read (the round's source locator); the spec says only how. A capture (--segments) must
+// be of that stream.
 //   parallax spec add <file.json>
 //
 // `read` prints exactly one Reading (canonical JSON) on stdout when the window has one: ok, or a failure status the
@@ -18,7 +21,15 @@
 //       superseded (written for an earlier spec schema); no Reading
 //   1   anything else (a bug); no Reading
 
-import { canonicalize, decodeSpec, encodeSpec, SupersededSpec, type SourceLocator } from "@parallax/core";
+import {
+  canonicalize,
+  decodeSpec,
+  encodeSpec,
+  parseSource,
+  SourceError,
+  SupersededSpec,
+  type SourceLocator,
+} from "@parallax/core";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -46,8 +57,8 @@ const log = (line: string) => process.stderr.write(`parallax: ${line}\n`);
 class UsageError extends Error {}
 
 const USAGE = `usage:
-  parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> [--segments <capture dir>] [--save <dir>]
-                [--models <dir>] [--blobs <dir>] [--ip 4|6]
+  parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> --source <platform>:<id>
+                [--segments <capture dir>] [--save <dir>] [--models <dir>] [--blobs <dir>] [--ip 4|6]
   parallax spec add <file.json> [--dir <specs dir>]`;
 
 /** Strict UTC ISO-8601 to the second (windows start on whole seconds), never read in a local time zone. */
@@ -67,6 +78,7 @@ async function read(args: string[]): Promise<number> {
     options: {
       spec: { type: "string" },
       start: { type: "string" },
+      source: { type: "string" },
       segments: { type: "string" },
       save: { type: "string" },
       models: { type: "string", default: join(REPO, "models") },
@@ -75,13 +87,19 @@ async function read(args: string[]): Promise<number> {
     },
   });
   const deadline = Deadline.after(READ_BUDGET_MS);
-  if (!values.spec || !values.start) throw new UsageError("read needs --spec and --start");
+  if (!values.spec || !values.start || !values.source) throw new UsageError("read needs --spec, --start and --source");
   if (values.ip !== "4" && values.ip !== "6") throw new UsageError("--ip must be 4 or 6");
   const startMs = parseStart(values.start);
+  let locator: SourceLocator;
+  try {
+    locator = parseSource(values.source);
+  } catch (e) {
+    if (e instanceof SourceError) throw new UsageError(`--source: ${e.message}`);
+    throw e;
+  }
   const spec = decodeSpec(await Bun.file(values.spec).bytes());
   const engine = await Engine.create(spec, { modelsDir: values.models, blobsDir: values.blobs, log });
 
-  const locator: SourceLocator = { platform: spec.spec.source.platform, id: spec.spec.source.video };
   let source: SegmentSource;
   if (values.segments) source = await DirectorySource.open(values.segments, locator, spec.spec.source.rung);
   else {

@@ -3,14 +3,10 @@ import { containedAbove, iouAbove, iouAtLeast, viewport, type Box } from "../src
 import { LineCrossing } from "../src/line-crossing";
 import { suppress } from "../src/yolox";
 import type { Detection, FrameClock } from "../src/pipeline";
-import { decodeSpec } from "@parallax/core";
 import { join } from "node:path";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
-const { spec } = decodeSpec(
-  await Bun.file(
-    join(import.meta.dir, "../../../specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json"),
-  ).bytes(),
-);
+const { spec } = (await goldenSpecs(await loadGolden())).models.get("640x640")!;
 if (spec.metric.kind !== "line_crossing") throw new Error("tokyo spec is line_crossing");
 const metric = spec.metric; // line y = 7600 from x 2500 to 8000, band 60 (of frame height), iouMin 200, maxAge 4
 const FRAME = { w: 1280, h: 720 };

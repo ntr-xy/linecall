@@ -980,3 +980,36 @@ rung and decode, every score is the same.
   report's `read`.
 
 Recorded: `packages/engine/calibration/view-protocol.json` sha256 `a73e6d29b04a05f7abf145ff924e6f4599d3f4f33715751d1019aae8172bd5db`.
+
+## 2026-12-05 — the schema cut: the stream leaves the spec, the view is identity and aim, Reading v2
+
+Slice 4 of the source-locator redesign (docs: slice-4-design). Engine 0.3.0.
+
+- **The spec names no stream.** `source` is `{platform, rung}`; the stream is the feed's on-chain source locator,
+  which a Round carries, so one spec serves a camera across stream rotations. The engine reads
+  `parallax read --spec … --start … --source <platform>:<id>`; the verifier passes its round's source, read at read
+  time. Spec schema stays 1 (the hash tag is unchanged); every earlier spec is unreadable by this schema.
+- **The view is two checks, always both**: `view: {identity: sobel_orientation_v1 {mask, reference, threshold},
+  aim: edge_alignment_v1 {reference, maxShift, maxScale, maxRoll}}`. No `none` view: a feed is registered only with a
+  calibrated view. Aim's mask is baked into its reference blob; its tolerance ranges stay checkAim's (exit 78). Both
+  run on the same five pictures (one decode), neither short-circuits the other (view.ts IdentityAndAim).
+- **Reading v2** (tag `parallax/reading/v2\n`, schema 2): every reading carries `source`, the locator of the stream
+  read; ok and view_mismatch carry `view: {identity: {kind, score, threshold}, aim: {kind, measured, tx, ty, scale,
+  roll | -, maxShift, maxScale, maxRoll}}`. The decision is core's and derived, never stored: identity matches iff
+  score ≥ threshold; aim matches iff measured and |tx|, |ty| ≤ maxShift, |scale| ≤ maxScale, |roll| ≤ maxRoll; the
+  view matches iff both. ok requires a match, view_mismatch its absence. checkReading(reading, spec, source) also
+  requires the reading's source to be the round's and its platform the spec's, and the identity threshold and the
+  three aim tolerances to be the spec's. The engine's pins (model, ORT, ffmpeg series) are core's
+  checkEngineIdentity, which Engine.assemble calls instead of fabricating a reading.
+- **Dumps are keyed by the detection recipe** (core detectionRecipe: source platform and rung, window, decode, the
+  detector without nms and contain), not by the whole spec: replay() accepts any spec of the dump's recipe, and
+  checks the reading's value only under the very spec the dump's reading was made with; score.ts scores held-out
+  windows only from dumps read under the scored spec. The six dev dumps were regenerated under their old specs with
+  the new header (rows byte-identical, rowsSha256 pinned in golden.json); their headers name `d69b…`/`5908…` and
+  engine 0.2.0 as provenance, and the cut changes no recipe, so they replay under the new specs unchanged.
+- **Specs are built, not edited**: a spec is a template (calibration/spec-templates.json: tokyo-yasukuni, 640x320
+  with greedy_iou_v2; tokyo-yasukuni-640x640, the greedy_iou_v1 comparator) plus its camera's view. Until the final
+  calibration the tests run fixture specs (scripts/fixture-specs.ts → test/specs/, never specs/) whose view is built
+  in-sample from the three dev windows by the protocol's rules (identity threshold by thresholdRule over the
+  leave-one-window-out scores and the identity policy's required negatives that need no other capture); golden.json
+  names them through a lock file. `d69b…` and `5908…` are deleted.

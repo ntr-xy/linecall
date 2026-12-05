@@ -6,17 +6,22 @@
 //   (`--from <dir>`, e.g. the spike captures); every byte is hash-checked. `scripts/fixtures.ts pack --out <dir>`
 //   writes the store from materialized windows, for hosting.
 // - Detection dumps (test/dumps/*.jsonl.gz, committed) are the engine's own detector candidates on each window for
-//   each model (scripts/dump-detections.ts runs the full engine). src/replay.ts replays them in seconds.
+//   each model (scripts/dump-detections.ts runs the full engine), keyed by the detection recipe of the spec they were
+//   made under. src/replay.ts replays them in seconds under any spec of that recipe.
+// - The specs: golden.json's `lock` (src/spec-build.ts SpecsLock) holds each model's spec, built from its template
+//   (calibration/spec-templates.json) and a view: before calibration the test fixture specs (scripts/fixture-specs.ts,
+//   test/specs/), after it the calibrated ones (calibration/specs.lock.json, specs/).
 // - golden.json's runs (scripts/golden.ts, replay only) pin what the engine gives on each window for each model and
 //   tracker. They are not hand truth: golden.json lists each window's hand count and the primary configuration's
 //   known errors against it, and the tests check that list, never equality with the hand count.
 // - ORT's floats differ across CPUs, so the dumps pin one platform; the slow golden test refuses another.
 // Tests fail, never skip, when fixtures are absent or altered.
 
-import { SourceLocatorJson } from "@parallax/core";
+import { decodeSpec, detectionRecipeHash, SourceLocatorJson, type EncodedSpec } from "@parallax/core";
 import { join } from "node:path";
 import { z } from "zod";
 import { CaptureIndex } from "../src/directory-source";
+import { SpecsLock, SpecTemplates } from "../src/spec-build";
 
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 const nat = z.int().min(0);
@@ -62,10 +67,15 @@ export const Golden = z.strictObject({
   provenance: z.string(),
   /** `${process.platform}-${process.arch}` the dumps were produced on. */
   platform: z.string(),
-  /** specs/<primary>.json: the spec under review; the slow test re-runs it on every window. */
-  primary: sha256Hex,
-  /** The spec each model's dumps were made under (detections do not depend on the tracker). */
-  dumpSpecs: z.record(z.string(), sha256Hex),
+  /** The repository-relative lock file holding every model's spec. */
+  lock: z.string().min(1),
+  /** The model of the spec under review; the slow test re-runs it on every window. */
+  primary: z.string(),
+  /**
+   * Per model (the dumps' file suffix): its template (the lock's name), the detection recipe its dumps were made
+   * under, and its spec in the lock.
+   */
+  models: z.record(z.string(), z.strictObject({ template: z.string(), recipe: sha256Hex, spec: sha256Hex })),
   windows: z.array(GoldenWindow),
   runs: z.array(Run),
   /** The primary configuration's errors against the hand count, explained. Must equal its run's errors. */
@@ -84,15 +94,26 @@ export type Golden = z.output<typeof Golden>;
 export const GOLDEN_FILE = join(import.meta.dir, "golden.json");
 export const SEGMENTS_DIR = join(import.meta.dir, ".segments");
 export const DUMPS_DIR = join(import.meta.dir, "dumps");
-export const SPECS_DIR = join(import.meta.dir, "../../../specs");
+export const REPO = join(import.meta.dir, "../../..");
+export const TEMPLATES_FILE = join(import.meta.dir, "../calibration/spec-templates.json");
 export const MATERIALIZE =
   "bun packages/engine/scripts/fixtures.ts materialize --store <dir or https base> (or --from <capture dir>...)";
 
 export const loadGolden = async (): Promise<Golden> => Golden.parse(await Bun.file(GOLDEN_FILE).json());
 
-export const windowDir = (w: GoldenWindow) => join(SEGMENTS_DIR, w.name);
+/** Only golden.json's windows (what the fixture specs are built from, before the lock exists). */
+export const loadGoldenWindows = async (): Promise<GoldenWindow[]> =>
+  z.object({ windows: z.array(GoldenWindow) }).parse(await Bun.file(GOLDEN_FILE).json()).windows;
 
-export const specFile = (hash: string) => join(SPECS_DIR, `${hash}.json`);
+/** The template of a golden window's camera (calibration/spec-templates.json): how its segments are read. */
+export async function templateOf(w: GoldenWindow): Promise<SpecTemplates[number]> {
+  const templates = SpecTemplates.parse(await Bun.file(TEMPLATES_FILE).json());
+  const t = templates.find((x) => x.camera === w.source.id);
+  if (!t) throw new Error(`no spec template for ${w.name}'s camera ${w.source.id}`);
+  return t;
+}
+
+export const windowDir = (w: GoldenWindow) => join(SEGMENTS_DIR, w.name);
 
 export const dumpFile = (name: string) => join(DUMPS_DIR, name);
 
@@ -127,3 +148,37 @@ export async function verifiedWindowDir(w: GoldenWindow): Promise<string> {
     );
   return dir;
 }
+
+export type GoldenSpecs = {
+  lock: SpecsLock;
+  /** The lock's directory of view blobs. */
+  blobsDir: string;
+  /** Each model's spec. */
+  models: Map<string, EncodedSpec>;
+  primary: EncodedSpec;
+};
+
+/**
+ * Each model's spec from golden.json's lock: refused unless the lock holds it under the model's template, the spec
+ * file decodes to its hash, and its detection recipe is the model's.
+ */
+export async function goldenSpecs(golden: Golden): Promise<GoldenSpecs> {
+  const lock = SpecsLock.parse(await Bun.file(join(REPO, golden.lock)).json());
+  const models = new Map<string, EncodedSpec>();
+  for (const [model, m] of Object.entries(golden.models)) {
+    const locked = lock.specs.find((s) => s.name === m.template);
+    if (locked?.spec !== m.spec)
+      throw new Error(`model ${model}: the lock has ${m.template} as ${locked?.spec}, not ${m.spec}`);
+    const encoded = decodeSpec(await Bun.file(join(REPO, lock.dir, `${m.spec}.json`)).bytes());
+    if (encoded.hash !== m.spec) throw new Error(`model ${model}: spec file ${m.spec}.json hashes to ${encoded.hash}`);
+    if (detectionRecipeHash(encoded.spec) !== m.recipe)
+      throw new Error(`model ${model}: its spec's detection recipe is not ${m.recipe}`);
+    models.set(model, encoded);
+  }
+  const primary = models.get(golden.primary);
+  if (!primary) throw new Error(`the primary model ${golden.primary} has no spec`);
+  return { lock, blobsDir: join(REPO, lock.dir, "blobs"), models, primary };
+}
+
+/** The model of a dump file (`<window>-<model>.jsonl.gz`). */
+export const modelOfDump = (file: string) => file.replace(/^.*-(\d+x\d+)\.jsonl\.gz$/, "$1");

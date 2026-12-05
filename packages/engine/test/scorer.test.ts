@@ -2,12 +2,10 @@
 // the tolerance derived from the spec, and the pre-declared pass rule.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec } from "@parallax/core";
 import { compareToTruth, matchMsOf, verdictOf, type ScoreError, type TruthEvent } from "../src/replay";
-import { loadGolden, specFile } from "./fixtures";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
-const golden = await loadGolden();
-const primary = decodeSpec(await Bun.file(specFile(golden.primary)).bytes()).spec;
+const primary = (await goldenSpecs(await loadGolden())).primary.spec;
 type Ev = { tMs: number; dir: 1 | -1 };
 
 describe("compareToTruth", () => {

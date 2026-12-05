@@ -9,8 +9,8 @@ import { manifestFrom, type Manifest } from "../src/manifest";
 import type { Plan } from "../src/operations";
 
 export const FIXTURES = join(import.meta.dir, "fixtures");
-export const TOKYO_SPEC = "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa";
-export const OTHER_SPEC = "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9";
+export const TOKYO_SPEC = "637fbaa3678df35eb8d5c09a4a9ae7b585a3e5f93633be49121038e165d64795";
+export const OTHER_SPEC = "0031eec838cbb4f24698b28d940e218e56e7c0d64447da9cfb8f584acd926a17";
 export const HOUR = 3600;
 export const CADENCE = 900;
 

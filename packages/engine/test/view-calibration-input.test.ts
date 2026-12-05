@@ -4,7 +4,6 @@
 // segment among the vectors), so a capture's pictures are all alike and its sampled sq say which segments were decoded.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec } from "@parallax/core";
 import { link, mkdir, mkdtemp, realpath, symlink, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,11 +14,10 @@ import { HeldOutRefusal } from "../src/view-calibration";
 import { captureWindow, looseWindow, readInput, readWindow, resolveInput } from "../src/view-calibration-input";
 import { firstPicture } from "../src/view";
 import { withoutIdr } from "./support/nal-edit";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
 const ROOT = join(import.meta.dir, "../../..");
-const { spec } = decodeSpec(
-  await Bun.file(join(ROOT, "specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json")).bytes(),
-);
+const { spec } = (await goldenSpecs(await loadGolden())).models.get("640x320")!;
 const rung = spec.source.rung;
 const BOSTON = await Bun.file(join(ROOT, "vectors/mpegts/boston-4849211-itag95-whole.mpegts")).bytes();
 const decoder = await FfmpegDecoder.create(spec.decode);

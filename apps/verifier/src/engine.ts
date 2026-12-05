@@ -1,18 +1,20 @@
 // The reading engine, behind its CLI contract only (packages/engine/src/cli.ts):
-//   parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> --save <dir>
+//   parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> --source <platform:id> --save <dir>
 //   exit 0: exactly one Reading (canonical JSON) on stdout; any other exit: no Reading (75 = try again later,
 //   65/66/78 = errors, 64 usage, 1 bug). The verifier treats every non-reading exit alike: retry until its deadline.
 //
 // The engine runs in its own process group (it forks yt-dlp, ffmpeg and ORT workers). At its deadline, or on
 // shutdown, the whole group gets SIGTERM and, if anything is still running `killGraceMs` later, SIGKILL.
 
-import { ReadingV1, type Reading } from "@parallax/core";
+import { formatSource, ReadingV2, type Reading, type SourceLocator } from "@parallax/core";
 import { join, resolve } from "node:path";
 
 export type ReadJob = {
   specPath: string;
   /** Window start, epoch ms (whole second). */
   startMs: number;
+  /** The stream the round's window is read from (the Round's source, read at read time). */
+  source: SourceLocator;
   /** Where the engine archives the segments it used. */
   saveDir: string;
   /** The engine's process group is killed at this epoch ms. */
@@ -57,7 +59,8 @@ export class CliEngine implements ReadingEngine {
     if (job.deadlineMs <= Date.now())
       return { kind: "no-reading", exitCode: null, detail: "deadline passed before the read" };
     if (job.signal?.aborted) return { kind: "no-reading", exitCode: null, detail: "shutting down" };
-    const proc = Bun.spawn([...this.command, "read", "--spec", job.specPath, "--start", start, "--save", job.saveDir], {
+    const args = ["read", "--spec", job.specPath, "--start", start, "--source", formatSource(job.source)];
+    const proc = Bun.spawn([...this.command, ...args, "--save", job.saveDir], {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -85,7 +88,7 @@ export class CliEngine implements ReadingEngine {
         return { kind: "no-reading", exitCode: null, detail: `killed at the ${killedFor}; ${tail(stderr)}` };
       if (exitCode !== 0) return { kind: "no-reading", exitCode, detail: tail(stderr) };
       try {
-        return { kind: "reading", reading: ReadingV1.parse(JSON.parse(stdout)) };
+        return { kind: "reading", reading: ReadingV2.parse(JSON.parse(stdout)) };
       } catch (e) {
         return { kind: "no-reading", exitCode, detail: `exit 0 without a valid Reading: ${(e as Error).message}` };
       }

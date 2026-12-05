@@ -10,23 +10,23 @@
 // (miss / extra / wrong direction, with times), the events the candidate adds or drops relative to the primary, and
 // pooled totals. Held-out windows are scored the same way with scripts/score.ts from their own dumps.
 
-import { decodeSpec, type Spec } from "@parallax/core";
+import type { Spec } from "@parallax/core";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { JoinCandidate, TrackerExperiment } from "../src/line-crossing";
 import { compareToTruth, loadDump, matchMsOf, replay, type ReplayConfig, type ScoreError } from "../src/replay";
-import { dumpFile, loadGolden, specFile } from "../test/fixtures";
+import { dumpFile, goldenSpecs, loadGolden } from "../test/fixtures";
 
 const { values } = parseArgs({
   options: { rule: { type: "string" }, model: { type: "string" }, joins: { type: "boolean" } },
 });
 const golden = await loadGolden();
-const primary = decodeSpec(await Bun.file(specFile(golden.primary)).bytes()).spec;
+const specs = await goldenSpecs(golden);
+const primary = specs.primary.spec;
 if (primary.metric.kind !== "line_crossing" || primary.metric.tracker.kind !== "greedy_iou_v2")
   throw new Error("the primary spec is line_crossing with greedy_iou_v2");
 const v2 = primary.metric.tracker;
-const primaryModel = Object.entries(golden.dumpSpecs).find(([, h]) => h === golden.primary)![0];
-const models = values.model === "all" ? Object.keys(golden.dumpSpecs) : [values.model ?? primaryModel];
+const models = values.model === "all" ? [...specs.models.keys()] : [values.model ?? golden.primary];
 const rule: ((c: JoinCandidate) => boolean) | null = values.rule ? (await import(resolve(values.rule))).default : null;
 
 type Config = { name: string; tracker: ReplayConfig["tracker"]; experiment: TrackerExperiment };
@@ -46,9 +46,8 @@ const fmt = (e: { tMs: number; dir: number }) => `${(e.tMs / 1000).toFixed(2)}s 
 const pooled = new Map<string, { vehicles: number; errors: ScoreError[] }>();
 for (const model of models)
   for (const w of golden.windows) {
-    const specHash = golden.dumpSpecs[model];
-    if (!specHash) throw new Error(`no dumps for model ${model}`);
-    const encoded = decodeSpec(await Bun.file(specFile(specHash)).bytes());
+    const encoded = specs.models.get(model);
+    if (!encoded) throw new Error(`no dumps for model ${model}`);
     const spec: Spec = encoded.spec;
     const dump = await loadDump(dumpFile(`${w.name}-${model}.jsonl.gz`));
     const t = w.handTruth;

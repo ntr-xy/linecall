@@ -9,13 +9,12 @@
 // with --from it searches the directories recursively for files named <sq>.ts (e.g. the spike S1 captures). Every
 // file is used only if its sha256 matches. pack writes the store from materialized windows: <out>/<sha256>.
 
-import { decodeSpec } from "@parallax/core";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { writeCapture } from "../src/directory-source";
 import { validateSegment } from "../src/segment";
-import { loadGolden, sha256, specFile, verifiedWindowDir, windowDir } from "../test/fixtures";
+import { loadGoldenWindows, sha256, templateOf, verifiedWindowDir, windowDir } from "../test/fixtures";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -32,14 +31,13 @@ const usage = () => {
   process.exit(64);
 };
 
-const golden = await loadGolden();
-const { spec } = decodeSpec(await Bun.file(specFile(golden.primary)).bytes());
+const windows = await loadGoldenWindows();
 
 if (positionals[0] === "pack") {
   if (!values.out) usage();
   await mkdir(values.out!, { recursive: true });
   let n = 0;
-  for (const w of golden.windows) {
+  for (const w of windows) {
     const dir = await verifiedWindowDir(w);
     for (const s of w.segments) {
       await Bun.write(join(values.out!, s.sha256), Bun.file(join(dir, `${s.sq}.ts`)));
@@ -80,7 +78,7 @@ if (values.store) {
 }
 
 let failed = false;
-for (const w of golden.windows) {
+for (const w of windows) {
   const segments = [];
   for (const s of w.segments) {
     const bytes = await lookup(s.sq, s.sha256);
@@ -89,7 +87,7 @@ for (const w of golden.windows) {
       failed = true;
       break;
     }
-    segments.push({ ...s, bytes, payloadHash: validateSegment(bytes, s, spec.source.rung) });
+    segments.push({ ...s, bytes, payloadHash: validateSegment(bytes, s, (await templateOf(w)).spec.source.rung) });
   }
   if (segments.length !== w.segments.length) continue;
   await writeCapture(windowDir(w), w.source, segments);

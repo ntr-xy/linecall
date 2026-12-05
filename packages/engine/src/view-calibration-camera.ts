@@ -5,6 +5,7 @@
 // under another id reported only), both verdicts, and the final calibration only for a camera whose two checks pass.
 // Pure: reading is view-calibration-input.ts, writing the report and blobs scripts/calibrate-view.ts.
 
+import type { Spec } from "@parallax/core";
 import { aim, aimMatches, checkAim, edgeMap, encodeAimReference, regionEdges, type EdgeMap } from "./edge-alignment";
 import { EngineRefusal } from "./errors";
 import {
@@ -16,7 +17,6 @@ import {
   type CellHistograms,
   type Mask,
 } from "./sobel-orientation";
-import type { IdentityAndAimView } from "./view";
 import {
   aimMask,
   aimReference,
@@ -58,7 +58,7 @@ export type CameraFinal = {
  * A passing camera's blobs (identity's mask and reference, aim's reference) and the spec-shaped view pinning them by
  * sha256, with identity's threshold and AIM_TOLERANCE. Refuses what a spec may not pin (checkView, checkAim).
  */
-export function viewOf(final: CameraFinal): { view: IdentityAndAimView; blobs: Uint8Array[] } {
+export function viewOf(final: CameraFinal): { view: Spec["view"]; blobs: Uint8Array[] } {
   const { identity } = final;
   checkView(identity.mask, identity.reference, identity.threshold);
   checkAim(final.aim, AIM_TOLERANCE);

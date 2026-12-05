@@ -12,7 +12,7 @@ Both test suites read these files; neither generates them from its own code.
 | `evidence.json` | evidence root over `(sq u64 LE ‖ payload sha256)*`, including a real S1 window | Rust, TS |
 | `mpegts.json` + `mpegts/*.mpegts` | video payload of a segment: fixtures, damaged copies that must be refused, and changes that must not alter the payload | TS (Rust when the engine is ported) |
 | `source.json` | source locator: 34-byte binary form, `<platform>:<id>` text form, JSON form; each refusal reason | Rust (binary, text), TS (binary, text, JSON) |
-| `reading.json` | Reading v1 schema cases, canonical form, signing digest, reveal | TS |
+| `reading.json` | Reading v2 schema cases (source, identity and aim results, the view rule), canonical form, signing digest, reveal, checks against a spec and a round's source | TS |
 | `lmsr.json` | Q48 LMSR outputs (snapshot) | Rust |
 
 ## Where they come from

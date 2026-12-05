@@ -3,6 +3,8 @@
 import { base58 } from "@scure/base";
 import { z } from "zod";
 
+/** A safe integer of either sign. */
+export const int = z.int();
 export const nat = z.int().min(0);
 export const pos = z.int().min(1);
 /** A frame coordinate or length in 1e-4 of the frame dimension. */

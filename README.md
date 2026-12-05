@@ -38,8 +38,8 @@ Programs build with `scripts/build-sbf.sh <name>` (pinned `cargo-build-sbf --arc
 Read a window (one Reading as JSON on stdout, diagnostics on stderr):
 
 ```sh
-bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z                  # from YouTube
-bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --segments <dir> # from a capture
+bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --source youtube:<id>                  # from YouTube
+bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --source youtube:<id> --segments <dir> # from a capture
 bunx parallax spec add my-spec.json                                                       # -> specs/<hash>.json
 ```
 

@@ -5,16 +5,13 @@
 // w1 cases from the detection dumps.
 
 import { describe, expect, test } from "bun:test";
-import { decodeSpec, type Spec } from "@parallax/core";
+import type { Spec } from "@parallax/core";
 import { join } from "node:path";
 import { LineCrossing } from "../src/line-crossing";
 import type { Detection, FrameClock } from "../src/pipeline";
+import { goldenSpecs, loadGolden } from "./fixtures";
 
-const { spec } = decodeSpec(
-  await Bun.file(
-    join(import.meta.dir, "../../../specs/59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9.json"),
-  ).bytes(),
-);
+const { spec } = (await goldenSpecs(await loadGolden())).models.get("640x640")!;
 type Metric = Extract<Spec["metric"], { kind: "line_crossing" }>;
 const base = spec.metric as Metric;
 const v1: Metric = { ...base, tracker: { kind: "greedy_iou_v1", iouMin: 200, maxAgeSamples: 4 } };

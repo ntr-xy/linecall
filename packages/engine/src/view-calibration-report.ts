@@ -4,8 +4,8 @@
 // protocol file the decisions log records, and each check's policy (F2, F5), so what was declared and required is
 // part of what was reported. Rendering only: every figure in it is computed by the rules of view-calibration.ts.
 
+import type { Spec } from "@parallax/core";
 import type { AimFit, AimResult, AimTolerance } from "./edge-alignment";
-import type { IdentityAndAimView } from "./view";
 import type { Verdict } from "./view-calibration";
 import { fitText, type AimEvaluation, type AimVerdict, type Appearance, type Overlay } from "./view-calibration";
 import type { CheckPolicy, Protocol } from "./view-calibration-protocol";
@@ -85,7 +85,7 @@ export type CalibrationReport = {
   policies: { identity: CheckPolicy; aim: CheckPolicy };
   tolerance: AimTolerance;
   /** Each camera, with the spec-shaped view (blob sha256s, threshold, tolerance) if both its checks pass. */
-  cameras: (CameraReport & { view: IdentityAndAimView | null })[];
+  cameras: (CameraReport & { view: Spec["view"] | null })[];
 };
 
 /**

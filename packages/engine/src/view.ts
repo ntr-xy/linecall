@@ -1,16 +1,20 @@
-// View checks: does the window show the scene the spec's geometry was drawn on?
-//
-// `none` is a spec whose reference view is not yet calibrated: every window passes. `sobel_orientation_v1`
-// (sobel-orientation.ts: a gradient-orientation fingerprint over a mask of static scenery, architecture §3.3) scores
-// the window against the spec's reference; the blobs it needs are loaded and checked when the engine is created.
-// IdentityAndAim runs sobel_orientation_v1 (the identity check: which camera) and edge_alignment_v1 (edge-alignment.ts:
-// the aim check: pointed the same way) on the same five pictures; it is the view the schema cut (slice 4e) puts in the
-// spec, and is not yet chosen by any spec.
+// The view check: does the window show the scene the spec's geometry was drawn on? A spec's view is two checks, run
+// on the same five pictures of the window (one decode), always both: identity, sobel_orientation_v1
+// (sobel-orientation.ts: a gradient-orientation fingerprint over a mask of static scenery, architecture §3.3: which
+// camera), and aim, edge_alignment_v1 (edge-alignment.ts: pointed the same way, at the same zoom and roll). The view
+// matches iff both do (core's viewMatches). The blobs both need are loaded and checked when the engine is created.
 
-import { viewMatches, type Spec } from "@parallax/core";
+import { viewMatches, type IdentityViewResult, type Spec } from "@parallax/core";
 import { join } from "node:path";
 import type { Deadline } from "./deadline";
-import { aim, aimMatches, checkAim, decodeAimReference, type AimReference, type AimTolerance } from "./edge-alignment";
+import {
+  aim,
+  aimViewResult,
+  checkAim,
+  decodeAimReference,
+  type AimReference,
+  type AimTolerance,
+} from "./edge-alignment";
 import { EngineRefusal } from "./errors";
 import type { Decoder, FramePlan, ViewCheck, ViewOutcome } from "./pipeline";
 import { framesIn, type FetchedSegment } from "./segment";
@@ -27,14 +31,8 @@ import {
   type Mask,
 } from "./sobel-orientation";
 
-export class NoViewCheck implements ViewCheck {
-  async check(): Promise<ViewOutcome> {
-    return { matches: true, view: { kind: "none" } };
-  }
-}
-
 type Rung = Spec["source"]["rung"];
-type SobelView = Extract<Spec["view"], { kind: "sobel_orientation_v1" }>;
+type IdentityView = Spec["view"]["identity"];
 
 /** The path of the blob with sha256 `sha` in a blobs directory. */
 export const blobPath = (dir: string, sha: string) => join(dir, `${sha}.bin`);
@@ -57,7 +55,8 @@ export async function loadBlob(dir: string, sha: string): Promise<Uint8Array> {
   return bytes;
 }
 
-export class SobelOrientationV1 implements ViewCheck {
+/** The identity check of a spec's view: its blobs loaded and checked, and the window's result from its pictures. */
+export class SobelOrientationV1 {
   private constructor(
     private readonly mask: Mask,
     private readonly reference: CellHistograms,
@@ -70,7 +69,7 @@ export class SobelOrientationV1 implements ViewCheck {
    * a threshold it may not have, and (ViewBlobError) a blob that is missing, is not the pinned bytes, is malformed, or
    * a mask and reference that cannot score (checkView).
    */
-  static async load(view: SobelView, rung: Rung, blobsDir: string): Promise<SobelOrientationV1> {
+  static async load(view: IdentityView, rung: Rung, blobsDir: string): Promise<SobelOrientationV1> {
     if (boxSide(rung.width, rung.height) === null)
       throw new EngineRefusal(`view kind ${view.kind} has no grid for a ${rung.width}x${rung.height} rung`);
     const mask = decodeMask(await loadBlob(blobsDir, view.mask));
@@ -79,14 +78,8 @@ export class SobelOrientationV1 implements ViewCheck {
     return new SobelOrientationV1(mask, reference, view.threshold, rung);
   }
 
-  /** Decodes only the sampled segments, each on its own (each starts with an IDR picture, segment.ts). */
-  async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome> {
-    const view = this.result(await viewPictures(segments, this.rung, decoder, deadline));
-    return viewMatches(view) ? { matches: true, view } : { matches: false, view };
-  }
-
   /** The window's score from its pictures (viewPictures), with the spec's threshold. */
-  result(pictures: readonly Uint8Array[]): IdentityResult {
+  result(pictures: readonly Uint8Array[]): IdentityViewResult {
     const { width: w, height: h } = this.rung;
     return {
       kind: "sobel_orientation_v1",
@@ -100,24 +93,7 @@ export class SobelOrientationV1 implements ViewCheck {
   }
 }
 
-/** The aim half of the view slice 4e puts in the spec: edge_alignment_v1's reference blob and its tolerances. */
-export type AimView = { kind: "edge_alignment_v1"; reference: string } & AimTolerance;
-export type IdentityAndAimView = { identity: SobelView; aim: AimView };
-
-export type IdentityResult = { kind: "sobel_orientation_v1"; score: number; threshold: number };
-/** The window's aim (grid pixels; scale and roll permille) or unmeasured, with the spec's tolerances. */
-export type AimViewResult =
-  | ({ kind: "edge_alignment_v1"; measured: true; tx: number; ty: number; scale: number; roll: number } & AimTolerance)
-  | ({ kind: "edge_alignment_v1"; measured: false } & AimTolerance);
-/** Both checks' results, each with its own kind's match; combining them is core's (slice 4e). */
-export type IdentityAndAimOutcome = {
-  identity: IdentityResult;
-  identityMatches: boolean;
-  aim: AimViewResult;
-  aimMatches: boolean;
-};
-
-export class IdentityAndAim {
+export class IdentityAndAim implements ViewCheck {
   private constructor(
     private readonly identity: SobelOrientationV1,
     private readonly reference: AimReference,
@@ -130,7 +106,7 @@ export class IdentityAndAim {
    * (EngineRefusal) aim tolerances or (ViewBlobError) an aim reference blob that edge_alignment_v1 may not pin
    * (decodeAimReference, checkAim).
    */
-  static async load(view: IdentityAndAimView, rung: Rung, blobsDir: string): Promise<IdentityAndAim> {
+  static async load(view: Spec["view"], rung: Rung, blobsDir: string): Promise<IdentityAndAim> {
     const identity = await SobelOrientationV1.load(view.identity, rung, blobsDir);
     const reference = decodeAimReference(await loadBlob(blobsDir, view.aim.reference));
     const tolerance = { maxShift: view.aim.maxShift, maxScale: view.aim.maxScale, maxRoll: view.aim.maxRoll };
@@ -138,32 +114,14 @@ export class IdentityAndAim {
     return new IdentityAndAim(identity, reference, tolerance, rung);
   }
 
-  /** Decodes the five pictures once and runs both checks on them, always both. */
-  async check(
-    segments: readonly FetchedSegment[],
-    decoder: Decoder,
-    deadline: Deadline,
-  ): Promise<IdentityAndAimOutcome> {
+  /** Decodes the five pictures once (viewPictures: only the sampled segments, each on its own) and runs both checks. */
+  async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome> {
     const pictures = await viewPictures(segments, this.rung, decoder, deadline);
-    const identity = this.identity.result(pictures);
-    const window = aim(pictures, this.rung.width, this.rung.height, this.reference);
-    const result: AimViewResult = window.fit
-      ? {
-          kind: "edge_alignment_v1",
-          measured: true,
-          tx: window.fit.tx,
-          ty: window.fit.ty,
-          scale: window.fit.scalePermille,
-          roll: window.fit.rollPermille,
-          ...this.tolerance,
-        }
-      : { kind: "edge_alignment_v1", measured: false, ...this.tolerance };
-    return {
-      identity,
-      identityMatches: viewMatches(identity),
-      aim: result,
-      aimMatches: aimMatches(window, this.tolerance),
+    const view = {
+      identity: this.identity.result(pictures),
+      aim: aimViewResult(aim(pictures, this.rung.width, this.rung.height, this.reference), this.tolerance),
     };
+    return { matches: viewMatches(view), view };
   }
 }
 

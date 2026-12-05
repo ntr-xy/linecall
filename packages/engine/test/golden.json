@@ -1,10 +1,19 @@
 {
-  "provenance": "Segments: spike S1 captures (see each window). Dumps: scripts/dump-detections.ts (the full engine) under dumpSpecs. Runs: scripts/golden.ts, both trackers over every dump, scored against the hand count by src/replay.ts compareToTruth. Hand counts: models/export/RESULTS.md §3.2.",
+  "provenance": "Segments: spike S1 captures (see each window). Dumps: scripts/dump-detections.ts (the full engine), keyed by detection recipe; the six dev dumps were made (and regenerated with the recipe-keyed header, rows byte-identical) by engine 0.2.0 under the specs before the schema cut, d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa (640x320) and 59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9 (640x640), which their headers name; the cut changed neither recipe. Specs: the lock (fixture specs from scripts/fixture-specs.ts until calibration). Runs: scripts/golden.ts, both trackers over every dump, scored against the hand count by src/replay.ts compareToTruth. Hand counts: models/export/RESULTS.md §3.2.",
   "platform": "darwin-arm64",
-  "primary": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
-  "dumpSpecs": {
-    "640x320": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
-    "640x640": "59087726df9770ef2ddc324782b28edc11d90da0502eee3d7a0df561800956d9"
+  "lock": "packages/engine/test/specs/lock.json",
+  "primary": "640x320",
+  "models": {
+    "640x320": {
+      "template": "tokyo-yasukuni",
+      "recipe": "d24dc048471ca0ec1be1031f078b3cd537937573d7a5d174ad4a5ae0dbc47e01",
+      "spec": "637fbaa3678df35eb8d5c09a4a9ae7b585a3e5f93633be49121038e165d64795"
+    },
+    "640x640": {
+      "template": "tokyo-yasukuni-640x640",
+      "recipe": "acde5e8db1ddbc59c95ff7400468e659a76d6cbdf3b37fce4fb7dbc057e5d618",
+      "spec": "0031eec838cbb4f24698b28d940e218e56e7c0d64447da9cfb8f584acd926a17"
+    }
   },
   "windows": [
     {

@@ -4,7 +4,7 @@
 
 import { commitsOfRound, fetchOracleAccount, oracleIx, oraclePda, outcome } from "@parallax/chain";
 import type { TestVerifier } from "@parallax/chain/testing";
-import { toHex, verifySignedReading } from "@parallax/core";
+import { formatSource, toHex, verifySignedReading } from "@parallax/core";
 import { describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,6 +49,8 @@ describe("three verifiers on one machine", async () => {
     expect(engines.map((e) => e.jobs.length)).toEqual([1, 1, 1]);
     expect(engines[0]!.jobs[0]!.startMs).toBe(W * 1000);
     expect(engines[0]!.jobs[0]!.specPath).toEndWith(`${SPEC.hash}.json`);
+    // The stream is the round's, read at read time.
+    expect(formatSource(engines[0]!.jobs[0]!.source)).toBe(formatSource((await round(w)).source));
 
     at(w, W + 90);
     await pass(...agents);

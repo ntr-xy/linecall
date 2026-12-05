@@ -5,7 +5,7 @@
 // Each stage is an interface chosen by the spec's `kind` fields (see engine.ts); new detectors, metrics and view
 // checks are new implementations plus a new spec, never changes here.
 
-import type { Reading, SourceLocator, TrackingRange } from "@parallax/core";
+import type { Reading, SourceLocator, TrackingRange, ViewResult } from "@parallax/core";
 import type { Deadline } from "./deadline";
 import type { Box } from "./geometry";
 import type { FetchedSegment } from "./segment";
@@ -62,11 +62,8 @@ export interface Decoder {
 // ---------------------------------------------------------------------------------------------------------------
 // View check
 
-type OkReading = Extract<Reading, { status: "ok" }>;
-type MismatchReading = Extract<Reading, { status: "view_mismatch" }>;
-
-export type ViewOutcome =
-  { matches: true; view: OkReading["view"] } | { matches: false; view: MismatchReading["view"] };
+/** The window's view results, and whether they match (core's viewMatches: derived, never stored). */
+export type ViewOutcome = { matches: boolean; view: ViewResult };
 
 export interface ViewCheck {
   /**
@@ -94,7 +91,7 @@ export interface Detector {
 /** One detector pass: `step` counts sampled frames from 0, `frame` is the source frame index. */
 export type Sample = { step: number; frame: number; detections: readonly Detection[] };
 
-export type MetricResult = { value: number; metric: OkReading["metric"] };
+export type MetricResult = { value: number; metric: Extract<Reading, { status: "ok" }>["metric"] };
 
 export interface Metric {
   observe(sample: Sample): void;

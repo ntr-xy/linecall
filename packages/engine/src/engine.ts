@@ -1,9 +1,10 @@
 // The reading engine: one spec, one window, one Reading.
 //
 // Engine.create() checks that this machine runs the spec as pinned (ffmpeg major.minor, ORT version and native
-// binaries, model sha256, supported kinds, view blobs) and that its identity passes core's Reading checks, and refuses otherwise,
-// so nothing fails after a long run. read() then runs the pipeline of pipeline.ts on a window and returns a Reading
-// that passed ReadingV1 and checkReading. Only FeedDown and FootageMissing (positive evidence about the feed,
+// binaries, model sha256, supported kinds, view blobs) and that its identity runs the spec's pins (core's
+// checkEngineIdentity), and refuses otherwise, so nothing fails after a long run. read() then runs the pipeline of
+// pipeline.ts on a window of a source's stream and returns a Reading of that stream that passed ReadingV2 and
+// checkReading. Only FeedDown and FootageMissing (positive evidence about the feed,
 // errors.ts) and a view mismatch become failed Readings; every other failure throws and produces no Reading.
 //
 // Failed feed readings carry no segments, whether the failure surfaced while planning or while fetching: their
@@ -11,15 +12,17 @@
 // window, and so the available segments, sliding in between) commit to the same reading.
 
 import {
+  checkEngineIdentity,
   checkReading,
   evidenceRoot,
   loadModelManifest,
   modelPath,
-  ReadingV1,
+  ReadingV2,
   toHex,
   trackingRange,
   type EncodedSpec,
   type Reading,
+  type SourceLocator,
 } from "@parallax/core";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -31,7 +34,7 @@ import { LineCrossing } from "./line-crossing";
 import { ORT_VERSION } from "./ort";
 import type { Decoder, Detector, FrameClock, Metric, SegmentSource, ViewCheck } from "./pipeline";
 import { framesIn, type FetchedSegment } from "./segment";
-import { NoViewCheck, SobelOrientationV1 } from "./view";
+import { IdentityAndAim } from "./view";
 import { iso } from "./window";
 import { OrtYolox } from "./yolox";
 
@@ -89,14 +92,7 @@ export class Engine {
       case "yolox":
         detector = await OrtYolox.create(s, viewport(s), modelPath(opts.modelsDir, manifest, s.detector.sha256));
     }
-    let viewCheck: ViewCheck;
-    switch (s.view.kind) {
-      case "none":
-        viewCheck = new NoViewCheck();
-        break;
-      case "sobel_orientation_v1":
-        viewCheck = await SobelOrientationV1.load(s.view, s.source.rung, opts.blobsDir ?? DEFAULT_BLOBS);
-    }
+    const viewCheck = await IdentityAndAim.load(s.view, s.source.rung, opts.blobsDir ?? DEFAULT_BLOBS);
     const identity = {
       version: ENGINE_VERSION,
       ort: ORT_VERSION,
@@ -107,19 +103,18 @@ export class Engine {
   }
 
   /**
-   * An engine from given stages. Refuses (EngineRefusal) unless a Reading carrying this identity passes ReadingV1 and
-   * checkReading against the spec, which is what every read must do before it is printed.
+   * An engine from given stages. Refuses (EngineRefusal) unless its identity runs the spec's pins (core's
+   * checkEngineIdentity), as every Reading it prints must.
    */
   static assemble(spec: EncodedSpec, parts: EngineParts): Engine {
-    const engine = new Engine(spec, parts);
     try {
-      engine.reading({ status: "feed_down" }, 0, []);
+      checkEngineIdentity(parts.identity, spec.spec);
     } catch (e) {
       throw new EngineRefusal(
-        `engine identity ${JSON.stringify(parts.identity)} fails the Reading checks: ${(e as Error).message}`,
+        `engine identity ${JSON.stringify(parts.identity)} does not run the spec's pins: ${(e as Error).message}`,
       );
     }
-    return engine;
+    return new Engine(spec, parts);
   }
 
   get identity(): Reading["engine"] {
@@ -127,8 +122,8 @@ export class Engine {
   }
 
   /**
-   * Read the window starting at `startMs` (epoch ms, a whole second) from `source`, within `deadline` (deadline.ts);
-   * a read that reaches it throws ReadTimedOut, whichever stage it is in.
+   * Read the window starting at `startMs` (epoch ms, a whole second) from `source` (the Reading names its stream),
+   * within `deadline` (deadline.ts); a read that reaches it throws ReadTimedOut, whichever stage it is in.
    */
   async read(startMs: number, source: SegmentSource, deadline = Deadline.after(READ_BUDGET_MS)): Promise<Reading> {
     const spec = this.spec.spec;
@@ -141,11 +136,11 @@ export class Engine {
     } catch (e) {
       if (e instanceof FeedDown) {
         this.log(`feed_down: ${e.message}`);
-        return this.reading({ status: "feed_down" }, startMs, []);
+        return this.reading({ status: "feed_down" }, startMs, [], source.locator);
       }
       if (e instanceof FootageMissing) {
         this.log(`missing_segments: ${e.message}`);
-        return this.reading({ status: "missing_segments" }, startMs, []);
+        return this.reading({ status: "missing_segments" }, startMs, [], source.locator);
       }
       throw e;
     }
@@ -154,8 +149,8 @@ export class Engine {
     const { decoder, detector, viewCheck } = this.parts;
     const view = await deadline.race(viewCheck.check(fetched, decoder, deadline), "the view check");
     if (!view.matches) {
-      this.log(`view_mismatch: score ${view.view.score} below ${view.view.threshold}`);
-      return this.reading({ status: "view_mismatch", view: view.view }, startMs, fetched);
+      this.log(`view_mismatch: ${JSON.stringify(view.view)}`);
+      return this.reading({ status: "view_mismatch", view: view.view }, startMs, fetched, source.locator);
     }
 
     const clock: FrameClock = { offsetMs: fetched[0]!.pdtMs - startMs, fps: spec.source.rung.fps, lengthMs };
@@ -181,7 +176,7 @@ export class Engine {
     const { value, metric: result } = metric.finish();
     for (const line of metric.diagnostics()) this.log(line);
     this.log(`${step} frames detected in ${((performance.now() - t0) / 1000).toFixed(1)} s; value ${value}`);
-    return this.reading({ status: "ok", value, view: view.view, metric: result }, startMs, fetched);
+    return this.reading({ status: "ok", value, view: view.view, metric: result }, startMs, fetched, source.locator);
   }
 
   private metric(clock: FrameClock): Metric {
@@ -196,17 +191,19 @@ export class Engine {
     outcome: { status: "missing_segments" | "feed_down" } | MismatchOutcome | OkOutcome,
     startMs: number,
     fetched: readonly FetchedSegment[],
+    source: SourceLocator,
   ): Reading {
-    const reading = ReadingV1.parse({
-      schema: 1,
+    const reading = ReadingV2.parse({
+      schema: 2,
       specHash: this.spec.hash,
+      source,
       window: { startMs, lengthMs: this.spec.spec.window.lengthS * 1000 },
       segments: fetched.map((s) => ({ sq: s.sq, pdtMs: s.pdtMs, durMs: s.durMs, payloadHash: toHex(s.payloadHash) })),
       evidenceRoot: toHex(evidenceRoot(fetched)),
       engine: this.identity,
       ...outcome,
     });
-    checkReading(reading, this.spec);
+    checkReading(reading, this.spec, source);
     return reading;
   }
 }

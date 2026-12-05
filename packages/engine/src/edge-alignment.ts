@@ -115,7 +115,7 @@
 // trailing byte, a value above 8, an edge on the grid's border, where no pixel has a gradient, two identical maps) is
 // refused, so each reference has exactly one encoding.
 
-import { ascii } from "@parallax/core";
+import { aimMatches as aimViewMatches, ascii, type AimViewResult } from "@parallax/core";
 import { EngineRefusal } from "./errors";
 import {
   BINS,
@@ -593,16 +593,27 @@ export function aim(
 
 export type AimTolerance = { maxShift: number; maxScale: number; maxRoll: number };
 
-/** Does the window's aim match within the tolerance? Unmeasured does not. */
-export function aimMatches(w: WindowAim, { maxShift, maxScale, maxRoll }: AimTolerance): boolean {
-  return (
-    w.fit !== null &&
-    Math.abs(w.fit.tx) <= maxShift &&
-    Math.abs(w.fit.ty) <= maxShift &&
-    Math.abs(w.fit.scalePermille) <= maxScale &&
-    Math.abs(w.fit.rollPermille) <= maxRoll
-  );
+/** The window's aim as a Reading carries it (core's AimViewResult): measured or not, with the tolerances. */
+export function aimViewResult(w: WindowAim, tolerance: AimTolerance): AimViewResult {
+  const { maxShift, maxScale, maxRoll } = tolerance;
+  return w.fit
+    ? {
+        kind: "edge_alignment_v1",
+        measured: true,
+        tx: w.fit.tx,
+        ty: w.fit.ty,
+        scale: w.fit.scalePermille,
+        roll: w.fit.rollPermille,
+        maxShift,
+        maxScale,
+        maxRoll,
+      }
+    : { kind: "edge_alignment_v1", measured: false, maxShift, maxScale, maxRoll };
 }
+
+/** Does the window's aim match within the tolerance? Unmeasured does not. The rule is core's (aimMatches). */
+export const aimMatches = (w: WindowAim, tolerance: AimTolerance): boolean =>
+  aimViewMatches(aimViewResult(w, tolerance));
 
 /** The reference edges in each region. */
 export function regionEdges(reference: EdgeMap): number[] {

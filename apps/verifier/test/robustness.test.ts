@@ -11,7 +11,7 @@ import {
   ProgramError,
   RpcUnavailable,
 } from "@parallax/chain";
-import { evidenceRoot, fromHex, ReadingV1, toHex, type Reading } from "@parallax/core";
+import { evidenceRoot, fromHex, ReadingV2, toHex, type Reading } from "@parallax/core";
 import { PublicKey } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
 import { fixture } from "./fixtures";
@@ -258,13 +258,14 @@ describe("a Reading that does not check against the round's spec is never commit
     ["another spec hash", { ...ok, specHash: "00".repeat(32) }],
     ["another model", { ...ok, engine: { ...ok.engine, modelSha256: "11".repeat(32) } }],
     ["another ORT", { ...ok, engine: { ...ok.engine, ort: "1.30.0" } }],
+    ["another stream than the round's", { ...ok, source: { platform: "youtube", id: "DoUOrTJbIu4" } }],
     [
       "segments not covering the tracking range",
       { ...ok, segments: ok.segments.slice(1), evidenceRoot: reroot(ok.segments.slice(1)) },
     ],
   ];
   test.each(cases)("%s", async (_, bad) => {
-    ReadingV1.parse(bad); // schema-valid: only the spec check can refuse it
+    ReadingV2.parse(bad); // schema-valid: only the spec check can refuse it
     const w = await world(1);
     const agent = agentFor(w, w.verifiers[0]!, { engine: engineOf(returns(bad)) });
     at(w, W + 70);
