@@ -4,7 +4,7 @@
 // camera), and aim, edge_alignment_v1 (edge-alignment.ts: pointed the same way, at the same zoom and roll). The view
 // matches iff both do (core's viewMatches). The blobs both need are loaded and checked when the engine is created.
 
-import { viewMatches, type IdentityViewResult, type Spec } from "@parallax/core";
+import { type IdentityViewResult, type Spec, type ViewResult } from "@parallax/core";
 import { join } from "node:path";
 import type { Deadline } from "./deadline";
 import {
@@ -16,7 +16,7 @@ import {
   type AimTolerance,
 } from "./edge-alignment";
 import { EngineRefusal } from "./errors";
-import type { Decoder, FramePlan, ViewCheck, ViewOutcome } from "./pipeline";
+import type { Decoder, FramePlan, ViewCheck } from "./pipeline";
 import { framesIn, type FetchedSegment } from "./segment";
 import {
   boxSide,
@@ -115,13 +115,12 @@ export class IdentityAndAim implements ViewCheck {
   }
 
   /** Decodes the five pictures once (viewPictures: only the sampled segments, each on its own) and runs both checks. */
-  async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome> {
+  async check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewResult> {
     const pictures = await viewPictures(segments, this.rung, decoder, deadline);
-    const view = {
+    return {
       identity: this.identity.result(pictures),
       aim: aimViewResult(aim(pictures, this.rung.width, this.rung.height, this.reference), this.tolerance),
     };
-    return { matches: viewMatches(view), view };
   }
 }
 

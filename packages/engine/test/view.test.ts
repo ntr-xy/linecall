@@ -4,7 +4,7 @@
 // Then both checks on synthetic pictures: each fails on its own, and neither stops the other.
 
 import { describe, expect, test } from "bun:test";
-import { aimMatches, encodeSpec, identityMatches, ReadingV2, type Spec } from "@parallax/core";
+import { encodeSpec, ReadingV2, viewMatches, type Spec, type ViewResult } from "@parallax/core";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,13 +148,16 @@ test("blobs load by sha256 from the blobs directory; missing or altered bytes ar
   await expect(loadBlob(dir, pin)).rejects.toThrow(/has sha256 [0-9a-f]{64}, the spec pins/);
 });
 
+/** The check's results and whether they match by core's rule (viewMatches): the check itself never decides. */
+const judged = (view: ViewResult) => ({ matches: viewMatches(view), view });
+
 describe("the check", () => {
   const segments = INDEX.slice(2, 38).map(fetched); // the 36 segments of the tracking range (sq 502..537)
 
   test("decodes five evenly spaced segments once, each alone, to their first frame's luma, for both checks", async () => {
     const check = await IdentityAndAim.load(await viewOf(boston), rung, blobs);
     const { decoder: d, calls } = recording(decoder);
-    expect(await check.check(segments, d, soon())).toEqual({
+    expect(judged(await check.check(segments, d, soon()))).toEqual({
       matches: true,
       view: { identity: { kind: "sobel_orientation_v1", score: 1000, threshold: 700 }, aim: aligned },
     });
@@ -175,14 +178,14 @@ describe("the check", () => {
     });
     const window = INDEX.slice(0, 5).map((s, i) => ({ ...fetched(s), durMs: i === 2 ? 5000 : 2000 }));
     const check = await IdentityAndAim.load(await viewOf(boston), rung, blobs);
-    expect((await check.check(window, frames([500, 503]), soon())).view.identity).toMatchObject({ score: 1000 });
-    expect((await check.check(window, frames([500, 502, 503]), soon())).view.identity).toMatchObject({ score: 0 });
+    expect((await check.check(window, frames([500, 503]), soon())).identity).toMatchObject({ score: 1000 });
+    expect((await check.check(window, frames([500, 502, 503]), soon())).identity).toMatchObject({ score: 0 });
     expect(plans.slice(0, 5)).toEqual([60, 60, 150, 60, 60]);
   });
 
   test("another view scores low and does not match", async () => {
     const check = await IdentityAndAim.load(await viewOf(elsewhere), rung, blobs);
-    const outcome = await check.check(segments, decoder, soon());
+    const outcome = judged(await check.check(segments, decoder, soon()));
     const score = frameScore(boston, elsewhere, edgedCells(elsewhere));
     expect(score).toBeLessThan(700);
     expect(outcome).toEqual({
@@ -295,12 +298,10 @@ describe("identity and aim on synthetic pictures", () => {
       blobs,
     );
     const { decoder: d, calls } = serving(pictures);
-    const outcome = await check.check(window, d, soon());
+    const view = await check.check(window, d, soon());
     // One decode of the five pictures serves both checks.
     expect(calls).toEqual([[500], [501], [502], [503], [504]]);
-    // Whether it matches is core's rule over both results, never a stored flag.
-    expect(outcome.matches).toBe(identityMatches(outcome.view.identity) && aimMatches(outcome.view.aim));
-    return outcome;
+    return judged(view);
   };
   const identity = (score: number) => ({ kind: "sobel_orientation_v1" as const, score, threshold: 700 });
 

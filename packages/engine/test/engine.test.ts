@@ -156,7 +156,7 @@ describe("assembled engines", () => {
       maxRoll: aim.maxRoll,
     },
   };
-  const noView: ViewCheck = { check: async () => ({ matches: true, view: matching }) };
+  const noView: ViewCheck = { check: async () => matching };
   const geometry: FrameGeometry = {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     scale: { w: 1, h: 1 },
@@ -211,6 +211,25 @@ describe("assembled engines", () => {
       expect(ended).toBeInstanceOf(ReadTimedOut);
       expect((ended as Error).message).toMatch(why);
     }
+  });
+
+  test("the view decides by core's rule over both checks: identity alone matching is a view_mismatch", async () => {
+    const read = (view: ViewResult) =>
+      Engine.assemble(tokyo, {
+        decoder: decoder(720),
+        detector,
+        viewCheck: { check: async () => view },
+        identity,
+      }).read(START, fake({}));
+    const moved: ViewResult = { ...matching, aim: { ...matching.aim, tx: aim.maxShift + 1 } as ViewResult["aim"] };
+    const unmeasured: ViewResult = {
+      ...matching,
+      aim: { kind: aim.kind, measured: false, maxShift: aim.maxShift, maxScale: aim.maxScale, maxRoll: aim.maxRoll },
+    };
+    const lowIdentity: ViewResult = { ...matching, identity: { ...matching.identity, score: id.threshold - 1 } };
+    for (const view of [moved, unmeasured, lowIdentity])
+      expect(await read(view)).toMatchObject({ status: "view_mismatch", view, segments: expect.any(Array) });
+    expect(await read(matching)).toMatchObject({ status: "ok", view: matching });
   });
 
   test("a decode that yields fewer or more frames than the segments hold is an error, not a reading", async () => {

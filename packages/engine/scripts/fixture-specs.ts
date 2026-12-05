@@ -14,7 +14,7 @@
 //   aim       one map per appearance group (the sun at each window's midpoint), the overlay mask, AIM_TOLERANCE.
 // Refused unless every dev window then reads as matching (in-sample) through the engine's own view check.
 
-import { trackingRange, type Spec } from "@parallax/core";
+import { trackingRange, viewMatches, type Spec } from "@parallax/core";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Deadline, READ_BUDGET_MS } from "../src/deadline";
@@ -128,9 +128,9 @@ for (const camera of new Set(templates.map((t) => t.camera))) {
   for (const b of built.blobs) await storeBlob(BLOBS, b);
   const check = await IdentityAndAim.load(built.view, rung, BLOBS);
   for (const r of read) {
-    const outcome = await check.check(r.fetched, decoder, Deadline.after(READ_BUDGET_MS));
-    log(`${r.name}: ${JSON.stringify(outcome)}`);
-    if (!outcome.matches) throw new Error(`dev window ${r.name} does not match the fixture view in-sample`);
+    const view = await check.check(r.fetched, decoder, Deadline.after(READ_BUDGET_MS));
+    log(`${r.name}: ${JSON.stringify(view)}`);
+    if (!viewMatches(view)) throw new Error(`dev window ${r.name} does not match the fixture view in-sample`);
   }
 }
 

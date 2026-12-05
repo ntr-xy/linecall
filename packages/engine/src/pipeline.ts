@@ -62,15 +62,12 @@ export interface Decoder {
 // ---------------------------------------------------------------------------------------------------------------
 // View check
 
-/** The window's view results, and whether they match (core's viewMatches: derived, never stored). */
-export type ViewOutcome = { matches: boolean; view: ViewResult };
-
 export interface ViewCheck {
   /**
-   * Whether the window shows the spec's reference view. May decode the segments itself, at any plan it needs, within
-   * the read's deadline.
+   * The window's view results against the spec's references; whether they match is core's viewMatches, never decided
+   * here. May decode the segments itself, at any plan it needs, within the read's deadline.
    */
-  check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewOutcome>;
+  check(segments: readonly FetchedSegment[], decoder: Decoder, deadline: Deadline): Promise<ViewResult>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

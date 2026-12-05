@@ -20,6 +20,7 @@ import {
   ReadingV2,
   toHex,
   trackingRange,
+  viewMatches,
   type EncodedSpec,
   type Reading,
   type SourceLocator,
@@ -148,9 +149,9 @@ export class Engine {
 
     const { decoder, detector, viewCheck } = this.parts;
     const view = await deadline.race(viewCheck.check(fetched, decoder, deadline), "the view check");
-    if (!view.matches) {
-      this.log(`view_mismatch: ${JSON.stringify(view.view)}`);
-      return this.reading({ status: "view_mismatch", view: view.view }, startMs, fetched, source.locator);
+    if (!viewMatches(view)) {
+      this.log(`view_mismatch: ${JSON.stringify(view)}`);
+      return this.reading({ status: "view_mismatch", view }, startMs, fetched, source.locator);
     }
 
     const clock: FrameClock = { offsetMs: fetched[0]!.pdtMs - startMs, fps: spec.source.rung.fps, lengthMs };
@@ -176,7 +177,7 @@ export class Engine {
     const { value, metric: result } = metric.finish();
     for (const line of metric.diagnostics()) this.log(line);
     this.log(`${step} frames detected in ${((performance.now() - t0) / 1000).toFixed(1)} s; value ${value}`);
-    return this.reading({ status: "ok", value, view: view.view, metric: result }, startMs, fetched, source.locator);
+    return this.reading({ status: "ok", value, view, metric: result }, startMs, fetched, source.locator);
   }
 
   private metric(clock: FrameClock): Metric {
