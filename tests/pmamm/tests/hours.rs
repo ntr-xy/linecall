@@ -3,7 +3,7 @@
 //! dispersion ratio shrunk toward the feed's pooled ratio.
 
 use anchor_lang::prelude::Pubkey;
-use oracle::constants::OPEN_HORIZON_SECS;
+use oracle::constants::{MAX_FEED_NAME, MAX_FEED_TAG, MAX_VALUE, OPEN_HORIZON_SECS};
 use oracle::error::OracleError;
 use oracle::histogram::shrink_toward_half_bps;
 use oracle::odds::OPENING_PRIOR_SAMPLES;
@@ -231,41 +231,81 @@ fn open_market_prices_with_the_hour_s_dispersion_ratio_shrunk_toward_the_pool() 
     assert_fails(refused, &pmamm::ID, OracleError::IneligibleThreshold.into());
 }
 
-/// open_market's compute varies with the market id, which seeds pm-AMM's market PDA and so every address derived from
-/// it (each failed bump of a PDA search costs ~1 500 CU). Every id of `SWEEP` opens a market on a feed with every hour
-/// of the day recorded (pooling 24 hours' dispersion ratios is the expensive path), the longest feed tag and a
-/// five-digit K (the longest names pm-AMM and Metaplex store), each in a transaction requesting
-/// `OPEN_MARKET_COMPUTE_UNITS`, so one that needs more fails. The most any takes keeps the constant's headroom: a
-/// change that costs more (pooling twice would, ~20 000 CU) fails here until the constant is derived again.
+/// The sweep that derives `OPEN_MARKET_COMPUTE_UNITS`: every transaction requests that limit, so one that needs more
+/// fails, and the most any takes must keep the constant's headroom (a change that costs more fails here until the
+/// constant is derived again).
+///
+/// What open_market's compute depends on, and the sweep's choice for each:
+/// - the feed's history: pooling 24 hours' dispersion ratios in u128 arithmetic, whose cost grows with the numbers.
+///   Every hour holds `samples` values spread evenly over `0..=MAX_VALUE`, for each of `SAMPLES_PER_HOUR` (40, and a
+///   decade of 5-minute windows);
+/// - the market name pm-AMM and Metaplex store: the longest feed tag, and each of `THRESHOLDS`;
+/// - the feed and round addresses, checked with their stored bumps (a fixed cost): the longest feed name, and each
+///   of `WINDOWS`;
+/// - the market id, which seeds pm-AMM's market PDA and so the addresses derived from it (pm-AMM's, Metaplex's and the
+///   adapter's), each found by an on-chain search whose failed bumps cost 1 500 CU each: every id of `SWEEP`, on the
+///   setup above that costs the most (the same id on each setup first, so only the setup differs).
 const SWEEP: std::ops::Range<u64> = 0..1_024;
+const SAMPLES_PER_HOUR: [u64; 2] = [40, 10 * 365 * 12];
+const THRESHOLDS: [u64; 3] = [1, 50_000, MAX_THRESHOLD];
+const WINDOWS: [i64; 4] = [WINDOW_START, WINDOW_START + 600, WINDOW_START + 1_200, WINDOW_START + 1_800];
 
-#[test]
-fn open_market_fits_its_compute_limit_with_headroom_for_every_market_id_of_the_sweep() {
-    let mut env = Env::default();
-    let keeper = env.keeper.insecure_clone();
-    env.svm.airdrop(&keeper.pubkey(), 100_000_000_000).unwrap(); // rent of 1 024 markets
-    let tag = "ABCD-FGH";
-    assert_eq!(tag.len(), oracle::constants::MAX_FEED_TAG);
-    let feed = env.register_feed("rich", tag, CADENCE, 0);
+/// A rewarded feed with the longest name and tag, and `samples` values spread over `0..=MAX_VALUE` in every hour.
+fn costliest_feed(env: &mut Env, samples: u64) -> Pubkey {
+    let (name, tag) = ("n".repeat(MAX_FEED_NAME), "ABCD-FGH");
+    assert_eq!(tag.len(), MAX_FEED_TAG);
+    let feed = env.register_feed(&name, tag, CADENCE, 0);
     env.set_feed_rewarded(feed, true);
+    let values: Vec<u64> = (0..samples).map(|i| i * MAX_VALUE / (samples - 1)).collect();
     for hour in 0..24 {
-        let values: Vec<u64> = (0..40).map(|i| 99_970 + (i * 7 + hour as u64 * 3) % 50).collect();
         env.record_hour(feed, hour, &values);
     }
-    let round = env.open_round(feed, WINDOW_START);
-    let threshold = MAX_THRESHOLD;
+    feed
+}
 
+/// Opens a market requesting `OPEN_MARKET_COMPUTE_UNITS`: the compute it took.
+fn open_within_limit(env: &mut Env, args: &OpenArgs) -> u64 {
+    let ix = env.open_market_ix(args);
+    let keeper = env.keeper.insecure_clone();
+    let meta = env
+        .send_with_compute_limit(&[ix], &[&keeper], OPEN_MARKET_COMPUTE_UNITS)
+        .unwrap_or_else(|failed| panic!("market {}: {:?}, logs {:#?}", args.market_id, failed.err, failed.meta.logs));
+    meta.compute_units_consumed
+}
+
+#[test]
+fn open_market_fits_its_compute_limit_with_headroom_over_the_sweep() {
+    let mut costliest = (0, (0, 0, 0));
+    for samples in SAMPLES_PER_HOUR {
+        for threshold in THRESHOLDS {
+            for window in WINDOWS {
+                let mut env = Env::default();
+                let feed = costliest_feed(&mut env, samples);
+                let round = env.open_round(feed, window);
+                let cu = open_within_limit(&mut env, &OpenArgs { market_id: SWEEP.start, threshold, feed, round });
+                costliest = costliest.max((cu, (samples, threshold, window)));
+            }
+        }
+    }
+    let (_, (samples, threshold, window)) = costliest;
+
+    let mut env = Env::default();
+    let keeper = env.keeper.pubkey();
+    env.svm.airdrop(&keeper, 100_000_000_000).unwrap(); // rent of 1 024 markets
+    let feed = costliest_feed(&mut env, samples);
+    let round = env.open_round(feed, window);
     let (mut least, mut most) = ((u64::MAX, 0), (0, 0));
     for market_id in SWEEP {
-        let ix = env.open_market_ix(&OpenArgs { market_id, threshold, feed, round });
-        let meta = env
-            .send_with_compute_limit(&[ix], &[&keeper], OPEN_MARKET_COMPUTE_UNITS)
-            .unwrap_or_else(|failed| panic!("market {market_id}: {:?}, logs {:#?}", failed.err, failed.meta.logs));
-        least = least.min((meta.compute_units_consumed, market_id));
-        most = most.max((meta.compute_units_consumed, market_id));
+        let cu = open_within_limit(&mut env, &OpenArgs { market_id, threshold, feed, round });
+        least = least.min((cu, market_id));
+        most = most.max((cu, market_id));
     }
+    println!(
+        "open_market: costliest setup {:?} (samples, K, window) at {} CU; over market ids {SWEEP:?} least {least:?}, \
+         most {most:?} (CU, market id)",
+        costliest.1, costliest.0
+    );
     let (cu, market_id) = most;
-    println!("open_market over market ids {SWEEP:?}: least {least:?}, most {most:?} (CU, market id)");
     assert!(
         cu * OPEN_MARKET_COMPUTE_HEADROOM_PERCENT as u64 <= OPEN_MARKET_COMPUTE_UNITS as u64 * 100,
         "{cu} CU (market {market_id}): OPEN_MARKET_COMPUTE_UNITS no longer has its headroom"

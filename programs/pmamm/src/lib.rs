@@ -48,15 +48,20 @@ pub const TOKEN_METADATA_PROGRAM: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3y
 /// The compute-unit limit a client requests for a transaction that opens a market: its compute-budget instructions and
 /// one `open_market`. More than the 200 000 CU a transaction gets by default, which some markets need.
 ///
-/// The cost varies with the caller-chosen `market_id`, which seeds pm-AMM's market PDA and every address derived from
-/// it: each failed bump of an on-chain PDA search costs ~1 500 CU. The value is the most measured over a declared
-/// sweep times [`OPEN_MARKET_COMPUTE_HEADROOM_PERCENT`], rounded up to a multiple of 1 000 CU. The sweep
-/// (`SWEEP` in `tests/pmamm/tests/hours.rs`) opens markets with ids 0..1024 on a feed with every hour of the day
-/// recorded and the longest market names, each transaction requesting this limit: at most 208 990 CU (least 165 490),
-/// × 1.25 = 261 238 → 262 000. The 53 000 CU of headroom is ~35 failed bumps more than the worst of the 1 024 ids;
-/// a keeper's ids, derived by hash, are draws from the same distribution. The sweep fails once the most it measures
-/// is above this limit / 1.25: derive the value again then.
-pub const OPEN_MARKET_COMPUTE_UNITS: u32 = 262_000;
+/// The most measured over a declared sweep times [`OPEN_MARKET_COMPUTE_HEADROOM_PERCENT`], rounded up to a multiple of
+/// 1 000 CU. The sweep (`tests/pmamm/tests/hours.rs`) takes the costliest choice of everything a caller controls
+/// (history values over the whole value range in every hour, the longest feed name and tag, several thresholds up to
+/// `name::MAX_THRESHOLD` and several windows; the feed and round are checked with their stored bumps, so neither
+/// name nor window varies the cost), then opens markets with ids 0..1024, each transaction requesting this limit: at
+/// most 219 685 CU, × 1.25 = 274 607 → 275 000.
+///
+/// What varies is the market id, which seeds pm-AMM's market PDA and so the addresses found from it by on-chain
+/// search (pm-AMM's, Metaplex's and the adapter's). Each failed bump costs 1 500 CU and happens with probability 1/2,
+/// so an id's failures are negative-binomial with p = 1/2 and one success per search: the sweep fits 9 searches
+/// (mean 9.0 failures, variance 18.0; least 176 185 CU, with none). This limit allows 65 failures: a random id (a keeper derives its ids by hash) needs
+/// more with probability about 1e-12. The sweep fails once the most it measures is above this limit / 1.25: derive
+/// the value again then.
+pub const OPEN_MARKET_COMPUTE_UNITS: u32 = 275_000;
 /// Headroom of [`OPEN_MARKET_COMPUTE_UNITS`] over the most compute measured for `open_market`, in percent.
 pub const OPEN_MARKET_COMPUTE_HEADROOM_PERCENT: u32 = 125;
 
