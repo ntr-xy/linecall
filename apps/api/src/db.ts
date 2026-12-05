@@ -10,6 +10,7 @@
 //   cursors      per followed address, the newest signature up to which its history is ingested
 //   halts        per address, the transaction ingestion stopped at, and why
 //   readings     signed readings verifiers published (not chain data: kept across everything else)
+//   drips        the drip's sends: recorded before broadcast, settled by their fate (not chain data either)
 //
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
@@ -127,6 +128,26 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (round, verifier)
   );
   CREATE INDEX readings_feed ON readings (feed, kind, window_start);
+  `,
+  // 3: the drip's sends, each recorded (pending) before it is broadcast; only its fate (drip.ts) settles it.
+  `
+  CREATE TABLE drips (
+    signature TEXT PRIMARY KEY,
+    wallet TEXT NOT NULL,
+    -- The client key (limits.ts: an IPv4 address or an IPv6 /64).
+    client TEXT NOT NULL,
+    lamports INTEGER NOT NULL CHECK (lamports > 0),
+    last_valid_block_height INTEGER NOT NULL,
+    -- Local unix seconds.
+    requested_at INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'landed', 'failed', 'expired')),
+    settled_at INTEGER
+  );
+  -- A wallet is dripped at most once: one send in flight or landed, ever.
+  CREATE UNIQUE INDEX drips_wallet_once ON drips (wallet) WHERE state IN ('pending', 'landed');
+  CREATE INDEX drips_requested ON drips (requested_at);
+  CREATE INDEX drips_client ON drips (client, requested_at);
+  CREATE INDEX drips_pending ON drips (state) WHERE state = 'pending';
   `,
 ];
 

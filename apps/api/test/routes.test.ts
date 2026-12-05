@@ -104,6 +104,7 @@ test("feeds, rounds and markets, from the index only", async () => {
   expect(doc.openapi).toBe("3.1.0");
   expect(Object.keys(doc.paths).sort()).toEqual([
     "/v1/blobs/{hash}",
+    "/v1/drip",
     "/v1/feeds",
     "/v1/feeds/{name}",
     "/v1/feeds/{name}/eligibility",

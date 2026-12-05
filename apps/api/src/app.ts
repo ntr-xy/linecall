@@ -1,14 +1,15 @@
 // The HTTP API: routes defined with @hono/zod-openapi, so the OpenAPI 3.1 document at /v1/openapi.json is generated
-// from the same schemas that validate requests and type responses. Every route here reads SQLite only (views.ts): no
-// request reaches the RPC.
+// from the same schemas that validate requests and type responses. Every route reads SQLite only (views.ts), except
+// POST /v1/drip, which sends (drip.ts): no other request reaches the RPC.
 
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { PmAmmMathError } from "@parallax/chain";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import type { Context } from "hono";
+import { DripRefused, type Drip } from "./drip";
 import type { Halt, PassState } from "./indexer";
-import { clientIp, RateLimit } from "./limits";
+import { clientAddress, RateLimit, type Cidr } from "./limits";
 import { EnvelopeSchema } from "./reading-version";
 import { ReadingRefused, type Readings } from "./readings";
 import type { SpecStore } from "./specs";
@@ -29,8 +30,10 @@ export type AppDeps = {
   specs: SpecStore;
   /** Readings a client address may post per minute. */
   readingsPerMinute: number;
-  /** Reverse proxies in front of the API whose X-Forwarded-For entries are trusted. */
-  trustedProxies: number;
+  /** Reverse proxies in front of the API (CIDRs): X-Forwarded-For is read only through them (limits.ts). */
+  trustedProxies: Cidr[];
+  /** The drip; null when it is off (no keypair configured). */
+  drip: Drip | null;
   /** The indexer's state, for health. */
   indexer: { lastReconcile: PassState | null; lastHistory: PassState | null; halts(): Halt[] };
   log: Logger;
@@ -249,6 +252,28 @@ export const routes = {
       404: error("No such blob"),
     },
   }),
+  drip: createRoute({
+    method: "post",
+    path: "/v1/drip",
+    summary: "0.01 SOL of fee money for a new burner wallet: once per wallet, limited per client and globally",
+    request: { body: { content: { "application/json": { schema: S.DripRequest } }, required: true } },
+    responses: {
+      200: json(S.DripResult, "Sent and confirmed"),
+      202: json(S.DripResult, "Sent, not yet settled: watch the signature"),
+      400: error("Not a keypair's canonical address, or the client is unknown"),
+      409: error("The wallet was dripped, has a drip in flight, or can already pay fees"),
+      413: error("Body too large"),
+      429: error("Too many requests or drips from this client address (see Retry-After)"),
+      502: error("The transfer would fail, failed or did not land (the wallet may ask again)"),
+      503: error("The drip is off, busy, out of budget or at its reserve, or the chain is unreachable"),
+    },
+  }),
+  dripStatus: createRoute({
+    method: "get",
+    path: "/v1/drip",
+    summary: "Whether the drip is on, what it sends, and its budgets",
+    responses: { 200: json(S.DripStatus, "The drip") },
+  }),
   livez: createRoute({
     method: "get",
     path: "/v1/livez",
@@ -284,15 +309,21 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
   const isReadingPost = (c: Context) => c.req.method === "POST" && /^\/v1\/rounds\/[^/]+\/readings$/.test(c.req.path);
   app.use("*", (c, next) => (isReadingPost(c) ? readingsBody(c, next) : otherBody(c, next)));
   // Rate limited before anything is parsed or verified.
+  const client = (c: Context<AppEnv>) =>
+    clientAddress(c.env?.ip ?? null, c.req.header("x-forwarded-for"), d.trustedProxies);
   app.use("/v1/rounds/:address/readings", async (c, next) => {
     if (c.req.method !== "POST") return next();
-    const ip = clientIp(c.env?.ip ?? null, c.req.header("x-forwarded-for"), d.trustedProxies) ?? "unknown";
-    if (!limiter.take(ip)) return c.json({ error: "too many readings from this address; retry in a minute" }, 429);
+    if (!limiter.take(client(c) ?? "unknown"))
+      return c.json({ error: "too many readings from this address; retry in a minute" }, 429);
     return next();
   });
   app.use("*", cors({ origin: d.corsOrigins.includes("*") ? "*" : d.corsOrigins }));
   app.onError((e, c) => {
     if (e instanceof NotFound) return c.json({ error: e.message }, 404);
+    if (e instanceof DripRefused) {
+      if (e.retryAfter !== undefined) c.header("Retry-After", String(Math.max(1, Math.ceil(e.retryAfter))));
+      return c.json({ error: e.message, code: e.code }, e.status);
+    }
     if (e instanceof ReadingRefused) {
       if (e.retryAfter !== undefined) c.header("Retry-After", String(Math.ceil(e.retryAfter)));
       return c.json({ error: e.message }, e.status);
@@ -415,6 +446,16 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
       ...immutable,
     }) as never;
   });
+
+  app.openapi(routes.drip, async (c) => {
+    if (!d.drip) throw new DripRefused(503, "dripDisabled", "the drip is off");
+    const r = await d.drip.request(c.req.valid("json").wallet, client(c));
+    return r.status === "confirmed" ? c.json(r, 200) : c.json(r, 202);
+  });
+
+  app.openapi(routes.dripStatus, (c) =>
+    c.json(d.drip ? { enabled: true as const, ...d.drip.status() } : { enabled: false as const }, 200),
+  );
 
   app.openapi(routes.livez, (c) => c.json({ ok: true as const }, 200));
 

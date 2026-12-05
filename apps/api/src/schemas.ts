@@ -4,7 +4,12 @@
 import { z } from "@hono/zod-openapi";
 import { EnvelopeSchema } from "./reading-version";
 
-export const ErrorBody = z.strictObject({ error: z.string() }).openapi("Error");
+export const ErrorBody = z
+  .strictObject({
+    error: z.string().openapi({ description: "what went wrong, for people" }),
+    code: z.string().optional().openapi({ description: "a stable name for the refusal, for programs (where defined)" }),
+  })
+  .openapi("Error");
 
 const pubkey = z.string().openapi({ description: "base58 public key" });
 const signature = z.string().openapi({ description: "base58 transaction signature" });
@@ -261,3 +266,32 @@ export const Health = z
     halts: z.array(z.strictObject({ address: pubkey, signature, error: z.string() })),
   })
   .openapi("Health");
+
+export const DripRequest = z
+  .strictObject({ wallet: z.string().max(64).openapi({ description: "the burner wallet's base58 address" }) })
+  .openapi("DripRequest");
+
+export const DripResult = z
+  .strictObject({
+    signature,
+    lamports: z.int(),
+    status: z.enum(["confirmed", "pending"]).openapi({
+      description: "confirmed: the transfer is confirmed; pending: broadcast, not yet settled (watch the signature)",
+    }),
+  })
+  .openapi("DripResult");
+
+const budget = z.strictObject({ budget: z.int(), spent: z.int() });
+export const DripStatus = z
+  .union([
+    z.strictObject({
+      enabled: z.literal(true),
+      wallet: pubkey,
+      lamports: z.int().openapi({ description: "what one drip sends" }),
+      perClientPerHour: z.int(),
+      hourly: budget,
+      daily: budget,
+    }),
+    z.strictObject({ enabled: z.literal(false) }),
+  ])
+  .openapi("DripStatus");

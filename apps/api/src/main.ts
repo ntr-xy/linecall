@@ -6,6 +6,7 @@ import { DEVNET_GENESIS_HASH, RpcChain } from "@parallax/chain";
 import { createApp } from "./app";
 import { configFromEnv } from "./config";
 import { openDatabase } from "./db";
+import { Drip, loadKeypair } from "./drip";
 import { Indexer } from "./indexer";
 import { lineLogger } from "./log";
 import { Readings } from "./readings";
@@ -20,6 +21,18 @@ const db = openDatabase(config.dbPath);
 const indexer = new Indexer({ db, chain, history: chain, log, settledPollSecs: config.settledPollSecs });
 const views = new Views(db, () => indexer.chainNow(), { houseWallets: config.houseWallets });
 const specs = new SpecStore(config.specsDir);
+// The drip sends and confirms at confirmed (fate settles at finalized height); it is off without a keypair.
+const { keypairPath, ...dripLimits } = config.drip;
+const drip =
+  keypairPath === null
+    ? null
+    : new Drip({
+        db,
+        chain: new RpcChain({ endpoints: config.rpc, commitment: "confirmed", log: (l) => log.warn(l) }),
+        keypair: loadKeypair(keypairPath),
+        log,
+        ...dripLimits,
+      });
 const app = createApp({
   views,
   readings: new Readings({ db, views, specs, pollSecs: config.pollSecs }),
@@ -30,6 +43,7 @@ const app = createApp({
   pollSecs: config.pollSecs,
   readingsPerMinute: config.readingsPerMinute,
   trustedProxies: config.trustedProxies,
+  drip,
 });
 
 const server = Bun.serve({
@@ -37,12 +51,15 @@ const server = Bun.serve({
   fetch: (req, srv) => app.fetch(req, { ip: srv.requestIP(req)?.address ?? null }),
 });
 indexer.start(config.pollSecs);
+drip?.start(30);
 log.info(`api on :${server.port}, rpc ${config.rpc.map((u) => new URL(u).host).join(", ")}`);
+log.info(drip ? `drip from ${drip.wallet.toBase58()}` : "drip off (no PARALLAX_DRIP_KEYPAIR)");
 
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     log.info(`${signal}: stopping`);
     indexer.stop();
+    drip?.stop();
     void server.stop().then(() => {
       db.close();
       process.exit(0);

@@ -8,6 +8,8 @@ import { overrideChain } from "@parallax/chain/testing";
 import { expect } from "bun:test";
 import { createApp, routes } from "../src/app";
 import { openDatabase } from "../src/db";
+import type { Drip } from "../src/drip";
+import type { Cidr } from "../src/limits";
 import { Indexer } from "../src/indexer";
 import { lineLogger } from "../src/log";
 import { Readings } from "../src/readings";
@@ -116,15 +118,27 @@ export function indexed(
     corsOrigins: ["https://parallax.example"],
     pollSecs: 15,
     readingsPerMinute: o.readingsPerMinute ?? 1000,
-    trustedProxies: 0,
+    trustedProxies: [],
+    drip: null,
   });
 
-  /** A request through the app; the response is checked against the route's documented schema for its status. */
-  async function request(
+  const request = requester(app);
+
+  return { db, indexer, views, readings, specs, app, request, calls };
+}
+
+/**
+ * Requests through an app, from a peer address (default 203.0.113.7); each response is checked against its route's
+ * documented schema for its status.
+ */
+export function requester(app: { fetch(req: Request, env: { ip: string | null }): Response | Promise<Response> }) {
+  return async function request(
     path: string,
-    init: RequestInit & { ip?: string } = {},
+    init: RequestInit & { ip?: string | null } = {},
   ): Promise<{ status: number; body: any; headers: Headers }> {
-    const res = await app.fetch(new Request(`http://api.test${path}`, init), { ip: init.ip ?? "203.0.113.7" });
+    const res = await app.fetch(new Request(`http://api.test${path}`, init), {
+      ip: init.ip === undefined ? "203.0.113.7" : init.ip,
+    });
     const method = init.method ?? "GET";
     const pathname = path.split("?")[0]!;
     if (pathname === "/v1/openapi.json") return { status: res.status, body: await res.json(), headers: res.headers };
@@ -138,7 +152,25 @@ export function indexed(
     expect(schema, `${method} ${path} ${res.status} has no JSON schema`).toBeDefined();
     schema!.parse(body);
     return { status: res.status, body, headers: res.headers };
-  }
+  };
+}
 
-  return { db, indexer, views, readings, specs, app, request, calls };
+/** The app over an empty index (no world): for routes that do not read the chain's index (the drip, limits). */
+export function bareApp(o: { drip?: Drip | null; trustedProxies?: Cidr[]; readingsPerMinute?: number } = {}) {
+  const db = openDatabase(":memory:");
+  const views = new Views(db, () => null);
+  const specs = new SpecStore(specsDir());
+  const app = createApp({
+    views,
+    readings: new Readings({ db, views, specs, pollSecs: 15 }),
+    specs,
+    indexer: { lastReconcile: null, lastHistory: null, halts: () => [] },
+    log: quiet,
+    corsOrigins: ["https://parallax.example"],
+    pollSecs: 15,
+    readingsPerMinute: o.readingsPerMinute ?? 1000,
+    trustedProxies: o.trustedProxies ?? [],
+    drip: o.drip ?? null,
+  });
+  return { app, db, request: requester(app) };
 }
