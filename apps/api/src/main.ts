@@ -77,7 +77,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     log.info(`${signal}: stopping`);
     indexer.stop();
-    drip?.stop();
+    drip?.close();
     live.stop();
     void server.stop().then(() => {
       db.close();

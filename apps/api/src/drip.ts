@@ -7,7 +7,9 @@
 //     at or above it.
 //
 // A send is recorded `pending`, with its signature and its blockhash's last valid height, in the same SQLite
-// transaction that re-checks every limit, before it is broadcast (PreparedSends). From then on only its fate changes
+// transaction (taken IMMEDIATE: the write lock first) that re-checks every limit and the reserve, before it is
+// broadcast (PreparedSends). One process serves the drip of a database: it holds an exclusive lock on
+// `<database>.drip-lock` while it lives (the OS releases it if the process dies), and a second one refuses to start. From then on only its fate changes
 // its state: `landed` (confirmed), `failed` (executed and failed: only the fee was spent), `expired` (the finalized
 // chain is past its last valid height and it is nowhere: it never will land). The reconciler asks the fate of every
 // pending send at start and periodically, so a send broadcast just before a crash is found landed (or expired) after
@@ -18,7 +20,7 @@
 // rent of a trader's emptied token accounts returns to the trader when the client closes them in its claim
 // transaction, which the API does not build.
 
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { RpcUnavailable, type Chain, type PreparedSends, type PreparedTransaction } from "@parallax/chain";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
@@ -87,6 +89,30 @@ export class DripRefused extends Error {
 
 export type DripChain = Pick<Chain, "accounts"> & PreparedSends;
 
+/** Another process (or Drip) already serves the drip of this database. */
+export class DripLocked extends Error {
+  override name = "DripLocked";
+}
+
+/**
+ * Takes the drip's lock for the database at `dbPath`: an exclusive SQLite lock on `<dbPath>.drip-lock`, held until the
+ * returned handle is closed or the process ends (the OS releases it). Throws DripLocked if another holds it. An
+ * in-memory database has no file to share: null.
+ */
+export function lockDrip(dbPath: string): Database | null {
+  if (dbPath === "" || dbPath === ":memory:") return null;
+  const lock = new Database(`${dbPath}.drip-lock`, { create: true });
+  try {
+    lock.exec("PRAGMA busy_timeout = 0");
+    lock.exec("PRAGMA locking_mode = EXCLUSIVE");
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (e) {
+    lock.close();
+    throw new DripLocked(`another process serves the drip of ${dbPath}: ${(e as Error).message}`);
+  }
+  return lock;
+}
+
 export type DripResult = { signature: string; lamports: number; status: "confirmed" | "pending" };
 
 /** A solana-keygen keypair file (a JSON array of the 64 secret key bytes). Errors never quote the file. */
@@ -125,8 +151,13 @@ export class Drip {
   #queued = 0;
   #reconciling: Promise<void> | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
+  /** The drip's lock on its database (lockDrip); kept referenced for as long as this drip serves. */
+  #lock: Database | null;
+  #closed = false;
 
+  /** Throws DripLocked if another process (or Drip) serves the drip of this database. */
   constructor(o: { db: Database; chain: DripChain; keypair: Keypair; log: Logger } & DripOptions) {
+    this.#lock = lockDrip(o.db.filename);
     this.#db = o.db;
     this.#chain = o.chain;
     this.#keypair = o.keypair;
@@ -200,6 +231,25 @@ export class Drip {
     );
   }
 
+  /**
+   * The reserve's refusal of one more drip, or null: the drip wallet's balance `own` (read at local time `readAt`), less
+   * every send that may not show in it with their fees (pending ones, and those settled landed or failed since the
+   * read; a pending send already in the balance is subtracted twice, which only refuses sooner), less this one, must
+   * stay at or above the reserve.
+   */
+  #reserveRefusal(own: number, readAt: number): DripRefused | null {
+    const sends = this.#db
+      .query(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(lamports), 0) AS lamports FROM drips
+         WHERE state = 'pending' OR (state IN ('landed', 'failed') AND settled_at >= ?)`,
+      )
+      .get(readAt) as { n: number; lamports: number };
+    const left = own - sends.lamports - sends.n * DRIP_FEE_LAMPORTS - DRIP_LAMPORTS - DRIP_FEE_LAMPORTS;
+    if (left >= this.#limits.reserveLamports) return null;
+    this.#log.error(`drip wallet ${this.wallet.toBase58()} is at its reserve: ${own} lamports`);
+    return new DripRefused(503, "reserveLow", "the drip is empty for now; try again later");
+  }
+
   /** Runs `fn` when every earlier request has prepared and recorded its send; refuses when too many wait. */
   async #inTurn<T>(fn: () => Promise<T>): Promise<T> {
     if (this.#queued >= this.#maxQueued) throw new DripRefused(503, "busy", "the drip is busy; try again shortly", 5);
@@ -246,6 +296,7 @@ export class Drip {
       throw new DripRefused(400, "invalidWallet", "wallet is not a keypair's address");
     if (wallet.equals(this.wallet)) throw new DripRefused(400, "invalidWallet", "wallet is the drip's own");
     if (client === null) throw new DripRefused(400, "unidentifiedClient", "the client's address is unknown");
+    if (this.#closed) throw new DripRefused(503, "dripDisabled", "the drip is shutting down");
     if (!this.#attempts.take(client))
       throw new DripRefused(429, "tooManyAttempts", "too many drip requests from this address; retry in a minute", 60);
 
@@ -294,18 +345,9 @@ export class Drip {
     const balance = accounts[0]?.lamports ?? 0;
     if (balance >= WALLET_BELOW_LAMPORTS)
       throw new DripRefused(409, "walletFunded", `the wallet holds ${balance} lamports: it can already pay fees`);
-    // Pending sends may not show in the balance yet; one that does is subtracted twice, which only refuses sooner.
-    const pending = this.#db
-      .query("SELECT COUNT(*) AS n, COALESCE(SUM(lamports), 0) AS lamports FROM drips WHERE state = 'pending'")
-      .get() as { n: number; lamports: number };
-    const committed = pending.lamports + pending.n * DRIP_FEE_LAMPORTS;
-    const left = (accounts[1]?.lamports ?? 0) - committed - DRIP_LAMPORTS - DRIP_FEE_LAMPORTS;
-    if (left < this.#limits.reserveLamports) {
-      this.#log.error(
-        `drip wallet ${this.wallet.toBase58()} is at its reserve: ${accounts[1]?.lamports ?? 0} lamports`,
-      );
-      throw new DripRefused(503, "reserveLow", "the drip is empty for now; try again later");
-    }
+    const own = accounts[1]?.lamports ?? 0;
+    const low = this.#reserveRefusal(own, now);
+    if (low) throw low;
 
     let tx: PreparedTransaction;
     try {
@@ -320,21 +362,24 @@ export class Drip {
       throw new DripRefused(502, "dripFailed", "the transfer would fail; nothing was sent");
     }
 
-    // Recorded before it can exist on chain, in the transaction that re-checks the limits.
-    this.#db.transaction(() => {
-      const again = this.#refusal(key, client, now);
-      if (again) throw again;
-      // The same transfer signed with the same blockhash is the same transaction: one recorded already (it failed or
-      // expired) cannot be recorded again. A fresh blockhash comes within a slot.
-      if (this.#db.query("SELECT 1 FROM drips WHERE signature = ?").get(tx.signature))
-        throw new DripRefused(503, "busy", "the drip is busy; try again shortly", 2);
-      this.#db
-        .query(
-          `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
+    // Recorded before it can exist on chain, in the transaction that re-checks the limits and the reserve against the
+    // balance read above, holding the write lock from its start (IMMEDIATE).
+    this.#db
+      .transaction(() => {
+        const again = this.#refusal(key, client, now) ?? this.#reserveRefusal(own, now);
+        if (again) throw again;
+        // The same transfer signed with the same blockhash is the same transaction: one recorded already (it failed or
+        // expired) cannot be recorded again. A fresh blockhash comes within a slot.
+        if (this.#db.query("SELECT 1 FROM drips WHERE signature = ?").get(tx.signature))
+          throw new DripRefused(503, "busy", "the drip is busy; try again shortly", 2);
+        this.#db
+          .query(
+            `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
            VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-        )
-        .run(tx.signature, key, client, DRIP_LAMPORTS, tx.lastValidBlockHeight, now);
-    })();
+          )
+          .run(tx.signature, key, client, DRIP_LAMPORTS, tx.lastValidBlockHeight, now);
+      })
+      .immediate();
     this.#log.info(`drip ${tx.signature}: ${DRIP_LAMPORTS} lamports to ${key}, recorded`);
     return tx;
   }
@@ -381,5 +426,13 @@ export class Drip {
   stop(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+  }
+
+  /** Stops, refuses further requests and releases the database's drip lock (shutdown). */
+  close(): void {
+    this.stop();
+    this.#closed = true;
+    this.#lock?.close();
+    this.#lock = null;
   }
 }

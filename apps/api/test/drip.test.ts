@@ -1,7 +1,8 @@
 // The drip against LiteSVM (blockhashes expire by its block height): once per wallet, per-client and global budgets
 // counted from the recorded sends (across restarts), the reserve, every refusal; a send is recorded before it is
 // broadcast and only its fate settles it, so a send broadcast before a crash is found landed after the restart, one
-// never broadcast expires and frees its wallet, and nothing is sent twice. Through the app: the route, its client key
+// never broadcast expires and frees its wallet, and nothing is sent twice. The record re-checks every limit and the
+// reserve under SQLite's write lock, and one process serves a database's drip (a lock file). Through the app: the route, its client key
 // (spoofed X-Forwarded-For ignored, IPv6 per /64) and Retry-After.
 
 import type { Database } from "bun:sqlite";
@@ -19,6 +20,7 @@ import {
   Drip,
   DRIP_FEE_LAMPORTS,
   DRIP_LAMPORTS,
+  DripLocked,
   DripRefused,
   loadKeypair,
   type DripChain,
@@ -217,6 +219,7 @@ describe("limits", () => {
     const w = wallet();
     await first.drip.request(w, "203.0.113.7");
     await first.drip.request(wallet(), "198.51.100.1");
+    first.drip.close();
     first.db.close();
 
     const db = openDatabase(path);
@@ -241,6 +244,56 @@ describe("limits", () => {
     expect(await refusal(s.drip.request(wallet(), "198.51.100.3"))).toMatchObject({ status: 503, code: "reserveLow" });
     expect(s.lines.some((l) => l.includes("ERROR") && l.includes("reserve"))).toBe(true);
     expect(s.rows().map((r) => r.state)).toEqual(["pending", "pending"]);
+  });
+
+  test("the reserve is checked again where the send is recorded, against the balance read", async () => {
+    const room = SOL / 10 + 2 * (DRIP_LAMPORTS + DRIP_FEE_LAMPORTS);
+    let other: (() => void) | null = null;
+    // While this request prepares, another writer records a pending send (what the drip lock exists to prevent): the
+    // balance this request read no longer covers both.
+    const s = setup({
+      balance: room,
+      waitMs: 10,
+      chain: (c) => ({
+        ...bound(c),
+        broadcast: () => new Promise(() => {}),
+        prepare: async (i, k) => {
+          other?.();
+          return c.prepare(i, k);
+        },
+      }),
+    });
+    expect((await s.drip.request(wallet(), "198.51.100.1")).status).toBe("pending");
+    other = () =>
+      s.db
+        .query(
+          `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
+           VALUES ('elsewhere', ?, '192.0.2.99', ?, 1000, ?, 'pending')`,
+        )
+        .run(wallet(), DRIP_LAMPORTS, s.clock.now);
+    expect(await refusal(s.drip.request(wallet(), "198.51.100.2"))).toMatchObject({ status: 503, code: "reserveLow" });
+    expect(s.rows().map((r) => [r.signature === "elsewhere", r.state])).toEqual([
+      [false, "pending"],
+      [true, "pending"],
+    ]);
+  });
+
+  test("one drip per database: a second instance, in this process or another, refuses to start", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "drip-db-")), "api.db");
+    const first = setup({ db: openDatabase(path) });
+    const second = openDatabase(path);
+    expect(() => first.make(second, first.svm)).toThrow(DripLocked);
+    const script = `import { lockDrip } from ${JSON.stringify(join(import.meta.dir, "../src/drip.ts"))};
+      try { lockDrip(${JSON.stringify(path)}); console.log("locked"); } catch (e) { console.log(e.name); }`;
+    const other = Bun.spawnSync(["bun", "-e", script]);
+    expect(other.stdout.toString().trim()).toBe("DripLocked");
+    // Released when the drip closes (or its process ends): the next one starts.
+    first.drip.close();
+    expect(Bun.spawnSync(["bun", "-e", script]).stdout.toString().trim()).toBe("locked");
+    const next = first.make(second, first.svm);
+    expect((await next.request(wallet(), "203.0.113.7")).status).toBe("confirmed");
+    expect(await refusal(first.drip.request(wallet(), "203.0.113.8"))).toMatchObject({ code: "dripDisabled" });
+    next.close();
   });
 
   test("concurrent requests take turns: one wallet is dripped once, a budget is never overrun", async () => {
@@ -306,6 +359,7 @@ describe("fate and reconciliation", () => {
     expect((await s.drip.request(w, "203.0.113.7")).status).toBe("pending");
     expect(landed).not.toBeNull();
     expect(s.rows().map((r) => r.state)).toEqual(["pending"]);
+    s.drip.close();
     s.db.close();
 
     const db = openDatabase(path);

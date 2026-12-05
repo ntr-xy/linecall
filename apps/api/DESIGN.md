@@ -265,8 +265,12 @@ pending or landed, not once failed or expired:
 
 **Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
 `prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
-transaction re-checks every limit and records the send `pending`** with its signature and its blockhash's last valid
-block height; only then is it broadcast. From then on only its **fate** (`PreparedSends.fate`) changes its state:
+transaction, IMMEDIATE (it holds the write lock from its start), re-checks every limit and the reserve (against the
+balance read, counting the sends pending or settled since that read) and records the send `pending`** with its
+signature and its blockhash's last valid block height; only then is it broadcast. **One process serves a database's
+drip:** it holds an exclusive SQLite lock on `<database>.drip-lock` for as long as it lives (the OS releases it when
+the process dies), and a second process (or a second Drip) refuses to start (`DripLocked`), so no other writer can
+record sends the turn and the reserve do not see. From then on only its **fate** (`PreparedSends.fate`) changes its state:
 `landed` (confirmed or finalized success), `failed` (confirmed failure: only the fee was spent), `expired` (no status
 and the **finalized** block height past the last valid one, read in that order, so it can never land). A processed-only
 status, success or failure, stays pending (it may be on a dropped fork). The request waits up to 20 s for the
@@ -278,7 +282,8 @@ still land. The same transfer re-signed with an unchanged blockhash is the same 
 recorded (it failed or expired) the request is 503 `busy` and the next try gets a fresh blockhash.
 
 The drip's RpcChain reads and confirms at `confirmed`; `fate` reads the block height at `finalized` whatever the
-commitment. `GET /v1/drip` says whether it is on, what it sends, and its budgets and spend.
+commitment, and both of its reads (height with its slot, then status) from one endpoint; a status answered from a view
+older than the height's slot (a lagging node behind a load balancer) leaves the send pending, never expired. `GET /v1/drip` says whether it is on, what it sends, and its budgets and spend.
 
 Error bodies are `{error, code}`; `code` is one of `dripDisabled invalidWallet unidentifiedClient tooManyAttempts busy
 dripInProgress alreadyDripped clientLimit hourlyBudget dailyBudget walletFunded reserveLow dripFailed chainUnavailable`.
