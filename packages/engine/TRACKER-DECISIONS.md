@@ -1032,3 +1032,68 @@ rule changes.
   minute. **The held-out view results measure the deployed path**: the held-out windows are read by the engine itself
   over the tracking range, so any effect of the shorter calibration spans shows there, reported per check (identity,
   aim), not here.
+
+## 2026-12-05 — the scorer, amended before any held-out truth is unsealed: a direction-agnostic gate, windows over feeds, the protocol's minimums
+
+Amends "the scorer, declared before any held-out truth is unsealed" (its **Matching** item) and the scoring input of
+`scripts/score.ts`, as decided at the verification of b1e4584 (architecture §12). The tolerance (`matchMsOf`) and the
+pass rule (`verdictOf`: every scored window within ±1, pooled misses + extras ≤ 2% of the hand-counted vehicles) are
+unchanged. Written before the code, and before any blind count of a held-out window exists.
+
+- **The gate is direction-agnostic.** A miss (a vehicle not counted) and an extra (a count of no vehicle) are the
+  count's errors; a direction is a separate, non-gating claim. The declared matching paired per direction first and
+  only then crossed directions over the leftovers, a greedy two-stage: a same-direction pair taken first can strand an
+  event and a crossing that a cross-direction pairing would serve, turning a wrong direction into a miss and an extra,
+  which gate. Example (tolerance 350 ms): events down 1.00 s and up 1.50 s, crossings up 0.70 s and down 1.30 s; the
+  two-stage pairs the downs and leaves an extra and a miss, while both events have a crossing in reach. Now
+  (`src/replay.ts compareToTruth`):
+  - **direction matching** (reported): a maximum matching per direction (the interval matching already declared,
+    each direction on its own);
+  - **gate matching**: a maximum-cardinality matching of every counted event to every hand-counted crossing within
+    the tolerance, regardless of direction, built by augmenting paths from the direction matching (augmenting never
+    unpairs a paired event or crossing, and stops only at a maximum matching). Its unpaired events are the `extra`s
+    and its unpaired crossings the `miss`es: they gate.
+  - **wrong directions** (reported, not gating): the events the gate matching pairs and the direction matching does
+    not, |gate| − |direction| of them, at the event's time and direction: the pairs no same-direction matching gives.
+- **Windows over feeds** (`score.ts --manifest <file>`). The manifest names the specs lock (`lock`, repository-relative)
+  and the scored windows, each `{name, feed, start, reading, dump, truth}` (paths relative to the manifest). The lock
+  is verified as the repository test verifies it (`verifyLock`: every spec rebuilds from its template and view).
+  **A window's spec is its feed's spec in the lock**, never a path: the feeds are pinned in `score.ts`
+  (`tokyo-yasukuni`, `jackson-town-square`, the primary templates; the 640x640 template is a comparison, not a feed).
+  The comparator is greedy_iou_v1 with each window's own spec's iouMin and maxAgeSamples. Per window, before any
+  scoring, refused unless:
+  - **the reading** (the Reading the engine produced for the window, written by `dump-detections.ts --reading`) is of
+    the window's start and passes `checkReading` against the feed's spec and its own source;
+  - **a feed failure** (`missing_segments`, `feed_down`) has no dump: the window is excluded and reported (architecture
+    §12: feed failures still exclude); every other window has a dump;
+  - **the dump** was made under that very spec (`header.reading.spec`), of the reading's source, start, first segment
+    PDT and evidence root; by this engine version (`header.engine.version` = ENGINE_VERSION, 0.3.0 today) running the
+    spec's pins (core `checkEngineIdentity`); with the spec's fps and sampleEvery and the first sampled frame the PDT
+    rule gives (`decode.ts firstSampled(firstPdtMs, fps, sampleEvery)`); for an ok reading, the reading's value.
+- **The view is reported, never an exclusion** (architecture §12, "held-out scoring separates the claims"). The count
+  is scored on every window with footage, ok or view_mismatch; each window's identity (score against threshold) and
+  aim (measured shift, scale and roll against the tolerances, or unmeasured) are printed with their match, and the
+  totals of each, as their own result. For this, **`dump-detections.ts` dumps a view_mismatch window too**: it counts
+  it with the engine's own detection and metric (`Engine.count`, the code a read runs after a matching view), so the
+  dump's `reading.value` is the count its rows give under its spec, which for an ok reading is the reading's value.
+- **The protocol's minimums** (architecture §12): at least **6 scored windows** and **250 hand-counted vehicles**.
+  Below either, the verdict and the outcome are still computed and printed, **marked `underpowered`**: an
+  underpowered pass is no accuracy claim.
+- **Known limits, documented, not changed:**
+  - **A count late by a dwell in the band.** The tolerance covers the timing of join-timed counts, not a vehicle whose
+    anchor dwells inside the band (±0.6% of frame height) for more than a sample (a vehicle stopping on the line at a
+    red light): it is counted when it leaves the band, late by the dwell. If that exceeds the tolerance, one correctly
+    counted vehicle scores as a miss and an extra (both gate), or its count falls in the next window. The hand count
+    times the vehicle by its anchor row, so the scorer cannot tell; such pairs are listed and read off the frames when
+    reporting, never re-matched.
+  - **Probe E: a phantom opposite-direction count at birth** (a cost of the side-ambiguity rule, review of 1c47a20).
+    A leader first detected already below the band (its own crossing unseen, never counted) is followed by a car
+    moving the same way, first detected above the band with its box largely inside the leader's: it joins the leader's
+    vehicle (`opposite_side`) and counts at once, in the direction from the leader's side to its own, which is
+    upward, at its birth; its own downward crossing is then silent. greedy_iou_v1 counts the follower down when it
+    crosses. Scored: a wrong direction if the birth is within the tolerance of the follower's crossing, else an extra
+    and a miss. Pinned in test/tracker-v2.test.ts.
+- **The count census loses `unchanged`.** A count requires the counting track's last known side to differ from its
+  new side, and a track's own side, once known, is its last known side; so a count "by a track whose own last side
+  equals the counting side" cannot happen, and its check (always 0) proved nothing. The census is `crossed` and
+  `inherited`.
