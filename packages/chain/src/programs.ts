@@ -34,6 +34,9 @@ export const pmammProgram = new Program<Pmamm>(PMAMM_IDL, offline);
  */
 export const pmAmmProgram = new Program(pmAmmJson as Idl, offline);
 
+/** Solana's upgradeable BPF loader: the owner of every deployed program here, and of its ProgramData. */
+export const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+
 export const ORACLE_PROGRAM_ID = oracleProgram.programId;
 export const PMAMM_PROGRAM_ID = pmammProgram.programId;
 

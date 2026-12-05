@@ -20,6 +20,7 @@ import { OPEN_MARKET_COMPUTE_UNITS } from "./constants";
 import { oraclePda, pmAmmPda, pmammPda } from "./pda";
 import { sourceToParts } from "./source";
 import {
+  BPF_LOADER_UPGRADEABLE,
   COLLATERAL_MINT,
   ORACLE_PROGRAM_ID,
   oracleProgram,
@@ -28,8 +29,6 @@ import {
   pmammProgram,
   TOKEN_METADATA_PROGRAM_ID,
 } from "./programs";
-
-const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 
 /** The value Anchor's encoder expects: bigint → BN, bytes → number[], recursively. */
 function arg(v: unknown): any {
@@ -435,6 +434,22 @@ export const oracleIx = {
  * rounds to sync.
  */
 export const SYNC_ROUNDS_PER_TX = 16;
+
+/**
+ * The windows of one feed's rounds to sync, as transactions in sending order (earliest window first). A transaction is
+ * due by its earliest window (a round syncs only before its window starts), and one round whose window has started
+ * by the time it lands reverts the whole transaction: so each window starting before `aloneBefore` (chain time; the
+ * caller's next chance to send plus a margin) goes in a transaction of its own, and the rest go
+ * `SYNC_ROUNDS_PER_TX` per transaction.
+ */
+export function syncBatches(windowStarts: readonly bigint[], aloneBefore: bigint): bigint[][] {
+  const sorted = [...windowStarts].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const soon = sorted.filter((w) => w < aloneBefore);
+  const later = sorted.filter((w) => w >= aloneBefore);
+  const batches = soon.map((w) => [w]);
+  for (let i = 0; i < later.length; i += SYNC_ROUNDS_PER_TX) batches.push(later.slice(i, i + SYNC_ROUNDS_PER_TX));
+  return batches;
+}
 
 /** Strictly ascending by address bytes (Rust's `Pubkey` order), refusing duplicates. */
 export function ascending(addresses: readonly PublicKey[]): PublicKey[] {

@@ -26,6 +26,7 @@ import { fieldOffset } from "../filters";
 import { oracleIx } from "../instructions";
 import { oraclePda } from "../pda";
 import {
+  BPF_LOADER_UPGRADEABLE,
   COLLATERAL_MINT,
   ORACLE_PROGRAM_ID,
   oracleProgram,
@@ -41,8 +42,6 @@ export const ORACLE_SO = join(import.meta.dir, "../../../../target/deploy/oracle
 export const PMAMM_SO = join(import.meta.dir, "../../../../target/deploy/pmamm.so");
 /** Pinned third-party binaries (fixtures/programs.json), materialized by scripts/fetch-programs.ts. */
 const fixture = (name: string) => join(import.meta.dir, "../../../../fixtures/programs", `${name}.so`);
-
-const BPF_LOADER_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 
 /** Short phases so tests move through a round in a few clock steps. */
 export const TEST_PARAMS: ConfigParams = {
