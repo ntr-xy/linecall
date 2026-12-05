@@ -5,9 +5,18 @@
 // under another id reported only), both verdicts, and the final calibration only for a camera whose two checks pass.
 // Pure: reading is view-calibration-input.ts, writing the report and blobs scripts/calibrate-view.ts.
 
-import { aim, aimMatches, checkAim, edgeMap, regionEdges, type EdgeMap } from "./edge-alignment";
+import { aim, aimMatches, checkAim, edgeMap, encodeAimReference, regionEdges, type EdgeMap } from "./edge-alignment";
 import { EngineRefusal } from "./errors";
-import { features, windowScore, type CellHistograms, type Mask } from "./sobel-orientation";
+import {
+  checkView,
+  encodeMask,
+  encodeReference,
+  features,
+  windowScore,
+  type CellHistograms,
+  type Mask,
+} from "./sobel-orientation";
+import type { IdentityAndAimView } from "./view";
 import {
   aimMask,
   aimReference,
@@ -44,6 +53,34 @@ export type CameraFinal = {
   identity: { mask: Mask; reference: CellHistograms; threshold: number };
   aim: EdgeMap[];
 };
+
+/**
+ * A passing camera's blobs (identity's mask and reference, aim's reference) and the spec-shaped view pinning them by
+ * sha256, with identity's threshold and AIM_TOLERANCE. Refuses what a spec may not pin (checkView, checkAim).
+ */
+export function viewOf(final: CameraFinal): { view: IdentityAndAimView; blobs: Uint8Array[] } {
+  const { identity } = final;
+  checkView(identity.mask, identity.reference, identity.threshold);
+  checkAim(final.aim, AIM_TOLERANCE);
+  const [mask, reference, aimReference] = [
+    encodeMask(identity.mask),
+    encodeReference(identity.reference),
+    encodeAimReference(final.aim),
+  ];
+  const sha = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+  return {
+    view: {
+      identity: {
+        kind: "sobel_orientation_v1",
+        mask: sha(mask),
+        reference: sha(reference),
+        threshold: identity.threshold,
+      },
+      aim: { kind: "edge_alignment_v1", reference: sha(aimReference), ...AIM_TOLERANCE },
+    },
+    blobs: [mask, reference, aimReference],
+  };
+}
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const local = (ms: number, c: Target) => {

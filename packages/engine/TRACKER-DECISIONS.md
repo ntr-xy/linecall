@@ -957,3 +957,26 @@ provisional run under it (0cec0b1) is not re-judged: re-run under this amendment
   re-recorded protocol is visible in every report written under it.
 
 Recorded: `packages/engine/calibration/view-protocol.json` sha256 `aa35d06c9dde0f71d1517aa3e30cedfa338044a96093e72bfeb079d218c601d6`.
+
+## 2026-12-05 — view calibration protocol, amended: reads by rung and decode, not by spec, before any further score
+
+The schema cut (slice 4 of the source-locator redesign) removes the stream id from the spec and gives the view two
+checks, so the final spec of a camera cannot exist before its calibration (it pins the blobs calibration writes), and
+the spec the protocol named (`d69b…`, a dev spec) is deleted by the cut. What calibration needs of a spec is only how to
+read a window: the rung and the decode. This amendment declares exactly that, literally. Everything of the earlier
+amendments stands unless changed here; no run under them is re-judged: re-run under this amendment, with the same
+rung and decode, every score is the same.
+
+- **The protocol file declares `read: {rung, decode}`** in place of `spec`: the rung and decode of `d69b…` (1280x720
+  30 fps `avc1.4d401f`; ffmpeg 9.0, accurate rounding, bilinear chroma without full chroma interpolation, bt709 tv;
+  bilinear resize; sampleEvery 3), validated by the spec schema's own rung and decode. Its `about` names this
+  amendment.
+- **The manifest names no spec** (`spec` is removed); the tool reads every window with the protocol's rung and decode.
+- **The report carries `read`** (the protocol's) and the ffmpeg version that read the windows, and **for each camera
+  whose two checks both pass, the spec-shaped `view`**: identity `{kind: sobel_orientation_v1, mask, reference,
+  threshold}` and aim `{kind: edge_alignment_v1, reference, maxShift, maxScale, maxRoll}`, blobs by sha256 (the
+  bytes `--write-blobs` writes), the tolerance the declared AIM_TOLERANCE; `null` for any other camera. A final spec
+  is then built from a spec template and this view, and refused unless the template's rung and decode are the
+  report's `read`.
+
+Recorded: `packages/engine/calibration/view-protocol.json` sha256 `a73e6d29b04a05f7abf145ff924e6f4599d3f4f33715751d1019aae8172bd5db`.

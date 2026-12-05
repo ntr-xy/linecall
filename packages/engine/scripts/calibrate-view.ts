@@ -1,34 +1,34 @@
 // Calibrate the view check's two kinds, identity (sobel_orientation_v1) and aim (edge_alignment_v1), for every target
 // camera of the protocol, under the protocol declared before any score (TRACKER-DECISIONS.md, "view calibration
-// protocol" and its amendments "identity and aim, after the split" and "the protocol as committed data"). I/O only:
+// protocol" and its amendments "identity and aim, after the split", "the protocol as committed data" and "reads by rung
+// and decode, not by spec"). I/O only:
 // the protocol's rules are view-calibration-protocol.ts, the calibration view-calibration-camera.ts.
 //
 //   bun packages/engine/scripts/calibrate-view.ts --manifest <file.json> --out <prefix> [--write-blobs <dir>]
 //
-// What is calibrated (the spec, the target cameras, their locations, overlays and positive windows, the other-camera
+// What is calibrated (how windows are read: a rung and a decode; the target cameras, their locations, overlays and positive windows, the other-camera
 // negatives, each check's required and reported negatives) is the committed protocol file,
 // packages/engine/calibration/view-protocol.json, whose sha256 TRACKER-DECISIONS.md records. The manifest (paths
 // absolute, or relative to the manifest's directory) only binds that protocol and says where its windows are here:
-//   { "protocol": "<the protocol file's sha256>", "status": "provisional" | "final", "spec": "<spec file>",
+//   { "protocol": "<the protocol file's sha256>", "status": "provisional" | "final",
 //     "windows": { "<video> <window start> <capture label>" | "<video>.ts": "<capture dir or loose .ts>", ... } }
 // Refused unless the protocol file's sha256, the recorded one and the manifest's agree; if the manifest maps an
 // undeclared window or leaves out a declared negative or an `always` positive (a final manifest: any positive); if
-// the spec is not the declared one; if a window is not what its declaration says. Every input is refused if it names
+// a window is not what its declaration says. Every input is refused if it names
 // a held-out capture, by its path and by its resolved path, or if it is a file with more than one hard link, before
 // it is read (view-calibration-input.ts). Writes <prefix>.json (embedding the protocol file and the manifest with
-// their sha256, and both policies) and <prefix>.md. --write-blobs is refused unless the manifest's status is "final",
-// and writes blobs only for a camera whose two checks both pass. Deterministic: the same inputs give the same bytes.
+// their sha256, both policies, and for each camera whose two checks both pass the spec-shaped view pinning its blobs)
+// and <prefix>.md. --write-blobs is refused unless the manifest's status is "final", and writes the blobs of those
+// views. Deterministic: the same inputs give the same bytes.
 
-import { decodeSpec } from "@parallax/core";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { edgeAlignmentV1 as aimKind, FfmpegDecoder, sobelOrientationV1 as v1, storeBlob } from "../src/index";
+import { FfmpegDecoder, storeBlob } from "../src/index";
 import { AIM_TOLERANCE, refuseHeldOut } from "../src/view-calibration";
-import { calibrateCameras } from "../src/view-calibration-camera";
+import { calibrateCameras, viewOf } from "../src/view-calibration-camera";
 import { readInput, readWindow } from "../src/view-calibration-input";
 import {
   bindProtocol,
-  bindSpec,
   checkPolicies,
   DECISIONS_FILE,
   Manifest,
@@ -72,12 +72,10 @@ const manifestDir = dirname(resolve(values.manifest));
 const at = (p: string) => (isAbsolute(p) ? p : join(manifestDir, p));
 const plan = planOf(protocol, manifest);
 // By name, before any input is touched.
-for (const p of [manifest.spec, ...Object.values(manifest.windows)]) refuseHeldOut(at(p));
+for (const p of Object.values(manifest.windows)) refuseHeldOut(at(p));
 
-const { spec, hash } = decodeSpec(await readInput(at(manifest.spec)));
-bindSpec(protocol, hash);
-const rung = spec.source.rung;
-const decoder = await FfmpegDecoder.create(spec.decode);
+const { rung, decode } = protocol.read;
+const decoder = await FfmpegDecoder.create(decode);
 await decoder.selfTest(await Bun.file(SELF_TEST).bytes());
 
 // Every window, read once, then every camera calibrated.
@@ -99,10 +97,14 @@ const report: CalibrationReport = {
   protocol: protocolRecord,
   recorded,
   manifest: fileRecord(manifestBytes),
-  spec: { rung, ffmpeg: decoder.version },
+  read: protocol.read,
+  ffmpeg: decoder.version,
   policies,
   tolerance: AIM_TOLERANCE,
-  cameras,
+  cameras: cameras.map((c) => {
+    const f = finals.get(c.video);
+    return { ...c, view: f ? viewOf(f).view : null };
+  }),
 };
 await Bun.write(`${values.out}.json`, JSON.stringify(report, null, 2) + "\n");
 await Bun.write(`${values.out}.md`, reportMarkdown(report));
@@ -116,22 +118,7 @@ if (values["write-blobs"]) {
       console.error(`no blobs for ${c.name}: identity ${c.identity.verdict.verdict}, aim ${c.aim.verdict.verdict}`);
       continue;
     }
-    v1.checkView(f.identity.mask, f.identity.reference, f.identity.threshold);
-    aimKind.checkAim(f.aim, AIM_TOLERANCE);
-    const blobs = {
-      camera: c.name,
-      identity: {
-        kind: "sobel_orientation_v1",
-        mask: await storeBlob(dir, v1.encodeMask(f.identity.mask)),
-        reference: await storeBlob(dir, v1.encodeReference(f.identity.reference)),
-        threshold: f.identity.threshold,
-      },
-      aim: {
-        kind: "edge_alignment_v1",
-        reference: await storeBlob(dir, aimKind.encodeAimReference(f.aim)),
-        ...AIM_TOLERANCE,
-      },
-    };
-    console.log(JSON.stringify(blobs));
+    for (const b of viewOf(f).blobs) await storeBlob(dir, b);
+    console.error(`wrote ${c.name}'s blobs to ${dir}`);
   }
 }

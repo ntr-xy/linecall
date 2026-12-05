@@ -1,11 +1,12 @@
 // The view calibration protocol as committed data (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity
-// and aim, after the split" and "the protocol as committed data"): calibration/view-protocol.json declares the spec,
-// the target cameras (video id, name, location, overlay rectangles, every positive window), the other-camera negatives
+// and aim, after the split", "the protocol as committed data" and "reads by rung and decode, not by spec"):
+// calibration/view-protocol.json declares how every window is read (a rung and a decode), the target cameras (video id, name, location, overlay rectangles, every positive window), the other-camera negatives
 // with their camera attribution (a loose file also by its sha256, amendment "loose files pinned by content"), and
 // each check's required and reported negatives. Its sha256 is recorded in the amendment, and a run's manifest names it
 // too: the tool refuses unless all three agree. The manifest only says where each declared window is on this machine,
 // and whether the run is provisional or final. Pure but for the two fixed paths: reading them is the tool's.
 
+import { SpecDecode, SpecRung } from "@parallax/core";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { MIN_MASK_CELLS } from "./sobel-orientation";
@@ -130,8 +131,8 @@ const OtherCamera = z.union([
 
 export const Protocol = z.strictObject({
   about: z.string(),
-  /** The spec (its hash, decodeSpec's) whose decode recipe and rung every window is read with. */
-  spec: Hex64,
+  /** How every window is read: the rung and the decode (a spec's source.rung and decode). */
+  read: z.strictObject({ rung: SpecRung, decode: SpecDecode }),
   targets: z.array(Target).min(1),
   otherCameras: z.array(OtherCamera),
   policies: z.strictObject({ identity: PolicySets, aim: PolicySets }),
@@ -216,12 +217,6 @@ export function bindProtocol(file: string, recordedHashes: Recorded, manifest: s
     throw new ProtocolRefusal(`the manifest names protocol ${manifest}, not the declared protocol ${file}`);
 }
 
-/** Refuses (ManifestRefusal) unless the manifest's spec file (its hash, decodeSpec's) is the protocol's spec. */
-export function bindSpec(protocol: Protocol, specHash: string): void {
-  if (specHash !== protocol.spec)
-    throw new ManifestRefusal(`the spec ${specHash} is not the declared spec ${protocol.spec}`);
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The manifest and the run's plan
 
@@ -229,8 +224,6 @@ export const Manifest = z.strictObject({
   /** The protocol file's sha256. */
   protocol: Hex64,
   status: z.enum(["provisional", "final"]),
-  /** The spec file's path (the protocol pins its hash). */
-  spec: z.string().min(1),
   /** Where each declared window is: its id (windowId) to a capture directory or a loose `.ts` file. */
   windows: z.record(z.string(), z.string().min(1)),
 });

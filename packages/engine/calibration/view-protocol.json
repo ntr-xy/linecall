@@ -1,6 +1,27 @@
 {
-  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6, 'the protocol as committed data' and 'loose files pinned by content'). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
-  "spec": "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa",
+  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6, 'the protocol as committed data' and 'loose files pinned by content', 'reads by rung and decode, not by spec'). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
+  "read": {
+    "rung": {
+      "codec": "avc1.4d401f",
+      "fps": 30,
+      "height": 720,
+      "width": 1280
+    },
+    "decode": {
+      "convert": {
+        "chroma": "bilinear",
+        "fullChromaInterpolation": false,
+        "matrix": "bt709",
+        "range": "tv",
+        "rounding": "accurate"
+      },
+      "ffmpeg": "9.0",
+      "resize": {
+        "scaler": "bilinear"
+      },
+      "sampleEvery": 3
+    }
+  },
   "targets": [
     {
       "name": "Tokyo Yasukuni-dori / Kabukicho",

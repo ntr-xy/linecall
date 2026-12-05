@@ -5,9 +5,10 @@
 // part of what was reported. Rendering only: every figure in it is computed by the rules of view-calibration.ts.
 
 import type { AimFit, AimResult, AimTolerance } from "./edge-alignment";
+import type { IdentityAndAimView } from "./view";
 import type { Verdict } from "./view-calibration";
 import { fitText, type AimEvaluation, type AimVerdict, type Appearance, type Overlay } from "./view-calibration";
-import type { CheckPolicy } from "./view-calibration-protocol";
+import type { CheckPolicy, Protocol } from "./view-calibration-protocol";
 
 /** A file as read (the manifest, the protocol file): its text (UTF-8) and the sha256 of its bytes. */
 export type FileRecord = { sha256: string; text: string };
@@ -78,10 +79,13 @@ export type CalibrationReport = {
   /** Every sha256 of the protocol file TRACKER-DECISIONS.md records, in order: the last binds. */
   recorded: readonly string[];
   manifest: FileRecord;
-  spec: { rung: { width: number; height: number; fps: number; codec: string }; ffmpeg: string };
+  /** How every window was read (the protocol's), and the ffmpeg version that read them. */
+  read: Protocol["read"];
+  ffmpeg: string;
   policies: { identity: CheckPolicy; aim: CheckPolicy };
   tolerance: AimTolerance;
-  cameras: CameraReport[];
+  /** Each camera, with the spec-shaped view (blob sha256s, threshold, tolerance) if both its checks pass. */
+  cameras: (CameraReport & { view: IdentityAndAimView | null })[];
 };
 
 /**
@@ -123,10 +127,11 @@ const evalText = (e: AimEvaluation) =>
 export function reportMarkdown(r: CalibrationReport): string {
   const md: string[] = [];
   const line = (s = "") => md.push(s);
-  const { rung } = r.spec;
+  const { rung, decode } = r.read;
   line(`# View calibration — ${r.status.toUpperCase()}`);
   line();
-  line(`Rung ${rung.width}x${rung.height} ${rung.codec} ${rung.fps} fps; ffmpeg ${r.spec.ffmpeg} (self-test passed).`);
+  line(`Rung ${rung.width}x${rung.height} ${rung.codec} ${rung.fps} fps; ffmpeg ${r.ffmpeg} (self-test passed).`);
+  line(`Decode \`${JSON.stringify(decode)}\` (the protocol's).`);
   line(
     `Protocol sha256 \`${r.protocol.sha256}\`, manifest sha256 \`${r.manifest.sha256}\` (both embedded in the JSON report).`,
   );

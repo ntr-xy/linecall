@@ -5,9 +5,13 @@
 // the protocol file's (view-calibration-protocol.test.ts).
 
 import { describe, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { aim } from "../src/edge-alignment";
 import { features, windowScore } from "../src/sobel-orientation";
 import {
+  AIM_TOLERANCE,
   aimMask,
   aimReference,
   appearanceOf,
@@ -18,7 +22,8 @@ import {
   translate,
   calibrate,
 } from "../src/view-calibration";
-import { calibrateCameras } from "../src/view-calibration-camera";
+import { calibrateCameras, viewOf } from "../src/view-calibration-camera";
+import { IdentityAndAim, storeBlob } from "../src/view";
 import type { CalibrationWindow } from "../src/view-calibration-input";
 import {
   checkPolicies,
@@ -181,6 +186,19 @@ describe("calibrateCameras", () => {
     const f = finals.get(JACKSON)!;
     expect(f.identity.threshold).toBe((jackson!.identity.verdict as { threshold: number }).threshold);
     expect(f.aim.length).toBe(jackson!.aim.appearances.length);
+  });
+
+  test("a passing camera's view pins its blobs by sha256, and the engine's check loads it", async () => {
+    const f = finals.get(JACKSON)!;
+    const { view, blobs } = viewOf(f);
+    const dir = await mkdtemp(join(tmpdir(), "parallax-calib-view-"));
+    const shas = await Promise.all(blobs.map((b) => storeBlob(dir, b)));
+    expect(view).toEqual({
+      identity: { kind: "sobel_orientation_v1", mask: shas[0]!, reference: shas[1]!, threshold: f.identity.threshold },
+      aim: { kind: "edge_alignment_v1", reference: shas[2]!, ...AIM_TOLERANCE },
+    });
+    const rung = { width: W, height: H, fps: 30, codec: "avc1.4d401f" };
+    expect(await IdentityAndAim.load(view, rung, dir)).toBeInstanceOf(IdentityAndAim);
   });
 });
 

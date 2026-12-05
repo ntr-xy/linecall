@@ -11,10 +11,10 @@ import { SYNTHETICS, TRANSFORMS } from "../src/view-calibration";
 import type { CalibrationWindow } from "../src/view-calibration-input";
 import {
   bindProtocol,
-  bindSpec,
   checkPolicies,
   checkWindow,
   DECISIONS_FILE,
+  Manifest,
   ManifestRefusal,
   OTHER_CAMERAS,
   parseProtocol,
@@ -23,12 +23,10 @@ import {
   ProtocolRefusal,
   recordedProtocolHashes,
   windowId,
-  type Manifest,
   type Protocol,
 } from "../src/view-calibration-protocol";
 
 const ROOT = join(import.meta.dir, "../../..");
-const SPEC = join(ROOT, "specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json");
 const TOOL = join(import.meta.dir, "../scripts/calibrate-view.ts");
 const PROTOCOL_BYTES = await Bun.file(PROTOCOL_FILE).bytes();
 const { protocol: PROTOCOL, record: RECORD } = parseProtocol(PROTOCOL_BYTES);
@@ -53,7 +51,6 @@ function manifestIn(dir: string, status: "provisional" | "final" = "provisional"
   return {
     protocol: RECORD.sha256,
     status,
-    spec: SPEC,
     windows: Object.fromEntries(declared.map((d) => [windowId(d), pathIn(dir, d)])),
   };
 }
@@ -176,12 +173,13 @@ describe("the protocol file's own refusals", () => {
     refused((p) => p.otherCameras.push(p.otherCameras[0]!), /the window ZxCeWQ3Lcig .* is declared twice/);
   });
 
-  test("a spec that is not a 64-hex hash, a loose file without its sha256", () => {
+  test("a read that is not a spec's rung and decode, a spec in its place, a loose file without its sha256", () => {
+    refused((p) => (p.read.rung.codec = "avc1.4D401F"), /not a protocol/);
+    refused((p) => Object.assign(p.read.decode, { scaler: "bilinear" }), /not a protocol/);
     refused(
-      (p) => (p.spec = "specs/d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa.json"),
+      (p) => Object.assign(p, { spec: "d69b31465d76d6add3681e08de573545d72a1c725cc40a0b278ab421e733f8aa" }),
       /not a protocol/,
     );
-    refused((p) => (p.spec = p.spec.toUpperCase()), /not a protocol/);
     const loose = (p: Protocol) => p.otherCameras.find((o) => "loose" in o)! as { sha256?: string };
     refused((p) => delete loose(p).sha256, /not a protocol/);
     refused((p) => (loose(p).sha256 = "0".repeat(63)), /not a protocol/);
@@ -210,10 +208,23 @@ describe("the binding: the file, its recorded sha256, the manifest", () => {
     expect(() => bindProtocol(a, [a], b)).toThrow(/the manifest names protocol b+, not the declared protocol a+/);
   });
 
-  test("the manifest's spec file must be the protocol's spec", () => {
-    expect(() => bindSpec(PROTOCOL, PROTOCOL.spec)).not.toThrow();
-    expect(() => bindSpec(PROTOCOL, a)).toThrow(ManifestRefusal);
-    expect(() => bindSpec(PROTOCOL, a)).toThrow(`the spec ${a} is not the declared spec ${PROTOCOL.spec}`);
+  test("a manifest names no spec: how windows are read is the protocol's", () => {
+    expect(() => Manifest.parse({ ...manifestIn("/m"), spec: "specs/x.json" })).toThrow();
+    expect(PROTOCOL.read).toEqual({
+      rung: { width: 1280, height: 720, fps: 30, codec: "avc1.4d401f" },
+      decode: {
+        ffmpeg: "9.0",
+        convert: {
+          rounding: "accurate",
+          chroma: "bilinear",
+          fullChromaInterpolation: false,
+          matrix: "bt709",
+          range: "tv",
+        },
+        resize: { scaler: "bilinear" },
+        sampleEvery: 3,
+      },
+    });
   });
 });
 

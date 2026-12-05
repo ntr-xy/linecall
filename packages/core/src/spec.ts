@@ -22,16 +22,18 @@ const segment = z
   .tuple([frameUnit, frameUnit, frameUnit, frameUnit])
   .refine(([x1, y1, x2, y2]) => x1 !== x2 || y1 !== y2, "degenerate line");
 
+/** The ladder rung; any rendition (itag) carrying this exact H.264 encode satisfies it. */
+export const SpecRung = z.strictObject({
+  width: pos,
+  height: pos,
+  fps: pos,
+  codec: z.string().regex(/^avc1\.[0-9a-f]{6}$/, "lowercase RFC 6381 avc1 codec"),
+});
+
 const source = z.strictObject({
   platform: z.literal("youtube"),
   video: z.string().regex(/^[A-Za-z0-9_-]{11}$/, "YouTube video id"),
-  /** The ladder rung; any rendition (itag) carrying this exact H.264 encode satisfies it. */
-  rung: z.strictObject({
-    width: pos,
-    height: pos,
-    fps: pos,
-    codec: z.string().regex(/^avc1\.[0-9a-f]{6}$/, "lowercase RFC 6381 avc1 codec"),
-  }),
+  rung: SpecRung,
 });
 
 const window = z.strictObject({
@@ -77,7 +79,7 @@ const convert = z.discriminatedUnion("rounding", [
   }),
 ]);
 
-const decode = z.strictObject({
+export const SpecDecode = z.strictObject({
   /** ffmpeg major.minor the engine must run. */
   ffmpeg: z.string().regex(/^\d+\.\d+$/, "major.minor"),
   convert,
@@ -150,7 +152,7 @@ export const SpecV1 = z.strictObject({
   schema: z.literal(1),
   source,
   window,
-  decode,
+  decode: SpecDecode,
   detector: z.discriminatedUnion("kind", [yolox]),
   metric: z.discriminatedUnion("kind", [lineCrossing]),
   view,

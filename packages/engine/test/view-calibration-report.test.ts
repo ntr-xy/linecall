@@ -119,7 +119,8 @@ describe("the report", () => {
       protocol: PROTOCOL.record,
       recorded: ["a".repeat(64), "b".repeat(64), PROTOCOL.record.sha256],
       manifest: fileRecord(MANIFEST),
-      spec: { rung: { width: 1280, height: 720, fps: 30, codec: "avc1.4d401f" }, ffmpeg: "9.0.2" },
+      read: PROTOCOL.protocol.read,
+      ffmpeg: "9.0.2",
       policies: { identity: IDENTITY_POLICY, aim: AIM_POLICY },
       tolerance: AIM_TOLERANCE,
       cameras: [
@@ -132,10 +133,11 @@ describe("the report", () => {
             evaluations: [ev("map 0 (day)", fit(0, -8)), ev("map 1 (night)", fit(0, 1), true), ev("selection", null)],
           },
         ]),
-      ],
+      ].map((c) => ({ ...c, view: null })),
     };
     const md = reportMarkdown(report);
     expect(md).toStartWith("# View calibration — PROVISIONAL");
+    expect(md).toContain(`Decode \`${JSON.stringify(PROTOCOL.protocol.read.decode)}\` (the protocol's).`);
     expect(md).toContain(
       `Protocol sha256 \`${report.protocol.sha256}\`, manifest sha256 \`${report.manifest.sha256}\` (both embedded`,
     );
