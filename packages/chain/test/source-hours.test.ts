@@ -5,7 +5,7 @@
 // the transactions' inner instructions (transactionEvents).
 
 import { parseSource } from "@parallax/core";
-import { ComputeBudgetProgram, Keypair, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { Keypair, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
 import {
   ALL_HOURS,
@@ -14,8 +14,8 @@ import {
   operatingWindowAtOrAfter,
   oracleIx,
   oraclePda,
+  openMarketTransaction,
   pmAmmPda,
-  pmammIx,
   type Feed,
   transactionEvents,
   type OracleEventName,
@@ -199,16 +199,13 @@ describe("a market on a round of an earlier stats epoch", async () => {
   await env.recordHistory(feed, HISTORY);
   const openMarket = async (windowStart: number, marketId: bigint) =>
     chain.send(
-      [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
-        await pmammIx.openMarket({
-          payer: admin.publicKey,
-          feed,
-          round: oraclePda.round(feed, windowStart),
-          marketId,
-          threshold: 45n,
-        }),
-      ],
+      await openMarketTransaction({
+        payer: admin.publicKey,
+        feed,
+        round: oraclePda.round(feed, windowStart),
+        marketId,
+        threshold: 45n,
+      }),
       [admin],
     );
 

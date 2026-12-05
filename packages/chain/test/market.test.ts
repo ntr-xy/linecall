@@ -1,5 +1,5 @@
 // An adapter market end to end against the adapter's SBF build and the pinned pm-AMM and Metaplex binaries, built only
-// from this package's builders: open and seed on a pending round, resolve once the round is final (each with its
+// from this package's builders: open (with the adapter's compute limit) and seed on a pending round, resolve once the round is final (each with its
 // adapter event), and unwind the liquidity to collateral.
 
 import { commitment, Reveal } from "@parallax/core";
@@ -16,6 +16,7 @@ import {
   isProgramError,
   lpPositionsOf,
   unresolvedMarkets,
+  openMarketTransaction,
   oracleIx,
   outcomeTokenAccounts,
   pmAmmIx,
@@ -55,26 +56,28 @@ describe("a market, end to end", async () => {
     chain.send([await pmammIx.resolve({ market, pmAmmMarket, feed, windowStart: BigInt(windowStart) })], [admin]);
 
   test("an ineligible threshold is refused with the oracle's error name, passed through the adapter", async () => {
-    const ix = await pmammIx.openMarket({ payer: admin.publicKey, feed, round, marketId, threshold: 0n });
-    const err = await chain
-      .send([ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ix], [admin])
-      .catch((e) => e);
+    const ixs = await openMarketTransaction({ payer: admin.publicKey, feed, round, marketId, threshold: 0n });
+    const err = await chain.send(ixs, [admin]).catch((e) => e);
     expect(isProgramError(err, "ineligibleThreshold")).toBe(true);
   });
 
-  test("opens and seeds in one transaction", async () => {
+  test("opens within the adapter's compute limit, then seeds", async () => {
     await env.fund(admin.publicKey, 100n * USDC);
     const opened = await chain.send(
-      [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
-        await pmammIx.openMarket({ payer: admin.publicKey, feed, round, marketId, threshold: 45n }),
-        await pmAmmIx.depositLiquidity({ signer: admin.publicKey, pmAmmMarket, amount: 50n * USDC }),
-      ],
+      await openMarketTransaction({ payer: admin.publicKey, feed, round, marketId, threshold: 45n }),
       [admin],
     );
     expect(adapterEvents(opened)).toMatchObject([
       { name: "marketOpened", data: { market, pmAmmMarket, marketId, round, threshold: 45n } },
     ]);
+    // pm-AMM's deposit needs more than the default 200 000 CU; it has no measured limit, so it gets the most.
+    await chain.send(
+      [
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        await pmAmmIx.depositLiquidity({ signer: admin.publicKey, pmAmmMarket, amount: 50n * USDC }),
+      ],
+      [admin],
+    );
     const m = (await fetchPmammAccount(chain, "market", market))!;
     expect([m.threshold, m.windowStart, m.status]).toEqual([45n, BigInt(windowStart), "unresolved"]);
     const [lp] = await chain.accounts([pmAmmPda.lpPosition(pmAmmMarket, admin.publicKey)]);

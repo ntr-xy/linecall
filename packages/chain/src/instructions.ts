@@ -7,9 +7,16 @@
 import { BN } from "@anchor-lang/core";
 import { statusCode, type Reveal, type SourceLocator } from "@parallax/core";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
+import {
+  ComputeBudgetProgram,
+  PublicKey,
+  SystemProgram,
+  SYSVAR_RENT_PUBKEY,
+  type TransactionInstruction,
+} from "@solana/web3.js";
 import type { ConfigParams, Tolerance } from "./accounts";
 import { checkedMethods } from "./args";
+import { OPEN_MARKET_COMPUTE_UNITS } from "./constants";
 import { oraclePda, pmAmmPda, pmammPda } from "./pda";
 import { sourceToParts } from "./source";
 import {
@@ -506,3 +513,15 @@ export const pmammIx = {
       })
       .instruction(),
 };
+
+/**
+ * The instructions of a transaction that opens a market (`pmammIx.openMarket`): a compute-unit limit of exactly
+ * OPEN_MARKET_COMPUTE_UNITS, then `open_market`. The limit is measured for a transaction of these two only, so send
+ * them as their own transaction: anything added to it (seeding liquidity, say) spends compute the limit does not
+ * cover.
+ */
+export async function openMarketTransaction(
+  a: Parameters<typeof pmammIx.openMarket>[0],
+): Promise<TransactionInstruction[]> {
+  return [ComputeBudgetProgram.setComputeUnitLimit({ units: OPEN_MARKET_COMPUTE_UNITS }), await pmammIx.openMarket(a)];
+}
