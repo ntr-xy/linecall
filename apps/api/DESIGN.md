@@ -264,7 +264,7 @@ buffered without bound (Bun's `closeOnBackpressureLimit` as a backstop; Bun's ow
 - **CORS** only for `PARALLAX_CORS_ORIGINS` (explicit `scheme://host[:port]` origins; `*` and anything else are refused
   at start), methods GET/POST, header content-type, `Retry-After` exposed; it runs first, so refusals carry it.
 - **Timeouts**: a request not answered in 30 s is 504 (the drip waits at most 20 s); Bun closes HTTP connections idle
-  30 s (slow bodies included).
+  45 s (slow bodies included; longer than the request timeout, so a pending answer ends in the 504).
 - **Limits**: bodies 64 KiB everywhere, checked before parsing; the one exception is the Reading post (512 KiB, which
   is also Bun's hard cap). Arrays in bodies are bounded by those sizes (and Readings by their own checks). URLs over
   2 KiB are 414; query values are validated (a repeated parameter is 400), list limits are capped (≤ 500 / 1000).

@@ -1,6 +1,7 @@
 // The HTTP server: the app (app.ts) and WS /v1/live (live.ts) on one Bun.serve, with the transport's own limits.
 //
-//   - a connection idle `idleTimeoutSecs` (no request bytes; a slow body included) is closed by Bun;
+//   - a connection idle `idleTimeoutSecs` (no bytes either way: a slow body included) is closed by Bun; it outlasts the
+//     app's request timeout, so a pending answer (the drip's wait) ends in the app's 504, not a dropped connection;
 //   - bodies over MAX_READING_BYTES (the largest any route accepts) are refused by Bun before they are read; each
 //     route's own limit (64 KiB unless documented) is the app's;
 //   - WebSocket idleness and backpressure are the hub's (Bun's own idle timeout is off; it closes a connection over the
@@ -18,7 +19,7 @@ export type ServerOptions = {
   live: Live;
   liveOptions: LiveOptions;
   trustedProxies: readonly Cidr[];
-  /** HTTP connections idle this long are closed (default 30). */
+  /** HTTP connections idle this long are closed (default 45: longer than the app's 30 s request timeout). */
   idleTimeoutSecs?: number;
 };
 
@@ -26,7 +27,7 @@ export function serve(o: ServerOptions) {
   return Bun.serve<Connection>({
     port: o.port,
     ...(o.hostname ? { hostname: o.hostname } : {}),
-    idleTimeout: o.idleTimeoutSecs ?? 30,
+    idleTimeout: o.idleTimeoutSecs ?? 45,
     maxRequestBodySize: MAX_READING_BYTES,
     fetch(req, srv) {
       const ip = srv.requestIP(req)?.address ?? null;
