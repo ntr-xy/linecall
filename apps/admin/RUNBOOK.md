@@ -67,19 +67,26 @@ main, the commit they were started from (its `packages/chain/idl/` names `FzYFâ€
 have named the new ids since `23d7ba5`). Never run them from this checkout: its `@parallax/chain` talks to the new
 ids. Give the two sets of processes separate data directories, status files and lock files.
 
+The old feed `tokyo-yasukuni` is not retired: its bond is a free devnet stake token, and once the old programs are
+closed the feed is inert (no round can be opened or settled on it). Its history (rounds, statistics) stays
+readable only until the programs are closed.
+
 1. In the old deployment, stop new markets on `tokyo-yasukuni` (the old keeper's pause list) and let its open markets
    resolve.
-2. Retire the old `tokyo-yasukuni` feed with the old checkout's tooling, signed by its custodian. Rounds already open
-   still settle; let the old keeper finalize and close them, and the old verifiers close their commits.
-3. Once nothing old is pending, have each old verifier claim its rewards and withdraw its stake with the old
-   checkout's `parallax-verifier claim` and `parallax-verifier withdraw`; then stop the old verifiers and keeper.
+2. Stop opening new rounds on the old deployment, but keep the old keeper cranking until the rounds already open have
+   settled and their commits are closed (rounds open up to the lead ahead, about 2 hours, and settle a round's phases
+   after their window). If the old keeper cannot stop opening while it still cranks, keep it running until then
+   anyway; stop it only after the last round has settled and its commits are closed. Rounds close only after their
+   retention; the rent of a round still open when the programs close stays locked in it.
+3. Each old verifier, from the old checkout, closes its remaining commits, claims its rewards and withdraws its stake
+   (`parallax-verifier claim` and `parallax-verifier withdraw`); then stop the old verifiers and the old keeper.
 4. Close both old programs with their upgrade authority:
    `solana program close FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH --bypass-warning -u devnet` and
    `solana program close 7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi --bypass-warning -u devnet`. This returns the
    rent of their ProgramData accounts, about 2.1 SOL together (an earlier note's 5.8 SOL was wrong). It cannot be
    undone: the ids can never be deployed again, every later transaction to them fails, and the accounts the old
-   programs own (config, pool, vaults, feed, any round left open) stay behind with their rent, unreachable. So close
-   only after step 3.
+   programs own (config, pool, vaults, feed, any round or commit left open, any stake not withdrawn) stay behind with
+   their rent and balances, unreachable. So close only after step 3.
 
 ## Commands
 
