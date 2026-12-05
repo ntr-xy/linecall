@@ -218,8 +218,15 @@ pub struct Env {
     pub svm: LiteSVM,
     pub admin: Keypair,
     pub mint: Pubkey,
-    /// The account keys of every transaction sent, by signature: inner instructions index them.
-    sent: HashMap<Signature, Vec<Pubkey>>,
+    /// Every transaction sent, by signature.
+    sent: HashMap<Signature, Sent>,
+}
+
+/// What `Env` keeps of a transaction it sent.
+struct Sent {
+    /// The transaction's account keys, which its inner instructions index.
+    account_keys: Vec<Pubkey>,
+    succeeded: bool,
 }
 
 pub fn program_data_address() -> Pubkey {
@@ -395,20 +402,28 @@ impl Env {
         all.extend_from_slice(signers);
         let message = Message::new(ixs, Some(&payer.pubkey()));
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
-        self.sent.insert(tx.signatures[0], tx.message.account_keys.clone());
+        let (signature, account_keys) = (tx.signatures[0], tx.message.account_keys.clone());
         let result = self.svm.send_transaction(tx).map_err(Box::new);
+        self.sent.insert(signature, Sent { account_keys, succeeded: result.is_ok() });
         self.svm.expire_blockhash();
         result
     }
 
     /// The account keys of a transaction this Env sent.
     pub fn account_keys(&self, meta: &TransactionMetadata) -> &[Pubkey] {
-        self.sent.get(&meta.signature).expect("a transaction sent by this Env")
+        &self.sent_transaction(meta).account_keys
     }
 
-    /// The events `E` the oracle emitted in a successful transaction, in order (`inner_events`).
+    /// The events `E` the oracle emitted in a successful transaction, in order (`inner_events`). Panics if the
+    /// transaction failed: its inner instructions may still hold events of the instructions before the one that
+    /// failed, none of which took effect.
     pub fn events<E: Discriminator + AnchorDeserialize>(&self, meta: &TransactionMetadata) -> Vec<E> {
+        assert!(self.sent_transaction(meta).succeeded, "events of a failed transaction");
         inner_events(self.account_keys(meta), meta)
+    }
+
+    fn sent_transaction(&self, meta: &TransactionMetadata) -> &Sent {
+        self.sent.get(&meta.signature).expect("a transaction sent by this Env")
     }
 
     /// The one event `E` the oracle emitted in a successful transaction.

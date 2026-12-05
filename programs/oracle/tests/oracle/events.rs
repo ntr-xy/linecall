@@ -32,6 +32,20 @@ fn recorded(env: &Env, meta: &TransactionMetadata) -> Vec<AuthorityProposed> {
     inner_events::<AuthorityProposed>(env.account_keys(meta), meta)
 }
 
+/// `authority` proposes `successor`, then `stranger` updates the config, which fails the transaction.
+fn propose_then_fail(env: &mut Env, authority: &Keypair, successor: &Keypair, stranger: &Keypair) -> TxResult {
+    let refused_update = ix(
+        oracle::accounts::ConfigAuthority {
+            authority: stranger.pubkey(),
+            config: config_address(),
+            event_authority: ORACLE_EVENT_AUTHORITY,
+            program: oracle::ID,
+        },
+        oracle::instruction::UpdateConfig { params: PARAMS },
+    );
+    env.send(&[propose_authority_ix(authority, successor.pubkey()), refused_update], authority, &[stranger])
+}
+
 /// A failing instruction records no event. A failed transaction changes nothing, yet its inner instructions still
 /// record the self-CPIs of the instructions that succeeded before the one that failed: being in a failed transaction
 /// does not keep an event out of its inner instructions, so a reader takes events from successful transactions only.
@@ -46,16 +60,7 @@ fn a_failed_transaction_changes_nothing_though_its_inner_instructions_keep_earli
     assert_err(refused.clone(), OracleError::NotConfigAuthority);
     assert!(recorded(&env, &refused.unwrap_err().meta).is_empty());
 
-    let refused_update = ix(
-        oracle::accounts::ConfigAuthority {
-            authority: stranger.pubkey(),
-            config: config_address(),
-            event_authority: ORACLE_EVENT_AUTHORITY,
-            program: oracle::ID,
-        },
-        oracle::instruction::UpdateConfig { params: PARAMS },
-    );
-    let failed = env.send(&[propose_authority_ix(&admin, successor.pubkey()), refused_update], &admin, &[&stranger]);
+    let failed = propose_then_fail(&mut env, &admin, &successor, &stranger);
     assert_err(failed.clone(), OracleError::NotConfigAuthority);
     let failed = failed.unwrap_err();
     assert!(matches!(failed.err, TransactionError::InstructionError(1, _)), "{:?}", failed.err);
@@ -63,6 +68,19 @@ fn a_failed_transaction_changes_nothing_though_its_inner_instructions_keep_earli
     let events = recorded(&env, &failed.meta);
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].proposed, Some(successor.pubkey()));
+}
+
+/// `Env::events` reads successful transactions only: given a failed one, even one whose inner instructions hold an
+/// event, it panics rather than return what never took effect.
+#[test]
+#[should_panic(expected = "events of a failed transaction")]
+fn env_events_refuses_a_failed_transaction() {
+    let mut env = Env::new(PARAMS);
+    let admin = env.admin.insecure_clone();
+    let (successor, stranger) = (env.funded(), env.funded());
+    let failed = propose_then_fail(&mut env, &admin, &successor, &stranger).unwrap_err();
+    assert_eq!(recorded(&env, &failed.meta).len(), 1);
+    env.events::<AuthorityProposed>(&failed.meta);
 }
 
 /// Logs are cut at the runtime's byte limit, so whatever a transaction logs first can push a program's log events out

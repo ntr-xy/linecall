@@ -412,3 +412,18 @@ fn log_padding_before_open_market_does_not_lose_market_opened() {
         (market, args.market_id, args.round, WINDOW_START, K)
     );
 }
+
+/// `Env::events` reads successful transactions only: given a failed one, even one whose inner instructions hold an
+/// event, it panics rather than return what never took effect.
+#[test]
+#[should_panic(expected = "events of a failed transaction")]
+fn env_events_refuses_a_failed_transaction() {
+    let mut env = Env::default();
+    let args = env.open_args();
+    let keeper = env.keeper.insecure_clone();
+    // The second open_market of the same id fails the transaction after the first emitted MarketOpened.
+    let ix = env.open_market_ix(&args);
+    let failed = env.send(&[ix.clone(), ix], &[&keeper]).unwrap_err();
+    assert_eq!(inner_events::<MarketOpened>(env.account_keys(&failed.meta), &failed.meta).len(), 1);
+    env.events::<MarketOpened>(&failed.meta);
+}
