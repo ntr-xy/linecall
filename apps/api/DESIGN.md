@@ -39,6 +39,8 @@ amplifier).
   it is written, the cursor stays on the last transaction ingested, the halt is recorded (`halts`), logged at ERROR and
   reported by `/v1/health` (503). The next poll retries it. Other addresses continue. A halt is never skipped
   silently: skipping an event of ours would make history wrong.
+- **Cost:** one `getSignaturesForAddress` per followed address per poll, plus one `getTransaction` per new
+  transaction per address that lists it. Polling long-resolved markets less often (still eventually complete) is B2.
 - **Finalized only:** history, cursors and account reads are at `finalized`, so nothing rolls back under the index.
 
 ## 3. Per-instruction attribution
