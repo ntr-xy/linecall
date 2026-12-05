@@ -1,0 +1,82 @@
+// The indexer and the app over a LiteSVM world. `request` goes through the Hono app and checks every response against
+// its route's documented schema for that status (the schemas the OpenAPI document is generated from). The chain and
+// history the indexer uses count their calls, so tests can show that requests never reach them.
+
+import type { Database } from "bun:sqlite";
+import { overrideChain } from "@parallax/chain/testing";
+import { expect } from "bun:test";
+import { createApp, routes } from "../src/app";
+import { openDatabase } from "../src/db";
+import type { History } from "../src/history";
+import { Indexer } from "../src/indexer";
+import { lineLogger } from "../src/log";
+import { Views } from "../src/views";
+import type { World } from "./world";
+
+export const quiet = lineLogger(() => {});
+
+type RouteDef = {
+  method: string;
+  path: string;
+  responses: Record<number, { content?: Record<string, { schema: unknown }> }>;
+};
+
+/** The documented route a request hits (path templates `{x}` match one segment). */
+function routeOf(method: string, path: string): RouteDef {
+  const found = Object.values(routes as unknown as Record<string, RouteDef>).find((r) => {
+    if (r.method !== method.toLowerCase()) return false;
+    return new RegExp(`^${r.path.replace(/\{[^}]+\}/g, "[^/]+")}$`).test(path);
+  });
+  if (!found) throw new Error(`no documented route for ${method} ${path}`);
+  return found;
+}
+
+/** Every row of every table, for comparing two indexes. */
+export function snapshot(db: Database): Record<string, string[]> {
+  const tables = (
+    db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]
+  ).map((t) => t.name);
+  const key = (row: unknown) =>
+    JSON.stringify(row, (_, v) => (v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v));
+  return Object.fromEntries(
+    tables.map((t) => [t, (db.query(`SELECT * FROM ${t}`).all() as unknown[]).map(key).sort()]),
+  );
+}
+
+export type Indexed = ReturnType<typeof indexed>;
+
+/** A fresh index of the world (an in-memory database), whose chain and history count their calls. */
+export function indexed(w: World, o: { history?: History; pageSize?: number } = {}) {
+  const calls = { chain: 0, history: 0 };
+  const chain = overrideChain(w.chain, {
+    accounts: (a) => (calls.chain++, w.chain.accounts(a)),
+    programAccounts: (p, f) => (calls.chain++, w.chain.programAccounts(p, f)),
+    now: () => (calls.chain++, w.chain.now()),
+  });
+  const base = o.history ?? w.history;
+  const history: History = {
+    signatures: (a, x) => (calls.history++, base.signatures(a, x)),
+    transaction: (s) => (calls.history++, base.transaction(s)),
+  };
+  const db = openDatabase(":memory:");
+  const indexer = new Indexer({ db, chain, history, log: quiet, ...(o.pageSize ? { pageSize: o.pageSize } : {}) });
+  const views = new Views(db, () => indexer.chainNow());
+  const app = createApp({ views, indexer, log: quiet, corsOrigins: ["https://parallax.example"], pollSecs: 15 });
+
+  /** A request through the app; the response is checked against the route's documented schema for its status. */
+  async function request(path: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
+    const res = await app.fetch(new Request(`http://api.test${path}`, init));
+    const method = init.method ?? "GET";
+    const pathname = path.split("?")[0]!;
+    if (pathname === "/v1/openapi.json") return { status: res.status, body: await res.json() };
+    const documented = routeOf(method, pathname).responses[res.status];
+    expect(documented, `${method} ${path} answered ${res.status}, which its route does not document`).toBeDefined();
+    const body = await res.json();
+    const schema = documented!.content?.["application/json"]?.schema as { parse(v: unknown): unknown } | undefined;
+    expect(schema, `${method} ${path} ${res.status} has no JSON schema`).toBeDefined();
+    schema!.parse(body);
+    return { status: res.status, body };
+  }
+
+  return { db, indexer, views, app, request, calls };
+}
