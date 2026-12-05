@@ -3,14 +3,16 @@
 //! serialized by Anchor (with every field's bytes, so the client's IDL offsets are checked against Rust's layout),
 //! `Round::outcome`, `Round::phase` and `Feed` semantics, and the schedule rules (`oracle::schedule`,
 //! `oracle::state::missing_round`). Nothing here is a hand-written expectation: every expected value is computed by the
-//! programs' code. The test fails if the committed file differs from what the Rust code produces now;
-//! `BLESS=1 cargo test -p chain-vectors` rewrites it.
+//! programs' code. It also writes the constants the client takes as they are, never retyped
+//! (`packages/chain/src/constants.json`). The tests fail if a committed file differs from what the Rust code produces
+//! now; `BLESS=1 cargo test -p chain-vectors` rewrites them.
 //!
 //! Expected values use the JSON form the TS tests compare against: field names in Anchor's camelCase, public keys in
 //! base58, u64/i64/u128 as decimal strings, u8/u16/u32 as numbers, byte arrays as lowercase hex, unit enums by their
 //! camelCase variant name, `None` as null, a source locator as `{ platform, id }` (its JSON form in
 //! `parallax_core::source`).
 
+use anchor_lang::event::EVENT_IX_TAG_LE;
 use anchor_lang::prelude::Pubkey;
 use anchor_lang::{AccountSerialize, AnchorSerialize, Event, Space};
 use oracle::constants::{MIN_ROUND_RETENTION_SECS, OPEN_HORIZON_SECS, SECONDS_PER_DAY, SECONDS_PER_HOUR};
@@ -24,6 +26,8 @@ use parallax_core::source::SourceLocator;
 use serde_json::{json, Value};
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../test/vectors.json");
+/// Constants the client uses as they are (not checked against a copy): `@parallax/chain` reads them from this file.
+const CONSTANTS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/constants.json");
 
 /// 2026-12-05T09:00:00Z.
 const T0: i64 = 1_796_461_200;
@@ -742,10 +746,12 @@ fn feed_layout() -> Value {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Events: `Event::data` (discriminator, then Borsh), as `emit!` logs it after "Program data: " (base64)
+// Events: the data of the self-CPI `emit_cpi!` makes for each, Anchor's event tag (`EVENT_IX_TAG_LE`) then
+// `Event::data` (discriminator, then Borsh), for the oracle's and the adapter's events
 
-fn event_case<E: Event>(name: &str, event: &E, expected: Value) -> Value {
-    json!({ "name": name, "hex": hex::encode(event.data()), "expected": expected })
+fn event_case<E: Event>(program: &str, name: &str, event: &E, expected: Value) -> Value {
+    let data = [EVENT_IX_TAG_LE, &event.data()].concat();
+    json!({ "program": program, "name": name, "hex": hex::encode(data), "expected": expected })
 }
 
 fn events() -> Vec<Value> {
@@ -782,6 +788,7 @@ fn events() -> Vec<Value> {
     let epoch = FeedStatsEpochStarted { feed, stats_epoch: 7 };
     vec![
         event_case(
+            "oracle",
             "feedRegistered",
             &registered,
             json!({
@@ -800,6 +807,7 @@ fn events() -> Vec<Value> {
             }),
         ),
         event_case(
+            "oracle",
             "roundOpened",
             &opened,
             json!({
@@ -814,6 +822,7 @@ fn events() -> Vec<Value> {
             }),
         ),
         event_case(
+            "oracle",
             "feedSourceOperatorSet",
             &operator,
             json!({
@@ -824,6 +833,7 @@ fn events() -> Vec<Value> {
             }),
         ),
         event_case(
+            "oracle",
             "feedSourceUpdated",
             &updated,
             json!({
@@ -833,6 +843,7 @@ fn events() -> Vec<Value> {
             }),
         ),
         event_case(
+            "oracle",
             "roundSourceSynced",
             &synced,
             json!({
@@ -843,14 +854,105 @@ fn events() -> Vec<Value> {
             }),
         ),
         event_case(
+            "oracle",
             "feedHoursSet",
             &hours,
             json!({ "feed": b58(&hours.feed), "previous": hours.previous, "hours": hours.hours }),
         ),
         event_case(
+            "oracle",
             "feedStatsEpochStarted",
             &epoch,
             json!({ "feed": b58(&epoch.feed), "statsEpoch": epoch.stats_epoch }),
+        ),
+    ]
+}
+
+fn adapter_events() -> Vec<Value> {
+    let feed = feed_address("tokyo-yasukuni");
+    let opened = pmamm::MarketOpened {
+        market: pk(11),
+        pm_amm_market: pk(9),
+        market_id: u64::MAX - 3,
+        feed,
+        round: round_address(&feed, T0),
+        window_start: T0,
+        threshold: 45,
+        max_attempts: pmamm::MAX_ATTEMPTS,
+        initial_price_bps: 4_321,
+        rent_paid: 9_876_543,
+    };
+    let rolled = |failure, name: Value| {
+        let e = pmamm::MarketRolled {
+            market: pk(11),
+            failed_window_start: T0,
+            failure,
+            window_start: T0 + DAY,
+            attempts: 2,
+        };
+        let expected = json!({
+            "market": b58(&e.market),
+            "failedWindowStart": e.failed_window_start.to_string(),
+            "failure": name,
+            "windowStart": e.window_start.to_string(),
+            "attempts": e.attempts,
+        });
+        event_case("pmamm", "marketRolled", &e, expected)
+    };
+    let resolved = |value: Option<u64>, outcome, name: &str| {
+        let e = pmamm::MarketResolved {
+            market: pk(11),
+            pm_amm_market: pk(9),
+            window_start: T0,
+            attempts: 1,
+            outcome,
+            value,
+        };
+        let expected = json!({
+            "market": b58(&e.market),
+            "pmAmmMarket": b58(&e.pm_amm_market),
+            "windowStart": e.window_start.to_string(),
+            "attempts": e.attempts,
+            "outcome": name,
+            "value": value.map(|v| v.to_string()),
+        });
+        event_case("pmamm", "marketResolved", &e, expected)
+    };
+    let swept = pmamm::FeesSwept { fee_account: pk(12), destination: reward_vault_address(&pk(7)), amount: 1_500_000 };
+    vec![
+        event_case(
+            "pmamm",
+            "marketOpened",
+            &opened,
+            json!({
+                "market": b58(&opened.market),
+                "pmAmmMarket": b58(&opened.pm_amm_market),
+                "marketId": opened.market_id.to_string(),
+                "feed": b58(&opened.feed),
+                "round": b58(&opened.round),
+                "windowStart": opened.window_start.to_string(),
+                "threshold": opened.threshold.to_string(),
+                "maxAttempts": opened.max_attempts,
+                "initialPriceBps": opened.initial_price_bps,
+                "rentPaid": opened.rent_paid.to_string(),
+            }),
+        ),
+        rolled(pmamm::WindowFailure::NeverOpened, json!("neverOpened")),
+        rolled(
+            pmamm::WindowFailure::Round { reason: FailReason::ValueSpread },
+            json!({ "round": { "reason": fail_reason_name(FailReason::ValueSpread) } }),
+        ),
+        resolved(Some(57), pmamm::MarketStatus::Yes, "yes"),
+        resolved(None, pmamm::MarketStatus::No, "no"),
+        event_case(
+            "pmamm",
+            "feesSwept",
+            &swept,
+            json!({
+                "feeAccount": b58(&swept.fee_account),
+                "destination": b58(&swept.destination),
+                "amount": swept.amount.to_string(),
+            }),
         ),
     ]
 }
@@ -1063,7 +1165,7 @@ fn vectors_match_the_programs() {
         "accounts": accounts,
         "refusedAccounts": refused_accounts(),
         "layouts": { "round": round_layout(), "feed": feed_layout() },
-        "events": events(),
+        "events": events().into_iter().chain(adapter_events()).collect::<Vec<_>>(),
         "constants": {
             "openHorizonSecs": OPEN_HORIZON_SECS,
             "minRoundRetentionSecs": MIN_ROUND_RETENTION_SECS,
@@ -1074,10 +1176,26 @@ fn vectors_match_the_programs() {
         "operatingWindowAtOrAfter": operating_windows(),
         "missingRound": missing_rounds(),
     });
-    let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
+    write_or_check(PATH, &doc);
+}
+
+/// The constants the client takes from the crates that own them: Anchor's event tag (the prefix of every `emit_cpi!`
+/// self-CPI's data).
+#[test]
+fn constants_match_the_crates() {
+    let doc = json!({
+        "comment": "Generated by packages/chain/vectors (BLESS=1 cargo test -p chain-vectors). Do not edit.",
+        "eventIxTag": hex::encode(EVENT_IX_TAG_LE),
+    });
+    write_or_check(CONSTANTS_PATH, &doc);
+}
+
+/// Writes `doc` to `path` under `BLESS`; otherwise fails if the committed file differs from it.
+fn write_or_check(path: &str, doc: &Value) {
+    let text = serde_json::to_string_pretty(doc).unwrap() + "\n";
     if std::env::var_os("BLESS").is_some() {
-        std::fs::write(PATH, &text).unwrap();
+        std::fs::write(path, &text).unwrap();
     }
-    let committed = std::fs::read_to_string(PATH).unwrap_or_default();
-    assert!(committed == text, "{PATH} is stale: run BLESS=1 cargo test -p chain-vectors");
+    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(committed == text, "{path} is stale: run BLESS=1 cargo test -p chain-vectors");
 }

@@ -1,6 +1,6 @@
 // An adapter market end to end against the adapter's SBF build and the pinned pm-AMM and Metaplex binaries, built only
-// from this package's builders: open and seed on a pending round, resolve once the round is final, and unwind the
-// liquidity to collateral.
+// from this package's builders: open and seed on a pending round, resolve once the round is final (each with its
+// adapter event), and unwind the liquidity to collateral.
 
 import { commitment, Reveal } from "@parallax/core";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -23,6 +23,7 @@ import {
   pmammIx,
   pmammPda,
   tokenBalance,
+  transactionEvents,
 } from "../src";
 import { OracleEnv, T0 } from "../src/testing";
 
@@ -44,6 +45,12 @@ describe("a market, end to end", async () => {
   const pmAmmMarket = pmAmmPda.market(marketId);
   const market = pmammPda.market(pmAmmMarket);
   const collateral = getAssociatedTokenAddressSync(COLLATERAL_MINT, admin.publicKey);
+  /** The adapter's events in a successful transaction. */
+  const adapterEvents = (signature: string) => {
+    const got = transactionEvents(chain.transaction(signature));
+    if (got.status !== "ok") throw new Error("a sent transaction failed");
+    return got.events.filter((e) => e.program === "pmamm");
+  };
   const resolve = async () =>
     chain.send([await pmammIx.resolve({ market, pmAmmMarket, feed, windowStart: BigInt(windowStart) })], [admin]);
 
@@ -57,7 +64,7 @@ describe("a market, end to end", async () => {
 
   test("opens and seeds in one transaction", async () => {
     await env.fund(admin.publicKey, 100n * USDC);
-    await chain.send(
+    const opened = await chain.send(
       [
         ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
         await pmammIx.openMarket({ payer: admin.publicKey, feed, round, marketId, threshold: 45n }),
@@ -65,6 +72,9 @@ describe("a market, end to end", async () => {
       ],
       [admin],
     );
+    expect(adapterEvents(opened)).toMatchObject([
+      { name: "marketOpened", data: { market, pmAmmMarket, marketId, round, threshold: 45n } },
+    ]);
     const m = (await fetchPmammAccount(chain, "market", market))!;
     expect([m.threshold, m.windowStart, m.status]).toEqual([45n, BigInt(windowStart), "unresolved"]);
     const [lp] = await chain.accounts([pmAmmPda.lpPosition(pmAmmMarket, admin.publicKey)]);
@@ -127,7 +137,9 @@ describe("a market, end to end", async () => {
     const revealedCommits = (await commitsOfRound(chain, round)).map((c) => c.address);
     await chain.send([await oracleIx.finalize({ mint: env.mint, feed, round, revealedCommits })], [admin]);
 
-    await resolve();
+    expect(adapterEvents(await resolve())).toMatchObject([
+      { name: "marketResolved", data: { market, outcome: "yes", value: 57n, attempts: 1 } },
+    ]);
     expect((await fetchPmammAccount(chain, "market", market))!.status).toBe("yes");
     const [pm] = await chain.accounts([pmAmmMarket]);
     expect(decodePmAmmMarket(pm!)).toMatchObject({ resolved: true, winningSide: 1, marketId });

@@ -1,53 +1,181 @@
-// The oracle's events, from a transaction's logs. Anchor's `emit!` logs an event as "Program data: <base64>"
-// (discriminator, then Borsh) while the oracle is the executing program; the IDL's coder decodes it, normalized as
-// accounts are (accounts.ts) and with stored source locators as SourceLocators (source.ts).
+// The oracle's and the adapter's events, from a fetched transaction. Both programs emit every event with Anchor's
+// `emit_cpi!`: a self-CPI whose data is Anchor's event tag (`EVENT_IX_TAG_LE`), the event's discriminator and its Borsh
+// fields, and whose only account is the program's event authority (pda.ts), which only that program can sign for. So
+// events are read from the transaction's inner instructions, never from its logs (which whatever runs first can
+// truncate), and only from a successful transaction: a failed one changed nothing, yet its inner instructions still
+// record the events of the instructions that ran before it failed.
 //
-// Attribution follows the runtime's invoke/success stack, so another program's data lines in the same transaction are
-// never read as the oracle's. Nothing is skipped silently: an oracle data line that does not decode, or a truncated
-// log (whose missing lines may hold events), throws.
+// Decoded events are normalized as accounts are (accounts.ts), the oracle's stored source locators as SourceLocators
+// (source.ts). Nothing our programs emitted is skipped silently: an event of theirs that does not decode, or a
+// transaction whose inner instructions cannot be read in full, throws EventDecodeError.
 
 import type { IdlEvents } from "@anchor-lang/core";
+import { base58 } from "@scure/base";
+import type { PublicKey } from "@solana/web3.js";
 import { normalize, type Normalized } from "./accounts";
-import { ORACLE_PROGRAM_ID, oracleProgram, type Oracle } from "./programs";
+import { EVENT_IX_TAG } from "./constants";
+import { oraclePda, pmammPda } from "./pda";
+import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram, type Oracle, type Pmamm } from "./programs";
 import { withSources, type WithSources } from "./source";
 
 type OracleRawEvents = IdlEvents<Oracle>;
+type PmammRawEvents = IdlEvents<Pmamm>;
 
 /** Every oracle event's data by event name (camelCase, as in the IDL client). */
 export type OracleEvents = { [K in keyof OracleRawEvents]: WithSources<Normalized<OracleRawEvents[K]>> };
 export type OracleEventName = keyof OracleEvents & string;
-export type OracleEvent = { [K in OracleEventName]: { name: K; data: OracleEvents[K] } }[OracleEventName];
+export type OracleEvent = {
+  [K in OracleEventName]: { program: "oracle"; name: K; data: OracleEvents[K] };
+}[OracleEventName];
+
+/** Every adapter event's data by event name. */
+export type PmammEvents = { [K in keyof PmammRawEvents]: Normalized<PmammRawEvents[K]> };
+export type PmammEventName = keyof PmammEvents & string;
+export type PmammEvent = {
+  [K in PmammEventName]: { program: "pmamm"; name: K; data: PmammEvents[K] };
+}[PmammEventName];
+
+/** An event of the oracle or the adapter, by its program. */
+export type ProgramEvent = OracleEvent | PmammEvent;
+
+/**
+ * A transaction as fetched with `getTransaction(signature, { maxSupportedTransactionVersion: 0 })` (web3.js's
+ * VersionedTransactionResponse fits): its message's own account keys and address-table lookups, and its meta's error,
+ * inner instructions (data in base58) and the addresses its lookups loaded.
+ */
+export type FetchedTransaction = {
+  transaction: {
+    message: {
+      staticAccountKeys: readonly PublicKey[];
+      addressTableLookups: readonly { writableIndexes: readonly number[]; readonlyIndexes: readonly number[] }[];
+    };
+  };
+  meta: {
+    err: unknown;
+    innerInstructions?:
+      | readonly {
+          index: number;
+          instructions: readonly { programIdIndex: number; accounts: readonly number[]; data: string }[];
+        }[]
+      | null;
+    loadedAddresses?: { writable: readonly PublicKey[]; readonly: readonly PublicKey[] } | undefined;
+  } | null;
+};
+
+/**
+ * What a transaction says: `failed` (it changed nothing, so it has no events, whatever its inner instructions hold;
+ * `err` is its error), or `ok` with the events our programs emitted, in order.
+ */
+export type TransactionEvents = { status: "failed"; err: unknown } | { status: "ok"; events: ProgramEvent[] };
 
 export class EventDecodeError extends Error {
   override name = "EventDecodeError";
 }
 
-const INVOKE = /^Program (\w{32,44}) invoke \[\d+\]$/;
-const EXIT = /^Program (\w{32,44}) (?:success|failed)/;
-const DATA = "Program data: ";
+type Emitter = {
+  program: ProgramEvent["program"];
+  id: PublicKey;
+  authority: PublicKey;
+  coder: typeof oracleProgram.coder.events;
+  finish: (name: string, data: unknown) => unknown;
+};
 
-/** The oracle's events in `logs` (a transaction's log messages), in the order it emitted them. */
-export function oracleEvents(logs: readonly string[]): OracleEvent[] {
-  const oracle = ORACLE_PROGRAM_ID.toBase58();
-  const stack: string[] = [];
-  const events: OracleEvent[] = [];
-  for (const line of logs) {
-    if (line === "Log truncated") throw new EventDecodeError("the log is truncated: events may be missing");
-    const invoke = INVOKE.exec(line);
-    if (invoke) {
-      stack.push(invoke[1]!);
-      continue;
-    }
-    const exit = EXIT.exec(line);
-    if (exit) {
-      if (stack.pop() !== exit[1]) throw new EventDecodeError(`unbalanced log: ${line}`);
-      continue;
-    }
-    if (!line.startsWith(DATA) || stack.at(-1) !== oracle) continue;
-    const decoded = oracleProgram.coder.events.decode(line.slice(DATA.length));
-    if (decoded === null) throw new EventDecodeError(`not an oracle event: ${line}`);
-    const name = decoded.name as OracleEventName;
-    events.push({ name, data: withSources(name, normalize(decoded.data)) } as OracleEvent);
+const EMITTERS: readonly Emitter[] = [
+  {
+    program: "oracle",
+    id: ORACLE_PROGRAM_ID,
+    authority: oraclePda.eventAuthority(),
+    coder: oracleProgram.coder.events,
+    finish: (name, data) => withSources(name, normalize(data)),
+  },
+  {
+    program: "pmamm",
+    id: PMAMM_PROGRAM_ID,
+    authority: pmammPda.eventAuthority(),
+    coder: pmammProgram.coder.events,
+    finish: (_, data) => normalize(data),
+  },
+];
+
+/**
+ * The transaction's account keys as its instructions index them: the message's own, then the addresses its lookups
+ * loaded (writable, then read-only), which a v0 transaction's meta must give in full.
+ */
+function accountKeys(tx: FetchedTransaction, loaded: FetchedTransaction["meta"] & object): readonly PublicKey[] {
+  const { staticAccountKeys, addressTableLookups } = tx.transaction.message;
+  const writable = addressTableLookups.reduce((n, l) => n + l.writableIndexes.length, 0);
+  const readonly = addressTableLookups.reduce((n, l) => n + l.readonlyIndexes.length, 0);
+  const addresses = loaded.loadedAddresses ?? { writable: [], readonly: [] };
+  if (addresses.writable.length !== writable || addresses.readonly.length !== readonly)
+    throw new EventDecodeError(
+      `the meta loads ${addresses.writable.length} + ${addresses.readonly.length} addresses for lookups of ` +
+        `${writable} + ${readonly}`,
+    );
+  return [...staticAccountKeys, ...addresses.writable, ...addresses.readonly];
+}
+
+const startsWith = (data: Uint8Array, prefix: Uint8Array) =>
+  data.length >= prefix.length && prefix.every((b, i) => data[i] === b);
+
+/** One of our programs' events from an inner instruction's data after the event tag. */
+function decodeEvent(emitter: Emitter, body: Uint8Array): ProgramEvent {
+  let decoded: { name: string; data: unknown } | null;
+  try {
+    decoded = emitter.coder.decode(Buffer.from(body).toString("base64"));
+    if (decoded === null) throw new Error("no event of the IDL has this discriminator");
+    return {
+      program: emitter.program,
+      name: decoded.name,
+      data: emitter.finish(decoded.name, decoded.data),
+    } as ProgramEvent;
+  } catch (e) {
+    throw new EventDecodeError(`not an event of the ${emitter.program} program: ${(e as Error).message}`, { cause: e });
   }
-  return events;
+}
+
+/**
+ * The events of `tx`: `failed` if it failed; otherwise every event the oracle and the adapter emitted in it, in
+ * execution order. An inner instruction is one of our events when it is a call of the oracle or the adapter whose data
+ * starts with Anchor's event tag; then its only account must be that program's event authority and the rest of its
+ * data one of that program's events (EventDecodeError otherwise: only the program can sign for its authority, so such
+ * an instruction in a successful transaction is the program's own). Inner instructions of any other program, and
+ * calls of ours that are not events, are not events. Throws EventDecodeError, too, when the transaction cannot be read
+ * in full: no meta, no inner instructions recorded, lookups whose loaded addresses are missing, or an index past its
+ * account keys.
+ */
+export function transactionEvents(tx: FetchedTransaction): TransactionEvents {
+  const meta = tx.meta;
+  if (meta === null) throw new EventDecodeError("the transaction has no meta: its outcome is unknown");
+  if (meta.err === undefined) throw new EventDecodeError("the transaction's meta has no error field");
+  if (meta.err !== null) return { status: "failed", err: meta.err };
+  if (!meta.innerInstructions) throw new EventDecodeError("the transaction's inner instructions were not recorded");
+  const keys = accountKeys(tx, meta);
+  const key = (index: number) => {
+    const k = keys[index];
+    if (k === undefined) throw new EventDecodeError(`account index ${index} past the ${keys.length} account keys`);
+    return k;
+  };
+  const events: ProgramEvent[] = [];
+  const byInstruction = [...meta.innerInstructions].sort((x, y) => x.index - y.index);
+  for (const { instructions } of byInstruction)
+    for (const ix of instructions) {
+      const program = key(ix.programIdIndex);
+      const emitter = EMITTERS.find((e) => e.id.equals(program));
+      if (emitter === undefined) continue;
+      let data: Uint8Array;
+      try {
+        data = base58.decode(ix.data);
+      } catch (e) {
+        throw new EventDecodeError(`inner instruction data is not base58: ${(e as Error).message}`, { cause: e });
+      }
+      if (!startsWith(data, EVENT_IX_TAG)) continue;
+      const accounts = ix.accounts.map(key);
+      if (accounts.length !== 1 || !accounts[0]!.equals(emitter.authority))
+        throw new EventDecodeError(
+          `a ${emitter.program} event whose accounts are not its event authority: ` +
+            accounts.map((a) => a.toBase58()).join(", "),
+        );
+      events.push(decodeEvent(emitter, data.subarray(EVENT_IX_TAG.length)));
+    }
+  return { status: "ok", events };
 }

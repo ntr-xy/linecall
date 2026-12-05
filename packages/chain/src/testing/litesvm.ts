@@ -1,8 +1,11 @@
 // A Chain over LiteSVM, for tests: the oracle's SBF build (scripts/build-sbf.sh oracle) runs in-process with a
-// settable clock, and every service that takes a Chain runs against it unchanged.
+// settable clock, and every service that takes a Chain runs against it unchanged. It keeps every transaction it
+// executes as an RPC node serves it (`transaction`, what `transactionEvents` reads), failed ones included (`submit`).
 
 import { address, getTransactionDecoder, lamports, type Address } from "@solana/kit";
 import {
+  AddressLookupTableAccount,
+  AddressLookupTableProgram,
   PublicKey,
   TransactionMessage,
   VersionedTransaction,
@@ -11,9 +14,10 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import { base58 } from "@scure/base";
-import { FailedTransactionMetadata, LiteSVM } from "litesvm";
+import { FailedTransactionMetadata, LiteSVM, type TransactionMetadata } from "litesvm";
 import type { AccountData, Chain, SendOptions } from "../chain";
 import { DeadlineReached, transactionError } from "../errors";
+import type { FetchedTransaction } from "../events";
 
 const addr = (p: PublicKey): Address => address(p.toBase58());
 
@@ -29,7 +33,23 @@ function errorJson(failed: FailedTransactionMetadata): unknown {
   return String(err);
 }
 
+/** An address lookup table's account data: its 56-byte meta (`LookupTableMeta`), then its addresses. */
+function lookupTableData(addresses: readonly PublicKey[]): Uint8Array {
+  const data = new Uint8Array(56 + 32 * addresses.length);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, 1, true); // ProgramState::LookupTable
+  view.setBigUint64(4, 0xffff_ffff_ffff_ffffn, true); // deactivation slot: never deactivated
+  view.setBigUint64(12, 0n, true); // last extended slot
+  data[20] = addresses.length; // last extended slot's start index: every address is active
+  data[21] = 0; // no authority (frozen)
+  addresses.forEach((a, i) => data.set(a.toBytes(), 56 + 32 * i));
+  return data;
+}
+
 export class LiteSvmChain implements Chain {
+  /** Every transaction this chain executed, as an RPC node would serve it (`transaction`). */
+  readonly #executed = new Map<string, FetchedTransaction>();
+
   constructor(readonly svm: LiteSVM) {}
 
   async accounts(addresses: readonly PublicKey[]): Promise<(AccountData | null)[]> {
@@ -83,27 +103,90 @@ export class LiteSvmChain implements Chain {
     options: SendOptions = {},
   ): Promise<string> {
     if (options.deadline !== undefined && (await this.now()) >= options.deadline) throw new DeadlineReached(null);
-    const tx = new VersionedTransaction(
-      new TransactionMessage({
-        payerKey: signers[0].publicKey,
-        recentBlockhash: this.svm.latestBlockhash(),
-        instructions: [...instructions],
-      }).compileToV0Message(),
-    );
+    const { signature, result } = this.#execute(instructions, signers, []);
+    if (result instanceof FailedTransactionMetadata) throw transactionError(errorJson(result), result.meta().logs());
+    return signature;
+  }
+
+  /**
+   * Executes a transaction and returns its signature whether it succeeded or failed (`send` throws on failure), for
+   * tests of what a transaction records. With `lookupTables` (`lookupTable`), its message loads addresses from them.
+   */
+  async submit(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+    lookupTables: readonly AddressLookupTableAccount[] = [],
+  ): Promise<string> {
+    return this.#execute(instructions, signers, lookupTables).signature;
+  }
+
+  #execute(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+    lookupTables: readonly AddressLookupTableAccount[],
+  ): { signature: string; result: TransactionMetadata | FailedTransactionMetadata } {
+    const message = new TransactionMessage({
+      payerKey: signers[0].publicKey,
+      recentBlockhash: this.svm.latestBlockhash(),
+      instructions: [...instructions],
+    }).compileToV0Message([...lookupTables]);
+    const tx = new VersionedTransaction(message);
     tx.sign([...signers]);
     const result = this.svm.sendTransaction(getTransactionDecoder().decode(tx.serialize()));
     // A fresh blockhash per transaction, so an identical retry is a new transaction (as on a real cluster).
     this.svm.expireBlockhash();
-    if (result instanceof FailedTransactionMetadata) throw transactionError(errorJson(result), result.meta().logs());
-    return base58.encode(tx.signatures[0]!);
+    const signature = base58.encode(tx.signatures[0]!);
+    const failed = result instanceof FailedTransactionMetadata;
+    const meta = failed ? result.meta() : result;
+    const fetched: FetchedTransaction = {
+      transaction: { message },
+      meta: {
+        err: failed ? errorJson(result) : null,
+        // As an RPC node serves them: per outer instruction that made any, its index, then the calls in order.
+        innerInstructions: meta.innerInstructions().flatMap((inner, index) =>
+          inner.length === 0
+            ? []
+            : [
+                {
+                  index,
+                  instructions: inner.map((x) => {
+                    const ix = x.instruction();
+                    return {
+                      programIdIndex: ix.programIdIndex(),
+                      accounts: Array.from(ix.accounts()),
+                      data: base58.encode(ix.data()),
+                    };
+                  }),
+                },
+              ],
+        ),
+        loadedAddresses: message.resolveAddressTableLookups([...lookupTables]),
+      },
+    };
+    this.#executed.set(signature, fetched);
+    return { signature, result };
   }
 
-  /** The log messages of a transaction this chain executed successfully (for its events: `oracleEvents`). */
-  logs(signature: string): string[] {
-    const found = this.svm.getTransaction(signature as Parameters<LiteSVM["getTransaction"]>[0]);
-    if (found === null || found instanceof FailedTransactionMetadata)
-      throw new Error(`no successful transaction ${signature}`);
-    return found.logs();
+  /** A transaction this chain executed, as `getTransaction` serves it (the input of `transactionEvents`). */
+  transaction(signature: string): FetchedTransaction {
+    const found = this.#executed.get(signature);
+    if (!found) throw new Error(`no transaction ${signature} executed by this chain`);
+    return found;
+  }
+
+  /** An address lookup table holding `addresses`, all active, at a fresh address. */
+  lookupTable(addresses: readonly PublicKey[]): AddressLookupTableAccount {
+    const key = PublicKey.unique();
+    const data = lookupTableData(addresses);
+    this.svm.setAccount({
+      address: addr(key),
+      data,
+      executable: false,
+      lamports: lamports(this.svm.minimumBalanceForRentExemption(BigInt(data.length))),
+      programAddress: addr(AddressLookupTableProgram.programId),
+      space: BigInt(data.length),
+    });
+    return new AddressLookupTableAccount({ key, state: AddressLookupTableAccount.deserialize(data) });
   }
 
   async signatureLanded(signature: string): Promise<boolean> {

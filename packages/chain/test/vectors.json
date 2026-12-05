@@ -1664,8 +1664,9 @@
   },
   "events": [
     {
+      "program": "oracle",
       "name": "feedRegistered",
-      "hex": "607fcdf77dcb5d3c0551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72204040404040404040404040404040404040404040404040404040404040404040e000000746f6b796f2d796173756b756e6908000000796173756b756e69b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b71300000073706563732f62373739666232372e6a736f6e840300002c0100008096980000000000010b4572484a4258546d6d32510000000000000000000000000000000000000000000a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0300c000",
+      "hex": "e445a52e51cb9a1d607fcdf77dcb5d3c0551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72204040404040404040404040404040404040404040404040404040404040404040e000000746f6b796f2d796173756b756e6908000000796173756b756e69b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b71300000073706563732f62373739666232372e6a736f6e840300002c0100008096980000000000010b4572484a4258546d6d32510000000000000000000000000000000000000000000a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0300c000",
       "expected": {
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
         "creator": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
@@ -1685,8 +1686,9 @@
       }
     },
     {
+      "program": "oracle",
       "name": "roundOpened",
-      "hex": "63ade4488e396db2abf06699b501856ae779a9299d2e4ff09c6d28472c7f667b6c074adb0ae230810551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72290d2136b00000000b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7ead2136b00000000cad4136b0000000042d5136b00000000010b612d625f632d445f652d39000000000000000000000000000000000000000000",
+      "hex": "e445a52e51cb9a1d63ade4488e396db2abf06699b501856ae779a9299d2e4ff09c6d28472c7f667b6c074adb0ae230810551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72290d2136b00000000b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7ead2136b00000000cad4136b0000000042d5136b00000000010b612d625f632d445f652d39000000000000000000000000000000000000000000",
       "expected": {
         "round": "CaBL2MSbBTvkC5PD8S3jkMPPXhtkCKQ3xnEokzLKEic8",
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
@@ -1702,8 +1704,9 @@
       }
     },
     {
+      "program": "oracle",
       "name": "feedSourceOperatorSet",
-      "hex": "3a04b587ed5686c10551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72204040404040404040404040404040404040404040404040404040404040404040a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0505050505050505050505050505050505050505050505050505050505050505",
+      "hex": "e445a52e51cb9a1d3a04b587ed5686c10551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72204040404040404040404040404040404040404040404040404040404040404040a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0505050505050505050505050505050505050505050505050505050505050505",
       "expected": {
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
         "previous": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
@@ -1712,8 +1715,9 @@
       }
     },
     {
+      "program": "oracle",
       "name": "feedSourceUpdated",
-      "hex": "1ed70dac8bd1134b0551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722010b4572484a4258546d6d3251000000000000000000000000000000000000000000010b334d55533741384f54586f000000000000000000000000000000000000000000",
+      "hex": "e445a52e51cb9a1d1ed70dac8bd1134b0551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722010b4572484a4258546d6d3251000000000000000000000000000000000000000000010b334d55533741384f54586f000000000000000000000000000000000000000000",
       "expected": {
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
         "previous": {
@@ -1727,8 +1731,9 @@
       }
     },
     {
+      "program": "oracle",
       "name": "roundSourceSynced",
-      "hex": "dd145a9d6e0ea9b4abf06699b501856ae779a9299d2e4ff09c6d28472c7f667b6c074adb0ae230810551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722010b4572484a4258546d6d3251000000000000000000000000000000000000000000010b334d55533741384f54586f000000000000000000000000000000000000000000",
+      "hex": "e445a52e51cb9a1ddd145a9d6e0ea9b4abf06699b501856ae779a9299d2e4ff09c6d28472c7f667b6c074adb0ae230810551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722010b4572484a4258546d6d3251000000000000000000000000000000000000000000010b334d55533741384f54586f000000000000000000000000000000000000000000",
       "expected": {
         "round": "CaBL2MSbBTvkC5PD8S3jkMPPXhtkCKQ3xnEokzLKEic8",
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
@@ -1743,8 +1748,9 @@
       }
     },
     {
+      "program": "oracle",
       "name": "feedHoursSet",
-      "hex": "be2badef7af7d9a60551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722ffffff0000070000",
+      "hex": "e445a52e51cb9a1dbe2badef7af7d9a60551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722ffffff0000070000",
       "expected": {
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
         "previous": 16777215,
@@ -1752,11 +1758,93 @@
       }
     },
     {
+      "program": "oracle",
       "name": "feedStatsEpochStarted",
-      "hex": "e6ce514fc02bd5530551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72207000000",
+      "hex": "e445a52e51cb9a1de6ce514fc02bd5530551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df72207000000",
       "expected": {
         "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
         "statsEpoch": 7
+      }
+    },
+    {
+      "program": "pmamm",
+      "name": "marketOpened",
+      "hex": "e445a52e51cb9a1d6292625175d379d30b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0909090909090909090909090909090909090909090909090909090909090909fcffffffffffffff0551837f2ec4f3e394c772f02fa148482f03e046684ec351a831cbe3874df722abf06699b501856ae779a9299d2e4ff09c6d28472c7f667b6c074adb0ae2308190d2136b000000002d000000000000002400e1103fb4960000000000",
+      "expected": {
+        "market": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+        "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+        "marketId": "18446744073709551612",
+        "feed": "Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP",
+        "round": "CaBL2MSbBTvkC5PD8S3jkMPPXhtkCKQ3xnEokzLKEic8",
+        "windowStart": "1796461200",
+        "threshold": "45",
+        "maxAttempts": 36,
+        "initialPriceBps": 4321,
+        "rentPaid": "9876543"
+      }
+    },
+    {
+      "program": "pmamm",
+      "name": "marketRolled",
+      "hex": "e445a52e51cb9a1dc185dfb58df7403e0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b90d2136b00000000011024156b000000000200",
+      "expected": {
+        "market": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+        "failedWindowStart": "1796461200",
+        "failure": "neverOpened",
+        "windowStart": "1796547600",
+        "attempts": 2
+      }
+    },
+    {
+      "program": "pmamm",
+      "name": "marketRolled",
+      "hex": "e445a52e51cb9a1dc185dfb58df7403e0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b90d2136b0000000000031024156b000000000200",
+      "expected": {
+        "market": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+        "failedWindowStart": "1796461200",
+        "failure": {
+          "round": {
+            "reason": "valueSpread"
+          }
+        },
+        "windowStart": "1796547600",
+        "attempts": 2
+      }
+    },
+    {
+      "program": "pmamm",
+      "name": "marketResolved",
+      "hex": "e445a52e51cb9a1d5943e65f8f6ac7ca0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b090909090909090909090909090909090909090909090909090909090909090990d2136b00000000010001013900000000000000",
+      "expected": {
+        "market": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+        "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+        "windowStart": "1796461200",
+        "attempts": 1,
+        "outcome": "yes",
+        "value": "57"
+      }
+    },
+    {
+      "program": "pmamm",
+      "name": "marketResolved",
+      "hex": "e445a52e51cb9a1d5943e65f8f6ac7ca0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b090909090909090909090909090909090909090909090909090909090909090990d2136b0000000001000200",
+      "expected": {
+        "market": "k7FaK87WHGVXzkaoHb7CdVPgkKDQhZ29VLDeBVbDfYn",
+        "pmAmmMarket": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+        "windowStart": "1796461200",
+        "attempts": 1,
+        "outcome": "no",
+        "value": null
+      }
+    },
+    {
+      "program": "pmamm",
+      "name": "feesSwept",
+      "hex": "e445a52e51cb9a1d60da73884aaacaac0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c096f92dd8e9c107a02586a2b424159e578e31490847b3942e6513e3931a7895760e3160000000000",
+      "expected": {
+        "feeAccount": "p2Yicb86aZig616Eav2VWG9vuXR5mEqhtzshZYBxzsV",
+        "destination": "dqM3fZBVu9HfYUTeXEF2RJwPoeqqC6SVkCiyC6jZWDC",
+        "amount": "1500000"
       }
     }
   ],

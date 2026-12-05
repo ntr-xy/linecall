@@ -2,7 +2,7 @@
 // built only from this package's builders and reads: what registration stores, rounds that follow the hours and
 // snapshot the source, the operator changing the source and a permissionless sync bringing an open round up to date,
 // an hours change starting a new stats epoch, and a market refused on a round of an earlier epoch. Events come from
-// the transactions' own logs.
+// the transactions' inner instructions (transactionEvents).
 
 import { parseSource } from "@parallax/core";
 import { ComputeBudgetProgram, Keypair, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
@@ -12,15 +12,15 @@ import {
   fetchOracleAccount,
   isProgramError,
   operatingWindowAtOrAfter,
-  oracleEvents,
   oracleIx,
   oraclePda,
   pmAmmPda,
   pmammIx,
   type Feed,
-  type OracleEvent,
+  transactionEvents,
   type OracleEventName,
   type OracleEvents,
+  type ProgramEvent,
 } from "../src";
 import { OracleEnv, T0, TEST_SOURCE } from "../src/testing";
 
@@ -47,12 +47,15 @@ describe("a feed's source, operator and hours", async () => {
   const feed = oraclePda.feed("tokyo-yasukuni");
   const getFeed = async () => (await fetchOracleAccount(chain, "feed", feed))!;
   const getRound = async (round: PublicKey) => (await fetchOracleAccount(chain, "round", round))!;
-  /** Sends as `signer` and returns the oracle's events from the transaction's logs. */
-  const send = async (ix: Promise<TransactionInstruction>, signer = admin) =>
-    oracleEvents(chain.logs(await chain.send([await ix], [signer])));
-  /** The data of the events named `name`, in order. */
-  const named = <N extends OracleEventName>(events: OracleEvent[], name: N): OracleEvents[N][] =>
-    events.filter((e) => e.name === name).map((e) => e.data as OracleEvents[N]);
+  /** Sends as `signer` and returns the events of the (successful) transaction. */
+  const send = async (ix: Promise<TransactionInstruction>, signer = admin): Promise<ProgramEvent[]> => {
+    const got = transactionEvents(chain.transaction(await chain.send([await ix], [signer])));
+    if (got.status !== "ok") throw new Error("a sent transaction failed");
+    return got.events;
+  };
+  /** The data of the oracle's events named `name`, in order. */
+  const named = <N extends OracleEventName>(events: ProgramEvent[], name: N): OracleEvents[N][] =>
+    events.filter((e) => e.program === "oracle" && e.name === name).map((e) => e.data as OracleEvents[N]);
 
   // Windows every 15 minutes at 5 past: 09:05, 09:20, 09:35, 09:50 operate; then 09:05 the next day.
   const last = T0 + 3_000;

@@ -2,6 +2,7 @@
 // PDAs, account and event decoding, every field's offset, and the Round/Feed and schedule semantics mirrored here.
 
 import { toHex } from "@parallax/core";
+import { base58 } from "@scure/base";
 import { PublicKey } from "@solana/web3.js";
 import { describe, expect, test } from "bun:test";
 import {
@@ -10,6 +11,8 @@ import {
   COLLATERAL_MINT,
   decodeOracle,
   decodePmamm,
+  EVENT_IX_TAG,
+  EventDecodeError,
   feedTag,
   fieldOffset,
   hourMean,
@@ -21,7 +24,6 @@ import {
   OPEN_HORIZON_SECS,
   operatingWindowAtOrAfter,
   ORACLE_PROGRAM_ID,
-  oracleEvents,
   oraclePda,
   outcome,
   phase,
@@ -32,10 +34,13 @@ import {
   TOKEN_METADATA_PROGRAM_ID,
   UnknownOutcome,
   variantByte,
+  transactionEvents,
   windowCreatable,
+  type FetchedTransaction,
   type Feed,
   type Round,
 } from "../src";
+import constants from "../src/constants.json";
 import vectors from "./vectors.json";
 
 /** The vectors' JSON form: base58 keys, decimal-string big integers, hex bytes. */
@@ -196,32 +201,122 @@ describe("field offsets from the IDL", () => {
 });
 
 describe("events decode as the Rust structs emit them", () => {
-  const invoke = `Program ${ORACLE_PROGRAM_ID.toBase58()} invoke [1]`;
-  const success = `Program ${ORACLE_PROGRAM_ID.toBase58()} success`;
-  const dataLine = (hex: string) => `Program data: ${Buffer.from(hex, "hex").toString("base64")}`;
+  // A transaction as fetched: account keys (payer, the two programs and their event authorities, another program),
+  // and inner instructions made of the vectors' self-CPI data.
+  const payer = new PublicKey(new Uint8Array(32).fill(1));
+  const stranger = new PublicKey(new Uint8Array(32).fill(2));
+  const keys = [
+    payer,
+    ORACLE_PROGRAM_ID,
+    oraclePda.eventAuthority(),
+    PMAMM_PROGRAM_ID,
+    pmammPda.eventAuthority(),
+    stranger,
+  ];
+  const [PAYER, ORACLE, ORACLE_AUTHORITY, PMAMM, PMAMM_AUTHORITY, STRANGER] = keys.map((_, i) => i) as number[];
+  type Inner = { programIdIndex: number; accounts: number[]; data: string };
+  const inner = (programIdIndex: number, accounts: number[], hex: string): Inner => ({
+    programIdIndex,
+    accounts,
+    data: base58.encode(Buffer.from(hex, "hex")),
+  });
+  const own = (e: { program: string; hex: string }) =>
+    e.program === "oracle" ? inner(ORACLE!, [ORACLE_AUTHORITY!], e.hex) : inner(PMAMM!, [PMAMM_AUTHORITY!], e.hex);
+  const tx = (byInstruction: Inner[][], err: unknown = null, staticKeys = keys): FetchedTransaction => ({
+    transaction: { message: { staticAccountKeys: staticKeys, addressTableLookups: [] } },
+    meta: { err, innerInstructions: byInstruction.map((instructions, index) => ({ index, instructions })) },
+  });
+  const events = (t: FetchedTransaction): { program: string; name: string; data: unknown }[] => {
+    const got = transactionEvents(t);
+    if (got.status !== "ok") throw new Error("expected a successful transaction");
+    return got.events.map((x) => ({ program: x.program, name: x.name, data: jsonForm(x.data) }));
+  };
+  const [first, second] = vectors.events;
+  const adapterEvent = vectors.events.find((e) => e.program === "pmamm")!;
+  const withByte = (hex: string, at: number, byte: number) => {
+    const b = Buffer.from(hex, "hex");
+    b[at] = byte;
+    return b.toString("hex");
+  };
 
-  test.each(vectors.events.map((e) => [e.name, e] as const))("%s", (_, e) => {
-    const events = oracleEvents([invoke, "Program log: Instruction: X", dataLine(e.hex), success]);
-    expect(events.map((x) => ({ name: x.name, data: jsonForm(x.data) }))).toEqual([
-      { name: e.name as never, data: e.expected },
-    ]);
+  test("the event tag is Anchor's", () => expect(toHex(EVENT_IX_TAG)).toBe(constants.eventIxTag));
+
+  test.each(vectors.events.map((e) => [`${e.program} ${e.name}`, e] as const))("%s", (_, e) => {
+    expect(events(tx([[own(e)]]))).toEqual([{ program: e.program, name: e.name, data: e.expected }]);
   });
 
-  test("only the oracle's own data lines are its events; nothing undecodable or missing passes silently", () => {
-    const [first, second] = vectors.events;
-    const other = `Program ${PMAMM_PROGRAM_ID.toBase58()}`;
-    // Another program's data line, here inside the oracle's invocation, is not an oracle event.
-    const nested = [
-      invoke,
-      `${other} invoke [2]`,
-      dataLine(first!.hex),
-      `${other} success`,
-      dataLine(second!.hex),
-      success,
-    ];
-    expect(oracleEvents(nested).map((x) => x.name)).toEqual([second!.name as never]);
-    expect(() => oracleEvents([invoke, "Program data: AAAA", success])).toThrow(/not an oracle event/);
-    expect(() => oracleEvents([invoke, dataLine(first!.hex), "Log truncated"])).toThrow(/truncated/);
+  test("events come in execution order, across outer instructions and both programs", () => {
+    const t = tx([[own(first!)], [own(adapterEvent), own(second!)]]);
+    const reversed = { ...t, meta: { ...t.meta!, innerInstructions: [...t.meta!.innerInstructions!].reverse() } };
+    for (const x of [t, reversed])
+      expect(events(x).map((e) => e.name)).toEqual([first!.name, adapterEvent.name, second!.name]);
+  });
+
+  test("a failed transaction has no events, whatever its inner instructions record", () => {
+    const err = { InstructionError: [1, { Custom: 6001 }] };
+    expect(transactionEvents(tx([[own(first!)], []], err))).toEqual({ status: "failed", err });
+  });
+
+  test("another program's inner instruction is never one of our events, even with our tag, data and authority", () => {
+    const forged = inner(STRANGER!, [ORACLE_AUTHORITY!], first!.hex);
+    expect(events(tx([[forged, own(second!)]])).map((e) => e.name)).toEqual([second!.name]);
+  });
+
+  test("a call of our program without the event tag is not an event", () => {
+    const call = inner(ORACLE!, [PAYER!], first!.hex.slice(16));
+    expect(events(tx([[call]]))).toEqual([]);
+  });
+
+  test("an event of ours not by the program's own event authority is refused", () => {
+    for (const accounts of [[PAYER!], [], [ORACLE_AUTHORITY!, PAYER!], [PMAMM_AUTHORITY!]])
+      expect(() => transactionEvents(tx([[inner(ORACLE!, accounts, first!.hex)]]))).toThrow(EventDecodeError);
+    expect(() => transactionEvents(tx([[inner(PMAMM!, [ORACLE_AUTHORITY!], adapterEvent.hex)]]))).toThrow(
+      /event authority/,
+    );
+  });
+
+  test("an event of ours that does not decode is an EventDecodeError, whatever failed inside", () => {
+    const refused = (hex: string) => () => transactionEvents(tx([[inner(ORACLE!, [ORACLE_AUTHORITY!], hex)]]));
+    // An unknown discriminator, an adapter event from the oracle, a cut body, an invalid stored locator (the
+    // platform byte of FeedSourceUpdated's `previous`, after the tag, the discriminator and the feed).
+    const updated = vectors.events.find((e) => e.name === "feedSourceUpdated")!;
+    for (const hex of [
+      withByte(first!.hex, 8, 0),
+      adapterEvent.hex,
+      first!.hex.slice(0, 40),
+      withByte(updated.hex, 48, 0xff),
+    ])
+      expect(refused(hex)).toThrow(EventDecodeError);
+    expect(() => transactionEvents(tx([[{ ...own(first!), data: "0OIl" }]]))).toThrow(EventDecodeError);
+  });
+
+  test("a transaction that cannot be read in full is refused", () => {
+    const ok = tx([[own(first!)]]);
+    expect(() => transactionEvents({ ...ok, meta: null })).toThrow(/no meta/);
+    expect(() => transactionEvents({ ...ok, meta: { err: null, innerInstructions: null } })).toThrow(/not recorded/);
+    expect(() => transactionEvents(tx([[own(first!)]], null, keys.slice(0, ORACLE_AUTHORITY)))).toThrow(
+      /past the 2 account keys/,
+    );
+  });
+
+  test("a v0 transaction's loaded addresses follow its own keys, writable then read-only", () => {
+    // The oracle's event authority is loaded read-only through a lookup table; one writable address precedes it.
+    const statics = [payer, ORACLE_PROGRAM_ID];
+    const loadedAddresses = { writable: [stranger], readonly: [oraclePda.eventAuthority()] };
+    const lookups = [{ writableIndexes: [4], readonlyIndexes: [7] }];
+    const v0 = (loaded: typeof loadedAddresses | undefined): FetchedTransaction => ({
+      transaction: { message: { staticAccountKeys: statics, addressTableLookups: lookups } },
+      meta: {
+        err: null,
+        innerInstructions: [{ index: 0, instructions: [inner(1, [3], first!.hex)] }],
+        loadedAddresses: loaded,
+      },
+    });
+    expect(events(v0(loadedAddresses)).map((e) => e.name)).toEqual([first!.name]);
+    // Read-only before writable puts another key at index 3: refused, not misread.
+    const swapped = { writable: loadedAddresses.readonly, readonly: loadedAddresses.writable };
+    expect(() => transactionEvents(v0(swapped))).toThrow(/event authority/);
+    expect(() => transactionEvents(v0(undefined))).toThrow(/loads 0 \+ 0 addresses for lookups of 1 \+ 1/);
   });
 });
 
