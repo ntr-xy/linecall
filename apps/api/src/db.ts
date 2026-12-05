@@ -11,6 +11,8 @@
 //   pm_flows     pm-AMM instructions on our markets with their own token flows, keyed (signature, instruction, inner)
 //   cursors      per followed address, the newest signature up to which its history is ingested
 //   halts        per address, the transaction ingestion stopped at, and why
+//   commits_seen every commit any reconcile read, with its reveal once seen (kept after the account closes)
+//   commit_sets  rounds whose every commit is in commits_seen (sealed by a reconcile past the commit end)
 //   readings     signed readings verifiers published (not chain data: kept across everything else)
 //   drips        the drip's sends: recorded before broadcast, settled by their fate (not chain data either)
 //
@@ -164,6 +166,27 @@ export const MIGRATIONS: readonly string[] = [
     signature TEXT PRIMARY KEY REFERENCES transactions (signature),
     recorded TEXT NOT NULL
   );
+  `,
+  // 5: what the reconciles saw of each round's commits, kept after the accounts close (never pruned), so readings are
+  // decided from accounts and not from history (DESIGN.md §5a). A commit account lives from its commit through the
+  // reveal phase (closing one needs its round settled, which needs the reveal end) and then the keeper's close grace,
+  // longer than one reconcile interval; commits are capped per round, so this cannot be spammed.
+  `
+  CREATE TABLE commits_seen (
+    round TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    commitment TEXT NOT NULL,
+    -- The reveal, once any reconcile saw one (a reveal is never undone on chain, so it is never cleared here).
+    reveal_value TEXT,
+    reveal_evidence_root TEXT,
+    reveal_status INTEGER,
+    -- The latest chain time of a reconcile that read the account.
+    last_seen INTEGER NOT NULL,
+    PRIMARY KEY (round, verifier)
+  );
+  -- Rounds whose every commit is in commits_seen: a reconcile at or after the commit end read the Round with as many
+  -- commits made (commitCount) as commits_seen holds for it. No commit can be made after the commit end.
+  CREATE TABLE commit_sets (round TEXT PRIMARY KEY, commits INTEGER NOT NULL, sealed_at INTEGER NOT NULL);
   `,
 ];
 

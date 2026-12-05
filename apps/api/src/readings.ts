@@ -11,9 +11,14 @@
 //     its failure reading signed but uncommitted; these explain a NoQuorum on chain). A commit not yet revealed, or
 //     never revealed, has nothing to check the reading against: refused. An observation carries a failure status:
 //     a footage-derived one (`ok`, `view_mismatch`) is what verifiers commit, never publish uncommitted (commit policy).
-//   - When the verifier's commit is not among the accounts (it was closed, or never made), only the oracle's history
-//     can tell committed from not: the decision waits until that history is read past the reveal end with no halt
-//     (every commit and reveal is then indexed); before, 409 with a Retry-After.
+//   - Committed or not, and the reveal, are decided from what the reconciles saw (`commits_seen`, kept after the
+//     accounts close), not from history, which a flood can keep behind (DESIGN.md §2a). A commit account lives from
+//     its commit through the reveal end (closing needs the round settled) and then the keeper's close grace, so a
+//     reconcile past the commit end reads every commit of the round and seals it (`commit_sets`): a verifier absent
+//     from a sealed round did not commit. A reveal is final once a reconcile read the commit at or past the reveal end.
+//   - A round the reconciles never saw whole (its commits closed before this index read them: it started late, or
+//     its reconciles failed throughout) is decided from the oracle's history once that is read past the reveal end
+//     with no halt (every commit and reveal is then indexed); before, 409 with a Retry-After.
 // Requests never reach the chain: everything is checked against the reconciled index, so a reading posted before the
 // index has caught up is refused with 409 and a Retry-After.
 
@@ -106,23 +111,30 @@ export class Readings {
         Math.max(pollSecs, r.commitEnd - (views.now() ?? r.commitEnd)),
       );
 
-    const commit = r.commits.find((c) => c.verifier === env.verifier);
-    if (!commit || commit.closed) {
-      // Not in the accounts: committed or not is known only once the oracle's history covers the reveal phase. Its
-      // cursor's block time past the reveal end means every earlier transaction (every commit and reveal) is indexed.
-      const readTo = views.historyReadTo(ORACLE_PROGRAM_ID.toBase58());
-      if (readTo === null || readTo <= r.revealEnd)
-        throw new ReadingRefused(
-          409,
-          `the verifier's commit is not among the accounts and the oracle's history is read to ` +
-            `${readTo ?? "nothing (or is halted)"}, not past the reveal end ${r.revealEnd}: retry`,
-          pollSecs,
-        );
-    }
+    // Committed or not, and the reveal, from what the reconciles saw of the round's commits (kept after the accounts
+    // close: no history needed); history is asked only about rounds the reconciles never saw whole.
+    const seenCommit = views.seenCommit(round, env.verifier);
+    const indexed = r.commits.find((c) => c.verifier === env.verifier); // its account now, else its events
+    // The oracle's history covers the reveal phase once its cursor's block time is past the reveal end: every earlier
+    // transaction (every commit and reveal of the round) is then indexed.
+    const readTo = views.historyReadTo(ORACLE_PROGRAM_ID.toBase58());
+    const historyCovers = readTo !== null && readTo > r.revealEnd;
+    const committed =
+      seenCommit !== null || indexed !== undefined ? true : views.commitsSealed(round) || historyCovers ? false : null;
+    if (committed === null)
+      throw new ReadingRefused(
+        409,
+        `the reconciles did not see this round's commits whole (they closed before this index read them) and the ` +
+          `oracle's history is read to ${readTo ?? "nothing (or is halted)"}, not past the reveal end ` +
+          `${r.revealEnd}: retry`,
+        pollSecs,
+      );
     let kind: ReadingKind;
-    if (commit) {
-      if (!commit.reveal) {
-        if (seen < r.revealEnd)
+    if (committed) {
+      const revealed = seenCommit?.reveal ?? indexed?.reveal ?? null;
+      if (!revealed) {
+        // No reveal can come once the reveal phase is over: a read at or past the reveal end without one settles it.
+        if ((seenCommit === null || seenCommit.lastSeen < r.revealEnd) && !historyCovers)
           throw new ReadingRefused(409, "the verifier committed and its reveal is not indexed yet: retry", pollSecs);
         throw new ReadingRefused(
           409,
@@ -139,7 +151,6 @@ export class Readings {
           `the verifier revealed in this round, so its reading must be committable: ${message(e)}`,
         );
       }
-      const revealed = commit.reveal;
       if (
         ours.value !== revealed.value ||
         ours.evidenceRoot !== revealed.evidenceRoot ||

@@ -55,11 +55,19 @@ function routeOf(method: string, path: string): RouteDef {
   return found;
 }
 
-/** Every row of every table, for comparing two indexes. */
+/**
+ * Tables that record what the reconciles saw when they ran (commits kept after their accounts close), not a function
+ * of the chain's state: two indexes that reconciled at different times differ there by design.
+ */
+const SIGHTINGS = new Set(["commits_seen", "commit_sets"]);
+
+/** Every row of every table but the sightings, for comparing two indexes. */
 export function snapshot(db: Database): Record<string, string[]> {
   const tables = (
     db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]
-  ).map((t) => t.name);
+  )
+    .map((t) => t.name)
+    .filter((t) => !SIGHTINGS.has(t));
   const key = (row: unknown) =>
     JSON.stringify(row, (_, v) => (v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v));
   return Object.fromEntries(

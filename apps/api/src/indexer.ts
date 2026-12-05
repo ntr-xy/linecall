@@ -40,11 +40,14 @@ import {
   transactionEvents,
   type Chain,
   type ChainHistory,
+  type Commit,
   type OracleAccountName,
   type ProgramEvent,
   type RecordedTransaction,
+  type Round,
   type SignatureInfo,
 } from "@parallax/chain";
+import { toHex } from "@parallax/core";
 import { unpackAccount, unpackMint } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import { AttributionError, ourMarketsOf, pmAmmFlows, type OurMarkets, type PmFlow } from "./attribution";
@@ -403,6 +406,7 @@ export class Indexer {
         const commit = db.query("INSERT INTO commit_accounts (address, round, verifier, data) VALUES (?, ?, ?, ?)");
         for (const r of commitRows)
           commit.run(r.address.toBase58(), r.commit.round.toBase58(), r.commit.verifier.toBase58(), bytes(r.account));
+        this.#recordCommits(commitRows, roundRows, chainNow);
         const market = db.query("INSERT INTO market_accounts (address, pm_amm_market, feed, data) VALUES (?, ?, ?, ?)");
         for (const r of marketRows)
           market.run(r.address.toBase58(), r.market.pmAmmMarket.toBase58(), r.market.feed.toBase58(), bytes(r.account));
@@ -435,6 +439,45 @@ export class Indexer {
       this.lastReconcile = { at: this.#clock(), ok: false, error: message(e) };
       throw e;
     }
+  }
+
+  /**
+   * Records every commit this reconcile read into `commits_seen` (kept after its account closes: readings are decided
+   * from it, not from history), and seals each round past its commit end whose commits are all recorded: as many as
+   * the Round says were made. Both rounds and commits come from one getProgramAccounts scan, one snapshot.
+   */
+  #recordCommits(
+    commits: readonly { commit: Commit }[],
+    rounds: readonly { address: PublicKey; round: Round }[],
+    chainNow: number,
+  ): void {
+    const db = this.#db;
+    // A reveal is never undone on chain: once recorded it stays, whatever a later read says.
+    const seen = db.query(
+      `INSERT INTO commits_seen (round, verifier, commitment, reveal_value, reveal_evidence_root, reveal_status, last_seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (round, verifier) DO UPDATE SET
+         reveal_value = COALESCE(reveal_value, excluded.reveal_value),
+         reveal_evidence_root = COALESCE(reveal_evidence_root, excluded.reveal_evidence_root),
+         reveal_status = COALESCE(reveal_status, excluded.reveal_status),
+         last_seen = MAX(last_seen, excluded.last_seen)`,
+    );
+    for (const { commit: c } of commits)
+      seen.run(
+        c.round.toBase58(),
+        c.verifier.toBase58(),
+        toHex(c.commitment),
+        c.reveal ? c.reveal.value.toString() : null,
+        c.reveal ? toHex(c.reveal.evidenceRoot) : null,
+        c.reveal ? c.reveal.status : null,
+        chainNow,
+      );
+    const seal = db.query(
+      `INSERT OR IGNORE INTO commit_sets (round, commits, sealed_at)
+       SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM commits_seen WHERE round = ?1) = ?2`,
+    );
+    for (const { address, round } of rounds)
+      if (chainNow >= Number(round.commitEnd)) seal.run(address.toBase58(), round.commitCount, chainNow);
   }
 
   /** The reconciled accounts that have topics, by address: each row's bytes (and what else it is served with). */

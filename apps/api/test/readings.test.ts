@@ -1,8 +1,9 @@
 // Readings verifiers publish, and their failure observations: accepted only against the reconciled index (never the
 // chain), once commits are sealed; a revealed reading must be exactly what was revealed; an approved verifier that did
-// not commit publishes an observation (a failure status only), decided only once the oracle's history covers the
-// reveal phase when the commit is not among the accounts; everything else is refused with its reason. Specs and
-// blobs are served by hash.
+// not commit publishes an observation (a failure status only). Committed or not is decided from what the reconciles
+// saw of the round's commits, kept after the accounts close, so a flood that keeps the oracle's history behind does
+// not hold readings back; only a round the reconciles never saw whole waits for history past its reveal end.
+// Everything else is refused with its reason. Specs and blobs are served by hash.
 
 import { evidenceRoot, fromHex, ReadingV1, revealOf, signReading, toHex, type Reading } from "@parallax/core";
 import {
@@ -19,6 +20,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { beforeAll, describe, expect, test } from "bun:test";
 import readingVectors from "../../../vectors/reading.json";
+import { RpcBudgetExhausted } from "../src/budget";
 import { indexed, SPEC, type Indexed } from "./harness";
 import { window, world, type World } from "./world";
 
@@ -95,14 +97,9 @@ describe("readings and observations", () => {
     const tweaked = ReadingV1.parse({ ...ok, engine: { ...ok.engine, ffmpeg: "9.0.3" } });
     expect((await post(sign(tweaked, 0))).status).toBe(409);
 
-    // Verifier 2 has no commit account: whether it committed is known only from the oracle's history, which has not
-    // been read past the reveal end yet.
-    const early = await post(sign(down, 2));
-    expect(early.status).toBe(409);
-    expect(Number(early.headers.get("retry-after"))).toBeGreaterThan(0);
-    w.chain.setTime(Number(r.revealEnd) + 1);
-    await w.round(window(8)); // any oracle transaction after the reveal end
-    await ix.indexer.sync();
+    // Verifier 2 did not commit: a reconcile past the commit end read every commit of the round, so that is known
+    // from the accounts, before the oracle's history covers the reveal phase.
+    expect(ix.views.historyReadTo(ORACLE_PROGRAM_ID.toBase58())).toBeLessThanOrEqual(Number(r.revealEnd));
     // An uncommitted reading must be a failure: a footage-derived one is what verifiers commit.
     const footage = await post(sign(ok, 2));
     expect([footage.status, footage.body.error]).toEqual([422, expect.stringContaining("footage-derived")]);
@@ -200,8 +197,86 @@ describe("readings and observations", () => {
   });
 });
 
-describe("a closed commit", () => {
-  test("is told from an abstention only once the oracle's history covers the reveal phase", async () => {
+/** Signs and posts readings to `round` through `x`'s app. */
+function poster(x: Indexed, w: World, round: PublicKey) {
+  const post = (body: unknown) =>
+    x.request(`/v1/rounds/${round.toBase58()}/readings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const sign = (reading: Reading, i: number) =>
+    signReading(reading, w.verifiers[i]!.verifier.toBase58(), w.verifiers[i]!.authority.secretKey.slice(0, 32));
+  return { post, sign };
+}
+
+describe("a flood that keeps the oracle's history behind", () => {
+  test("does not hold back readings of rounds the reconciles saw, after their commits close", async () => {
+    const w = await world();
+    const feed = await w.env.registerFeed({ name: "tokyo-v1", tag: "tokyo", specHash: fromHex(SPEC.hash) });
+    const start = window(3);
+    const round = await w.env.openRound(feed, start);
+    const ok = moved(vectorReading("ok follows tokyo"), start);
+    const down = moved(vectorReading("feed down follows tokyo"), start);
+    // From here on every history call is refused, as the RPC budget refuses them while a flood keeps it at its
+    // reserve (DESIGN.md §2a); the reconcile goes on.
+    let flooded = false;
+    const refuse = () => {
+      throw new RpcBudgetExhausted("the RPC credit budget is spent for now");
+    };
+    const history: ChainHistory = {
+      signaturesFor: async (a, o) => (flooded ? refuse() : w.chain.signaturesFor(a, o)),
+      fetchTransaction: async (s) => (flooded ? refuse() : w.chain.fetchTransaction(s)),
+    };
+    const x = indexed(w, { history });
+    await x.indexer.sync();
+    flooded = true;
+    const sync = () => expect(x.indexer.sync()).rejects.toThrow(/RPC credit budget/);
+
+    // Verifier 0 commits and reveals ok, verifier 1 commits and never reveals, verifier 2 abstains.
+    const r = await w.roundAccount(round);
+    w.chain.setTime(Number(r.commitStart));
+    for (const i of [0, 1]) await w.chain.send([await w.commit(round, i, revealOf(ok))], [w.verifiers[i]!.authority]);
+    w.chain.setTime(Number(r.commitEnd));
+    await sync();
+    await w.chain.send([await w.reveal(round, 0, revealOf(ok))], [w.verifiers[0]!.authority]);
+    await sync();
+    w.chain.setTime(Number(r.revealEnd));
+    const revealedCommits = (await commitsOfRound(w.chain, round))
+      .filter((c) => "account" in c && c.account.reveal)
+      .map((c) => c.address);
+    await w.chain.send([await oracleIx.finalize({ mint: w.env.mint, feed, round, revealedCommits })], [w.admin]);
+    await sync();
+    // Settled: the commits close (the keeper after its grace, or anyone sooner), and the reconciles see them gone.
+    for (const i of [0, 1]) {
+      const v = w.verifiers[i]!.verifier;
+      const commit = (await fetchOracleAccount(w.chain, "commit", oraclePda.commit(round, v)))!;
+      await w.chain.send(
+        [await oracleIx.closeCommit({ mint: w.env.mint, round, verifier: v, payer: commit.payer })],
+        [w.admin],
+      );
+    }
+    await sync();
+    expect(x.views.round(round.toBase58())).toMatchObject({ closed: false, commits: [] });
+    expect(x.views.historyReadTo(ORACLE_PROGRAM_ID.toBase58())).toBeLessThan(Number(r.commitStart));
+    const health = await x.request("/v1/health");
+    expect([health.status, health.body.history.error]).toEqual([503, expect.stringContaining("RPC credit budget")]);
+
+    const { post, sign } = poster(x, w, round);
+    const revealed = await post(sign(ok, 0));
+    expect([revealed.status, revealed.body.kind]).toEqual([201, "revealed"]);
+    // Verifier 1 committed (it cannot pass a failure off as an observation) and never revealed: final, no retry.
+    const unrevealed = await post(sign(down, 1));
+    expect([unrevealed.status, unrevealed.body.error]).toEqual([409, expect.stringContaining("never revealed")]);
+    expect(unrevealed.headers.get("retry-after")).toBeNull();
+    expect((await post(sign(ok, 2))).status).toBe(422);
+    const observation = await post(sign(down, 2));
+    expect([observation.status, observation.body.kind]).toEqual([201, "observation"]);
+  }, 60_000);
+});
+
+describe("a round whose commits closed before the index read them (it started late)", () => {
+  test("is decided from the oracle's history once that covers the reveal phase", async () => {
     const w = await world();
     const feed = await w.env.registerFeed({ name: "tokyo-v1", tag: "tokyo", specHash: fromHex(SPEC.hash) });
     const start = window(3);
@@ -228,10 +303,9 @@ describe("a closed commit", () => {
         [w.admin],
       );
     }
-    await w.chain.send([await oracleIx.closeRound({ round, payer: w.admin.publicKey })], [w.admin]);
 
-    // A node whose oracle history stops at the round's opening: no commit, no reveal, no close indexed yet, while the
-    // accounts (all closed) are current.
+    // A node started now, whose oracle history stops at the round's opening: no commit, no reveal, no close indexed
+    // yet. Its reconcile reads the Round (3 commits made) and none of its commits, which are closed.
     let behind = true;
     const sigs = w.chain.signatures();
     const afterOpened = sigs[sigs.indexOf(opened) + 1]!;
@@ -244,19 +318,20 @@ describe("a closed commit", () => {
     };
     const x = indexed(w, { history });
     await x.indexer.sync();
-    const post = (body: unknown) =>
-      x.request(`/v1/rounds/${round.toBase58()}/readings`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const sign = (reading: Reading, i: number) =>
-      signReading(reading, w.verifiers[i]!.verifier.toBase58(), w.verifiers[i]!.authority.secretKey.slice(0, 32));
-    expect(x.views.round(round.toBase58())).toMatchObject({ closed: true, commits: [] });
-    // Verifier 2 committed and revealed ok: its feed_down reading must not pass as an observation.
+    const { post, sign } = poster(x, w, round);
+    expect(x.views.round(round.toBase58())).toMatchObject({ closed: false, commits: [] });
+    // The Round says 3 commits were made and none was seen: not sealed, so verifier 2 (which committed and revealed
+    // ok) cannot pass its feed_down reading off as an observation.
+    expect(x.views.commitsSealed(round.toBase58())).toBe(false);
     const waiting = await post(sign(down, 2));
     expect([waiting.status, waiting.body.error]).toEqual([409, expect.stringContaining("reveal end")]);
     expect(Number(waiting.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    // The round closes too (served from its events from then on); still undecided while history is behind.
+    await w.chain.send([await oracleIx.closeRound({ round, payer: w.admin.publicKey })], [w.admin]);
+    await x.indexer.sync();
+    expect(x.views.round(round.toBase58())).toMatchObject({ closed: true, commits: [] });
+    expect((await post(sign(down, 2))).status).toBe(409);
 
     behind = false;
     await x.indexer.sync();

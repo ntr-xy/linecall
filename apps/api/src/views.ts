@@ -139,6 +139,35 @@ export class Views {
     return row?.block_time ?? null;
   }
 
+  /**
+   * What the reconciles saw of `verifier`'s commit in `round`, kept after its account closes: its reveal (once any
+   * reconcile saw one) and the latest chain time a reconcile read the account at. Null if no reconcile saw it.
+   */
+  seenCommit(round: string, verifier: string): { reveal: CommitView["reveal"]; lastSeen: number } | null {
+    const row = this.db
+      .query(
+        `SELECT reveal_value, reveal_evidence_root, reveal_status, last_seen FROM commits_seen
+         WHERE round = ? AND verifier = ?`,
+      )
+      .get(round, verifier) as {
+      reveal_value: string | null;
+      reveal_evidence_root: string | null;
+      reveal_status: number | null;
+      last_seen: number;
+    } | null;
+    if (!row) return null;
+    const reveal =
+      row.reveal_status === null
+        ? null
+        : { value: row.reveal_value!, evidenceRoot: row.reveal_evidence_root!, status: statusName(row.reveal_status) };
+    return { reveal, lastSeen: row.last_seen };
+  }
+
+  /** Whether the reconciles saw every commit of `round` (a reconcile past its commit end read them all). */
+  commitsSealed(round: string): boolean {
+    return this.db.query("SELECT 1 FROM commit_sets WHERE round = ?").get(round) !== null;
+  }
+
   /** The YES price now in basis points, as a swap would see it; null once it cannot trade (resolved, ended). */
   #priceBps(pm: PmAmmMarket): number | null {
     const now = this.now();
@@ -625,13 +654,14 @@ export class Views {
       const commit = decodeOracle("commit", { ...oracleAccount, data: a.data });
       const c = entry(a.verifier);
       c.commitment = toHex(commit.commitment);
-      c.reveal = commit.reveal
-        ? {
-            value: commit.reveal.value.toString(),
-            evidenceRoot: toHex(commit.reveal.evidenceRoot),
-            status: statusName(commit.reveal.status),
-          }
-        : null;
+      // A reveal is never undone: an account read before it (the reconcile is less frequent than history) does not
+      // hide the reveal's event.
+      if (commit.reveal)
+        c.reveal = {
+          value: commit.reveal.value.toString(),
+          evidenceRoot: toHex(commit.reveal.evidenceRoot),
+          status: statusName(commit.reveal.status),
+        };
       c.closed = false;
     }
     return [...byVerifier.values()].sort((a, b) => a.verifier.localeCompare(b.verifier));

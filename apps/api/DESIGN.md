@@ -186,7 +186,8 @@ SQLite (`bun:sqlite`, WAL), kept from the old API: one process is the only write
 rounds per day), and there is nothing to operate. Migrations are versioned in code; a newer database is refused.
 Amounts are stored as decimal TEXT and summed as `bigint` in TypeScript (no `Number` rounding, no refusal of large
 values, which an attacker could trigger). Stored: account bytes (current state), events (JSON of the decoded event),
-pm-AMM flows, transactions, cursors, halts, readings. Recomputed per request: phases (from the reconcile's chain
+pm-AMM flows, transactions, cursors, halts, readings, and every commit the reconciles saw (`commits_seen`, with the
+rounds they saw whole, `commit_sets`; §5a). Recomputed per request: phases (from the reconcile's chain
 time), feed schedule (next operating window), market aggregates, quotes, eligibility, the leaderboard (cached 15 s).
 
 ## 5a. Readings and failure observations
@@ -199,14 +200,34 @@ the reading reveals exactly that (`revealed`), or it did not commit and is appro
 uncommitted failure reading of a verifier that abstained under the commit policy, §12; it explains a NoQuorum on
 chain). An observation must carry a failure status: `ok` and `view_mismatch` are footage-derived, which verifiers
 commit and reveal, never publish uncommitted (422). A commit not yet revealed (or not yet indexed) is 409 with
-`Retry-After`; never revealed, 409. When the verifier's commit is not among the accounts (closed after retention, or
-never made), committed-or-not is decided from the oracle's history only once that history is read **past the reveal
-end with no halt** (the block time of the transaction at its cursor is later than the reveal end, so every commit and
-reveal, all earlier, is indexed); before, 409 with `Retry-After`. Otherwise a lagging or halted history would let a
-verifier that committed pass a different reading off as an observation. Stored once
-per (round, verifier) as the exact canonical JSON (same envelope again: 200; a different one: 409). Requests never
-reach the chain: everything is checked against the index. Limits: 512 KiB body (64 KiB elsewhere), checked before
-parsing; 30 posts per client key (§8) per minute (`PARALLAX_READINGS_PER_MIN`), checked before parsing or verifying.
+`Retry-After`; never revealed, 409.
+
+**Committed or not is decided from accounts, not history** (a flood can keep history behind for as long as it lasts,
+§2a). Every reconcile records each Commit account it reads into `commits_seen` (round, verifier, commitment, its reveal
+once any read showed one, the latest chain time it was read at), **never pruned** and never cleared when the account
+closes. A commit account exists from its commit through the reveal end (closing it needs its round settled, which
+needs the reveal end) and then the keeper's close grace (`commitCloseGraceSecs`, 600 s): at least the 120-s reveal
+phase, longer than one 60-s reconcile. Commits are capped per round (16) and need an approved verifier, so the table
+cannot be spammed. A round is **sealed** (`commit_sets`) when a reconcile at a chain time at or past its commit end
+reads its Round account with `commitCount` equal to the commits recorded for it (Round and Commits come from one
+`getProgramAccounts` scan; no commit can be made after the commit end). The chain time is the reconcile's Clock read,
+taken alongside the scan, not inside it: the same assumption the commit-phase check above makes. Then:
+- a commit in `commits_seen` (or among the accounts or events): committed; its reveal is the recorded one (or the
+  event's); with none, it is **never revealed** once a read at or past the reveal end showed none (no reveal is
+  possible after it) or history covers the reveal phase, else 409 with `Retry-After`;
+- no commit and the round sealed: not committed (an observation, if it qualifies);
+- no commit and the round not sealed: the reconciles never saw the round whole, i.e. its commits closed before this
+  index read them (it **started late**, or every reconcile of the round's reveal phase and grace failed). Then the
+  oracle's history decides, only once it is read **past the reveal end with no halt** (the block time of the
+  transaction at its cursor is later than the reveal end, so every commit and reveal, all earlier, is indexed); before,
+  409 with `Retry-After`. Otherwise a lagging or halted history would let a verifier that committed pass a different
+  reading off as an observation.
+
+Stored once per (round, verifier) as the exact canonical JSON (same envelope again: 200; a different one: 409).
+Requests never reach the chain: everything is checked against the index. The round itself is read from its account,
+which lives at least its 6-h retention; past that, from its `roundOpened` event (history). Limits: 512 KiB body
+(64 KiB elsewhere), checked before parsing; 30 posts per client key (§8) per minute (`PARALLAX_READINGS_PER_MIN`),
+checked before parsing or verifying.
 `GET /v1/rounds/{address}/readings?kind`, `GET /v1/feeds/{name}/observations?before&limit` serve them.
 
 The Reading version lives in one module (`reading-version.ts`): v1 on this branch; v2 (which adds the stream's source,
