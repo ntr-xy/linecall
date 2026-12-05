@@ -8,6 +8,7 @@ import {
   decodeOracle,
   decodePmamm,
   decodePmAmmMarket,
+  FeedPricing,
   feedTag,
   hourMean,
   operatingWindowAtOrAfter,
@@ -16,8 +17,15 @@ import {
   phase,
   PM_AMM_PROGRAM_ID,
   PMAMM_PROGRAM_ID,
+  marketPrice,
+  PmAmmMathError,
+  q48ToBps,
+  quoteSwap,
+  type PmAmmMarket,
   type Round,
+  type SwapDirection,
 } from "@parallax/chain";
+import { ledgers, marketStates, positions, valueLedger } from "./ledger";
 import { formatSource, statusFromCode, toHex, type SourceLocator } from "@parallax/core";
 import type * as S from "./schemas";
 
@@ -27,6 +35,10 @@ type RoundDetail = z.infer<typeof S.RoundDetail>;
 type Market = z.infer<typeof S.Market>;
 type Tx = z.infer<typeof S.Tx>;
 type CommitView = z.infer<typeof S.CommitView>;
+type Quote = z.infer<typeof S.Quote>;
+type LeaderboardEntry = z.infer<typeof S.LeaderboardEntry>;
+type Wallet = z.infer<typeof S.Wallet>;
+type Eligibility = z.infer<typeof S.Eligibility>;
 
 /** A stored event: its transaction and its data in the API's JSON form. */
 type EventRow = { signature: string; slot: number; block_time: number | null; data: string };
@@ -57,12 +69,186 @@ const statusName = (code: number) => {
   }
 };
 
+export type ValuationOptions = {
+  /** Wallets the leaderboard does not rank (the keeper's liquidity, say). */
+  houseWallets?: readonly string[];
+  /** How long a computed leaderboard is served before it is computed again (local seconds). Default 15. */
+  leaderboardTtlSecs?: number;
+  /** Local time, unix seconds (tests). */
+  clock?: () => number;
+};
+
 export class Views {
+  readonly #house: Set<string>;
+  readonly #ttl: number;
+  readonly #clock: () => number;
+  #board: { at: number; entries: LeaderboardEntry[] } | null = null;
+
   constructor(
     readonly db: Database,
     /** Chain time now (null before the first reconcile). */
     readonly now: () => number | null,
-  ) {}
+    o: ValuationOptions = {},
+  ) {
+    this.#house = new Set(o.houseWallets ?? []);
+    this.#ttl = o.leaderboardTtlSecs ?? 15;
+    this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
+  }
+
+  /**
+   * Whether a market "value > threshold" may open on the feed's window (default: its next operating window), and at
+   * what price: the oracle's own rule (`oracle::odds::FeedPricing`, mirrored). Null for no such feed or before the
+   * first reconcile.
+   */
+  eligibility(name: string, threshold: bigint, windowStart: number | null): Eligibility | null {
+    const row = this.db.query("SELECT data FROM feed_accounts WHERE name = ?").get(name) as { data: Uint8Array } | null;
+    const now = this.now();
+    if (!row || now === null) return null;
+    const feed = decodeOracle("feed", { ...oracleAccount, data: row.data });
+    const window = windowStart ?? Number(operatingWindowAtOrAfter(feed, now + 1) ?? now);
+    const pricing = new FeedPricing(feed);
+    const refusal = pricing.refusal(window, threshold);
+    return {
+      feed: name,
+      windowStart: window,
+      threshold: threshold.toString(),
+      eligible: refusal === null,
+      refusal,
+      probabilityBps: pricing.historyProbabilityBps(window, threshold),
+      openingPriceBps: pricing.openingPriceBps(window, threshold),
+    };
+  }
+
+  /** The chain time the last reconcile read the accounts at (null before the first). */
+  reconciledAt(): number | null {
+    const row = this.db.query("SELECT chain_now FROM reconciled WHERE id = 1").get() as { chain_now: number } | null;
+    return row?.chain_now ?? null;
+  }
+
+  /** The YES price now in basis points, as a swap would see it; null once it cannot trade (resolved, ended). */
+  #priceBps(pm: PmAmmMarket): number | null {
+    const now = this.now();
+    if (now === null || pm.resolved || BigInt(now) >= pm.endTs || pm.lZero === 0n) return null;
+    try {
+      return q48ToBps(marketPrice(pm, BigInt(now)));
+    } catch (e) {
+      if (e instanceof PmAmmMathError) return null;
+      throw e;
+    }
+  }
+
+  /**
+   * What swapping `amountIn` the given way on the market would do now, by pm-AMM's own maths on its stored state
+   * (accrued to now). Null for no such market; throws PmAmmMathError with the program's refusal.
+   */
+  quote(address: string, direction: SwapDirection, amountIn: bigint, minOutput: bigint): Quote | null {
+    const row = this.db
+      .query(
+        `SELECT p.data, p.yes_supply, p.no_supply, p.vault FROM market_accounts m
+         JOIN pm_amm_market_accounts p ON p.address = m.pm_amm_market WHERE m.address = ?`,
+      )
+      .get(address) as { data: Uint8Array; yes_supply: string; no_supply: string; vault: string } | null;
+    const now = this.now();
+    if (!row || now === null) return null;
+    const market = decodePmAmmMarket({ owner: PM_AMM_PROGRAM_ID, data: row.data });
+    const supplies = { yesSupply: BigInt(row.yes_supply), noSupply: BigInt(row.no_supply), vault: BigInt(row.vault) };
+    const q = quoteSwap(market, supplies, BigInt(now), direction, amountIn, minOutput);
+    const before = q48ToBps(q.priceBefore);
+    const after = q48ToBps(q.priceAfter);
+    return {
+      market: address,
+      direction,
+      amountIn: amountIn.toString(),
+      minOutput: minOutput.toString(),
+      output: q.output.toString(),
+      fee: q.fee.toString(),
+      received: q.received.toString(),
+      priceBeforeBps: before,
+      priceAfterBps: after,
+      priceImpactBps: Math.abs(after - before),
+      chainTime: now,
+    };
+  }
+
+  /** Every ranked wallet's profit, best first (computed at most every leaderboardTtlSecs). */
+  leaderboard(limit: number): LeaderboardEntry[] {
+    if (!this.#board || this.#clock() - this.#board.at >= this.#ttl) {
+      const byWallet = new Map<string, LeaderboardEntry>();
+      for (const row of this.#valued())
+        if (!this.#house.has(row.wallet)) {
+          const e = byWallet.get(row.wallet) ?? {
+            rank: 0,
+            wallet: row.wallet,
+            profit: "0",
+            realized: "0",
+            unrealized: "0",
+            markets: 0,
+          };
+          const add = (a: string) => (BigInt(a) + row.profit).toString();
+          if (row.resolved) e.realized = add(e.realized);
+          else e.unrealized = add(e.unrealized);
+          e.profit = add(e.profit);
+          e.markets += 1;
+          byWallet.set(row.wallet, e);
+        }
+      const entries = [...byWallet.values()].sort((a, b) => {
+        const d = BigInt(b.profit) - BigInt(a.profit);
+        return d !== 0n ? (d > 0n ? 1 : -1) : a.wallet.localeCompare(b.wallet);
+      });
+      entries.forEach((e, i) => (e.rank = i + 1));
+      this.#board = { at: this.#clock(), entries };
+    }
+    return this.#board.entries.slice(0, limit);
+  }
+
+  /** One wallet's ledgers and their valuation; null if it has none. */
+  wallet(address: string): Wallet | null {
+    const rows = this.#valued(address);
+    if (rows.length === 0) return null;
+    const sum = (f: (r: (typeof rows)[number]) => boolean) =>
+      rows
+        .filter(f)
+        .reduce((n, r) => n + r.profit, 0n)
+        .toString();
+    const adapter = new Map(
+      (
+        this.db.query("SELECT address, pm_amm_market FROM market_accounts").all() as {
+          address: string;
+          pm_amm_market: string;
+        }[]
+      ).map((r) => [r.pm_amm_market, r.address]),
+    );
+    return {
+      wallet: address,
+      house: this.#house.has(address),
+      profit: sum(() => true),
+      realized: sum((r) => r.resolved),
+      unrealized: sum((r) => !r.resolved),
+      markets: rows.map((r) => ({
+        market: adapter.get(r.pmAmmMarket) ?? null,
+        pmAmmMarket: r.pmAmmMarket,
+        collateral: r.collateral.toString(),
+        yes: r.yes.toString(),
+        no: r.no.toString(),
+        lp: r.lp && { yes: r.lp.yes.toString(), no: r.lp.no.toString() },
+        resolved: r.resolved,
+        profit: r.profit.toString(),
+      })),
+    };
+  }
+
+  /** Every ledger (of one wallet, or all) with its valuation now. */
+  #valued(wallet?: string) {
+    const now = this.now();
+    if (now === null) return [];
+    const states = marketStates(this.db);
+    const lps = positions(this.db);
+    return ledgers(this.db, wallet).flatMap((l) => {
+      const state = states.get(l.pmAmmMarket);
+      if (!state) return [];
+      return [{ ...l, ...valueLedger(l, state, lps.get(`${l.wallet} ${l.pmAmmMarket}`) ?? null, BigInt(now)) }];
+    });
+  }
 
   #event(name: string, column: "round" | "market" | "feed", key: string): EventRow | null {
     return this.db
@@ -376,6 +562,7 @@ export class Views {
             resolved: pm.resolved,
             winningSide: pm.winningSide,
             totalLpShares: pm.totalLpShares.toString(),
+            priceBps: this.#priceBps(pm),
           }
         : null,
       trades: swaps.length,
