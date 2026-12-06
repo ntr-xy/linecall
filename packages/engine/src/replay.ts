@@ -241,47 +241,88 @@ function matchInTime(
   return pairs;
 }
 
+type Timed = { tMs: number; dir: 1 | -1; i: number };
+
 /**
- * Grow a matching of events to crossings (event index → crossing index, every pair within matchMs) to a maximum one,
- * whatever the directions, by augmenting paths from each unpaired event in time order (Kuhn). An augmentation
- * re-pairs events along the path but never unpairs one, nor a crossing; and an event that finds no augmenting path
- * never finds one later, so one pass ends at a maximum matching.
+ * Grow a matching of events to crossings (event index → crossing index, every pair within matchMs) that pairs none
+ * across directions to a maximum one, whatever the directions, that pairs as few across directions as any maximum
+ * matching can. Successive cheapest augmenting paths, a pair across directions costing 1 and one within a direction
+ * 0: the start costs 0, so it is the cheapest matching of its size, and each augmentation along a cheapest path from
+ * an unpaired event to an unpaired crossing (Bellman-Ford over the residual graph: forward along unpaired edges,
+ * backward along paired ones at minus their cost) keeps the matching the cheapest of its size. An augmentation
+ * re-pairs events along the path but never unpairs one, nor a crossing; it stops when no augmenting path is left, at
+ * a maximum matching. Ties: events and crossings in time order, the earliest unpaired crossing among the cheapest.
+ * `events` and `truth` are indexed by `i`.
  */
 function augmentToMaximum(
-  events: readonly { tMs: number; i: number }[],
-  truth: readonly { tMs: number; i: number }[],
+  events: readonly Timed[],
+  truth: readonly Timed[],
   matchMs: number,
   start: ReadonlyMap<number, number>,
 ): Map<number, number> {
-  const eventOf = new Map<number, number>([...start].map(([e, t]) => [t, e]));
+  const byTime = (a: Timed, b: Timed) => a.tMs - b.tMs || a.i - b.i;
+  const order = [...events].sort(byTime);
+  const crossings = [...truth].sort(byTime);
   const reach = new Map(
-    events.map((e) => [e.i, truth.filter((t) => Math.abs(t.tMs - e.tMs) <= matchMs).map((t) => t.i)] as const),
+    order.map((e) => [e.i, crossings.filter((t) => Math.abs(t.tMs - e.tMs) <= matchMs).map((t) => t.i)] as const),
   );
-  const augment = (e: number, seen: Set<number>): boolean => {
-    for (const t of reach.get(e)!) {
-      if (seen.has(t)) continue;
-      seen.add(t);
-      const holder = eventOf.get(t);
-      if (holder === undefined || augment(holder, seen)) {
-        eventOf.set(t, e);
-        return true;
+  const cost = (e: number, t: number) => (events[e]!.dir === truth[t]!.dir ? 0 : 1);
+  const crossingOf = new Map(start);
+  const eventOf = new Map<number, number>([...start].map(([e, t]) => [t, e]));
+  for (;;) {
+    // The cheapest residual path to each event (an unpaired one is a start, at 0) and to each crossing.
+    const toEvent = events.map((e) => (crossingOf.has(e.i) ? Infinity : 0));
+    const toCrossing = truth.map(() => Infinity);
+    const via = truth.map(() => -1);
+    for (let changed = true, rounds = 0; changed; rounds++) {
+      if (rounds > events.length + truth.length)
+        throw new Error("augmentToMaximum: a negative cycle (the matching was not the cheapest of its size)");
+      changed = false;
+      for (const { i: e } of order) {
+        if (toEvent[e] === Infinity) continue;
+        for (const t of reach.get(e)!) {
+          if (crossingOf.get(e) === t) continue;
+          const c = toEvent[e]! + cost(e, t);
+          if (c < toCrossing[t]!) {
+            toCrossing[t] = c;
+            via[t] = e;
+            changed = true;
+          }
+        }
+      }
+      for (const { i: t } of crossings) {
+        const e = eventOf.get(t);
+        if (e === undefined || toCrossing[t] === Infinity) continue;
+        const c = toCrossing[t]! - cost(e, t);
+        if (c < toEvent[e]!) {
+          toEvent[e] = c;
+          changed = true;
+        }
       }
     }
-    return false;
-  };
-  const paired = new Set(start.keys());
-  for (const e of [...events].sort((a, b) => a.tMs - b.tMs || a.i - b.i))
-    if (!paired.has(e.i) && augment(e.i, new Set())) paired.add(e.i);
-  return new Map([...eventOf].map(([t, e]) => [e, t]));
+    let target: number | undefined;
+    for (const { i: t } of crossings)
+      if (!eventOf.has(t) && toCrossing[t]! < (target === undefined ? Infinity : toCrossing[target]!)) target = t;
+    if (target === undefined) return crossingOf;
+    for (let t = target; ;) {
+      const e = via[t]!;
+      const previous = crossingOf.get(e);
+      crossingOf.set(e, t);
+      eventOf.set(t, e);
+      if (previous === undefined) break;
+      t = previous;
+    }
+  }
 }
 
 /**
  * The differences between counted events and the hand count (TRACKER-DECISIONS.md, the scorer as amended on
- * 2026-12-05). The direction matching is a maximum matching within matchMs per direction (matchInTime); the gate
- * matching grows it to a maximum matching of all events to all crossings regardless of direction (augmentToMaximum).
- * The gate matching's unpaired events are `extra`s and its unpaired crossings `miss`es (these gate); the events it
- * pairs and the direction matching does not are `wrong_direction`s (reported, not gating), at the event's time and
- * direction. Ordered by time, then direction.
+ * 2026-12-05, its wrong directions as amended on 2026-12-06). The direction matching is a maximum matching within
+ * matchMs per direction (matchInTime); the gate matching grows it to a maximum matching of all events to all crossings
+ * regardless of direction, pairing as few across directions as any maximum matching can (augmentToMaximum). The gate
+ * matching's unpaired events are `extra`s and its unpaired crossings `miss`es (these gate); the events it pairs with a
+ * crossing of the other direction are `wrong_direction`s (reported, not gating), at the event's time and direction.
+ * Ordered by time, then direction.
  */
 export function compareToTruth(
   events: readonly { tMs: number; dir: 1 | -1 }[],
@@ -301,13 +342,11 @@ export function compareToTruth(
   const gate = augmentToMaximum(ev, tr, matchMs, direction);
   const pairedT = new Set(gate.values());
   const errors: ScoreError[] = [
-    ...ev
-      .filter((e) => !direction.has(e.i))
-      .map((e) => ({
-        kind: gate.has(e.i) ? ("wrong_direction" as const) : ("extra" as const),
-        tMs: e.tMs,
-        dir: e.dir,
-      })),
+    ...ev.flatMap((e): ScoreError[] => {
+      const t = gate.get(e.i);
+      if (t === undefined) return [{ kind: "extra", tMs: e.tMs, dir: e.dir }];
+      return tr[t]!.dir === e.dir ? [] : [{ kind: "wrong_direction", tMs: e.tMs, dir: e.dir }];
+    }),
     ...tr.filter((t) => !pairedT.has(t.i)).map((t) => ({ kind: "miss" as const, tMs: t.tMs, dir: t.dir })),
   ];
   return errors.sort((a, b) => a.tMs - b.tMs || a.dir - b.dir);

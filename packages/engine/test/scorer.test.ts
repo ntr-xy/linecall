@@ -36,7 +36,7 @@ describe("compareToTruth", () => {
     expect(compareToTruth(events, truth, 350)).toEqual([]);
   });
 
-  test("as many pairs as an exhaustive maximum matching, regardless of direction; wrong directions are the rest", () => {
+  test("as many pairs as an exhaustive maximum matching, regardless of direction; as few across directions as any", () => {
     let seed = 12345;
     const rand = (n: number) => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
@@ -58,6 +58,25 @@ describe("compareToTruth", () => {
       };
       return es.filter((_, e) => augment(e, new Set())).length;
     };
+    // Exhaustively: the most pairs any matching has, and the fewest of them across directions among those.
+    const cheapestMaximum = (es: Ev[], ts: Ev[], m: number): [number, number] => {
+      const memo = new Map<string, [number, number]>();
+      const go = (k: number, used: number): [number, number] => {
+        if (k === es.length) return [0, 0];
+        const key = `${k} ${used}`;
+        if (memo.has(key)) return memo.get(key)!;
+        let best = go(k + 1, used);
+        for (let t = 0; t < ts.length; t++) {
+          if (used & (1 << t) || Math.abs(es[k]!.tMs - ts[t]!.tMs) > m) continue;
+          const [pairs, across] = go(k + 1, used | (1 << t));
+          const cand: [number, number] = [pairs + 1, across + (es[k]!.dir === ts[t]!.dir ? 0 : 1)];
+          if (cand[0] > best[0] || (cand[0] === best[0] && cand[1] < best[1])) best = cand;
+        }
+        memo.set(key, best);
+        return best;
+      };
+      return go(0, 0);
+    };
     const random = (): Ev[] =>
       Array.from({ length: 1 + rand(7) }, () => ({ tMs: rand(3000), dir: rand(2) ? 1 : -1 }) as Ev);
     const sameDir = (xs: Ev[], dir: 1 | -1) => xs.filter((x) => x.dir === dir);
@@ -71,14 +90,17 @@ describe("compareToTruth", () => {
       const instance = JSON.stringify({ es, ts });
       expect(es.length - count("extra"), instance).toBe(all);
       expect(ts.length - count("miss"), instance).toBe(all);
-      expect(count("wrong_direction"), instance).toBe(all - directed);
+      expect(cheapestMaximum(es, ts, 350), instance).toEqual([all, count("wrong_direction")]);
+      expect(count("wrong_direction"), instance).toBeGreaterThanOrEqual(all - directed);
     }
   });
 
-  test("the gate is direction-agnostic: a two-stage matching's miss and extra are one wrong direction", () => {
+  test("the gate is direction-agnostic: a two-stage matching's miss and extra are wrong directions", () => {
     const err = (kind: ScoreError["kind"], tMs: number, dir: 1 | -1) => ({ kind, tMs, dir });
-    // The amendment's example: pairing the downs first (1000 with 1300) strands the up event at 1500 and the up
-    // crossing at 700; both events have a crossing in reach, so nothing gates and one direction is wrong.
+    // The 2026-12-05 amendment's example: pairing the downs first (1000 with 1300) strands the up event at 1500 and the
+    // up crossing at 700; both events have a crossing in reach, so nothing gates. The only maximum matching pairs the
+    // down event with the up crossing and the up event with the down crossing: both are wrong directions (2026-12-06;
+    // the 2026-12-05 count, |gate| − |direction|, said one).
     const events: Ev[] = [
       { tMs: 1000, dir: 1 },
       { tMs: 1500, dir: -1 },
@@ -87,7 +109,25 @@ describe("compareToTruth", () => {
       { tMs: 700, dir: -1 },
       { tMs: 1300, dir: 1 },
     ];
-    expect(compareToTruth(events, truth, 350)).toEqual([err("wrong_direction", 1500, -1)]);
+    expect(compareToTruth(events, truth, 350)).toEqual([
+      err("wrong_direction", 1000, 1),
+      err("wrong_direction", 1500, -1),
+    ]);
+  });
+
+  test("a wrong direction is the event the gate pairs across directions, not one it re-paired along the way", () => {
+    const err = (kind: ScoreError["kind"], tMs: number, dir: 1 | -1) => ({ kind, tMs, dir });
+    // The downs pair 1000 with 1100 first; the down event at 1200 reaches only 1100, so the gate re-pairs 1000 with the
+    // up crossing at 700 and 1200 with 1100. The pair across directions is 1000's, not 1200's.
+    const events: Ev[] = [
+      { tMs: 1000, dir: 1 },
+      { tMs: 1200, dir: 1 },
+    ];
+    const truth: TruthEvent[] = [
+      { tMs: 700, dir: -1 },
+      { tMs: 1100, dir: 1 },
+    ];
+    expect(compareToTruth(events, truth, 350)).toEqual([err("wrong_direction", 1000, 1)]);
   });
 
   test("directions: a same-direction pair stands; an event paired only across directions is a wrong direction", () => {

@@ -1262,3 +1262,16 @@ but omission. Written before any held-out window was counted, decoded or listed.
 - **Refactored for test, unchanged in substance:** every per-window check of `score.ts` (feed and start, video, first
   PDT and fps, vehicles inside the window, reading against its spec, dump against its reading) is `src/scoring.ts
   admitWindow`, and each is pinned by a test that fails when the check is removed.
+- **Wrong directions are the gate's own pairs across directions** (amends the 2026-12-05 **wrong directions** item;
+  reporting only: misses, extras, the gate and the pass rule are unchanged). The 2026-12-05 rule listed the events the
+  gate matching pairs and the direction matching does not, |gate| − |direction| of them; after augmentation those can
+  be events the gate re-paired within their own direction, while the event it actually paired across directions went
+  unreported (events down 1.00 s and 1.20 s, crossings up 0.70 s and down 1.10 s: the 1.20 s event was listed, the
+  pair across directions is 1.00 s's). Now the gate matching is the maximum matching that pairs **as few events across
+  directions as any maximum matching can** (cheapest augmenting paths from the direction matching, a pair across
+  directions costing 1: `src/replay.ts augmentToMaximum`), and the wrong directions are exactly its pairs across
+  directions, at the event's time and direction. Their number is at least |gate| − |direction| and can exceed it when
+  every maximum matching needs more: in the 2026-12-05 example (events down 1.00 s and up 1.50 s, crossings up 0.70 s
+  and down 1.30 s, tolerance 350 ms) the only maximum matching pairs both events across directions, so both are wrong
+  directions where the old count said one. On the six dev dumps under both trackers nothing changes (golden.json's
+  pinned errors stand).
