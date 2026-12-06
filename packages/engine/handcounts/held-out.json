@@ -1,15 +1,15 @@
 {
-  "lock": null,
-  "unshipped": null,
+  "lock": {"path": "packages/engine/calibration/specs.lock.json", "sha256": "9bc7645a2f1964893a686ac63c95140d9e0ecc9efde99e8f6a65dfc5d3822b60"},
+  "unshipped": [{"feed": "jackson-town-square", "why": "the final view calibration of 6 Dec gave camera 3MUS7A8OTXo no view (identity insufficient: margin 93 < 100); predicted before the run (TRACKER-DECISIONS 2026-12-06)"}],
   "windows": [
-    { "feed": "tokyo-yasukuni", "start": "2026-12-04T11:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "tokyo-yasukuni", "start": "2026-12-04T12:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "tokyo-yasukuni", "start": "2026-12-04T14:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "tokyo-yasukuni", "start": "2026-12-04T15:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "tokyo-yasukuni", "start": "2026-12-07T09:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "tokyo-yasukuni", "start": "2026-12-07T10:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "tokyo-yasukuni", "start": "2026-12-07T11:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "jackson-town-square", "start": "2026-12-04T19:00:00Z", "truthSha256": null, "captureFailed": null },
-    { "feed": "jackson-town-square", "start": "2026-12-04T20:00:00Z", "truthSha256": null, "captureFailed": null }
+    {"feed": "tokyo-yasukuni", "start": "2026-12-04T11:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "tokyo-yasukuni", "start": "2026-12-04T12:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "tokyo-yasukuni", "start": "2026-12-04T14:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "tokyo-yasukuni", "start": "2026-12-04T15:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "tokyo-yasukuni", "start": "2026-12-07T09:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "tokyo-yasukuni", "start": "2026-12-07T10:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "tokyo-yasukuni", "start": "2026-12-07T11:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "jackson-town-square", "start": "2026-12-04T19:00:00Z", "truthSha256": null, "captureFailed": null},
+    {"feed": "jackson-town-square", "start": "2026-12-04T20:00:00Z", "truthSha256": null, "captureFailed": null}
   ]
 }

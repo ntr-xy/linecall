@@ -53,8 +53,16 @@ describe("the committed held-out declaration", () => {
     ).toThrow(/was captured/);
   });
 
-  test("the unshipped feeds are recorded at the freeze, each feed once", () => {
-    expect(committed.unshipped).toBeNull();
+  test("the freeze is recorded: the calibrated lock by its bytes, and its feeds without a view as unshipped", async () => {
+    const lockPath = "packages/engine/calibration/specs.lock.json";
+    const bytes = await Bun.file(join(import.meta.dir, "../../..", lockPath)).bytes();
+    expect(committed.lock).toEqual({ path: lockPath, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") });
+    const lock = JSON.parse(new TextDecoder().decode(bytes)) as { unshipped: { name: string }[] };
+    expect(committed.unshipped!.map((u) => u.feed)).toEqual(["jackson-town-square"]);
+    expect(lock.unshipped.map((u) => u.name)).toEqual(["jackson-town-square"]);
+  });
+
+  test("the unshipped feeds are each declared once, and only declared feeds", () => {
     const why = "no view";
     expect(() =>
       HeldOutDeclaration.parse({
