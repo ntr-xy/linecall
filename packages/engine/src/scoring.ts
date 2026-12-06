@@ -1,5 +1,5 @@
 // What scripts/score.ts scores, and what it refuses (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05 and on
-// 2026-12-06): the manifest of windows, the committed held-out declaration and its pins, and the checks that make each
+// 2026-12-06, and the view calibration protocol amended after the provisional run of 6 Dec: a feed not shipped): the manifest of windows, the committed held-out declaration and its pins, and the checks that make each
 // window either scored or a reported exclusion. Pure: score.ts reads the files and prints; every refusal here is a
 // ScoreRefusal, before anything is scored.
 
@@ -11,10 +11,14 @@ import {
   type Reading,
   type ViewResult,
 } from "@parallax/core";
+import { join } from "node:path";
 import { z } from "zod";
 import { truthEvents, type HandCount } from "./handcount";
 import { dumpIssues, type Dump, type TruthEvent } from "./replay";
 import { parseRfc3339Ms } from "./time";
+
+/** The committed held-out declaration (HeldOutDeclaration): fixed, never an argument. */
+export const HELD_OUT_FILE = join(import.meta.dir, "../handcounts/held-out.json");
 
 /** The feeds scored: each the name of its primary template in the lock (calibration/spec-templates.json). */
 export const FEEDS = ["tokyo-yasukuni", "jackson-town-square"] as const;
@@ -50,10 +54,17 @@ const FailedWindow = z.strictObject({
   start: z.string(),
   capture: z.literal("failed"),
 });
+/** A window of a feed not shipped (its camera got no view): never counted. Only a held-out window of a declared one. */
+const UnshippedWindow = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9._-]+$/),
+  feed,
+  start: z.string(),
+  shipped: z.literal(false),
+});
 export const Manifest = z.strictObject({
   lock: z.string().min(1),
   windows: z
-    .array(z.union([ReadWindow, FailedWindow]))
+    .array(z.union([ReadWindow, FailedWindow, UnshippedWindow]))
     .min(1)
     .refine((ws) => new Set(ws.map((w) => w.name)).size === ws.length, "window names must be distinct")
     .refine(distinctWindows, "a window (feed and start) is listed once"),
@@ -65,10 +76,16 @@ export type ManifestWindow = Manifest["windows"][number];
  * The held-out set, committed before any held-out truth exists (packages/engine/handcounts/held-out.json): every
  * held-out window by feed and start, and the slots that pin what is scored on it. `truthSha256` is filled in the
  * commit that adds the truth files; `captureFailed` instead, with why, for a window whose capture failed outright (it
- * has no footage, so no truth); `lock` at the freeze. Until a slot is filled, scoring that window is refused.
+ * has no footage, so no truth); `lock` and `unshipped` at the freeze: `unshipped` lists each feed not shipped because
+ * its camera got no view in the final calibration, with why (empty if every feed ships), and every held-out window of
+ * such a feed is excluded as "feed not shipped (no view)", never counted. Until a slot is filled, scoring is refused.
  */
 export const HeldOutDeclaration = z.strictObject({
   lock: z.strictObject({ path: z.string().min(1), sha256: sha256Hex }).nullable(),
+  unshipped: z
+    .array(z.strictObject({ feed, why: z.string().min(1) }))
+    .refine((us) => new Set(us.map((u) => u.feed)).size === us.length, "a feed is declared unshipped once")
+    .nullable(),
   windows: z
     .array(
       z
@@ -85,19 +102,23 @@ export const HeldOutDeclaration = z.strictObject({
 });
 export type HeldOutDeclaration = z.infer<typeof HeldOutDeclaration>;
 export type DeclaredWindow = HeldOutDeclaration["windows"][number];
+/** A held-out window's declared entry, and why its feed is not shipped (null if it is). */
+export type PinnedWindow = DeclaredWindow & { unshipped: string | null };
 
 /**
  * The held-out pins. Null when no manifest window is a declared held-out window: dev scoring, unpinned. Otherwise
  * refused unless the manifest lists exactly the declared set, its lock is the declared one (path, and sha256 of its
- * bytes), every truth file's sha256 is the declared one, and a window is listed as a failed capture iff the
- * declaration records it so; an unfilled slot is refused. Returns each window's declared entry, by name.
+ * bytes), the unshipped feeds are recorded, a window is listed as not shipped iff its feed is declared unshipped (no
+ * truth file, no other slot then matters), every other truth file's sha256 is the declared one, and a window is
+ * listed as a failed capture iff the declaration records it so; an unfilled slot is refused. Returns each window's
+ * declared entry, by name.
  */
 export function heldOutPins(
   manifest: Manifest,
   declaration: HeldOutDeclaration,
   lockSha256: string,
   truthSha256: ReadonlyMap<string, string>,
-): Map<string, DeclaredWindow> | null {
+): Map<string, PinnedWindow> | null {
   const declared = new Map(declaration.windows.map((d) => [keyOf(d), d]));
   const held = manifest.windows.filter((w) => declared.has(keyOf(w)));
   if (held.length === 0) return null;
@@ -115,9 +136,20 @@ export function heldOutPins(
   const lock = declaration.lock ?? refuse("the held-out lock is not yet recorded in the declaration (the freeze)");
   if (manifest.lock !== lock.path || lockSha256 !== lock.sha256)
     refuse(`the lock ${manifest.lock} (sha256 ${lockSha256}) is not the declared ${lock.path} (sha256 ${lock.sha256})`);
-  const pins = new Map<string, DeclaredWindow>();
+  const unshipped =
+    declaration.unshipped ?? refuse("the unshipped feeds are not yet recorded in the declaration (the freeze)");
+  const pins = new Map<string, PinnedWindow>();
   for (const w of held) {
     const d = declared.get(keyOf(w))!;
+    const notShipped = unshipped.find((u) => u.feed === w.feed)?.why ?? null;
+    if (notShipped !== null || "shipped" in w) {
+      if (notShipped === null)
+        refuse(`${w.name}: listed as not shipped, but the declaration does not record ${w.feed} unshipped`);
+      if (!("shipped" in w))
+        refuse(`${w.name}: ${w.feed} is not shipped (${notShipped}): its windows are excluded, never counted`);
+      pins.set(w.name, { ...d, unshipped: notShipped });
+      continue;
+    }
     if (d.captureFailed !== null) {
       if (!("capture" in w))
         refuse(
@@ -130,7 +162,7 @@ export function heldOutPins(
       if (sha !== d.truthSha256)
         refuse(`${w.name}: its truth file has sha256 ${sha}, the declaration ${d.truthSha256}`);
     }
-    pins.set(w.name, d);
+    pins.set(w.name, { ...d, unshipped: null });
   }
   return pins;
 }
@@ -163,8 +195,9 @@ export type Admitted =
   | { kind: "excluded"; name: string; why: string };
 
 /**
- * One window, scored or excluded, or refused. A failed capture is excluded only as declared (`declared`, the window's
- * held-out entry if any); a held-out window with a hand count is never excluded by its outcome (it was counted from
+ * One window, scored or excluded, or refused. A window of a feed not shipped is excluded only as declared (`declared`,
+ * the window's held-out pin if any), and needs no spec (`spec` undefined: its feed has none) or truth; a failed capture
+ * is excluded only as declared; a held-out window with a hand count is never excluded by its outcome (it was counted from
  * its whole capture), and its hand count is version 2. Otherwise the truth must be of the window, its vehicles inside it, and of the outcome's
  * video. An unread capture, or a feed failure (missing_segments, feed_down), has no dump and is excluded. Every other
  * reading follows the feed's spec (checkReading), is of the window's start, has a dump that is the count of that very
@@ -172,11 +205,18 @@ export type Admitted =
  */
 export function admitWindow(
   w: ManifestWindow,
-  spec: EncodedSpec,
+  spec: EncodedSpec | undefined,
   files: { outcome: unknown; truth: HandCount | null; dump: Dump | null },
-  declared: DeclaredWindow | undefined,
+  declared: PinnedWindow | undefined,
   engineVersion: string,
 ): Admitted {
+  if ("shipped" in w) {
+    if (!declared?.unshipped)
+      return refuse(`${w.name}: a window is excluded as not shipped only as the held-out declaration records its feed`);
+    return { kind: "excluded", name: w.name, why: `feed not shipped (no view): ${declared.unshipped} (declared)` };
+  }
+  if (declared?.unshipped) return refuse(`${w.name}: ${w.feed} is not shipped: its windows are never counted`);
+  if (spec === undefined) return refuse(`${w.name}: the lock has no feed ${w.feed}`);
   if ("capture" in w) {
     if (!declared?.captureFailed)
       return refuse(`${w.name}: a failed capture is excluded only as the held-out declaration records it`);

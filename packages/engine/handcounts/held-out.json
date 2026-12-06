@@ -1,5 +1,6 @@
 {
   "lock": null,
+  "unshipped": null,
   "windows": [
     { "feed": "tokyo-yasukuni", "start": "2026-12-04T11:00:00Z", "truthSha256": null, "captureFailed": null },
     { "feed": "tokyo-yasukuni", "start": "2026-12-04T12:00:00Z", "truthSha256": null, "captureFailed": null },

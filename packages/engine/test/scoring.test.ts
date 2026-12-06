@@ -16,7 +16,7 @@ import {
   HeldOutDeclaration,
   Manifest,
   ScoreRefusal,
-  type DeclaredWindow,
+  type PinnedWindow,
 } from "../src/scoring";
 import { goldenSpecs, loadGolden } from "./fixtures";
 
@@ -45,8 +45,27 @@ describe("the committed held-out declaration", () => {
       HeldOutDeclaration.parse({ ...committed, windows: [w, { ...w, start: "2026-12-04T20:00:00+09:00" }] }),
     ).toThrow(/declared once/);
     expect(() =>
-      HeldOutDeclaration.parse({ lock: null, windows: [{ ...w, truthSha256: sha("a"), captureFailed: "x" }] }),
+      HeldOutDeclaration.parse({
+        lock: null,
+        unshipped: null,
+        windows: [{ ...w, truthSha256: sha("a"), captureFailed: "x" }],
+      }),
     ).toThrow(/was captured/);
+  });
+
+  test("the unshipped feeds are recorded at the freeze, each feed once", () => {
+    expect(committed.unshipped).toBeNull();
+    const why = "no view";
+    expect(() =>
+      HeldOutDeclaration.parse({
+        ...committed,
+        unshipped: [
+          { feed: "jackson-town-square", why },
+          { feed: "jackson-town-square", why },
+        ],
+      }),
+    ).toThrow(/declared unshipped once/);
+    expect(() => HeldOutDeclaration.parse({ ...committed, unshipped: [{ feed: "boston", why }] })).toThrow();
   });
 });
 
@@ -62,6 +81,7 @@ describe("heldOutPins", () => {
   });
   const declared: HeldOutDeclaration = {
     lock,
+    unshipped: [],
     windows: [
       { feed: "tokyo-yasukuni", start: "2026-12-04T11:00:00Z", truthSha256: sha("a"), captureFailed: null },
       { feed: "jackson-town-square", start: "2026-12-04T19:00:00Z", truthSha256: null, captureFailed: "no segments" },
@@ -127,6 +147,45 @@ describe("heldOutPins", () => {
     refused(
       () => pins(manifest([tokyo, failed]), declared, lock.sha256, new Map([["t11", sha("b")]])),
       /t11: its truth file has sha256 b+, the declaration a+/,
+    );
+  });
+
+  test("the unshipped feeds: refused until recorded at the freeze", () => {
+    refused(
+      () => pins(manifest([tokyo, failed]), { ...declared, unshipped: null }),
+      /unshipped feeds are not yet recorded/,
+    );
+  });
+
+  test("a feed not shipped: its windows listed as not shipped iff declared, needing no truth file", () => {
+    const why = "no view in the final calibration: identity insufficient";
+    const notShipped = { ...declared, unshipped: [{ feed: "jackson-town-square" as const, why }] };
+    const j19 = {
+      name: "j19",
+      feed: "jackson-town-square" as const,
+      start: "2026-12-04T19:00:00Z",
+      shipped: false as const,
+    };
+    // Its declared captureFailed (or a truth sha256) does not matter: the feed is not shipped.
+    const p = pins(manifest([tokyo, j19]), notShipped)!;
+    expect(p.get("j19")).toMatchObject({ unshipped: why });
+    expect(p.get("t11")).toMatchObject({ unshipped: null });
+    // Listed any other way it is refused: read, or as a failed capture.
+    refused(
+      () => pins(manifest([tokyo, read("j19", "jackson-town-square", "2026-12-04T19:00:00Z")]), notShipped),
+      /j19: jackson-town-square is not shipped \(no view in the final calibration: identity insufficient\)/,
+    );
+    refused(() => pins(manifest([tokyo, failed]), notShipped), /j19: jackson-town-square is not shipped/);
+    // Not shipped without the declaration recording it: refused.
+    refused(
+      () => pins(manifest([tokyo, j19])),
+      /j19: listed as not shipped, but the declaration does not record jackson-town-square unshipped/,
+    );
+    // Only the declared feed's windows: Tokyo ships.
+    const t11 = { name: "t11", feed: "tokyo-yasukuni" as const, start: tokyo.start, shipped: false as const };
+    refused(
+      () => pins(manifest([t11, j19]), notShipped),
+      /t11: listed as not shipped, but the declaration does not record tokyo-yasukuni unshipped/,
     );
   });
 
@@ -218,7 +277,7 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
   const admit = (
     files: { outcome?: unknown; truth?: HandCount; dump?: Dump | null } = {},
     win: Manifest["windows"][number] = w,
-    declared?: DeclaredWindow,
+    declared?: PinnedWindow,
   ) =>
     admitWindow(
       win,
@@ -307,7 +366,13 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
   });
 
   test("a held-out window with a hand count is never excluded by the outcome its manifest names", () => {
-    const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: sha("7"), captureFailed: null };
+    const entry = {
+      feed: "tokyo-yasukuni" as const,
+      start: w.start,
+      truthSha256: sha("7"),
+      captureFailed: null,
+      unshipped: null,
+    };
     const unread = { capture: "incomplete", source, startMs, reason: "anything at all" };
     const { value: _, view: __, metric: ___, ...base } = reading;
     const empty = { ...base, segments: [], evidenceRoot: toHex(evidenceRoot([])) };
@@ -321,7 +386,13 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
   });
 
   test("a held-out hand count is version 2: a version 1 file, whose anchors all read as seen, is refused", () => {
-    const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: sha("7"), captureFailed: null };
+    const entry = {
+      feed: "tokyo-yasukuni" as const,
+      start: w.start,
+      truthSha256: sha("7"),
+      captureFailed: null,
+      unshipped: null,
+    };
     const v1 = HandCount.parse({
       window: { feed: "tokyo-yasukuni", start: w.start },
       footage: { video: source.id, firstPdtMs, fps: 30 },
@@ -335,13 +406,45 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
 
   test("a failed capture is excluded only as declared", () => {
     const failed = { name: "w", feed: "tokyo-yasukuni" as const, start: w.start, capture: "failed" as const };
-    const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: null, captureFailed: "fetch failed" };
+    const entry = {
+      feed: "tokyo-yasukuni" as const,
+      start: w.start,
+      truthSha256: null,
+      captureFailed: "fetch failed",
+      unshipped: null,
+    };
     expect(admit({}, failed, entry)).toEqual({
       kind: "excluded",
       name: "w",
       why: "capture failed: fetch failed (declared)",
     });
     refused(() => admit({}, failed), /only as the held-out declaration records it/);
+  });
+
+  test("a window of a feed not shipped is excluded as such, only as declared, with no spec, truth or reading", () => {
+    const off = { name: "w", feed: "jackson-town-square" as const, start: w.start, shipped: false as const };
+    const why = "no view in the final calibration";
+    const entry = { feed: "jackson-town-square" as const, start: w.start, truthSha256: null, captureFailed: null };
+    const none = { outcome: null, truth: null, dump: null };
+    expect(admitWindow(off, undefined, none, { ...entry, unshipped: why }, "0.3.0")).toEqual({
+      kind: "excluded",
+      name: "w",
+      why: `feed not shipped (no view): ${why} (declared)`,
+    });
+    refused(
+      () => admitWindow(off, undefined, none, undefined, "0.3.0"),
+      /excluded as not shipped only as the held-out/,
+    );
+    refused(() => admitWindow(off, undefined, none, { ...entry, unshipped: null }, "0.3.0"), /only as the held-out/);
+    // A read window of an unshipped feed is never counted; any other window needs its feed's spec.
+    refused(
+      () => admit({}, w, { ...entry, feed: "tokyo-yasukuni", unshipped: why }),
+      /is not shipped: its windows are never counted/,
+    );
+    refused(
+      () => admitWindow(w, undefined, { outcome: reading, truth: hand(), dump }, undefined, "0.3.0"),
+      /the lock has no feed tokyo-yasukuni/,
+    );
   });
 
   test("score.ts end to end: a dev manifest is scored unpinned, an unread capture excluded; a held-out one refused", async () => {

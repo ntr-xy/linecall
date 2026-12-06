@@ -9,13 +9,14 @@
 //   {"lock": "<repository-relative specs lock>",
 //    "windows": [{"name", "feed", "start": "<RFC 3339>", "reading": "<file.json>", "dump": "<file.jsonl.gz>" | null,
 //                 "truth": "<file.json>"}
-//              | {"name", "feed", "start", "capture": "failed"}]}
+//              | {"name", "feed", "start", "capture": "failed"} | {"name", "feed", "start", "shipped": false}]}
 // A window's spec is its feed's spec in the lock (FEEDS), never a path; the lock must agree with the repository
 // (verifyLock). `reading` is the engine's outcome for the window (dump-detections.ts --reading): its Reading, or the
 // record of a capture that could not provide the window (UnreadCapture). An unread capture or a feed failure has no
 // dump and is excluded, reported and counted against the minimums; every other window is scored, whatever its view;
 // its view is reported apart. `truth` is the window's blind hand count (packages/engine/HANDCOUNT.md). A window whose
-// capture failed outright (`"capture": "failed"`) is excluded only as the held-out declaration records it.
+// capture failed outright (`"capture": "failed"`) is excluded only as the held-out declaration records it, and so is
+// a window of a feed not shipped (`"shipped": false`: its camera got no view; no spec, truth or reading is read).
 //
 // Held-out windows are pinned by the committed declaration (handcounts/held-out.json, src/scoring.ts heldOutPins): a
 // manifest naming any of them is refused unless it names exactly the declared set, the declared lock, and truth files
@@ -43,14 +44,20 @@ import {
   type ReplayConfig,
   type WindowScore,
 } from "../src/replay";
-import { admitWindow, heldOutPins, HeldOutDeclaration, Manifest, ScoreRefusal, type Admitted } from "../src/scoring";
+import {
+  admitWindow,
+  HELD_OUT_FILE,
+  heldOutPins,
+  HeldOutDeclaration,
+  Manifest,
+  ScoreRefusal,
+  type Admitted,
+} from "../src/scoring";
 import { SpecTemplates, verifyLock } from "../src/spec-build";
 import { DECISIONS_FILE, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const TEMPLATES = join(import.meta.dir, "../calibration/spec-templates.json");
-/** The committed held-out declaration (src/scoring.ts HeldOutDeclaration): fixed, never an argument. */
-const DECLARATION = join(import.meta.dir, "../handcounts/held-out.json");
 
 const { values } = parseArgs({ options: { manifest: { type: "string" }, joins: { type: "boolean" } } });
 if (!values.manifest) {
@@ -77,7 +84,7 @@ async function admit(manifestFile: string) {
     truths.set(w.name, { file: w.truth, sha256: sha256Of(bytes), hand });
   }
   const lockSha256 = sha256Of(await Bun.file(join(REPO, manifest.lock)).bytes());
-  const declarationBytes = await Bun.file(DECLARATION).bytes();
+  const declarationBytes = await Bun.file(HELD_OUT_FILE).bytes();
   const declarationSha256 = sha256Of(declarationBytes);
   const pins = heldOutPins(
     manifest,
@@ -92,7 +99,7 @@ async function admit(manifestFile: string) {
     protocol: await Bun.file(PROTOCOL_FILE).bytes(),
   });
   const specs = new Map<string, EncodedSpec>();
-  for (const feed of new Set(manifest.windows.map((w) => w.feed))) {
+  for (const feed of new Set(manifest.windows.filter((w) => !("shipped" in w)).map((w) => w.feed))) {
     const locked = lock.specs.find((s) => s.name === feed);
     if (!locked) throw new ScoreRefusal(`the lock ${manifest.lock} has no feed ${feed}`);
     specs.set(feed, decodeSpec(await Bun.file(join(REPO, lock.dir, `${locked.spec}.json`)).bytes()));
@@ -106,7 +113,7 @@ async function admit(manifestFile: string) {
       truth: truths.get(w.name)?.hand ?? null,
       dump: read && w.dump !== null ? await loadDump(at(w.dump)) : null,
     };
-    admitted.push(admitWindow(w, specs.get(w.feed)!, files, pins?.get(w.name), ENGINE_VERSION));
+    admitted.push(admitWindow(w, specs.get(w.feed), files, pins?.get(w.name), ENGINE_VERSION));
   }
   return { manifest, lockSha256, declarationSha256, truths, pins, specs, admitted };
 }
