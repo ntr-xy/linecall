@@ -8,6 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { firstSampled, sampledCount } from "../src/decode";
+import { ENGINE_VERSION } from "../src/engine";
 import { HandCount } from "../src/handcount";
 import { DumpHeader, type Dump } from "../src/replay";
 import {
@@ -258,7 +259,12 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
     payloadHash: (i + 1).toString(16).padStart(2, "0").repeat(32),
   }));
   const root = toHex(evidenceRoot(segments.map((s) => ({ ...s, payloadHash: fromHex(s.payloadHash) }))));
-  const engine = { version: "0.3.0", ort: spec.detector.ort, ffmpeg: "9.0.2", modelSha256: spec.detector.sha256 };
+  const engine = {
+    version: ENGINE_VERSION,
+    ort: spec.detector.ort,
+    ffmpeg: "9.0.2",
+    modelSha256: spec.detector.sha256,
+  };
   const source = { platform: "youtube" as const, id: "ErHJBXTmm2Q" };
   const reading = {
     schema: 2,
@@ -332,7 +338,7 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
         dump: "dump" in files ? files.dump! : dump,
       },
       declared,
-      "0.3.0",
+      ENGINE_VERSION,
     );
   const refused = (f: () => unknown, why: RegExp) => {
     expect(f).toThrow(ScoreRefusal);
@@ -470,23 +476,26 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
     const why = "no view in the final calibration";
     const entry = { feed: "jackson-town-square" as const, start: w.start, truthSha256: null, captureFailed: null };
     const none = { outcome: null, truth: null, dump: null };
-    expect(admitWindow(off, undefined, none, { ...entry, unshipped: why }, "0.3.0")).toEqual({
+    expect(admitWindow(off, undefined, none, { ...entry, unshipped: why }, ENGINE_VERSION)).toEqual({
       kind: "excluded",
       name: "w",
       why: `feed not shipped (no view): ${why} (declared)`,
     });
     refused(
-      () => admitWindow(off, undefined, none, undefined, "0.3.0"),
+      () => admitWindow(off, undefined, none, undefined, ENGINE_VERSION),
       /excluded as not shipped only as the held-out/,
     );
-    refused(() => admitWindow(off, undefined, none, { ...entry, unshipped: null }, "0.3.0"), /only as the held-out/);
+    refused(
+      () => admitWindow(off, undefined, none, { ...entry, unshipped: null }, ENGINE_VERSION),
+      /only as the held-out/,
+    );
     // A read window of an unshipped feed is never counted; any other window needs its feed's spec.
     refused(
       () => admit({}, w, { ...entry, feed: "tokyo-yasukuni", unshipped: why }),
       /is not shipped: its windows are never counted/,
     );
     refused(
-      () => admitWindow(w, undefined, { outcome: reading, truth: hand(), dump }, undefined, "0.3.0"),
+      () => admitWindow(w, undefined, { outcome: reading, truth: hand(), dump }, undefined, ENGINE_VERSION),
       /the lock has no feed tokyo-yasukuni/,
     );
   });

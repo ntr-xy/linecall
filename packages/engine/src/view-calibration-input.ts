@@ -9,6 +9,7 @@ import { contiguous, overlaps, type Spec } from "@parallax/core";
 import { realpath, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
+import { CaptureReportError, reportIndex, ReportSegments } from "./capture-report";
 import { Deadline, READ_BUDGET_MS } from "./deadline";
 import type { Decoder } from "./pipeline";
 import { validateSegment, validateStream, type FetchedSegment } from "./segment";
@@ -62,14 +63,8 @@ export type CalibrationWindow = {
 const Report = z.object({
   video: z.string(),
   window: z.object({ start: z.iso.datetime(), end: z.iso.datetime() }),
-  segments: z.array(z.object({ sq: z.int().min(0), pdt: z.iso.datetime(), durationS: z.number().positive() })),
+  segments: ReportSegments,
 });
-
-const wholeMs = (s: number, what: string) => {
-  const ms = s * 1000;
-  if (!Number.isInteger(ms)) throw new Error(`${what}: a duration of ${s} s is not a whole number of ms`);
-  return ms;
-};
 
 /**
  * A capture directory read as the engine reads a window: selectWindow over the capture's span, every segment validated
@@ -85,11 +80,13 @@ export async function captureWindow(
   const real = await resolveInput(dir);
   const report = Report.parse(JSON.parse(new TextDecoder().decode(await readInput(join(real, "report.json")))));
   const span = { startMs: Date.parse(report.window.start), endMs: Date.parse(report.window.end) };
-  const index = report.segments.map((s) => ({
-    sq: s.sq,
-    pdtMs: Date.parse(s.pdt),
-    durMs: wholeMs(s.durationS, `${dir} sq ${s.sq}`),
-  }));
+  let index;
+  try {
+    index = reportIndex(report.segments, rung.fps);
+  } catch (e) {
+    if (e instanceof CaptureReportError) throw new Error(`${dir}: ${e.message}`);
+    throw e;
+  }
   const range = { beginMs: span.startMs, endMs: span.endMs };
   const sel = selectWindow(index, range);
   const infos = sel.ok ? sel.segments : index.filter((s) => overlaps(s, range));

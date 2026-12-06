@@ -88,6 +88,9 @@ export const ConfigBlockSchema = z
     slashAmountUsdc: usdc,
     quorum: u8,
     tolerance,
+    // A verifier's last read sees the live edge observe + commit − 45 s after the window start: the engine times a
+    // YouTube window only within LAG_MS (10 min) of the edge (packages/engine/src/time-guard.ts), so keep
+    // observeSecs + commitSecs − 45 − (window + postroll) ≤ 600 or late retries abstain (today 460).
     phases: z.strictObject({ observeSecs: u32, commitSecs: u32, revealSecs: u32 }),
     roundRetentionSecs: u32,
     maxOpenLeadSecs: u32,

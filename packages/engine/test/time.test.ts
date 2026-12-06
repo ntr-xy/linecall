@@ -47,5 +47,5 @@ test("a playlist PDT without an offset is refused", () => {
     "#EXTINF:5.0,",
     "a",
   ].join("\n");
-  expect(() => parseMediaPlaylist(pl, "https://example.invalid/")).toThrow(PlaylistError);
+  expect(() => parseMediaPlaylist(pl, "https://example.invalid/", 30)).toThrow(PlaylistError);
 });

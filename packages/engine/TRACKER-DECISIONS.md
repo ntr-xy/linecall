@@ -1357,3 +1357,53 @@ calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted befo
   No view, so jackson-town-square is not built and the lock lists it as unshipped. Its two held-out windows are
   excluded as "feed not shipped", never counted (held-out.json `unshipped`).
 - held-out.json pins the lock (calibration/specs.lock.json, sha256 9bc7645a…).
+
+## 2026-12-06 — the frame time base (engine 0.4.0)
+
+- **Measured.** YouTube occasionally lists one segment that is not 5 s (EXTINF 0.133333, 2.066666, 5.066666, 5.133333:
+  4, 62, 152, 154 frames at 30 fps). The engine refused any EXTINF finer than 1 ms and with it the whole playlist, for
+  as long as the segment stayed in a client's DVR (1 h default, 4 h android_vr): about 6% of rounds. Two playlists
+  fetched together (test/fixtures/youtube-odd-*.m3u8) show that YouTube prints a PDT as the frame-accurate time
+  rounded to the ms: android_vr's anchor plus the exact frames to default's head is …19.990667, and default prints
+  …19.991. Default lists 720 segments (60 min), android_vr 2880 (240 min), at 21:48Z and 23:01Z.
+- **Times** (src/hls.ts). An EXTINF is integer µs holding `round(us · fps / 10⁶)` frames, refused unless within 1 µs
+  of that; a refused one untimes its segment and the rest, never the playlist. A client takes its anchor as exact and
+  times every segment at the nearest ms to anchor + frames since (halves up, integer arithmetic); a segment lasts to
+  the next start. On whole-ms playlists this is the exact sum, as before. Frame times within a window stay on the
+  floor frame clock from its first segment's PDT.
+- **Why that is not enough.** An anchor is a rounding of a frame time whose sub-ms phase is unknown (every odd segment
+  shifts it). Two anchors with no odd segment between them time every segment alike; two on either side of an odd
+  segment O may differ by 1 ms after it, and an ok reveal that disagrees with a final round is penalised.
+- **The time guard** (src/time-guard.ts), on the one playlist snapshot a plan is made from, in media time (summed
+  EXTINF frames) to its live edge (the end of its last segment): (1) the window ends ≤ L = 10 min before the edge; (2)
+  the anchor is ≥ D = 50 min before it (no exception: a stream younger than 50 min is not timed; the lead removed an
+  sq-0 exemption whose premise, that a fresh stream's playlist starts at MEDIA-SEQUENCE 0, was unverified); (3) every
+  odd segment from the anchor to the window's start started < G = 35 min before it; (4) the window is timed from one
+  anchor, every segment from it through the window timed. A client that fails it cannot time the window (unreachable);
+  the next client is asked. D ≥ G + L + 5 min, and D is under default's 60 min.
+- **Proof.** Let V1, V2 both pass with an odd O between their anchors, a1 < O < a2. V2's anchor is ≥ D before its edge
+  and its window ends ≤ L before it, so a2 is ≥ D − L before V2's window end; the tracking range (window + preroll +
+  postroll, 70 s) plus a segment at either end is < D − L, so a2, and O, precede V1's first segment, and V1 sees O
+  between its anchor and the window: O's age at V1's edge is < G. The two verifiers may select windows ending one
+  segment apart (their starts may differ by 1 ms at a boundary), so their edges are within L + one segment, and O's
+  age at V2's edge is < G + L + one segment. a2 is after O, so V2's depth is < G + L + one segment ≤ D, against (2).
+  Both slack terms fit the 5 min margin with 60 s windows and 5 s segments. So all verifiers that pass time the window
+  identically, for any number of odd segments and any phase.
+- **The cross-client check** compares, exactly, the window times of every snapshot that passes the guard (planning or
+  resolved while fetching). A snapshot that fails it is never committed but may still serve bytes by sq while
+  fetching, so it must list the committed segments with the same frames and starts within 1 ms (two roundings of one
+  frame time from anchors each off by ≤ 0.5 ms); otherwise FeedInconsistent.
+- **Timing dependency.** The verifier reads until `commitMarginSecs` (45 s) before the commit deadline, so its last
+  read sees the live edge up to observe + commit − 45 s after the window start, and the tracking range ends window +
+  postroll after it. The guard's lag limit holds for a late retry only while observe + commit − 45 s − (window +
+  postroll) ≤ L: today 90 + 480 − 45 − 65 = 460 s ≈ 7.7 min ≤ 10 min. Phases set longer than that make late retries
+  abstain. Nothing checks it: the phases (the oracle config, apps/admin manifest) and L (the engine) meet in no single
+  place, so it is documented here, at the phase config and in time-guard.ts.
+- **Cost.** A window is read only within 10 min of the live edge. Live windows after an odd segment are unreachable
+  from when it is 35 min old until default's 60 min listing has passed it (android_vr has it too): about 25 min per
+  odd segment, against the 60 min of refused playlists before.
+
+### Note, 2026-12-06
+
+The scorer's dump check above names engine 0.3.0, as it was that day; since the frame time base the engine is 0.4.0,
+and a dump made by 0.3.0 is refused by the same rule.

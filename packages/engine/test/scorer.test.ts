@@ -288,4 +288,19 @@ describe("dumpIssues: a held-out window's dump is the count of its reading, unde
     ]);
     expect(issues({ engine: { ...header.engine, ort: "1.30.0" } })[0]).toContain("spec's pins");
   });
+
+  test("a reading over a 62-frame segment: its 2066 or 2067 ms durations are its frames", () => {
+    // Two 2.066666 s segments, each start rounded from the anchor: 2067 ms, then 2066 (4133.333 ms in all).
+    const durs = [...Array<number>(13).fill(5000), 2067, 2066];
+    const segments = durs.map((durMs, i) => ({
+      sq: i,
+      pdtMs: firstPdtMs + durs.slice(0, i).reduce((a, b) => a + b, 0),
+      durMs,
+    }));
+    const frames = sampledCount(13 * 150 + 2 * 62, first, 3);
+    expect(issues({ frames }, { segments } as Partial<Reading>)).toEqual([]);
+    expect(issues({}, { segments } as Partial<Reading>)).toEqual([
+      `it holds ${header.frames} sampled frames; the reading's segments ${frames}`,
+    ]);
+  });
 });

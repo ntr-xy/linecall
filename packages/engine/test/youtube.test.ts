@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { FeedDown, FeedInconsistent, FootageMissing, SourceUnreachable, WindowNotReady } from "../src/errors";
+import { parseMediaPlaylist } from "../src/hls";
 import {
   classifyYtDlpError,
   renditionsFor,
@@ -20,6 +21,11 @@ const FIXTURES = join(import.meta.dir, "fixtures");
 const PLAYLIST = {
   default: await Bun.file(join(FIXTURES, "youtube-itag232.m3u8")).text(),
   android_vr: await Bun.file(join(FIXTURES, "youtube-itag95.m3u8")).text(),
+};
+// Real playlists of 2026-12-06 with an odd segment (sanitised: URIs replaced by seg/<sq>.ts, trimmed after sq 4662520).
+const ODD_PLAYLISTS = {
+  default: await Bun.file(join(FIXTURES, "youtube-odd-itag232.m3u8")).text(),
+  android_vr: await Bun.file(join(FIXTURES, "youtube-odd-itag95.m3u8")).text(),
 };
 // Both playlists: sq 4615898 (232's DVR head) starts at 2026-12-04T04:06:24.438Z; every segment is 5 s.
 const SQ0 = 4615898;
@@ -70,22 +76,29 @@ type ClientScript = {
   get?: (gen: number, sq: number, call: number) => HttpResponse | Error;
 };
 
-/** The client's real playlist, URIs tagged with the resolution generation, optionally with 2 s segments. */
-const served = (client: "default" | "android_vr", gen: number, twoSeconds: boolean) => {
-  let text = PLAYLIST[client].replaceAll(
+/**
+ * The client's real playlist, URIs tagged with the resolution generation, optionally with 2 s segments. With 2 s
+ * segments both clients serve android_vr's 2880-segment listing: 720 of them would be 24 min deep, under the 50 min an
+ * anchor must be (time-guard.ts), where the real 5 s listing is 60 min.
+ */
+const served = (client: "default" | "android_vr", gen: number, twoSeconds: boolean, playlists = PLAYLIST) => {
+  let text = playlists[twoSeconds ? "android_vr" : client].replaceAll(
     "https://cdn.invalid/videoplayback/",
     `https://cdn.invalid/${client}/g${gen}/`,
   );
   if (twoSeconds)
     text = text
       .replaceAll("#EXTINF:5.0,", "#EXTINF:2.0,")
-      .replace(/#EXT-X-PROGRAM-DATE-TIME:.*/, `#EXT-X-PROGRAM-DATE-TIME:${new Date(at2(HEAD[client])).toISOString()}`);
+      .replace(
+        /#EXT-X-PROGRAM-DATE-TIME:.*/,
+        `#EXT-X-PROGRAM-DATE-TIME:${new Date(at2(HEAD.android_vr)).toISOString()}`,
+      );
   return text;
 };
 
 function harness(
   script: Partial<Record<"default" | "android_vr", ClientScript>>,
-  opts: { twoSeconds?: boolean; now?: number } = {},
+  opts: { twoSeconds?: boolean; now?: number; playlists?: typeof PLAYLIST; clients?: string[] } = {},
 ) {
   const log: string[] = [];
   const gens: Record<string, number> = {};
@@ -110,7 +123,7 @@ function harness(
       const m = url.match(/^https:\/\/manifest\.invalid\/(\w+)\//);
       if (m) {
         const client = m[1] as "default" | "android_vr";
-        const text = served(client, gens[client]!, opts.twoSeconds ?? false);
+        const text = served(client, gens[client]!, opts.twoSeconds ?? false, opts.playlists);
         const edited = script[client]!.playlist?.(text, gens[client]!) ?? text;
         return typeof edited === "string" ? { status: 200, body: new TextEncoder().encode(edited) } : edited;
       }
@@ -127,7 +140,11 @@ function harness(
     },
   };
   const now = opts.now ?? at(EDGE.default + 2);
-  const src = new YouTubeSource({ platform: "youtube", id: "ErHJBXTmm2Q" }, RUNG, { transport: t, now: () => now });
+  const src = new YouTubeSource({ platform: "youtube", id: "ErHJBXTmm2Q" }, RUNG, {
+    transport: t,
+    now: () => now,
+    ...(opts.clients ? { clients: opts.clients } : {}),
+  });
   return { src, log, sleeps: () => sleeps };
 }
 
@@ -155,6 +172,9 @@ const dvrFrom = (head: number, segMs: number) => (text: string) => {
       (_, t: string) => `#EXT-X-PROGRAM-DATE-TIME:${new Date(Date.parse(t) + segMs * skipped).toISOString()}`,
     );
 };
+/** Set sq's #EXTINF. */
+const extinf = (sq: number, value: string) => (text: string) =>
+  text.replace(new RegExp(`#EXTINF:5\\.0,\\n(https://[^\\n]*/sq/${sq}/)`), `#EXTINF:${value},\n$1`);
 /** Insert lines before sq's #EXTINF. */
 const before =
   (sq: number, ...tags: string[]) =>
@@ -180,9 +200,9 @@ describe("plan on real playlists", () => {
     expect(log).toEqual(["resolve default"]);
   });
 
-  test("an older window falls back to android_vr's 4 h DVR", async () => {
-    const { src, log } = harness({ default: {}, android_vr: {} });
-    expect((await src.plan(range(4614000, 4614014)))[0]).toEqual(seg(4614000));
+  test("android_vr when default cannot be resolved", async () => {
+    const { src, log } = harness({ default: { resolve: new SourceUnreachable("HTTP 429") }, android_vr: {} });
+    expect(await src.plan(range(4616500, 4616514))).toEqual(Array.from({ length: 14 }, (_, i) => seg(4616500 + i)));
     expect(log).toEqual(["resolve default", "resolve android_vr"]);
   });
 
@@ -214,9 +234,11 @@ describe("plan on real playlists", () => {
     );
     const { src } = harness({ default: { playlist: hole }, android_vr: { playlist: hole } });
     await expect(src.plan(range(4616500, 4616514))).rejects.toThrow(FeedDown);
+    // After it, the new anchor is 9.4 min deep: no client may time a window from it (time-guard.ts), no conclusion.
     const earlier = harness({ default: { playlist: hole }, android_vr: { playlist: hole } });
-    const planned = await earlier.src.plan({ beginMs: at(4616520) + 3000, endMs: at(4616530) + 3000 });
-    expect(planned[0]!.sq).toBe(4616520);
+    await expect(earlier.src.plan({ beginMs: at(4616520) + 3000, endMs: at(4616530) + 3000 })).rejects.toThrow(
+      /default: cannot time the window: its anchor \(sq 4616505\) is 9\.4 min before the live edge, less than 50 min/,
+    );
   });
 
   test("segments after an unanchored discontinuity are untimed: no conclusion over them", async () => {
@@ -228,9 +250,9 @@ describe("plan on real playlists", () => {
       before(4616510, `#EXT-X-PROGRAM-DATE-TIME:${new Date(at(4616510)).toISOString()}`)(untimed(t));
     const mid = harness({ default: { playlist: reanchored }, android_vr: { playlist: reanchored } });
     await expect(mid.src.plan(range(4616500, 4616514))).rejects.toThrow(SourceUnreachable);
-    // The timed part before it still plans.
+    // The timed part before it still plans: the segments after it have known lengths, so the live edge is measured.
     const ok = harness({ default: { playlist: untimed }, android_vr: { playlist: untimed } });
-    expect((await ok.src.plan(range(4616480, 4616494))).length).toBe(14);
+    expect((await ok.src.plan(range(4616490, 4616504))).length).toBe(14);
   });
 
   test("anchors that run backwards are unreachable, not a crash", async () => {
@@ -254,14 +276,101 @@ describe("plan on real playlists", () => {
     ).rejects.toThrow(SourceUnreachable);
   });
 
-  test("clients that place the same sq at different times are inconsistent", async () => {
+  test("two snapshots that may time the window must give it the same times, start and duration", async () => {
+    // Planned from default; default serves another rung, so android_vr is resolved to fetch, and it may time the
+    // window too (time-guard.ts): its times are compared with the plan's.
     const shifted = (t: string) =>
       t.replace(
         /#EXT-X-PROGRAM-DATE-TIME:(.*)/,
         (_, x: string) => `#EXT-X-PROGRAM-DATE-TIME:${new Date(Date.parse(x) + 1).toISOString()}`,
       );
-    const { src } = harness({ default: {}, android_vr: { playlist: shifted } });
-    await expect(src.plan(range(4614000, 4614014))).rejects.toThrow(FeedInconsistent);
+    const otherRung = () => ({ status: 200, body: OTHER_RUNG });
+    const read = async (playlist: (t: string) => string) => {
+      const { src } = harness({ default: { get: otherRung }, android_vr: { playlist } });
+      await src.plan(range(4616500, 4616514));
+      return src.fetch(seg(4616500));
+    };
+    await expect(read(shifted)).rejects.toThrow(FeedInconsistent);
+    // The window's last segment 151 frames long on android_vr: same starts, another duration.
+    await expect(read(extinf(4616513, "5.033333"))).rejects.toThrow(
+      /sq 4616513: default places it at .* for 5000 ms, android_vr at .* for 5033 ms/,
+    );
+  });
+});
+
+describe("the time guard (time-guard.ts) on real playlists", () => {
+  const both = (edit: (t: string) => string, opts: { clients?: string[] } = {}) =>
+    harness({ default: { playlist: edit }, android_vr: { playlist: edit } }, opts);
+
+  test("a window ending more than 10 min before the live edge: no client may time it", async () => {
+    await expect(both((t) => t).src.plan(range(4616300, 4616314))).rejects.toThrow(
+      /default: cannot time the window: the window ends 25\.3 min before the live edge, more than 10 min/,
+    );
+  });
+
+  test("default 40 min deep may not time it; android_vr, 4 h deep, does", async () => {
+    const { src, log } = harness({ default: { playlist: dvrFrom(4616138, 5000) }, android_vr: {} });
+    expect(await src.plan(range(4616500, 4616514))).toEqual(Array.from({ length: 14 }, (_, i) => seg(4616500 + i)));
+    expect(log).toEqual(["resolve default", "resolve android_vr"]);
+  });
+
+  test("an odd segment inside the window needs nothing", async () => {
+    const { src, log } = both(extinf(4616505, "5.066666"));
+    const planned = await src.plan(range(4616500, 4616514));
+    expect(planned.map((s) => s.sq)).toEqual(Array.from({ length: 14 }, (_, i) => 4616500 + i));
+    expect(planned[5]).toEqual({ sq: 4616505, pdtMs: at(4616505), durMs: 5067 });
+    expect(log).toEqual(["resolve default"]);
+  });
+
+  test("an odd segment 35 to 60 min old, between every anchor and the window: neither client may time it", async () => {
+    await expect(both(extinf(4616078, "5.066666")).src.plan(range(4616500, 4616514))).rejects.toThrow(
+      /default: cannot time the window: odd segment sq 4616078 \(152 frames\) before the window started 45\.0 min before the live edge, not under 35 min .*android_vr: cannot time the window: odd segment sq 4616078/,
+    );
+  });
+
+  test("an untimed segment, then a recent anchor, before the window: no client may time it", async () => {
+    const edit = (t: string) =>
+      before(4616210, `#EXT-X-PROGRAM-DATE-TIME:${new Date(at(4616210)).toISOString()}`)(extinf(4616200, "2.067")(t));
+    await expect(both(edit).src.plan(range(4616500, 4616514))).rejects.toThrow(
+      /its anchor \(sq 4616210\) is 34\.0 min before the live edge, less than 50 min/,
+    );
+  });
+});
+
+describe("an odd segment (real playlists of 2026-12-06, test/hls-window.test.ts)", () => {
+  // android_vr (4 h DVR, sq 4660320..4663199) holds sq 4662165 at 5.066666 s (152 frames), 86 min before its live edge;
+  // default (1 h DVR, sq 4662479..4663198) starts after it. Every other segment is 5 s.
+  const odd = (opts: { clients?: string[]; playlists?: typeof PLAYLIST } = {}) =>
+    harness(
+      { default: {}, android_vr: {} },
+      { now: Date.parse("2026-12-06T21:50:00Z"), playlists: ODD_PLAYLISTS, ...opts },
+    );
+  /** Each client's sq → start in `text`, as its own parse gives it. */
+  const startsIn = (text: string) =>
+    new Map(parseMediaPlaylist(text, "https://x.invalid/", 30).segments.map((s) => [s.sq, s.pdtMs!]));
+
+  test("android_vr, its anchor before the old odd segment, may not time a live window; default, after it, does", async () => {
+    const web = startsIn(ODD_PLAYLISTS.default);
+    const { src, log } = odd({ clients: ["android_vr", "default"] });
+    const planned = await src.plan({ beginMs: web.get(4663100)!, endMs: web.get(4663114)! });
+    expect(planned.map((s) => [s.sq, s.pdtMs])).toEqual(
+      Array.from({ length: 14 }, (_, i) => [4663100 + i, web.get(4663100 + i)!]),
+    );
+    expect(log).toEqual(["resolve android_vr", "resolve default"]);
+  });
+
+  test("an old odd segment and a young one: default (anchored between them) times the window, android_vr may not", async () => {
+    // A second odd segment, 5.133333 s (154 frames), 20 min before default's live edge, in both listings.
+    const young = (t: string) => t.replace("#EXTINF:5.0,\nseg/4662959.ts", "#EXTINF:5.133333,\nseg/4662959.ts");
+    const playlists = { default: young(ODD_PLAYLISTS.default), android_vr: young(ODD_PLAYLISTS.android_vr) };
+    expect(playlists.default).not.toBe(ODD_PLAYLISTS.default);
+    const web = startsIn(playlists.default);
+    const { src, log } = odd({ clients: ["android_vr", "default"], playlists });
+    const planned = await src.plan({ beginMs: web.get(4663100)!, endMs: web.get(4663114)! });
+    expect(planned.map((s) => [s.sq, s.pdtMs])).toEqual(
+      Array.from({ length: 14 }, (_, i) => [4663100 + i, web.get(4663100 + i)!]),
+    );
+    expect(log).toEqual(["resolve android_vr", "resolve default"]);
   });
 });
 
@@ -392,6 +501,34 @@ describe("fetch", () => {
       android_vr: { get: () => ({ status: 503, body: new Uint8Array() }) },
     });
     await expect(src.fetch(seg2(4616500))).rejects.toThrow(SourceUnreachable);
+  });
+
+  test("a snapshot that may not time the window still serves it if it lists the same footage within 1 ms", async () => {
+    // android_vr: an odd pair (62 + 58 frames, no net shift) 87 min before its edge, so it fails the time guard, and its
+    // anchor printed `ms` later, so its window starts are `ms` after the plan's (default's).
+    const set = (sq: number, v: string) => (t: string) =>
+      t.replace(new RegExp(`#EXTINF:2\\.0,\\n(https://[^\\n]*/sq/${sq}/)`), `#EXTINF:${v},\n$1`);
+    const later = (ms: number) => (t: string) =>
+      t.replace(
+        /#EXT-X-PROGRAM-DATE-TIME:(.*)/,
+        (_, x: string) => `#EXT-X-PROGRAM-DATE-TIME:${new Date(Date.parse(x) + ms).toISOString()}`,
+      );
+    const android =
+      (ms: number, ...more: ((t: string) => string)[]) =>
+      (t: string) =>
+        [set(4614000, "2.066666"), set(4614001, "1.933333"), later(ms), ...more].reduce((x, f) => f(x), t);
+    const read = async (playlist: (t: string) => string) => {
+      const h = await ready({ default: { get: () => ({ status: 200, body: OTHER_RUNG }) }, android_vr: { playlist } });
+      return h.src.fetch(seg2(4616500));
+    };
+    // 1 ms: never compared exactly (it is not committed), and close enough to be the same footage.
+    expect((await read(android(1))).bytes).toEqual(SEGMENT);
+    await expect(read(android(2))).rejects.toThrow(
+      /sq 4616500: planned at .*, android_vr places it at .*, more than 1 ms apart/,
+    );
+    await expect(read(android(0, set(4616513, "2.033333")))).rejects.toThrow(
+      /sq 4616513: planned as 60 frames, android_vr lists 61/,
+    );
   });
 
   test("a segment whose access units do not fill its EXTINF is refused", async () => {
