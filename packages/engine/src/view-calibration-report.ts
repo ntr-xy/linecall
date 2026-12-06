@@ -214,7 +214,8 @@ function cameraMarkdown(
   line();
   const o = c.operating;
   line(
-    `Operating group **${o.group}**; UTC hours in it throughout on every day ${o.service.from} through ` +
+    `Operating group **${o.group}**; UTC hours h in it throughout h:00 − ${o.window.prerollS} s to (h + 1):00 + ` +
+      `${o.window.lengthS + o.window.postrollS} s (a window's footage) on every day ${o.service.from} through ` +
       `${o.service.through}: ${o.hours.join(", ")}. Admin manifest \`hours\`: \`"${o.mask}"\`.`,
   );
   for (const n of o.nearBoundary)

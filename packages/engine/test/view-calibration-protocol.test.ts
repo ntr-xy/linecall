@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { parseHours } from "../../../apps/admin/src/hours";
 import { HELD_OUT_FILE, HeldOutDeclaration } from "../src/scoring";
 import { SpecTemplates } from "../src/spec-build";
-import { SYNTHETICS, TRANSFORMS } from "../src/view-calibration";
+import { sunElevation, SYNTHETICS, TRANSFORMS } from "../src/view-calibration";
 import type { CalibrationWindow } from "../src/view-calibration-input";
 import {
   bindProtocol,
@@ -24,6 +24,7 @@ import {
   ManifestRefusal,
   OBSTRUCTED,
   operatingHours,
+  operatingOf,
   OTHER_CAMERAS,
   parseProtocol,
   planOf,
@@ -213,7 +214,7 @@ describe("the protocol file's own refusals", () => {
     refused((p) => (p.otherCameras[0]!.sameCameraAs = "ZxCeWQ3Lcig"), /claims to be ZxCeWQ3Lcig/);
   });
 
-  test("an obstructed window that a check does not require, an empty service, an operating group with no hour", () => {
+  test("an obstructed window that a check does not require, an empty service, an unknown operating group", () => {
     refused(
       (p) => (p.policies.aim.required = p.policies.aim.required.filter((n) => n !== OBSTRUCTED)),
       /aim: an obstructed window is a required negative, and obstructed windows is not/,
@@ -223,7 +224,6 @@ describe("the protocol file's own refusals", () => {
       p.policies.identity.reported.push(OBSTRUCTED);
     }, /identity: an obstructed window is a required negative/);
     refused((p) => (p.service.through = "2026-12-02"), /the service runs from 2026-12-03 through 2026-12-02/);
-    refused((p) => (p.targets[0]!.operating = "twilight"), /Tokyo .*: no UTC hour is twilight throughout/);
     refused((p) => Object.assign(p.targets[0]!, { operating: "dusk" }), /not a protocol/);
     refused(
       (p) => (p.targets[1]!.positives.find((x) => x.obstructed)!.obstructed!.evidence.file = "../x.jpg"),
@@ -232,10 +232,12 @@ describe("the protocol file's own refusals", () => {
   });
 });
 
-describe("operating hours, computed from the sun", () => {
-  const equator = (operating: "day" | "twilight" | "night") => ({
+describe("operating hours, computed from the sun", async () => {
+  const templates = SpecTemplates.parse(await Bun.file(join(dirname(PROTOCOL_FILE), "spec-templates.json")).json());
+  const WINDOW = { prerollS: 5, lengthS: 60, postrollS: 5 };
+  const equator = (operating: "day" | "twilight" | "night", lon = 0) => ({
     name: "Null Island",
-    location: { lat: 0, lon: 0 },
+    location: { lat: 0, lon },
     operating,
   });
   const equinox = { from: "2026-03-20", through: "2026-03-20" };
@@ -243,40 +245,80 @@ describe("operating hours, computed from the sun", () => {
   test("a known sun: on the equator at the equinox, day 07-17 and night 19-04 UTC; no hour all twilight", () => {
     // Sunrise about 06:07 and sunset about 18:07 UTC (solar noon 12:07, the equation of time −7.5 min); civil twilight
     // lasts about 24 minutes, so no whole hour is twilight.
-    expect(operatingHours(equator("day"), equinox)).toEqual({
+    expect(operatingHours(equator("day"), equinox, WINDOW)).toEqual({
       group: "day",
       service: equinox,
+      window: WINDOW,
       hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
       mask: "0x3ff80",
       nearBoundary: [],
     });
-    expect(operatingHours(equator("night"), equinox).hours).toEqual([0, 1, 2, 3, 4, 19, 20, 21, 22, 23]);
-    expect(() => operatingHours(equator("twilight"), equinox)).toThrow(ProtocolRefusal);
-    expect(() => operatingHours(equator("twilight"), equinox)).toThrow(/no UTC hour is twilight throughout/);
+    expect(operatingHours(equator("night"), equinox, WINDOW).hours).toEqual([0, 1, 2, 3, 4, 19, 20, 21, 22, 23]);
+    expect(() => operatingHours(equator("twilight"), equinox, WINDOW)).toThrow(ProtocolRefusal);
+    expect(() => operatingHours(equator("twilight"), equinox, WINDOW)).toThrow(/no UTC hour is twilight throughout/);
   });
 
-  test("an hour operates only if it does on every day of the service, both ends of the hour included", () => {
-    // Tokyo's 08:00 UTC is -6.46° on its worst day of 3-15 Dec: night, near the boundary. A service through
-    // late December, when dusk comes later still, keeps it; one in June has no night hour at 08:00.
+  test("an hour operates only if every window starting in it has all its footage in the group, both ends", () => {
+    const at = (lon: number, t: string) => sunElevation(0, lon, Date.parse(`2026-03-20T${t}Z`));
+    // At 1.7719° E the sun sets at 18:01:00 UTC: a window starting at 17:59:59 reads footage to 18:01:04, after it.
+    expect([at(1.7719, "18:00:55"), at(1.7719, "18:01:05")].map(Math.sign)).toEqual([1, -1]);
+    const dusk = operatingHours(equator("day", 1.7719), equinox, WINDOW).hours;
+    expect([dusk.includes(16), dusk.includes(17)]).toEqual([true, false]);
+    // At 2.0704° E it rises at 05:59:57.5: a window starting at 06:00:00 reads footage from 05:59:55, before it.
+    expect([at(2.0704, "05:59:55"), at(2.0704, "06:00:00")].map(Math.sign)).toEqual([-1, 1]);
+    const dawn = operatingHours(equator("day", 2.0704), equinox, WINDOW).hours;
+    expect([dawn.includes(6), dawn.includes(7)]).toEqual([false, true]);
+    // Without the window's reach (none before h:00, none after (h + 1):00) both hours would operate.
+    const bare = { prerollS: 0, lengthS: 0, postrollS: 0 };
+    expect(operatingHours(equator("day", 1.7719), equinox, bare).hours).toContain(17);
+    expect(operatingHours(equator("day", 2.0704), equinox, bare).hours).toContain(6);
+  });
+
+  test("an hour operates only if it does on every day of the service", () => {
+    // Tokyo's 08:00 UTC is -6.46° on its worst day of 3-15 Dec: night, near the boundary. A service on the June
+    // solstice has no night hour at 08:00.
     const tokyo = PROTOCOL.targets[0]!;
-    expect(operatingHours(tokyo, { from: "2026-06-21", through: "2026-06-21" }).hours).not.toContain(8);
-    expect(operatingHours(tokyo, PROTOCOL.service).nearBoundary.map((n) => n.hour)).toEqual([8]);
+    expect(operatingHours(tokyo, { from: "2026-06-21", through: "2026-06-21" }, WINDOW).hours).not.toContain(8);
+    expect(operatingHours(tokyo, PROTOCOL.service, WINDOW).nearBoundary.map((n) => n.hour)).toEqual([8]);
   });
 
-  test("the committed cameras: Tokyo night UTC 8-20, Jackson day UTC 15-22, as masks the admin manifest reads", () => {
-    const [tokyo, jackson] = PROTOCOL.targets.map((t) => operatingHours(t, PROTOCOL.service));
+  test("the committed cameras, their window from their templates: Tokyo night UTC 8-20, Jackson day UTC 15-22", () => {
+    const operating = operatingOf(PROTOCOL, templates);
+    const [tokyo, jackson] = [operating.get(TOKYO)!, operating.get(JACKSON)!];
     expect(PROTOCOL.service).toEqual({ from: "2026-12-03", through: "2026-12-15" });
-    expect([tokyo!.group, tokyo!.hours, tokyo!.mask]).toEqual([
+    expect([tokyo.group, tokyo.window, tokyo.hours, tokyo.mask]).toEqual([
       "night",
+      WINDOW,
       [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
       "0x1fff00",
     ]);
-    expect([jackson!.group, jackson!.hours, jackson!.mask]).toEqual([
+    expect([jackson.group, jackson.window, jackson.hours, jackson.mask]).toEqual([
       "day",
+      WINDOW,
       [15, 16, 17, 18, 19, 20, 21, 22],
       "0x7f8000",
     ]);
-    for (const o of [tokyo!, jackson!]) expect(parseHours(o.mask)).toBe(o.hours.reduce((m, h) => m | (1 << h), 0));
+    // The mask: bit h for hour h (apps/admin's parseHours reads these strings: apps/admin/test).
+    for (const o of [tokyo, jackson]) expect(Number(o.mask)).toBe(o.hours.reduce((m, h) => m | (1 << h), 0));
+  });
+
+  test("refused: an operating group with no hour, a target with no template, templates whose windows differ", () => {
+    const twilight = copy();
+    twilight.targets[0]!.operating = "twilight";
+    expect(() => operatingOf(twilight, templates)).toThrow(/Tokyo .*: no UTC hour is twilight throughout/);
+    expect(() =>
+      operatingOf(
+        PROTOCOL,
+        templates.filter((t) => t.camera !== JACKSON),
+      ),
+    ).toThrow(/Jackson Town Square: no spec template is of camera 3MUS7A8OTXo/);
+    const longer = templates.map((t) =>
+      t.name === "tokyo-yasukuni-640x640"
+        ? { ...t, spec: { ...t.spec, window: { ...t.spec.window, postrollS: 6 } } }
+        : t,
+    );
+    expect(() => operatingOf(PROTOCOL, longer)).toThrow(ProtocolRefusal);
+    expect(() => operatingOf(PROTOCOL, longer)).toThrow(/Tokyo .*: its spec templates' windows differ/);
   });
 
   test("a window lies within the hours iff every instant of it does", () => {

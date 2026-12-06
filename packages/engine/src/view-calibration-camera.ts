@@ -44,12 +44,11 @@ import {
   checkWindow,
   ManifestRefusal,
   OBSTRUCTED,
-  operatingHours,
   OTHER_CAMERAS,
   withinHours,
   type CheckPolicy,
   type Plan,
-  type Service,
+  type OperatingHours,
   type Target,
 } from "./view-calibration-protocol";
 import type {
@@ -103,8 +102,8 @@ const where = (w: CalibrationWindow) =>
   [w.span ? `sampled sq ${w.sampled.join(", ")}` : "", w.partial ?? ""].filter(Boolean).join("; ");
 
 /**
- * Every target camera of `plan` calibrated under `policies` from w × h pictures, its operating hours those of its
- * operating group over `service` (operatingHours). A declared positive is obstructed if declared so (a required
+ * Every target camera of `plan` calibrated under `policies` from w × h pictures, its operating hours `operating`'s
+ * (operatingOf, by video). A declared positive is obstructed if declared so (a required
  * negative of its camera wherever a policy names OBSTRUCTED), else a positive if its window lies wholly within the
  * operating hours, else outside them: scored against the final calibration and reported, in no reference, map, P or
  * availability. Transforms are of every declared positive (in the hours or not, obstructed or not). Refused (ManifestRefusal) if a window is not what its declaration says
@@ -114,7 +113,7 @@ const where = (w: CalibrationWindow) =>
 export function calibrateCameras(
   plan: Plan<CalibrationWindow>,
   policies: { identity: CheckPolicy; aim: CheckPolicy },
-  service: Service,
+  operating: ReadonlyMap<string, OperatingHours>,
   width: number,
   height: number,
   log: (line: string) => void = () => {},
@@ -130,12 +129,13 @@ export function calibrateCameras(
     });
   }
   const sorted = plan.targets.map(({ target, positives }) => {
-    const operating = operatingHours(target, service);
+    const own = operating.get(target.video);
+    if (!own) throw new Error(`${target.name}: no operating hours given`);
     const obstructed = positives.filter((p) => p.declared.obstructed);
     const clear = positives.filter((p) => !p.declared.obstructed);
-    const inHours = clear.filter((p) => withinHours(p.input.span!, operating.hours));
-    const outside = clear.filter((p) => !withinHours(p.input.span!, operating.hours));
-    return { target, operating, declared: positives, positives: inHours, obstructed, outside };
+    const inHours = clear.filter((p) => withinHours(p.input.span!, own.hours));
+    const outside = clear.filter((p) => !withinHours(p.input.span!, own.hours));
+    return { target, operating: own, declared: positives, positives: inHours, obstructed, outside };
   });
   for (const { target, positives, operating } of sorted)
     if (positives.length < 2)

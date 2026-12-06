@@ -42,6 +42,7 @@ const camera = (aimNegatives: AimNegative[]): CameraReport => ({
   operating: {
     group: "night",
     service: { from: "2026-12-03", through: "2026-12-15" },
+    window: { prerollS: 5, lengthS: 60, postrollS: 5 },
     hours: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
     mask: "0x1fff00",
     nearBoundary: [{ hour: 8, elevation: -6.46 }],
@@ -192,7 +193,8 @@ describe("the report", () => {
     // The operating hours, the held-out windows' group, the positives outside the hours.
     expect(md).toContain("ratio 0.50 | night: `0x1fff00` |");
     expect(md).toContain(
-      "Operating group **night**; UTC hours in it throughout on every day 2026-12-03 through 2026-12-15: " +
+      "Operating group **night**; UTC hours h in it throughout h:00 − 5 s to (h + 1):00 + 65 s (a window's footage) " +
+        "on every day 2026-12-03 through 2026-12-15: " +
         '8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Admin manifest `hours`: `"0x1fff00"`.',
     );
     expect(md).toContain("- hour 8: its sample nearest a group boundary is at -6.46° (**near a boundary**)");

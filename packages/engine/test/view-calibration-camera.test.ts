@@ -30,6 +30,7 @@ import {
   checkPolicies,
   ManifestRefusal,
   OBSTRUCTED,
+  operatingHours,
   OTHER_CAMERAS,
   type OtherCamera,
   type Plan,
@@ -57,8 +58,9 @@ const target = (name: string, video: string, lat: number, lon: number): Target =
   operating: "day",
   positives: [],
 });
-/** The service period: Tokyo's day hours are UTC 22-6, Jackson's 15-22. */
+/** The service period, and the templates' window. */
 const SERVICE = { from: "2026-12-03", through: "2026-12-15" };
+const WINDOW = { prerollS: 5, lengthS: 60, postrollS: 5 };
 const OBSTRUCTION = {
   criterion: "the roadway at the counting line is not visible",
   observed: "lens covered",
@@ -142,7 +144,15 @@ const POLICIES = checkPolicies({
   identity: { required: [OTHER_CAMERAS, OBSTRUCTED, "black"], reported: ["shift 16 px right"] },
   aim: { required: [OTHER_CAMERAS, OBSTRUCTED, "shift 64 px right"], reported: ["shift 16 px right"] },
 });
-const calibrated = (p: Plan<CalibrationWindow>) => calibrateCameras(p, POLICIES, SERVICE, W, H);
+/** Each camera's operating hours (Tokyo's day hours are UTC 22-6, Jackson's 15-22). */
+const calibrated = (p: Plan<CalibrationWindow>) =>
+  calibrateCameras(
+    p,
+    POLICIES,
+    new Map(p.targets.map(({ target }) => [target.video, operatingHours(target, SERVICE, WINDOW)])),
+    W,
+    H,
+  );
 
 describe("calibrateCameras", () => {
   const { cameras, finals } = calibrated(plan());

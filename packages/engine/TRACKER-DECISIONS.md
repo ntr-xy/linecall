@@ -1302,9 +1302,10 @@ Everything of the earlier amendments stands unless changed here; before the fina
   feed (its camera by calibration/spec-templates.json) is in that group, by the protocol's sun function at the
   midpoint of its 60 s window, and every target camera has one: from the declaration's times only, no held-out capture
   is read (`checkHeldOutGroups`). Tokyo's seven windows are night, Jackson's two day.
-- **Operating hours**, computed by the tool, never typed (`operatingHours`): UTC hour h operates iff the sun at the
-  camera's location is in its operating group at every minute from h:00 through (h + 1):00 on every day of the service,
-  2026-12-03 through 2026-12-15 inclusive (`service` in the protocol file). The report gives the hours and the admin
+- **Operating hours**, computed by the tool, never typed (`operatingOf`): UTC hour h operates iff the sun at the
+  camera's location is in its operating group throughout the footage of any window starting in hour h, h:00 − preroll
+  through (h + 1):00 + length + postroll (its spec templates' window: 5 s, 60 s, 5 s), sampled every minute and at the
+  last instant, on every day of the service, 2026-12-03 through 2026-12-15 inclusive (`service` in the protocol file). The report gives the hours and the admin
   manifest's `hours` string, the on-chain mask in hex (bit h: windows starting in hour h): Tokyo UTC 8–20, `0x1fff00`;
   Jackson UTC 15–22, `0x7f8000`. Tokyo's 08:00 is −6.46° on its worst day, flagged near a boundary and kept.
 - **Positives** (the threshold, the references, the maps) are the declared positives whose

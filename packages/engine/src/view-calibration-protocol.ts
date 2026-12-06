@@ -5,7 +5,7 @@
 // every positive window, an obstructed one with its evidence), the other-camera negatives with their camera
 // attribution (a loose file also by its sha256, amendment "loose files pinned by content"), and each check's required
 // and reported negatives. A camera's operating hours are computed from its location, its operating group and the
-// service period (operatingHours), never typed. The file's sha256 is recorded in the amendment, and a run's manifest
+// service period and its spec templates' window (operatingOf), never typed. The file's sha256 is recorded in the amendment, and a run's manifest
 // names it too: the tool refuses unless all three agree. The manifest only says where each declared window is on this
 // machine, and whether the run is provisional or final. Pure but for the two fixed paths: reading them is the tool's.
 
@@ -195,8 +195,8 @@ export const windowId = (d: Declared) =>
 /**
  * The protocol file's bytes parsed and checked: every overlay a rectangle of the grid, every window id once, target
  * videos distinct, no other camera a capture of a target camera, every `sameCameraAs` a target camera, both policies
- * valid (checkPolicies) and, if any window is declared obstructed, both requiring OBSTRUCTED, the service period not
- * empty and every target with an operating hour (operatingHours). Refused (ProtocolRefusal) otherwise.
+ * valid (checkPolicies) and, if any window is declared obstructed, both requiring OBSTRUCTED, and the service period
+ * not empty. Refused (ProtocolRefusal) otherwise. (Each target's operating hours need its templates: operatingOf.)
  */
 export function parseProtocol(bytes: Uint8Array): { protocol: Protocol; record: FileRecord } {
   const record = fileRecord(bytes);
@@ -230,7 +230,6 @@ export function parseProtocol(bytes: Uint8Array): { protocol: Protocol; record: 
         throw new ProtocolRefusal(`${check}: an obstructed window is a required negative, and ${OBSTRUCTED} is not`);
   if (protocol.service.through < protocol.service.from)
     throw new ProtocolRefusal(`the service runs from ${protocol.service.from} through ${protocol.service.through}`);
-  for (const t of protocol.targets) operatingHours(t, protocol.service);
   return { protocol, record };
 }
 
@@ -240,10 +239,21 @@ export function parseProtocol(bytes: Uint8Array): { protocol: Protocol; record: 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
+/** A window's tracking range as a spec template declares it: its preroll, length and postroll, seconds. */
+export type TrackingWindow = { prerollS: number; lengthS: number; postrollS: number };
+
+/** The spec templates as the protocol needs them: each feed's name, its camera and its window. */
+export type TemplatesWindows = readonly { name: string; camera: string; spec: { window: TrackingWindow } }[];
+
 export type OperatingHours = {
   group: Appearance;
   service: Service;
-  /** The UTC hours (0..23, ascending) in which the sun is in `group` throughout, on every day of the service. */
+  /** The window whose footage must lie in the group: its templates'. */
+  window: TrackingWindow;
+  /**
+   * The UTC hours (0..23, ascending) h such that the sun is in `group` from h:00 − preroll through (h + 1):00 + length
+   * + postroll (the footage of any window starting in hour h), on every day of the service.
+   */
   hours: number[];
   /**
    * The hours as the admin manifest and the oracle take them (apps/admin/src/hours.ts): the on-chain 24-bit mask of
@@ -256,12 +266,14 @@ export type OperatingHours = {
 
 /**
  * A target's operating hours: UTC hour h operates iff the sun at its location (sunElevation, the protocol's NOAA
- * series) is in its operating group at every minute from h:00 through (h + 1):00, both included, on every UTC day of
- * the service. Refused (ProtocolRefusal) if no hour operates. Times only: nothing is read.
+ * series) is in its operating group throughout the footage of any window starting in hour h, from h:00 − preroll
+ * through (h + 1):00 + length + postroll (sampled every minute from the first instant, and at the last), on every UTC
+ * day of the service. Refused (ProtocolRefusal) if no hour operates. Times only: nothing is read.
  */
 export function operatingHours(
   target: Pick<Target, "name" | "location" | "operating">,
   service: Service,
+  window: TrackingWindow,
 ): OperatingHours {
   const from = Date.parse(`${service.from}T00:00:00Z`);
   const through = Date.parse(`${service.through}T00:00:00Z`);
@@ -272,15 +284,21 @@ export function operatingHours(
     let operates = true;
     let nearest: number | null = null;
     const distance = (e: number) => Math.min(Math.abs(e), Math.abs(e + 6));
-    for (let day = from; day <= through && operates; day += DAY_MS)
-      for (let m = 0; m <= 60; m++) {
-        const e = sunElevation(lat, lon, day + h * HOUR_MS + m * 60_000);
+    for (let day = from; day <= through && operates; day += DAY_MS) {
+      const first = day + h * HOUR_MS - window.prerollS * 1000;
+      const last = day + (h + 1) * HOUR_MS + (window.lengthS + window.postrollS) * 1000;
+      const samples = [];
+      for (let t = first; t < last; t += 60_000) samples.push(t);
+      samples.push(last);
+      for (const t of samples) {
+        const e = sunElevation(lat, lon, t);
         if (appearanceOf(e) !== target.operating) {
           operates = false;
           break;
         }
         if (nearest === null || distance(e) < distance(nearest)) nearest = e;
       }
+    }
     if (!operates) continue;
     hours.push(h);
     if (nearBoundary(nearest!)) near.push({ hour: h, elevation: nearest! });
@@ -290,7 +308,25 @@ export function operatingHours(
       `${target.name}: no UTC hour is ${target.operating} throughout on every day of the service`,
     );
   const mask = hours.reduce((m, h) => m | (1 << h), 0);
-  return { group: target.operating, service, hours, mask: `0x${mask.toString(16)}`, nearBoundary: near };
+  return { group: target.operating, service, window, hours, mask: `0x${mask.toString(16)}`, nearBoundary: near };
+}
+
+/**
+ * Each target camera's operating hours (operatingHours), by video, its window that of its spec templates. Refused
+ * (ProtocolRefusal) if a target has no template, or its templates' windows differ.
+ */
+export function operatingOf(protocol: Protocol, templates: TemplatesWindows): Map<string, OperatingHours> {
+  return new Map(
+    protocol.targets.map((t) => {
+      const windows = templates.filter((x) => x.camera === t.video).map((x) => x.spec.window);
+      if (!windows.length) throw new ProtocolRefusal(`${t.name}: no spec template is of camera ${t.video}`);
+      const [w] = windows;
+      if (windows.some((x) => x.prerollS !== w!.prerollS || x.lengthS !== w!.lengthS || x.postrollS !== w!.postrollS))
+        throw new ProtocolRefusal(`${t.name}: its spec templates' windows differ: ${JSON.stringify(windows)}`);
+      const { prerollS, lengthS, postrollS } = w!;
+      return [t.video, operatingHours(t, protocol.service, { prerollS, lengthS, postrollS })];
+    }),
+  );
 }
 
 /** Does `span` lie wholly within `hours` (every instant of [start, end) in an operating UTC hour)? */
@@ -312,7 +348,7 @@ export type HeldOutGroup = { feed: string; start: string; midpoint: string; sun:
  */
 export function checkHeldOutGroups(
   protocol: Protocol,
-  templates: readonly { name: string; camera: string; spec: { window: { lengthS: number } } }[],
+  templates: TemplatesWindows,
   heldOut: readonly { feed: string; start: string }[],
 ): Map<string, HeldOutGroup[]> {
   const groups = new Map(protocol.targets.map((t) => [t.video, [] as HeldOutGroup[]]));

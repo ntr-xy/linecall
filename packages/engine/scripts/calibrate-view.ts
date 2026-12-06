@@ -38,6 +38,7 @@ import {
   checkHeldOutGroups,
   checkPolicies,
   DECISIONS_FILE,
+  operatingOf,
   Manifest,
   parseProtocol,
   planOf,
@@ -74,11 +75,9 @@ const recorded = recordedProtocolHashes(fileRecord(await readInput(DECISIONS_FIL
 bindProtocol(protocolRecord.sha256, recorded, manifest.protocol);
 await checkEvidence(protocol, (file) => readInput(join(dirname(PROTOCOL_FILE), file)));
 const json = async (path: string): Promise<unknown> => JSON.parse(fileRecord(await readInput(path)).text);
-const heldOut = checkHeldOutGroups(
-  protocol,
-  SpecTemplates.parse(await json(TEMPLATES)),
-  HeldOutDeclaration.parse(await json(HELD_OUT_FILE)).windows,
-);
+const templates = SpecTemplates.parse(await json(TEMPLATES));
+const operating = operatingOf(protocol, templates);
+const heldOut = checkHeldOutGroups(protocol, templates, HeldOutDeclaration.parse(await json(HELD_OUT_FILE)).windows);
 if (values["write-blobs"] && manifest.status !== "final") {
   console.error(`--write-blobs needs a final manifest; this one is ${manifest.status}`);
   process.exit(64);
@@ -102,7 +101,7 @@ const windows = await readPlan(plan, async (path, positive) => {
   return w;
 });
 const policies = checkPolicies(protocol.policies);
-const { cameras, finals } = calibrateCameras(windows, policies, protocol.service, rung.width, rung.height, (line) =>
+const { cameras, finals } = calibrateCameras(windows, policies, operating, rung.width, rung.height, (line) =>
   console.error(line),
 );
 
