@@ -114,7 +114,9 @@ describe("compareToTruth", () => {
       { tMs: 1300, dir: -1 },
     ];
     const errors = compareToTruth(events, truth, 350);
-    expect(errors.filter((e) => e.kind === "wrong_direction")).toEqual([{ kind: "wrong_direction", tMs: 1000, dir: 1 }]);
+    expect(errors.filter((e) => e.kind === "wrong_direction")).toEqual([
+      { kind: "wrong_direction", tMs: 1000, dir: 1 },
+    ]);
     expect(errors.filter((e) => e.kind === "miss")).toEqual([{ kind: "miss", tMs: 600, dir: 1 }]);
     expect(errors.filter((e) => e.kind === "extra")).toEqual([]);
   });

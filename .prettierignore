@@ -15,3 +15,7 @@ bun.lock
 # byte-for-byte copies of build output (scripts/check.sh compares them) and generated vectors
 packages/chain/idl/
 packages/chain/test/vectors.json
+# committed by sha256: the final calibration report (the lock pins it) and blind hand counts and their declaration
+# (truth files are committed by hash before scoring)
+packages/engine/calibration/view-calibration-report.json
+packages/engine/handcounts/

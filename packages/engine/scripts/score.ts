@@ -119,11 +119,13 @@ async function admit(manifestFile: string) {
   return { manifest, lockSha256, declarationSha256, truths, pins, specs, admitted };
 }
 
-const { manifest, lockSha256, declarationSha256, truths, pins, specs, admitted } = await admit(values.manifest).catch((e: unknown) => {
-  if (!(e instanceof ScoreRefusal)) throw e;
-  console.error(`score: ${e.message}`);
-  process.exit(65);
-});
+const { manifest, lockSha256, declarationSha256, truths, pins, specs, admitted } = await admit(values.manifest).catch(
+  (e: unknown) => {
+    if (!(e instanceof ScoreRefusal)) throw e;
+    console.error(`score: ${e.message}`);
+    process.exit(65);
+  },
+);
 const scored = admitted.flatMap((a) => (a.kind === "scored" ? [a] : []));
 const excluded = admitted.flatMap((a) => (a.kind === "excluded" ? [a] : []));
 
