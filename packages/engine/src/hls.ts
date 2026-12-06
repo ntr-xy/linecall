@@ -5,9 +5,10 @@
 // #EXT-X-PROGRAM-DATE-TIME anchor plus the frames since it, to the nearest ms (startAfter), and lasts to the next such
 // start (the last one to its own end, by the same rule). YouTube prints a PDT as the frame-accurate time rounded to the
 // ms (measured 2026-12-06: android_vr's anchor plus the exact frames to default's head is …990.667, and default prints
-// …991), so taking the anchor as exact and rounding gives YouTube's own value on whichever side of one odd segment a
-// client's anchor lies. Two odd segments that do not cancel, with anchors between them, can still put two clients'
-// starts 1 ms apart (TRACKER-DECISIONS.md, "the frame time base"). On whole-ms segments the rule is the exact sum.
+// …991). An anchor is itself such a rounding, of a frame time whose sub-ms phase is unknown once any odd segment has
+// passed, so two clients anchored on either side of an odd segment may time the segments after it 1 ms apart; two
+// anchors with no odd segment between them time every segment alike. Which snapshot may time a window is the time
+// guard's (time-guard.ts). On whole-ms segments the rule is the exact sum.
 //
 // A segment with no anchor (none yet, or a discontinuity without a new one) is untimed: it is listed, but nothing
 // about the window can be concluded from it. So is a segment whose EXTINF is refused, and every segment after it up to
@@ -19,9 +20,12 @@ export class PlaylistError extends Error {
   override name = "PlaylistError";
 }
 
-/** A listed segment: timed (start and duration, ms), or untimed when no anchor places it or its length is unknown. */
-export type PlaylistSegment = { sq: number; uri: string } & (
-  { pdtMs: number; durMs: number } | { pdtMs: null; durMs: null }
+/**
+ * A listed segment: its frames (null if its EXTINF is refused), and timed (start and duration, ms, and the sq of the
+ * segment its PDT anchor tags) or untimed when no anchor places it or a length before it is unknown.
+ */
+export type PlaylistSegment = { sq: number; uri: string; frames: number | null } & (
+  { pdtMs: number; durMs: number; anchorSq: number } | { pdtMs: null; durMs: null }
 );
 
 export type MediaPlaylist = {
@@ -46,6 +50,7 @@ export function parseMediaPlaylist(text: string, baseUrl: string, fps: number): 
 
   let mediaSequence: number | null = null;
   let anchorMs: number | null = null;
+  let anchorSq = 0;
   /** Frames since the anchor. */
   let cf = 0;
   // Tags seen since the last URI; they apply to the next segment, in any order. `frames` is null for a refused EXTINF.
@@ -80,11 +85,13 @@ export function parseMediaPlaylist(text: string, baseUrl: string, fps: number): 
       if (inUri && Number(inUri[1]) !== sq)
         throw new PlaylistError(`URI names sq ${inUri[1]}, playlist position ${sq}`);
       const uri = new URL(line, baseUrl).href;
-      if (anchorMs === null || extinf.frames === null) segments.push({ sq, uri, pdtMs: null, durMs: null });
+      const { frames } = extinf;
+      if (anchored) anchorSq = sq;
+      if (anchorMs === null || frames === null) segments.push({ sq, uri, frames, pdtMs: null, durMs: null });
       else {
         const pdtMs = startAfter(anchorMs, cf, fps);
-        cf += extinf.frames;
-        segments.push({ sq, uri, pdtMs, durMs: startAfter(anchorMs, cf, fps) - pdtMs });
+        cf += frames;
+        segments.push({ sq, uri, frames, pdtMs, durMs: startAfter(anchorMs, cf, fps) - pdtMs, anchorSq });
       }
       extinf = null;
       discontinuity = anchored = false;

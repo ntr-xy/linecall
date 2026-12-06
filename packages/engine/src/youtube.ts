@@ -12,7 +12,8 @@
 // Reading: a broadcast that had not started by the window's end or had ended before its start, an ENDLIST before the
 // window's end, a hole in the playlist's timeline over the window, or footage below every client's DVR head. A status
 // that only describes the present (private, removed, ended, not live, no such rendition) is SourceUnreachable, as is
-// anything this machine could not find out. A positive status needs a positive answer from every client.
+// anything this machine could not find out, and a playlist that covers the window but may not time it
+// (time-guard.ts). A positive status needs a positive answer from every client.
 
 import { formatSource, type SourceLocator, type Spec, type TrackingRange } from "@parallax/core";
 import {
@@ -29,7 +30,8 @@ import type { SegmentSource } from "./pipeline";
 import { runTool, ToolFailure } from "./proc";
 import { validateSegment, type FetchedSegment } from "./segment";
 import type { SourceTools } from "./toolchain";
-import { iso, selectWindow, type SegmentInfo } from "./window";
+import { guardIssue } from "./time-guard";
+import { iso, selectWindow, type SegmentInfo, type Selection } from "./window";
 
 export type Rung = Spec["source"]["rung"];
 export type Family = 4 | 6;
@@ -119,6 +121,9 @@ type Session = {
   playlist: MediaPlaylist;
   /** The listed segments that a PDT anchor places in time, ascending. */
   timed: SegmentInfo[];
+  /** The planned window as this snapshot selects it, and why the snapshot may not time it (time-guard.ts), or null. */
+  sel: Selection;
+  issue: string | null;
   bySq: Map<number, PlaylistSegment>;
 };
 
@@ -134,7 +139,7 @@ export class YouTubeSource implements SegmentSource {
   private readonly now: () => number;
   /** Per client, the latest resolution. */
   private readonly sessions = new Map<string, Session>();
-  /** Every timed sq any playlist has listed, with its time and the client that listed it first. */
+  /** Every sq of the window as a snapshot that may time it times it, and the client that timed it first (agree). */
   private readonly known = new Map<number, { pdtMs: number; durMs: number; client: string }>();
   /** The client whose playlist the window was planned from; fetches start there. */
   private primary = 0;
@@ -154,7 +159,10 @@ export class YouTubeSource implements SegmentSource {
     this.description = `${formatSource(locator)} ${rung.width}x${rung.height}@${rung.fps} ${rung.codec}`;
   }
 
-  /** The segments covering `range` from the first client whose playlist covers it. */
+  /**
+   * The segments covering `range` from the first client whose playlist covers it and may time it (time-guard.ts);
+   * one that may not is no evidence about the window (unreachable).
+   */
   async plan(range: TrackingRange): Promise<SegmentInfo[]> {
     this.range = range;
     const verdicts: Verdict[] = [];
@@ -164,8 +172,14 @@ export class YouTubeSource implements SegmentSource {
         verdicts.push(s);
         continue;
       }
-      const sel = selectWindow(s.timed, range);
+      const { sel, issue } = s;
       if (sel.ok) {
+        if (issue !== null) {
+          const v = unreachable(s, `cannot time the window: ${issue}`);
+          this.log(v.why);
+          verdicts.push(v);
+          continue;
+        }
         this.primary = i;
         this.log(`planning from ${client} itag ${s.itag}`);
         return sel.segments;
@@ -340,23 +354,42 @@ export class YouTubeSource implements SegmentSource {
           `${client}: sq ${p.sq} is timed ${iso(p.pdtMs)}, not after sq ${prev.sq} (${iso(prev.pdtMs)})`,
         );
       timed.push({ sq: p.sq, pdtMs: p.pdtMs, durMs: p.durMs });
-      const k = this.known.get(p.sq);
-      if (!k) this.known.set(p.sq, { pdtMs: p.pdtMs, durMs: p.durMs, client });
-      else if (k.pdtMs !== p.pdtMs || k.durMs !== p.durMs)
-        throw new FeedInconsistent(
-          `sq ${p.sq}: ${k.client} places it at ${iso(k.pdtMs)} for ${k.durMs} ms, ${client} at ${iso(p.pdtMs)} for ${p.durMs} ms`,
-        );
     }
+    // The window as this snapshot selects it, and why it may not time it: planning and agree() use this one snapshot.
+    const sel = selectWindow(timed, range);
+    const issue = sel.ok
+      ? guardIssue(playlist, sel.segments[0]!.sq, sel.segments.at(-1)!.sq, this.rung.fps)
+      : "it does not hold the window";
     const s: Session = {
       client,
       itag: f.format_id,
       headers: f.http_headers ?? {},
       playlist,
       timed,
+      sel,
+      issue,
       bySq: new Map(playlist.segments.map((p) => [p.sq, p])),
     };
+    if (sel.ok && issue === null) this.agree(s, sel.segments);
     this.sessions.set(client, s);
     return s;
+  }
+
+  /**
+   * Record the window times of a snapshot that may time it (time-guard.ts), whether resolved to plan or while
+   * fetching; any two such snapshots must give every sq the same time, or the feed contradicts itself
+   * (FeedInconsistent). Other snapshots' times are not compared: one anchored across an odd segment from another may
+   * differ from it by 1 ms, and its times are never used.
+   */
+  private agree(s: Session, window: readonly SegmentInfo[]): void {
+    for (const p of window) {
+      const k = this.known.get(p.sq);
+      if (!k) this.known.set(p.sq, { pdtMs: p.pdtMs, durMs: p.durMs, client: s.client });
+      else if (k.pdtMs !== p.pdtMs || k.durMs !== p.durMs)
+        throw new FeedInconsistent(
+          `sq ${p.sq}: ${k.client} places it at ${iso(k.pdtMs)} for ${k.durMs} ms, ${s.client} at ${iso(p.pdtMs)} for ${p.durMs} ms`,
+        );
+    }
   }
 
   /**

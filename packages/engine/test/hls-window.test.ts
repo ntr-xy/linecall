@@ -33,11 +33,11 @@ test("segment start = last PDT anchor + its EXTINF frames, to the nearest ms; sq
   const t = Date.parse("2026-12-03T22:43:54.433Z");
   expect(pl.ended).toBe(false);
   expect(pl.segments.map(({ uri: _, ...s }) => s)).toEqual([
-    { sq: 4612028, pdtMs: t, durMs: 5000 },
+    { sq: 4612028, frames: 150, pdtMs: t, durMs: 5000, anchorSq: 4612028 },
     // 152 frames: 5066.667 ms, so the next start (302 frames in) is 10066.667 ms after the anchor, rounded to 10067.
-    { sq: 4612029, pdtMs: t + 5000, durMs: 5067 },
-    { sq: 4612030, pdtMs: t + 10067, durMs: 5000 },
-    { sq: 4612031, pdtMs: Date.parse("2026-12-03T22:45:00.000Z"), durMs: 5000 },
+    { sq: 4612029, frames: 152, pdtMs: t + 5000, durMs: 5067, anchorSq: 4612028 },
+    { sq: 4612030, frames: 150, pdtMs: t + 10067, durMs: 5000, anchorSq: 4612028 },
+    { sq: 4612031, frames: 150, pdtMs: Date.parse("2026-12-03T22:45:00.000Z"), durMs: 5000, anchorSq: 4612031 },
   ]);
   expect(pl.segments[3]!.uri).toBe("https://example.invalid/hls_playlist/itag/232/playlist/rel/sq/4612031/x");
 });
@@ -96,6 +96,9 @@ test("EXTINF: integer µs within 1 µs of a whole number of frames, or refused",
     4, 62, 152, 154, 150, 150, 60,
   ]);
   expect(extinfUs("2.066666")).toBe(2_066_666);
+  // The tolerance's edge: 5.000001 s is 30 µs·fps off 150 frames (accepted), 5.000002 is 60 (refused).
+  expect(frames("5.000001")).toBe(150);
+  expect(() => frames("5.000002")).toThrow(PlaylistError);
   // 2.067 s is 62.01 frames; 7 decimals are more than µs; 5.005 s is not whole frames at 30 fps.
   for (const s of ["2.067", "2.0666666", "5.005", "0.000", "0.016666", "-5", "5.", "abc"])
     expect(() => frames(s), s).toThrow(PlaylistError);
@@ -142,9 +145,9 @@ test("startAfter: the nearest ms, halves up, in exact integer arithmetic", () =>
   );
 });
 
-// Two real playlists of one rung of the Tokyo feed, fetched 2026-12-06 (test/fixtures, URIs replaced by seg/<sq>.ts,
-// trimmed after sq 4662520): android_vr's itag 95 (4 h DVR, head sq 4660320) holds one odd segment, sq 4662165 at
-// 5.066666 s (152 frames); the default client's itag 232 (1 h DVR) starts after it, at sq 4662479.
+// Two real playlists of one rung of the Tokyo feed, fetched 2026-12-06 (test/fixtures, URIs replaced by seg/<sq>.ts):
+// android_vr's itag 95 (2880 segments, head sq 4660320) holds one odd segment, sq 4662165 at 5.066666 s (152 frames);
+// the default client's itag 232 (720 segments) starts after it, at sq 4662479.
 const FIXTURES = join(import.meta.dir, "fixtures");
 const ODD = 4662165;
 const vr = parseMediaPlaylist(await Bun.file(join(FIXTURES, "youtube-odd-itag95.m3u8")).text(), BASE, 30);
@@ -153,19 +156,22 @@ const VR0 = Date.parse("2026-12-06T17:48:24.924Z");
 const times = (p: typeof vr) => new Map(p.segments.map((s) => [s.sq, { pdtMs: s.pdtMs, durMs: s.durMs }]));
 
 test("the real playlists parse, the odd segment timed, and both clients give every common sq the same time", () => {
-  expect([vr.firstSq, vr.lastSq, web.firstSq, web.lastSq]).toEqual([4660320, 4662520, 4662479, 4662520]);
+  // The two anchors are on either side of the odd segment; they agree here because android_vr's anchor is at a whole
+  // ms of frame time, which no client can know in general (time-guard.ts).
+  expect([vr.firstSq, vr.lastSq, web.firstSq, web.lastSq]).toEqual([4660320, 4663199, 4662479, 4663198]);
   expect(vr.segments.every((s) => s.pdtMs !== null) && web.segments.every((s) => s.pdtMs !== null)).toBe(true);
   expect(times(vr).get(ODD)).toEqual({ pdtMs: VR0 + 5000 * (ODD - 4660320), durMs: 5067 });
   // Default's head: android_vr's anchor plus 323852 frames is …19.990667, rounded …19.991, which default prints.
   expect(times(vr).get(4662479)!.pdtMs).toBe(Date.parse("2026-12-06T20:48:19.991Z"));
   const [a, b] = [times(vr), times(web)];
-  expect(b.size).toBe(42);
+  expect(b.size).toBe(720);
   for (const [sq, t] of b) expect(a.get(sq), `sq ${sq}`).toEqual(t);
 });
 
-test("constructed: anchors on either side of one odd segment agree, whatever its phase", () => {
-  // Client A anchored before the odd segment, client B at its next segment with YouTube's print (the rounded
-  // frame-accurate time); 2.066666 (+2/3 ms), 0.133333 (+1/3) and 5.133333 (+1/3) in turn.
+test("constructed: anchors on either side of one odd segment agree when the first is at a whole ms of frame time", () => {
+  // Client A anchored before the odd segment at an exact frame time, client B at its next segment with YouTube's
+  // print (the rounded frame-accurate time); 2.066666 (+2/3 ms), 0.133333 (+1/3) and 5.133333 (+1/3) in turn. At
+  // another phase of A's anchor they may differ by 1 ms (time-guard.test.ts).
   for (const odd of ["2.066666", "0.133333", "5.133333"]) {
     const t0 = Date.parse("2026-12-06T12:00:00.437Z");
     const frames = segmentFrames(extinfUs(odd), 30);
@@ -192,7 +198,8 @@ test("constructed: anchors on either side of one odd segment agree, whatever its
   }
 });
 
-test("known residual: two odd segments that do not cancel, an anchor between them, put clients 1 ms apart", () => {
+test("an anchor between two odd segments that do not cancel times later segments 1 ms off an anchor before both", () => {
+  // (The time guard, time-guard.ts, keeps two such snapshots from both timing a window.)
   // Frame-accurate starts from t0 (whole ms): sq 12 at 10066.667 (after odd1, 152 frames), sq 14 at 20133.333 (after
   // odd2). A is anchored at t0; B at sq 12, printed 10067 (YouTube's rounding), which B takes as exact. At sq 14 A
   // rounds 20133.333 to 20133; B computes 10067 + 10066.667 = 20133.667, so 20134.
