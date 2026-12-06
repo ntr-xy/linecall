@@ -65,10 +65,12 @@ upgradeable loader.
    file and pause list: nothing of the old deployment's local state applies to the new one. Each verifier's specs
    directory (`--specs`, default the checkout's `specs/`) must hold every feed's spec `<hash>.json` and its view
    blobs under `blobs/`; a missing one makes every read of that feed refuse and the verifier abstain.
-7. Expect rounds from the first keeper tick, and no market for about a day: the keeper sets a market's threshold from
-   the feed's history in the window's UTC hour and opens none on an hour without a finalized round, so a fresh feed's
-   first market opens on the first window of an hour that already has one (the next window of that hour, at least
-   `minLeadSecs` ahead and within the lead, at the latest the next day's).
+7. Expect rounds from the first keeper tick, and no market for hours: the adapter opens one only on a window whose
+   feed history is eligible (`FeedPricing::check_eligible` in `programs/oracle/src/odds.rs`): at least 24 recorded
+   rounds in the stats epoch with at most 10% failed and 12 clean, and at least 3 finalized rounds in the window's UTC
+   hour with a mean of at least 10. At a 10-minute cadence the first market can open about 4 hours after the first
+   round, and each hour of the day only once three of its windows have finalized. Until then the keeper logs each
+   refused window once (`ineligibleFeedHistory`, `ineligibleHourHistory`, …) and moves on.
 
 ## 3. The switch, and winding down the old deployment
 
