@@ -164,7 +164,8 @@ export type Admitted =
 
 /**
  * One window, scored or excluded, or refused. A failed capture is excluded only as declared (`declared`, the window's
- * held-out entry if any). Otherwise the truth must be of the window, its vehicles inside it, and of the outcome's
+ * held-out entry if any); a held-out window with a hand count is never excluded by its outcome (it was counted from
+ * its whole capture), and its hand count is version 2. Otherwise the truth must be of the window, its vehicles inside it, and of the outcome's
  * video. An unread capture, or a feed failure (missing_segments, feed_down), has no dump and is excluded. Every other
  * reading follows the feed's spec (checkReading), is of the window's start, has a dump that is the count of that very
  * reading (dumpIssues), and the truth counted the dump's footage (first PDT and fps, so frames are the same).
@@ -183,6 +184,9 @@ export function admitWindow(
   }
   const startMs = parseRfc3339Ms(w.start);
   const hand = files.truth ?? refuse(`${w.name}: no hand count`);
+  // A held-out hand count is written under the amended procedure: a version 1 file would report its anchors as seen.
+  if (declared && hand.version !== 2)
+    refuse(`${w.name}: a held-out hand count is version 2 (HANDCOUNT.md as amended), not version ${hand.version}`);
   if (hand.window.feed !== w.feed || parseRfc3339Ms(hand.window.start) !== startMs)
     refuse(`${w.name}: its hand count is of ${hand.window.feed} ${hand.window.start}`);
   const truth = truthEvents(hand);
@@ -193,6 +197,13 @@ export function admitWindow(
   const startOf = "capture" in outcome ? outcome.startMs : outcome.window.startMs;
   if (startOf !== startMs) refuse(`${w.name}: its reading is of ${startOf}, not ${w.start}`);
   if (hand.footage.video !== outcome.source.id) refuse(`${w.name}: its hand count is of video ${hand.footage.video}`);
+  // A held-out window with a hand count was counted from slit-scans of every segment of its capture, each validated
+  // as the engine validates it (scripts/slitscan.ts): its capture is readable and its footage is there. It is never
+  // excluded by an outcome the manifest names; only a capture the declaration records as failed is (above).
+  if (declared && ("capture" in outcome || outcome.status === "missing_segments" || outcome.status === "feed_down"))
+    refuse(
+      `${w.name}: a held-out window was hand-counted from its whole capture, so it is never excluded as ${"capture" in outcome ? "an unread capture" : `a ${outcome.status} reading`}`,
+    );
   if ("capture" in outcome) {
     if (files.dump !== null) refuse(`${w.name}: an unread capture has no dump`);
     return { kind: "excluded", name: w.name, why: `capture incomplete: ${outcome.reason}` };

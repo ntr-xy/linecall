@@ -77,9 +77,11 @@ async function admit(manifestFile: string) {
     truths.set(w.name, { file: w.truth, sha256: sha256Of(bytes), hand });
   }
   const lockSha256 = sha256Of(await Bun.file(join(REPO, manifest.lock)).bytes());
+  const declarationBytes = await Bun.file(DECLARATION).bytes();
+  const declarationSha256 = sha256Of(declarationBytes);
   const pins = heldOutPins(
     manifest,
-    HeldOutDeclaration.parse(await Bun.file(DECLARATION).json()),
+    HeldOutDeclaration.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(declarationBytes))),
     lockSha256,
     new Map([...truths].map(([name, t]) => [name, t.sha256])),
   );
@@ -106,10 +108,10 @@ async function admit(manifestFile: string) {
     };
     admitted.push(admitWindow(w, specs.get(w.feed)!, files, pins?.get(w.name), ENGINE_VERSION));
   }
-  return { manifest, lockSha256, truths, pins, specs, admitted };
+  return { manifest, lockSha256, declarationSha256, truths, pins, specs, admitted };
 }
 
-const { manifest, lockSha256, truths, pins, specs, admitted } = await admit(values.manifest).catch((e: unknown) => {
+const { manifest, lockSha256, declarationSha256, truths, pins, specs, admitted } = await admit(values.manifest).catch((e: unknown) => {
   if (!(e instanceof ScoreRefusal)) throw e;
   console.error(`score: ${e.message}`);
   process.exit(65);
@@ -120,7 +122,7 @@ const excluded = admitted.flatMap((a) => (a.kind === "excluded" ? [a] : []));
 console.log(`lock ${manifest.lock} sha256 ${lockSha256}; engine ${ENGINE_VERSION}`);
 console.log(
   pins
-    ? `held-out: the declared set of ${pins.size} windows, the declared lock, every truth file the declared one`
+    ? `held-out: the declared set of ${pins.size} windows, the declared lock, every truth file the declared one (declaration handcounts/held-out.json sha256 ${declarationSha256})`
     : "dev: no declared held-out window, so no held-out pins",
 );
 for (const [feed, spec] of specs) console.log(`  ${feed}: spec ${spec.hash}, tolerance ${matchMsOf(spec.spec)} ms`);

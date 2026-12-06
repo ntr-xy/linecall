@@ -306,6 +306,33 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
     refused(() => admit({ outcome: unread, truth: hand({ video: "3MUS7A8OTXo" }), dump: null }), /of video/);
   });
 
+  test("a held-out window with a hand count is never excluded by the outcome its manifest names", () => {
+    const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: sha("7"), captureFailed: null };
+    const unread = { capture: "incomplete", source, startMs, reason: "anything at all" };
+    const { value: _, view: __, metric: ___, ...base } = reading;
+    const empty = { ...base, segments: [], evidenceRoot: toHex(evidenceRoot([])) };
+    refused(() => admit({ outcome: unread, dump: null }, w, entry), /never excluded as an unread capture/);
+    for (const status of ["missing_segments", "feed_down"])
+      refused(
+        () => admit({ outcome: { ...empty, status }, dump: null }, w, entry),
+        new RegExp(`never excluded as a ${status} reading`),
+      );
+    expect(admit({}, w, entry).kind).toBe("scored");
+  });
+
+  test("a held-out hand count is version 2: a version 1 file, whose anchors all read as seen, is refused", () => {
+    const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: sha("7"), captureFailed: null };
+    const v1 = HandCount.parse({
+      window: { feed: "tokyo-yasukuni", start: w.start },
+      footage: { video: source.id, firstPdtMs, fps: 30 },
+      slitscans: [{ file: "slit-0s.png", sha256: sha("5") }],
+      vehicles: [{ frame: 900, dir: 1, class: "car", lane: "right", note: "" }],
+      adjudications: [],
+    });
+    refused(() => admit({ truth: v1 }, w, entry), /a held-out hand count is version 2/);
+    expect(admit({ truth: v1 }).kind).toBe("scored");
+  });
+
   test("a failed capture is excluded only as declared", () => {
     const failed = { name: "w", feed: "tokyo-yasukuni" as const, start: w.start, capture: "failed" as const };
     const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: null, captureFailed: "fetch failed" };
