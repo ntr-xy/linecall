@@ -83,7 +83,7 @@ export type AgentOptions = {
   verifier: PublicKey;
   /** Names of the feeds this verifier serves. */
   feeds: readonly string[];
-  /** Holds specs/<hash>.json. */
+  /** Holds the specs (`<hash>.json`) and their view blobs (`blobs/<sha256>.bin`). */
   specsDir: string;
   /** Per-round segment archives (`<archiveDir>/<round>`). */
   archiveDir: string;
@@ -644,6 +644,7 @@ export class Agent {
       );
       result = await engine.read({
         specPath: join(this.#o.specsDir, `${row.specHash}.json`),
+        blobsDir: join(this.#o.specsDir, "blobs"),
         startMs: row.windowStart * 1000,
         source: round.source,
         saveDir: join(archiveDir, row.round),

@@ -57,7 +57,9 @@ describe("three verifiers on one machine", async () => {
     for (const a of agents) expect(a.store.get(w.round.toBase58())!.state).toBe("prepared");
     expect(engines.map((e) => e.jobs.length)).toEqual([1, 1, 1]);
     expect(engines[0]!.jobs[0]!.startMs).toBe(W * 1000);
-    expect(engines[0]!.jobs[0]!.specPath).toEndWith(`${SPEC.hash}.json`);
+    expect(engines[0]!.jobs[0]!.specPath).toBe(join(w.specs, `${SPEC.hash}.json`));
+    // The spec's view blobs are the specs directory's, not the engine's default.
+    expect(engines[0]!.jobs[0]!.blobsDir).toBe(join(w.specs, "blobs"));
     // The stream is the round's, read at read time.
     expect(formatSource(engines[0]!.jobs[0]!.source)).toBe(formatSource((await round(w)).source));
 
