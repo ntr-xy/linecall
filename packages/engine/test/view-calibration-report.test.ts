@@ -39,6 +39,26 @@ const camera = (aimNegatives: AimNegative[]): CameraReport => ({
   location: { lat: 35.694, lon: 139.703 },
   overlays: [{ x: 0, y: 0, w: 24, h: 20, what: "weather panel" }],
   overlayCells: 6,
+  operating: {
+    group: "night",
+    service: { from: "2026-12-03", through: "2026-12-15" },
+    hours: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+    mask: "0x1fff00",
+    nearBoundary: [{ hour: 8, elevation: -6.46 }],
+  },
+  outside: [
+    {
+      window: "ErHJBXTmm2Q 2026-12-05T01:00:00.000Z C@95+calib",
+      path: "/b",
+      span: { start: "2026-12-05T01:00:00.000Z", end: "2026-12-05T01:00:20.000Z", local: "2026-12-05 10:00 JST" },
+      sampled: [1, 1, 2, 3, 4],
+      midpoint: "2026-12-05T01:00:10.000Z",
+      sun: 28.16,
+      appearance: "day",
+      identity: { score: 838, frames: [838, 836, 832, 838, 838] },
+      aim: { result: result(null), matches: false },
+    },
+  ],
   positives: [
     {
       window: "ErHJBXTmm2Q 2026-12-04T13:29:55.000Z C@95+night",
@@ -133,7 +153,19 @@ describe("the report", () => {
             evaluations: [ev("map 0 (day)", fit(0, -8)), ev("map 1 (night)", fit(0, 1), true), ev("selection", null)],
           },
         ]),
-      ].map((c) => ({ ...c, view: null })),
+      ].map((c) => ({
+        ...c,
+        heldOut: [
+          {
+            feed: "tokyo-yasukuni",
+            start: "2026-12-04T11:00:00Z",
+            midpoint: "2026-12-04T11:00:30.000Z",
+            sun: -55.5,
+            appearance: "night" as const,
+          },
+        ],
+        view: null,
+      })),
     };
     const md = reportMarkdown(report);
     expect(md).toStartWith("# View calibration — PROVISIONAL");
@@ -157,5 +189,17 @@ describe("the report", () => {
     expect(md).toContain("- positive w: unmeasured");
     expect(md).toContain("P = 860, N = 640 (mirror: w), margin 220: **PASS**, threshold 750.");
     expect(md).toContain("Tolerance maxShift 2, maxScale 34, maxRoll 34. Final reference: map 0 day 1500 edges");
+    // The operating hours, the held-out windows' group, the positives outside the hours.
+    expect(md).toContain("ratio 0.50 | night: `0x1fff00` |");
+    expect(md).toContain(
+      "Operating group **night**; UTC hours in it throughout on every day 2026-12-03 through 2026-12-15: " +
+        '8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Admin manifest `hours`: `"0x1fff00"`.',
+    );
+    expect(md).toContain("- hour 8: its sample nearest a group boundary is at -6.46° (**near a boundary**)");
+    expect(md).toContain("- tokyo-yasukuni 2026-12-04T11:00:00Z: sun -55.50° at 2026-12-04T11:00:30.000Z, night");
+    expect(md).toContain(
+      "| ErHJBXTmm2Q 2026-12-05T01:00:00.000Z C@95+calib | 2026-12-05 10:00 JST | 1, 1, 2, 3, 4 | " +
+        "28.16° 2026-12-05T01:00:10.000Z | day | **838** | 838, 836, 832, 838, 838 | unmeasured 0/5 | not within |",
+    );
   });
 });

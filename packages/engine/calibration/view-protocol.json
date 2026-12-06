@@ -1,5 +1,5 @@
 {
-  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6, 'the protocol as committed data' and 'loose files pinned by content', 'reads by rung and decode, not by spec'). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
+  "about": "The view calibration protocol's data (packages/engine/TRACKER-DECISIONS.md, 'view calibration protocol' 7c24cdc, amended 943b17b, d310ea6, 'the protocol as committed data' and 'loose files pinned by content', 'reads by rung and decode, not by spec', and 'amended after the provisional run of 6 Dec': the service period, each target's operating group, the obstructed window and its evidence). Its sha256 is recorded in the amendment; calibrate-view.ts refuses to run unless this file, the amendment and the manifest agree on it.",
   "read": {
     "rung": {
       "codec": "avc1.4d401f",
@@ -22,6 +22,10 @@
       "sampleEvery": 3
     }
   },
+  "service": {
+    "from": "2026-12-03",
+    "through": "2026-12-15"
+  },
   "targets": [
     {
       "name": "Tokyo Yasukuni-dori / Kabukicho",
@@ -41,6 +45,7 @@
           "what": "AccuWeather panel (place name, clock, temperature, weather icon, humidity and wind, update time): translucent box at about 14-187 x 13-152 px"
         }
       ],
+      "operating": "night",
       "positives": [
         {
           "start": "2026-12-03T20:29:55.000Z",
@@ -122,6 +127,7 @@
           "what": "title bar 'Jackson, Town Square - SeeJH.ai <date> <time>': grey bar over the full width, rows 0-36 px"
         }
       ],
+      "operating": "day",
       "positives": [
         {
           "start": "2026-12-04T16:43:00.000Z",
@@ -171,7 +177,16 @@
         {
           "start": "2026-12-05T18:30:00.000Z",
           "capture": "C@95+calib",
-          "required": "final"
+          "required": "final",
+          "obstructed": {
+            "criterion": "the roadway at the feed's counting line is not visible in the window's sampled pictures, so a hand counter could not count it; judged by a person on a frame, before the final run",
+            "observed": "snow or condensation on the lens: the picture is a grey blur, only the tree tops and the title bar legible; the roadway at the counting line is not visible",
+            "judged": "by the lead on 2026-12-06, on a contact sheet of the sampled pictures of every declared positive of both cameras (after the provisional run of 6 Dec); every other positive was judged clear",
+            "evidence": {
+              "file": "evidence/3MUS7A8OTXo-2026-12-05T1830Z-calib.jpg",
+              "sha256": "a526b88cfbbf8c46dfe6443a35e4d67758b89d1a5fa4bd9c65f34256c32d5e64"
+            }
+          }
         },
         {
           "start": "2026-12-05T21:00:00.000Z",
@@ -278,6 +293,7 @@
     "identity": {
       "required": [
         "other cameras",
+        "obstructed windows",
         "mirror",
         "uniform grey 128",
         "black",
@@ -314,6 +330,7 @@
     "aim": {
       "required": [
         "other cameras",
+        "obstructed windows",
         "shift 64 px right",
         "shift 64 px left",
         "shift 64 px down",

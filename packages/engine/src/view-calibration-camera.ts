@@ -1,8 +1,10 @@
 // One run's calibration of every target camera, from windows already read (TRACKER-DECISIONS.md, "view calibration
-// protocol" and its amendments): each window checked against its declaration, then for each camera identity's leave-
-// one-window-out scores, final mask and reference, aim's appearance groups, leave-one-out fits and final reference,
-// every negative its two policies name (required or reported, as each says; an other-camera capture of this camera
-// under another id reported only), both verdicts, and the final calibration only for a camera whose two checks pass.
+// protocol" and its amendments): each window checked against its declaration, each declared positive sorted into a
+// positive (wholly within the camera's operating hours, not obstructed), an obstructed window (a negative) or a window
+// outside the hours (scored and reported only), then for each camera identity's leave-one-window-out scores, final mask
+// and reference, aim's appearance groups, leave-one-out fits and final reference, every negative its two policies name
+// (required or reported, as each says; an other-camera capture of this camera under another id reported only), both
+// verdicts, and the final calibration only for a camera whose two checks pass.
 // Pure: reading is view-calibration-input.ts, writing the report and blobs scripts/calibrate-view.ts.
 
 import type { Spec } from "@parallax/core";
@@ -41,12 +43,22 @@ import type { CalibrationWindow } from "./view-calibration-input";
 import {
   checkWindow,
   ManifestRefusal,
+  OBSTRUCTED,
+  operatingHours,
   OTHER_CAMERAS,
+  withinHours,
   type CheckPolicy,
   type Plan,
+  type Service,
   type Target,
 } from "./view-calibration-protocol";
-import type { AimNegative, CameraReport, IdentityNegative, PositiveReport } from "./view-calibration-report";
+import type {
+  AimNegative,
+  CameraReport,
+  IdentityNegative,
+  OutsideReport,
+  PositiveReport,
+} from "./view-calibration-report";
 
 /** A camera's calibration, for its blobs: identity's mask, reference and threshold, aim's reference. */
 export type CameraFinal = {
@@ -91,20 +103,23 @@ const where = (w: CalibrationWindow) =>
   [w.span ? `sampled sq ${w.sampled.join(", ")}` : "", w.partial ?? ""].filter(Boolean).join("; ");
 
 /**
- * Every target camera of `plan` calibrated under `policies` from w × h pictures. Refused (ManifestRefusal) if a window
- * is not what its declaration says (checkWindow), if two positives of a camera overlap, or if a camera has fewer than
- * two positives. `finals` holds a camera only if both its checks pass.
+ * Every target camera of `plan` calibrated under `policies` from w × h pictures, its operating hours those of its
+ * operating group over `service` (operatingHours). A declared positive is obstructed if declared so (a required
+ * negative of its camera wherever a policy names OBSTRUCTED), else a positive if its window lies wholly within the
+ * operating hours, else outside them: scored against the final calibration and reported, in no reference, map, P or
+ * availability. Transforms are of the positives. Refused (ManifestRefusal) if a window is not what its declaration says
+ * (checkWindow), if two declared positives of a camera overlap, or if a camera has fewer than two positives. `finals`
+ * holds a camera only if both its checks pass.
  */
 export function calibrateCameras(
   plan: Plan<CalibrationWindow>,
   policies: { identity: CheckPolicy; aim: CheckPolicy },
+  service: Service,
   width: number,
   height: number,
   log: (line: string) => void = () => {},
 ): { cameras: CameraReport[]; finals: Map<string, CameraFinal> } {
   for (const { target, positives } of plan.targets) {
-    if (positives.length < 2)
-      throw new ManifestRefusal(`${target.name} has ${positives.length} positive window(s); calibration needs two`);
     positives.forEach(({ declared, input }, i) => {
       checkWindow({ video: target.video, ...declared }, input);
       const same = positives
@@ -114,6 +129,20 @@ export function calibrateCameras(
         throw new ManifestRefusal(`positives ${same.input.path} and ${input.path} overlap: one window counts once`);
     });
   }
+  const sorted = plan.targets.map(({ target, positives }) => {
+    const operating = operatingHours(target, service);
+    const obstructed = positives.filter((p) => p.declared.obstructed);
+    const clear = positives.filter((p) => !p.declared.obstructed);
+    const inHours = clear.filter((p) => withinHours(p.input.span!, operating.hours));
+    const outside = clear.filter((p) => !withinHours(p.input.span!, operating.hours));
+    return { target, operating, positives: inHours, obstructed, outside };
+  });
+  for (const { target, positives, operating } of sorted)
+    if (positives.length < 2)
+      throw new ManifestRefusal(
+        `${target.name} has ${positives.length} positive window(s) in its operating hours ` +
+          `(${operating.group}, UTC ${operating.hours.join(" ")}), not obstructed; calibration needs two`,
+      );
   for (const o of plan.others) checkWindow(o.declared, o.input);
 
   const featuresOf = (pictures: readonly Uint8Array[]) => pictures.map((p) => features(p, width, height));
@@ -128,7 +157,7 @@ export function calibrateCameras(
 
   const cameras: CameraReport[] = [];
   const finals = new Map<string, CameraFinal>();
-  for (const { target: c, positives } of plan.targets) {
+  for (const { target: c, positives, operating, obstructed, outside } of sorted) {
     const pos = positives.map((p) => p.input);
     const excluded = overlayCells(c.overlays);
     const mask = aimMask(c.overlays);
@@ -190,7 +219,7 @@ export function calibrateCameras(
     const aimNegatives: AimNegative[] = [];
     const negative = (
       name: string,
-      kind: "camera" | "transform" | "synthetic",
+      kind: "camera" | "obstructed" | "transform" | "synthetic",
       pictures: readonly Uint8Array[],
       note: string,
       use: { identity: boolean | null; aim: boolean | null },
@@ -223,6 +252,8 @@ export function calibrateCameras(
       const note = [declared.note, same ? "the same camera under another id: reported" : "", where(w)];
       negative(w.label, "camera", w.pictures, note.filter(Boolean).join("; "), same ? reportedOnly : cameraUse);
     }
+    for (const { declared, input: w } of obstructed)
+      negative(w.label, "obstructed", w.pictures, `${declared.obstructed!.observed}; ${where(w)}`, usedBy(OBSTRUCTED));
     for (const other of plan.targets.filter((x) => x.target.video !== c.video))
       for (const { input: w } of other.positives)
         negative(w.label, "camera", w.pictures, `${other.target.name} positive; ${where(w)}`, cameraUse);
@@ -246,6 +277,26 @@ export function calibrateCameras(
       requiredIdentity.map((n) => n.score),
       maskCells(identityFinal.mask),
     );
+    // Outside the operating hours: scored against the final calibration, reported, counted nowhere.
+    const outsideReports: OutsideReport[] = outside.map(({ input: w }) => {
+      const sun = sunElevation(c.location.lat, c.location.lon, midpoint(w.span!));
+      const result = aim(w.pictures, width, height, aimFinal.reference);
+      log(
+        `${c.name} outside the operating hours ${w.label}: ${result.fit ? JSON.stringify(result.fit) : "unmeasured"}`,
+      );
+      return {
+        window: w.label,
+        path: w.path,
+        span: { start: iso(w.span!.startMs), end: iso(w.span!.endMs), local: local(w.span!.startMs, c) },
+        sampled: w.sampled,
+        midpoint: iso(midpoint(w.span!)),
+        sun,
+        appearance: appearanceOf(sun),
+        identity: identityScore(w.pictures),
+        aim: { result, matches: aimMatches(result, AIM_TOLERANCE) },
+      };
+    });
+
     const aimVerdict = aimRule(
       referenceRefusal,
       positiveReports.map((p) => ({ name: p.window, result: p.aim.result, matches: p.aim.matches })),
@@ -257,7 +308,9 @@ export function calibrateCameras(
       location: c.location,
       overlays: c.overlays,
       overlayCells: excluded.filter(Boolean).length,
+      operating,
       positives: positiveReports,
+      outside: outsideReports,
       identity: {
         final: {
           maskCells: maskCells(identityFinal.mask),

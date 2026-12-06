@@ -1,6 +1,6 @@
 // The view calibration report (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity and aim, after
-// the split", "the protocol as committed data" and "loose files pinned by content"): its JSON shape and its Markdown
-// rendering. The report embeds the protocol file's and the manifest's bytes and their sha256, every sha256 of the
+// the split", "the protocol as committed data", "loose files pinned by content" and "amended after the provisional run
+// of 6 Dec"): its JSON shape and its Markdown rendering. The report embeds the protocol file's and the manifest's bytes and their sha256, every sha256 of the
 // protocol file the decisions log records, and each check's policy (F2, F5), so what was declared and required is
 // part of what was reported. Rendering only: every figure in it is computed by the rules of view-calibration.ts.
 
@@ -8,7 +8,7 @@ import type { Spec } from "@parallax/core";
 import type { AimFit, AimResult, AimTolerance } from "./edge-alignment";
 import type { Verdict } from "./view-calibration";
 import { fitText, type AimEvaluation, type AimVerdict, type Appearance, type Overlay } from "./view-calibration";
-import type { CheckPolicy, Protocol } from "./view-calibration-protocol";
+import type { CheckPolicy, HeldOutGroup, OperatingHours, Protocol } from "./view-calibration-protocol";
 
 /** A file as read (the manifest, the protocol file): its text (UTF-8) and the sha256 of its bytes. */
 export type FileRecord = { sha256: string; text: string };
@@ -34,10 +34,27 @@ export type PositiveReport = {
   aim: { noSibling: boolean; appearances: Appearance[]; result: AimResult; matches: boolean };
 };
 
+/** A declared positive outside the camera's operating hours: scored against the final calibration, counted nowhere. */
+export type OutsideReport = {
+  window: string;
+  path: string;
+  span: { start: string; end: string; local: string };
+  sampled: number[];
+  midpoint: string;
+  sun: number;
+  appearance: Appearance;
+  /** Its window score against the final identity reference and mask. */
+  identity: { score: number; frames: number[] };
+  /** Its aim against the final reference, under the kind's map selection. */
+  aim: { result: AimResult; matches: boolean };
+};
+
+export type NegativeKind = "camera" | "obstructed" | "transform" | "synthetic";
+
 export type IdentityNegative = {
   name: string;
   required: boolean;
-  kind: "camera" | "transform" | "synthetic";
+  kind: NegativeKind;
   note: string;
   score: number;
   frames: number[];
@@ -46,7 +63,7 @@ export type IdentityNegative = {
 export type AimNegative = {
   name: string;
   required: boolean;
-  kind: "camera" | "transform" | "synthetic";
+  kind: NegativeKind;
   note: string;
   evaluations: AimEvaluation[];
 };
@@ -57,7 +74,12 @@ export type CameraReport = {
   location: { lat: number; lon: number };
   overlays: Overlay[];
   overlayCells: number;
+  /** Its operating group and hours (computed from the protocol, never typed). */
+  operating: OperatingHours;
+  /** The positives: its declared positives wholly within the operating hours, not obstructed. */
   positives: PositiveReport[];
+  /** Its declared positives outside the operating hours, not obstructed. */
+  outside: OutsideReport[];
   identity: {
     final: { maskCells: number; edgedCells: number; stabilityCutoff: number | null; mask: string };
     negatives: IdentityNegative[];
@@ -84,8 +106,11 @@ export type CalibrationReport = {
   ffmpeg: string;
   policies: { identity: CheckPolicy; aim: CheckPolicy };
   tolerance: AimTolerance;
-  /** Each camera, with the spec-shaped view (blob sha256s, threshold, tolerance) if both its checks pass. */
-  cameras: (CameraReport & { view: Spec["view"] | null })[];
+  /**
+   * Each camera, with its declared held-out windows' groups (checkHeldOutGroups: all in its operating group) and the
+   * spec-shaped view (blob sha256s, threshold, tolerance) if both its checks pass.
+   */
+  cameras: (CameraReport & { heldOut: HeldOutGroup[]; view: Spec["view"] | null })[];
 };
 
 /**
@@ -151,9 +176,9 @@ export function reportMarkdown(r: CalibrationReport): string {
   line("## Summary");
   line();
   line(
-    "| camera | identity P / N / margin | identity verdict | aim availability | aim verdict | nearest required aim negative |",
+    "| camera | identity P / N / margin | identity verdict | aim availability | aim verdict | nearest required aim negative | operating hours |",
   );
-  line("|---|---|---|---|---|---|");
+  line("|---|---|---|---|---|---|---|");
   for (const c of r.cameras) {
     const v = c.identity.verdict;
     const a = c.aim.verdict.availability;
@@ -163,21 +188,43 @@ export function reportMarkdown(r: CalibrationReport): string {
         `${v.verdict === "pass" ? `pass, threshold ${v.threshold}` : `**insufficient** (${v.why})`} | ` +
         `windows ${a.windows}/${a.of}, frames ${a.frames}/${a.ofFrames} | ` +
         `${c.aim.verdict.verdict === "pass" ? "pass" : `**fail** (${c.aim.verdict.failures.length})`} | ` +
-        `${near ? `${near.name} vs ${near.against}: ${fitText(near.fit)}, ratio ${near.ratio.toFixed(2)}` : "none measured"} |`,
+        `${near ? `${near.name} vs ${near.against}: ${fitText(near.fit)}, ratio ${near.ratio.toFixed(2)}` : "none measured"} | ` +
+        `${c.operating.group}: \`${c.operating.mask}\` |`,
     );
   }
   line();
-  for (const c of r.cameras) cameraMarkdown(c, r.tolerance, line);
+  for (const c of r.cameras) cameraMarkdown(c, r.tolerance, line, c.heldOut);
   return md.join("\n");
 }
 
-function cameraMarkdown(c: CameraReport, t: AimTolerance, line: (s?: string) => void): void {
+function cameraMarkdown(
+  c: CameraReport,
+  t: AimTolerance,
+  line: (s?: string) => void,
+  heldOut: readonly HeldOutGroup[],
+): void {
   line(`## ${c.name} \`${c.video}\``);
   line();
   line(
     `Location ${c.location.lat}, ${c.location.lon}. Overlays (grid pixels x, y, w, h), ${c.overlayCells} overlay cells:`,
   );
   for (const o of c.overlays) line(`- (${o.x}, ${o.y}, ${o.w}, ${o.h}) ${o.what}`);
+  line();
+  line("### Operating hours");
+  line();
+  const o = c.operating;
+  line(
+    `Operating group **${o.group}**; UTC hours in it throughout on every day ${o.service.from} through ` +
+      `${o.service.through}: ${o.hours.join(", ")}. Admin manifest \`hours\`: \`"${o.mask}"\`.`,
+  );
+  for (const n of o.nearBoundary)
+    line(
+      `- hour ${n.hour}: its sample nearest a group boundary is at ${n.elevation.toFixed(2)}° (**near a boundary**)`,
+    );
+  line();
+  line("Declared held-out windows (times only), each in the operating group:");
+  line();
+  for (const h of heldOut) line(`- ${h.feed} ${h.start}: sun ${h.sun.toFixed(2)}° at ${h.midpoint}, ${h.appearance}`);
   line();
   line("### Positives");
   line();
@@ -199,6 +246,18 @@ function cameraMarkdown(c: CameraReport, t: AimTolerance, line: (s?: string) => 
     line();
     line("Only two positive windows: each leave-one-out reference rests on one other window (weak).");
   }
+  line();
+  line("### Outside the operating hours (reported: in no reference, map, P or availability)");
+  line();
+  line("| window | local | sampled sq | sun (midpoint) | group | identity vs final | frames | aim vs final | aim |");
+  line("|---|---|---|---|---|---|---|---|---|");
+  for (const x of c.outside)
+    line(
+      `| ${x.window} | ${x.span.local} | ${x.sampled.join(", ")} | ${x.sun.toFixed(2)}° ${x.midpoint} | ` +
+        `${x.appearance} | **${x.identity.score}** | ${x.identity.frames.join(", ")} | ` +
+        `${fitText(x.aim.result.fit)} ${x.aim.result.measuredFrames}/${x.aim.result.validRegions.length} | ` +
+        `${x.aim.matches ? "within" : "not within"} |`,
+    );
   line();
   line("### Identity (`sobel_orientation_v1`)");
   line();

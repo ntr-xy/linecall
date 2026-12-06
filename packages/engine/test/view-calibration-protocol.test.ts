@@ -1,27 +1,36 @@
-// The view calibration protocol as committed data (TRACKER-DECISIONS.md, "the protocol as committed data"): the
-// committed file and its recorded sha256, what the file declares, each check's policy, the manifest's plan and its
-// refusals, a window checked against its declaration, and the tool's refusals before it scores anything. Held-out
+// The view calibration protocol as committed data (TRACKER-DECISIONS.md, "the protocol as committed data", amended
+// after the provisional run of 6 Dec): the committed file and its recorded sha256, what the file declares, each check's
+// policy, the operating hours, the held-out windows' group, the obstructed window's evidence, the manifest's plan and
+// its refusals, a window checked against its declaration, and the tool's refusals before it scores anything. Held-out
 // refusals here use synthetic files in a scratch directory only.
 
 import { describe, expect, test } from "bun:test";
 import { link, mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { parseHours } from "../../../apps/admin/src/hours";
+import { HELD_OUT_FILE, HeldOutDeclaration } from "../src/scoring";
+import { SpecTemplates } from "../src/spec-build";
 import { SYNTHETICS, TRANSFORMS } from "../src/view-calibration";
 import type { CalibrationWindow } from "../src/view-calibration-input";
 import {
   bindProtocol,
+  checkEvidence,
+  checkHeldOutGroups,
   checkPolicies,
   checkWindow,
   DECISIONS_FILE,
   Manifest,
   ManifestRefusal,
+  OBSTRUCTED,
+  operatingHours,
   OTHER_CAMERAS,
   parseProtocol,
   planOf,
   PROTOCOL_FILE,
   ProtocolRefusal,
   recordedProtocolHashes,
+  withinHours,
   windowId,
   type Protocol,
 } from "../src/view-calibration-protocol";
@@ -59,6 +68,14 @@ describe("the committed protocol file", () => {
   test("its sha256 is the one TRACKER-DECISIONS.md records", async () => {
     expect(recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()).at(-1)).toBe(RECORD.sha256);
     expect(RECORD.sha256).toBe(new Bun.CryptoHasher("sha256").update(PROTOCOL_BYTES).digest("hex"));
+  });
+
+  test("the protocol before the amendment of 6 Dec binds no more: a manifest or file of it is refused", async () => {
+    const recorded = recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text());
+    const before = "a73e6d29b04a05f7abf145ff924e6f4599d3f4f33715751d1019aae8172bd5db";
+    expect(recorded.slice(-2)).toEqual([before, RECORD.sha256]);
+    expect(() => bindProtocol(RECORD.sha256, recorded, before)).toThrow(/the manifest names protocol a73e/);
+    expect(() => bindProtocol(before, recorded, before)).toThrow(/is not the one TRACKER-DECISIONS.md records/);
   });
 
   test("it declares the two target cameras, their locations and overlays, and no held-out window", () => {
@@ -111,7 +128,7 @@ describe("each check's policy (F5)", () => {
 
   test("identity requires other cameras, the mirror and the synthetics; it reports shifts, zooms and rolls", () => {
     expect(identity.kind).toBe("sobel_orientation_v1");
-    expect(identity.required).toEqual([OTHER_CAMERAS, "mirror", ...SYNTHETICS.map((s) => s.name)]);
+    expect(identity.required).toEqual([OTHER_CAMERAS, OBSTRUCTED, "mirror", ...SYNTHETICS.map((s) => s.name)]);
     expect(identity.reported).toEqual([
       ...[16, 32, 48, 64].flatMap((d) => dirs.map((dir) => `shift ${d} px ${dir}`)),
       "zoom 1.1x",
@@ -127,6 +144,7 @@ describe("each check's policy (F5)", () => {
     expect(aim.kind).toBe("edge_alignment_v1");
     expect(aim.required).toEqual([
       OTHER_CAMERAS,
+      OBSTRUCTED,
       ...dirs.map((dir) => `shift 64 px ${dir}`),
       "zoom 1.25x",
       "roll +5 deg",
@@ -143,7 +161,12 @@ describe("each check's policy (F5)", () => {
   });
 
   test("a name that is not a declared negative, or one listed twice, is refused", () => {
-    const known = new Set([OTHER_CAMERAS, ...TRANSFORMS.map((t) => t.name), ...SYNTHETICS.map((s) => s.name)]);
+    const known = new Set([
+      OTHER_CAMERAS,
+      OBSTRUCTED,
+      ...TRANSFORMS.map((t) => t.name),
+      ...SYNTHETICS.map((s) => s.name),
+    ]);
     for (const p of [identity, aim]) for (const n of [...p.required, ...p.reported]) expect(known.has(n)).toBe(true);
     const sets = copy().policies;
     expect(() =>
@@ -188,6 +211,161 @@ describe("the protocol file's own refusals", () => {
   test("an other camera that is a target camera, or claims a camera that is not a target", () => {
     refused((p) => (p.otherCameras[0]!.video = TOKYO), /is a capture of a target camera/);
     refused((p) => (p.otherCameras[0]!.sameCameraAs = "ZxCeWQ3Lcig"), /claims to be ZxCeWQ3Lcig/);
+  });
+
+  test("an obstructed window that a check does not require, an empty service, an operating group with no hour", () => {
+    refused(
+      (p) => (p.policies.aim.required = p.policies.aim.required.filter((n) => n !== OBSTRUCTED)),
+      /aim: an obstructed window is a required negative, and obstructed windows is not/,
+    );
+    refused((p) => {
+      p.policies.identity.required = p.policies.identity.required.filter((n) => n !== OBSTRUCTED);
+      p.policies.identity.reported.push(OBSTRUCTED);
+    }, /identity: an obstructed window is a required negative/);
+    refused((p) => (p.service.through = "2026-12-02"), /the service runs from 2026-12-03 through 2026-12-02/);
+    refused((p) => (p.targets[0]!.operating = "twilight"), /Tokyo .*: no UTC hour is twilight throughout/);
+    refused((p) => Object.assign(p.targets[0]!, { operating: "dusk" }), /not a protocol/);
+    refused(
+      (p) => (p.targets[1]!.positives.find((x) => x.obstructed)!.obstructed!.evidence.file = "../x.jpg"),
+      /not a protocol/,
+    );
+  });
+});
+
+describe("operating hours, computed from the sun", () => {
+  const equator = (operating: "day" | "twilight" | "night") => ({
+    name: "Null Island",
+    location: { lat: 0, lon: 0 },
+    operating,
+  });
+  const equinox = { from: "2026-03-20", through: "2026-03-20" };
+
+  test("a known sun: on the equator at the equinox, day 07-17 and night 19-04 UTC; no hour all twilight", () => {
+    // Sunrise about 06:07 and sunset about 18:07 UTC (solar noon 12:07, the equation of time −7.5 min); civil twilight
+    // lasts about 24 minutes, so no whole hour is twilight.
+    expect(operatingHours(equator("day"), equinox)).toEqual({
+      group: "day",
+      service: equinox,
+      hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+      mask: "0x3ff80",
+      nearBoundary: [],
+    });
+    expect(operatingHours(equator("night"), equinox).hours).toEqual([0, 1, 2, 3, 4, 19, 20, 21, 22, 23]);
+    expect(() => operatingHours(equator("twilight"), equinox)).toThrow(ProtocolRefusal);
+    expect(() => operatingHours(equator("twilight"), equinox)).toThrow(/no UTC hour is twilight throughout/);
+  });
+
+  test("an hour operates only if it does on every day of the service, both ends of the hour included", () => {
+    // Tokyo's 08:00 UTC is -6.46° on its worst day of 3-15 Dec: night, near the boundary. A service through
+    // late December, when dusk comes later still, keeps it; one in June has no night hour at 08:00.
+    const tokyo = PROTOCOL.targets[0]!;
+    expect(operatingHours(tokyo, { from: "2026-06-21", through: "2026-06-21" }).hours).not.toContain(8);
+    expect(operatingHours(tokyo, PROTOCOL.service).nearBoundary.map((n) => n.hour)).toEqual([8]);
+  });
+
+  test("the committed cameras: Tokyo night UTC 8-20, Jackson day UTC 15-22, as masks the admin manifest reads", () => {
+    const [tokyo, jackson] = PROTOCOL.targets.map((t) => operatingHours(t, PROTOCOL.service));
+    expect(PROTOCOL.service).toEqual({ from: "2026-12-03", through: "2026-12-15" });
+    expect([tokyo!.group, tokyo!.hours, tokyo!.mask]).toEqual([
+      "night",
+      [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+      "0x1fff00",
+    ]);
+    expect([jackson!.group, jackson!.hours, jackson!.mask]).toEqual([
+      "day",
+      [15, 16, 17, 18, 19, 20, 21, 22],
+      "0x7f8000",
+    ]);
+    for (const o of [tokyo!, jackson!]) expect(parseHours(o.mask)).toBe(o.hours.reduce((m, h) => m | (1 << h), 0));
+  });
+
+  test("a window lies within the hours iff every instant of it does", () => {
+    const at = (iso: string, s: number) => ({ startMs: Date.parse(iso), endMs: Date.parse(iso) + s * 1000 });
+    const night = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+    expect(withinHours(at("2026-12-03T20:29:55Z", 70), night)).toBe(true);
+    expect(withinHours(at("2026-12-04T20:59:00Z", 60), night)).toBe(true); // ends at 21:00:00, exclusive
+    expect(withinHours(at("2026-12-04T20:59:00Z", 61), night)).toBe(false);
+    expect(withinHours(at("2026-12-04T07:59:55Z", 70), night)).toBe(false);
+    expect(withinHours(at("2026-12-04T23:59:50Z", 20), [23, 0])).toBe(true); // across midnight
+    expect(withinHours(at("2026-12-04T23:59:50Z", 20), [23])).toBe(false);
+  });
+});
+
+describe("the held-out windows' group: a feed operates only in the group its count accuracy is measured in", async () => {
+  const templates = SpecTemplates.parse(await Bun.file(join(dirname(PROTOCOL_FILE), "spec-templates.json")).json());
+  // The declaration's times only: no held-out capture is named, listed or read.
+  const declared = HeldOutDeclaration.parse(await Bun.file(HELD_OUT_FILE).json()).windows;
+
+  test("the committed declaration: Tokyo's seven windows at night, Jackson's two by day", () => {
+    const groups = checkHeldOutGroups(PROTOCOL, templates, declared);
+    expect(groups.get(TOKYO)!.map((g) => [g.start, g.appearance])).toEqual(
+      [
+        "2026-12-04T11:00:00Z",
+        "2026-12-04T12:00:00Z",
+        "2026-12-04T14:00:00Z",
+        "2026-12-04T15:00:00Z",
+        "2026-12-07T09:00:00Z",
+        "2026-12-07T10:00:00Z",
+        "2026-12-07T11:00:00Z",
+      ].map((s) => [s, "night"]),
+    );
+    expect(groups.get(JACKSON)!.map((g) => [g.start, g.midpoint, g.appearance])).toEqual([
+      ["2026-12-04T19:00:00Z", "2026-12-04T19:00:30.000Z", "day"],
+      ["2026-12-04T20:00:00Z", "2026-12-04T20:00:30.000Z", "day"],
+    ]);
+  });
+
+  test("refused: a held-out window in another group, of no template, of no target camera; a target without one", () => {
+    const refused = (p: Protocol, ws: { feed: string; start: string }[], why: RegExp) => {
+      expect(() => checkHeldOutGroups(p, templates, ws)).toThrow(ProtocolRefusal);
+      expect(() => checkHeldOutGroups(p, templates, ws)).toThrow(why);
+    };
+    // Jackson at 03:00 local (10:00 UTC): night, but Jackson operates by day.
+    refused(
+      PROTOCOL,
+      [...declared, { feed: "jackson-town-square", start: "2026-12-04T10:00:00Z" }],
+      /held-out jackson-town-square 2026-12-04T10:00:00Z is night \(sun -\d+\.\d\d° at 2026-12-04T10:00:30.000Z\), but Jackson Town Square operates day/,
+    );
+    const nightJackson = copy();
+    nightJackson.targets[1]!.operating = "night";
+    refused(nightJackson, declared, /held-out jackson-town-square 2026-12-04T19:00:00Z is day/);
+    refused(
+      PROTOCOL,
+      [...declared, { feed: "boston", start: "2026-12-04T19:00:00Z" }],
+      /no spec template is feed boston/,
+    );
+    const tokyoOnly = copy();
+    tokyoOnly.targets.pop();
+    refused(tokyoOnly, declared, /its camera 3MUS7A8OTXo is not a target camera/);
+    refused(
+      PROTOCOL,
+      declared.filter((w) => w.feed === "tokyo-yasukuni"),
+      /Jackson Town Square has no held-out window/,
+    );
+  });
+});
+
+describe("the obstructed window and its evidence", () => {
+  test("exactly one, Jackson 2026-12-05 18:30Z, its frame committed and pinned by sha256", async () => {
+    const obstructed = PROTOCOL.targets.flatMap((t) =>
+      t.positives
+        .filter((p) => p.obstructed)
+        .map((p) => [windowId({ video: t.video, ...p }), p.obstructed!.evidence.file]),
+    );
+    expect(obstructed).toEqual([
+      [`${JACKSON} 2026-12-05T18:30:00.000Z C@95+calib`, "evidence/3MUS7A8OTXo-2026-12-05T1830Z-calib.jpg"],
+    ]);
+    await checkEvidence(PROTOCOL, (file) => Bun.file(join(dirname(PROTOCOL_FILE), file)).bytes());
+  });
+
+  test("evidence of another sha256 is refused", async () => {
+    const p = copy();
+    p.targets[1]!.positives.find((x) => x.obstructed)!.obstructed!.evidence.sha256 = "0".repeat(64);
+    const check = checkEvidence(p, (file) => Bun.file(join(dirname(PROTOCOL_FILE), file)).bytes());
+    await expect(check).rejects.toThrow(ProtocolRefusal);
+    await expect(checkEvidence(p, (file) => Bun.file(join(dirname(PROTOCOL_FILE), file)).bytes())).rejects.toThrow(
+      /18:30:00.000Z C@95\+calib: its evidence evidence\/3MUS7A8OTXo-2026-12-05T1830Z-calib.jpg has sha256 a526/,
+    );
   });
 });
 

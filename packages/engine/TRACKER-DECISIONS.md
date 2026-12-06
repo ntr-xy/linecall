@@ -1287,3 +1287,51 @@ but omission. Written before any held-out window was counted, decoded or listed.
   now Park–Miller, with a check that the instances mix directions, and the re-check's counterexample as a fixed test.
 - An estimated row is ceil(−a / b), the first frame at or past the line, as a seen row is; a frame that shows the
   lowest edge decides over the fit.
+
+## 2026-12-06 — view calibration protocol, amended after the provisional run of 6 Dec (results seen)
+
+Decided by the user on 6 Dec after the provisional run over every declared window
+(spikes/calibration-provisional/calib-provisional.md): Tokyo identity pass (P 838, N 733), aim fail (daylight positives
+08:36, 10:00 and 13:00 JST unmeasured); Jackson identity insufficient (P 214, from one obstructed window; N 775, the
+synthetic 8 px blocks), aim fail (the same window unmeasured). **Made with those results seen**, and recorded as such.
+Everything of the earlier amendments stands unless changed here; before the final run.
+
+- **Operating group.** A feed operates only in the appearance group its count accuracy is measured in: the group of
+  its declared held-out windows (handcounts/held-out.json). Declared per target in the protocol file (`operating`):
+  Tokyo `ErHJBXTmm2Q` **night**, Jackson `3MUS7A8OTXo` **day**. The tool refuses unless every held-out window of the
+  feed (its camera by calibration/spec-templates.json) is in that group, by the protocol's sun function at the
+  midpoint of its 60 s window, and every target camera has one: from the declaration's times only, no held-out capture
+  is read (`checkHeldOutGroups`). Tokyo's seven windows are night, Jackson's two day.
+- **Operating hours**, computed by the tool, never typed (`operatingHours`): UTC hour h operates iff the sun at the
+  camera's location is in its operating group at every minute from h:00 through (h + 1):00 on every day of the service,
+  2026-12-03 through 2026-12-15 inclusive (`service` in the protocol file). The report gives the hours and the admin
+  manifest's `hours` string, the on-chain mask in hex (bit h: windows starting in hour h): Tokyo UTC 8–20, `0x1fff00`;
+  Jackson UTC 15–22, `0x7f8000`. Tokyo's 08:00 is −6.46° on its worst day, flagged near a boundary and kept.
+- **Positives** (the threshold, the references, the maps, the transforms' sources) are the declared positives whose
+  window lies wholly within the operating hours and that are not declared obstructed. A declared positive outside the
+  hours is still read, scored against the final calibration and reported in its own table, and is in no reference,
+  map, P or availability. Tokyo: positives 3 Dec 20:30Z, 4 Dec 13:30, 14:30, 15:30Z, 5 Dec 08:30, 10:00Z; outside
+  3 Dec 22:44, 23:37Z, 4 Dec 21:30Z, 5 Dec 01:00, 04:00, 07:00Z. Jackson: positives 4 Dec 16:43, 17:30, 21:30Z,
+  5 Dec 16:00, 21:00Z; outside 4 Dec 23:30Z, 5 Dec 00:30, 02:30, 05:30, 14:00Z.
+- **Obstructed windows.** A window is obstructed iff the roadway at the feed's counting line is not visible in its
+  sampled pictures, so a hand counter could not count it; judged by a person on a frame, before the final run. The
+  protocol file declares each with its criterion, what was seen, who judged it and its evidence (a committed frame,
+  pinned by sha256; the tool refuses other bytes). Exactly one: `3MUS7A8OTXo 2026-12-05T18:30:00.000Z C@95+calib`, snow
+  or condensation on the lens, judged by the lead on 6 Dec on a contact sheet of every positive (every other positive
+  judged clear); evidence calibration/evidence/3MUS7A8OTXo-2026-12-05T1830Z-calib.jpg. An obstructed window is a
+  **required negative** of its own camera for both identity and aim (`obstructed windows` in both policies; kind
+  `obstructed`): the checks must reject it.
+- **Unchanged:** P (the least leave-one-out positive), N (the greatest required negative), the 100 margin, the mask
+  rule, aim's tolerances, every other negative (camera and synthetic; each target's declared positives, in its hours or
+  not, stay required negatives of the other), the read rung and decode, final and provisional.
+- **Held-out consequence, declared now.** A feed whose camera gets no view in the final calibration is not shipped: its
+  held-out windows are excluded and reported as "feed not shipped (no view)", never counted. The held-out declaration
+  gains `unshipped` ({feed, why}), filled at the freeze with the lock (null now; scoring held-out windows is refused
+  until it is); a manifest lists such a window as `{"name", "feed", "start", "shipped": false}`, accepted only for a
+  feed the declaration records, with no spec, reading or truth (src/scoring.ts heldOutPins, admitWindow). The minimums
+  (6 windows, 250 vehicles) count only scored windows, as before.
+- **Prediction, committed before the final run.** Tokyo passes identity and aim under its night hours. Jackson stays
+  identity-insufficient: its synthetic 8 px blocks negative (about 775) is within 100 of its best positives (about
+  847–861), whatever positives are excluded. If so, Jackson ships no view and is not deployed.
+
+Recorded: `packages/engine/calibration/view-protocol.json` sha256 `65c57eba331358f6b8cac2e80a18cf1685f4de331dfc64ea0fa635ca07a70c11`.

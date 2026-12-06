@@ -1,10 +1,13 @@
 // The view calibration protocol as committed data (TRACKER-DECISIONS.md, "view calibration protocol", amended "identity
-// and aim, after the split", "the protocol as committed data" and "reads by rung and decode, not by spec"):
-// calibration/view-protocol.json declares how every window is read (a rung and a decode), the target cameras (video id, name, location, overlay rectangles, every positive window), the other-camera negatives
-// with their camera attribution (a loose file also by its sha256, amendment "loose files pinned by content"), and
-// each check's required and reported negatives. Its sha256 is recorded in the amendment, and a run's manifest names it
-// too: the tool refuses unless all three agree. The manifest only says where each declared window is on this machine,
-// and whether the run is provisional or final. Pure but for the two fixed paths: reading them is the tool's.
+// and aim, after the split", "the protocol as committed data", "reads by rung and decode, not by spec" and "amended
+// after the provisional run of 6 Dec"): calibration/view-protocol.json declares how every window is read (a rung and a
+// decode), the service period, the target cameras (video id, name, location, overlay rectangles, operating group,
+// every positive window, an obstructed one with its evidence), the other-camera negatives with their camera
+// attribution (a loose file also by its sha256, amendment "loose files pinned by content"), and each check's required
+// and reported negatives. A camera's operating hours are computed from its location, its operating group and the
+// service period (operatingHours), never typed. The file's sha256 is recorded in the amendment, and a run's manifest
+// names it too: the tool refuses unless all three agree. The manifest only says where each declared window is on this
+// machine, and whether the run is provisional or final. Pure but for the two fixed paths: reading them is the tool's.
 
 import { SpecDecode, SpecRung } from "@parallax/core";
 import { basename, join } from "node:path";
@@ -12,7 +15,20 @@ import { z } from "zod";
 import { MIN_MASK_CELLS } from "./sobel-orientation";
 import type { CalibrationWindow } from "./view-calibration-input";
 import { fileRecord, type FileRecord } from "./view-calibration-report";
-import { AIM_TOLERANCE, MIN_MARGIN, OverlayJson, overlayCells, SYNTHETICS, TRANSFORMS } from "./view-calibration";
+import {
+  AIM_TOLERANCE,
+  APPEARANCES,
+  appearanceOf,
+  midpoint,
+  MIN_MARGIN,
+  nearBoundary,
+  OverlayJson,
+  overlayCells,
+  sunElevation,
+  SYNTHETICS,
+  TRANSFORMS,
+  type Appearance,
+} from "./view-calibration";
 
 /** The protocol file and the decisions log that records its sha256: fixed, never taken from a manifest. */
 export const PROTOCOL_FILE = join(import.meta.dir, "../calibration/view-protocol.json");
@@ -35,11 +51,13 @@ const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** The negatives of the other cameras: every declared one, and each other target camera's positives. */
 export const OTHER_CAMERAS = "other cameras";
+/** The negatives of a camera's own obstructed windows (declared positives whose roadway is not visible). */
+export const OBSTRUCTED = "obstructed windows";
 
 export type CheckPolicy = {
   check: "identity" | "aim";
   kind: "sobel_orientation_v1" | "edge_alignment_v1";
-  /** Negatives by name: OTHER_CAMERAS, a TRANSFORMS name or a SYNTHETICS name. */
+  /** Negatives by name: OTHER_CAMERAS, OBSTRUCTED, a TRANSFORMS name or a SYNTHETICS name. */
   required: readonly string[];
   reported: readonly string[];
   rule: string;
@@ -52,7 +70,8 @@ const RULES = {
   identity: {
     kind: "sobel_orientation_v1",
     rule:
-      "P = the least leave-one-window-out score over all positives, N = the greatest required-negative window score; " +
+      "P = the least leave-one-window-out score over the positives in the operating hours, N = the greatest " +
+      "required-negative window score; " +
       `pass iff P - N >= ${MIN_MARGIN} and the final mask (overlay cells removed) has >= ${MIN_MASK_CELLS} cells; ` +
       "threshold = floor((P + N) / 2).",
   },
@@ -62,19 +81,24 @@ const RULES = {
       `tolerance maxShift ${AIM_TOLERANCE.maxShift}, maxScale ${AIM_TOLERANCE.maxScale}, maxRoll ` +
       `${AIM_TOLERANCE.maxRoll}; pass iff the final reference passes checkAim, every required negative is unmeasured ` +
       "or outside the tolerance against every map alone and under the kind's map selection, and every positive window " +
-      "(leave one out: its group's map rebuilt without it) is measured within the tolerance.",
+      "in the operating hours (leave one out: its group's map rebuilt without it) is measured within the tolerance.",
   },
 } as const;
 
 /**
  * Each check's policy from the protocol's declared sets: refused (ProtocolRefusal) unless every name is a declared
- * negative (OTHER_CAMERAS, a TRANSFORMS name or a SYNTHETICS name) and none is listed twice.
+ * negative (OTHER_CAMERAS, OBSTRUCTED, a TRANSFORMS name or a SYNTHETICS name) and none is listed twice.
  */
 export function checkPolicies(sets: { identity: PolicySets; aim: PolicySets }): {
   identity: CheckPolicy;
   aim: CheckPolicy;
 } {
-  const known = new Set([OTHER_CAMERAS, ...TRANSFORMS.map((t) => t.name), ...SYNTHETICS.map((s) => s.name)]);
+  const known = new Set([
+    OTHER_CAMERAS,
+    OBSTRUCTED,
+    ...TRANSFORMS.map((t) => t.name),
+    ...SYNTHETICS.map((s) => s.name),
+  ]);
   const policy = (check: "identity" | "aim"): CheckPolicy => {
     const { required, reported } = sets[check];
     const all = [...required, ...reported];
@@ -93,11 +117,25 @@ const Start = z.iso.datetime({ precision: 3 });
 const CaptureLabel = z.string().regex(/^[A-Z]@\d+(\+[a-z0-9]+)?$/);
 const Video = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
 
+/**
+ * A window whose roadway at the feed's counting line is not visible in its sampled pictures, so a hand counter could
+ * not count it: judged by a person on a frame, before the final run. The frame is committed beside the protocol file
+ * (`evidence/…`) and pinned by its sha256.
+ */
+const Obstructed = z.strictObject({
+  criterion: z.string().min(1),
+  observed: z.string().min(1),
+  judged: z.string().min(1),
+  evidence: z.strictObject({ file: z.string().regex(/^evidence\/[A-Za-z0-9._+-]+$/), sha256: Hex64 }),
+});
+
 const Positive = z.strictObject({
   start: Start,
   capture: CaptureLabel,
   /** "always": every run needs it; "final": the final run needs it (a provisional run uses it if the manifest maps it). */
   required: z.enum(["always", "final"]),
+  /** Declared obstructed: no positive at all, but a required negative of its own camera (OBSTRUCTED). */
+  obstructed: Obstructed.optional(),
 });
 
 const Target = z.strictObject({
@@ -107,6 +145,8 @@ const Target = z.strictObject({
   utcOffsetMinutes: z.int(),
   location: z.strictObject({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }),
   overlays: z.array(OverlayJson),
+  /** The appearance group the feed operates in: the group of its declared held-out windows (checkHeldOutGroups). */
+  operating: z.enum(APPEARANCES),
   positives: z.array(Positive).min(2),
 });
 
@@ -133,6 +173,8 @@ export const Protocol = z.strictObject({
   about: z.string(),
   /** How every window is read: the rung and the decode (a spec's source.rung and decode). */
   read: z.strictObject({ rung: SpecRung, decode: SpecDecode }),
+  /** The days the service runs, UTC, both included: an operating hour is in its group on every one of them. */
+  service: z.strictObject({ from: z.iso.date(), through: z.iso.date() }),
   targets: z.array(Target).min(1),
   otherCameras: z.array(OtherCamera),
   policies: z.strictObject({ identity: PolicySets, aim: PolicySets }),
@@ -141,6 +183,7 @@ export type Protocol = z.infer<typeof Protocol>;
 export type Target = z.infer<typeof Target>;
 export type Positive = z.infer<typeof Positive>;
 export type OtherCamera = z.infer<typeof OtherCamera>;
+export type Service = Protocol["service"];
 
 /** A declared window: a capture (its start and label) or a loose segment file (its sha256). */
 type Declared = { video: string; start?: string; capture?: string; sha256?: string };
@@ -152,7 +195,8 @@ export const windowId = (d: Declared) =>
 /**
  * The protocol file's bytes parsed and checked: every overlay a rectangle of the grid, every window id once, target
  * videos distinct, no other camera a capture of a target camera, every `sameCameraAs` a target camera, both policies
- * valid (checkPolicies). Refused (ProtocolRefusal) otherwise.
+ * valid (checkPolicies) and, if any window is declared obstructed, both requiring OBSTRUCTED, the service period not
+ * empty and every target with an operating hour (operatingHours). Refused (ProtocolRefusal) otherwise.
  */
 export function parseProtocol(bytes: Uint8Array): { protocol: Protocol; record: FileRecord } {
   const record = fileRecord(bytes);
@@ -180,7 +224,141 @@ export function parseProtocol(bytes: Uint8Array): { protocol: Protocol; record: 
       throw new ProtocolRefusal(`${windowId(o)} claims to be ${o.sameCameraAs}, which is not a target camera`);
   }
   checkPolicies(protocol.policies);
+  if (protocol.targets.some((t) => t.positives.some((p) => p.obstructed)))
+    for (const check of ["identity", "aim"] as const)
+      if (!protocol.policies[check].required.includes(OBSTRUCTED))
+        throw new ProtocolRefusal(`${check}: an obstructed window is a required negative, and ${OBSTRUCTED} is not`);
+  if (protocol.service.through < protocol.service.from)
+    throw new ProtocolRefusal(`the service runs from ${protocol.service.from} through ${protocol.service.through}`);
+  for (const t of protocol.targets) operatingHours(t, protocol.service);
   return { protocol, record };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Operating hours, the held-out windows' group, the obstructed windows' evidence
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+export type OperatingHours = {
+  group: Appearance;
+  service: Service;
+  /** The UTC hours (0..23, ascending) in which the sun is in `group` throughout, on every day of the service. */
+  hours: number[];
+  /**
+   * The hours as the admin manifest and the oracle take them (apps/admin/src/hours.ts): the on-chain 24-bit mask of
+   * UTC hours in hex, bit h set when windows starting in hour h operate.
+   */
+  mask: string;
+  /** Each operating hour whose sample nearest a group boundary is within 0.5° of it (reported; still operating). */
+  nearBoundary: { hour: number; elevation: number }[];
+};
+
+/**
+ * A target's operating hours: UTC hour h operates iff the sun at its location (sunElevation, the protocol's NOAA
+ * series) is in its operating group at every minute from h:00 through (h + 1):00, both included, on every UTC day of
+ * the service. Refused (ProtocolRefusal) if no hour operates. Times only: nothing is read.
+ */
+export function operatingHours(
+  target: Pick<Target, "name" | "location" | "operating">,
+  service: Service,
+): OperatingHours {
+  const from = Date.parse(`${service.from}T00:00:00Z`);
+  const through = Date.parse(`${service.through}T00:00:00Z`);
+  const { lat, lon } = target.location;
+  const hours: number[] = [];
+  const near: { hour: number; elevation: number }[] = [];
+  for (let h = 0; h < 24; h++) {
+    let operates = true;
+    let nearest: number | null = null;
+    const distance = (e: number) => Math.min(Math.abs(e), Math.abs(e + 6));
+    for (let day = from; day <= through && operates; day += DAY_MS)
+      for (let m = 0; m <= 60; m++) {
+        const e = sunElevation(lat, lon, day + h * HOUR_MS + m * 60_000);
+        if (appearanceOf(e) !== target.operating) {
+          operates = false;
+          break;
+        }
+        if (nearest === null || distance(e) < distance(nearest)) nearest = e;
+      }
+    if (!operates) continue;
+    hours.push(h);
+    if (nearBoundary(nearest!)) near.push({ hour: h, elevation: nearest! });
+  }
+  if (!hours.length)
+    throw new ProtocolRefusal(
+      `${target.name}: no UTC hour is ${target.operating} throughout on every day of the service`,
+    );
+  const mask = hours.reduce((m, h) => m | (1 << h), 0);
+  return { group: target.operating, service, hours, mask: `0x${mask.toString(16)}`, nearBoundary: near };
+}
+
+/** Does `span` lie wholly within `hours` (every instant of [start, end) in an operating UTC hour)? */
+export function withinHours(span: { startMs: number; endMs: number }, hours: readonly number[]): boolean {
+  for (let k = Math.floor(span.startMs / HOUR_MS); k <= Math.floor((span.endMs - 1) / HOUR_MS); k++)
+    if (!hours.includes(k % 24)) return false;
+  return true;
+}
+
+/** A held-out window's appearance: the sun at its midpoint, as a positive's (times only). */
+export type HeldOutGroup = { feed: string; start: string; midpoint: string; sun: number; appearance: Appearance };
+
+/**
+ * Every declared held-out window's appearance group, by target camera: the sun at the midpoint of its counted window
+ * (its feed's template's window length from its start) at the camera's location. Refused (ProtocolRefusal) unless every
+ * held-out window's feed is a template of a target camera and lies in that camera's operating group, and every target
+ * camera has a held-out window: a feed operates only in the group its count accuracy is measured in. From the
+ * declaration's times only; no held-out capture is read.
+ */
+export function checkHeldOutGroups(
+  protocol: Protocol,
+  templates: readonly { name: string; camera: string; spec: { window: { lengthS: number } } }[],
+  heldOut: readonly { feed: string; start: string }[],
+): Map<string, HeldOutGroup[]> {
+  const groups = new Map(protocol.targets.map((t) => [t.video, [] as HeldOutGroup[]]));
+  for (const w of heldOut) {
+    const template = templates.find((t) => t.name === w.feed);
+    if (!template) throw new ProtocolRefusal(`held-out ${w.feed} ${w.start}: no spec template is feed ${w.feed}`);
+    const target = protocol.targets.find((t) => t.video === template.camera);
+    if (!target)
+      throw new ProtocolRefusal(`held-out ${w.feed} ${w.start}: its camera ${template.camera} is not a target camera`);
+    const startMs = Date.parse(w.start);
+    if (Number.isNaN(startMs)) throw new ProtocolRefusal(`held-out ${w.feed}: ${w.start} is not an instant`);
+    const mid = midpoint({ startMs, endMs: startMs + template.spec.window.lengthS * 1000 });
+    const sun = sunElevation(target.location.lat, target.location.lon, mid);
+    const appearance = appearanceOf(sun);
+    if (appearance !== target.operating)
+      throw new ProtocolRefusal(
+        `held-out ${w.feed} ${w.start} is ${appearance} (sun ${sun.toFixed(2)}° at ${new Date(mid).toISOString()}), ` +
+          `but ${target.name} operates ${target.operating}: a feed operates only in the group its held-out windows measure`,
+      );
+    groups
+      .get(target.video)!
+      .push({ feed: w.feed, start: w.start, midpoint: new Date(mid).toISOString(), sun, appearance });
+  }
+  for (const t of protocol.targets)
+    if (!groups.get(t.video)!.length)
+      throw new ProtocolRefusal(
+        `${t.name} has no held-out window: the group its count accuracy is measured in is unknown`,
+      );
+  return groups;
+}
+
+/**
+ * Refuses (ProtocolRefusal) unless every obstructed window's evidence file (`read`, relative to the protocol file's
+ * directory) has the declared sha256.
+ */
+export async function checkEvidence(protocol: Protocol, read: (file: string) => Promise<Uint8Array>): Promise<void> {
+  for (const t of protocol.targets)
+    for (const p of t.positives) {
+      if (!p.obstructed) continue;
+      const { file, sha256 } = p.obstructed.evidence;
+      const actual = new Bun.CryptoHasher("sha256").update(await read(file)).digest("hex");
+      if (actual !== sha256)
+        throw new ProtocolRefusal(
+          `${windowId({ video: t.video, ...p })}: its evidence ${file} has sha256 ${actual}, not the declared ${sha256}`,
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
