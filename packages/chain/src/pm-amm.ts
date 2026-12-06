@@ -1,6 +1,9 @@
-// pm-AMM's own accounts and the liquidity-provider instructions (sparkfun-labs/pm-amm @ d5b407b, vendored IDL
-// idls/pm_amm.json): what a market maker needs around an adapter market. Encoding, account order and layouts come from
-// the IDL through Anchor's coder; the types below only name the decoded fields this package's users read.
+// pm-AMM's own accounts and instructions (sparkfun-labs/pm-amm @ d5b407b, vendored IDL idls/pm_amm.json): what a
+// market maker and a trader need around an adapter market. Encoding, account order and layouts come from the IDL
+// through Anchor's coder; the types below name the decoded fields. Its maths are mirrored in pm-amm-math.ts.
+//
+// A trader `swap`s between collateral, YES and NO (a 2% fee on the collateral leg, half to pm-AMM's DAO, half to the
+// market's authority).
 //
 // A liquidity provider's cycle: `depositLiquidity` (shares); once trading has ended and before resolution,
 // `withdrawLiquidity` (the shares' YES and NO tokens, residuals included; it closes a fully withdrawn position, and
@@ -15,20 +18,46 @@ import { AccountDecodeError, decodeScan, type Scanned } from "./accounts";
 import { checkedMethods } from "./args";
 import type { Chain } from "./chain";
 import { accountFilter } from "./filters";
-import { pmAmmPda } from "./pda";
+import { pmAmmPda, pmammPda } from "./pda";
 import { COLLATERAL_MINT, PM_AMM_PROGRAM_ID, pmAmmProgram } from "./programs";
 
-/** pm-AMM `Market`: the fields consumers read. `winningSide`: 1 YES, 2 NO (pm-AMM's `set_winning_side`). */
+/**
+ * pm-AMM `Market`, every field. Q80.48 fixed-point fields (pm-AMM's I80F48, stored as u128 bits) are their raw bits:
+ * the value is `bits / 2^48` (pm-amm-math.ts works on them). `winningSide`: 1 YES, 2 NO (pm-AMM's
+ * `set_winning_side`).
+ */
 export type PmAmmMarket = {
   authority: PublicKey;
   marketId: bigint;
+  collateralMint: PublicKey;
+  yesMint: PublicKey;
+  noMint: PublicKey;
+  vault: PublicKey;
+  startTs: bigint;
   endTs: bigint;
-  totalLpShares: bigint;
-  /** Q64.64 accumulators of the outcome tokens released per LP share. */
+  /** Q80.48 bits: L_0, the liquidity scale (L_eff = L_0 · √(end − now)). */
+  lZero: bigint;
+  /** Q80.48 bits: the pool's YES (x) and NO (y) reserves. */
+  reserveYes: bigint;
+  reserveNo: bigint;
+  lastAccrualTs: bigint;
+  /** Q80.48 bits: the outcome tokens released per LP share so far. */
   cumYesPerShare: bigint;
   cumNoPerShare: bigint;
+  totalYesDistributed: bigint;
+  totalNoDistributed: bigint;
+  /** Q80.48 bits. */
+  totalLpShares: bigint;
   resolved: boolean;
   winningSide: number;
+  bump: number;
+  /** The market's name (its 64-byte field up to the first zero). */
+  name: string;
+  initialPriceBps: number;
+  group: PublicKey;
+  /** Entry-side surplus owed to LPs, not yet minted (base units). */
+  unclaimedExcessYes: bigint;
+  unclaimedExcessNo: bigint;
 };
 
 /** pm-AMM `LpPosition`. */
@@ -60,15 +89,34 @@ function decode(name: "market" | "lpPosition", info: { data: Uint8Array; owner: 
 
 export function decodePmAmmMarket(info: { data: Uint8Array; owner: PublicKey }): PmAmmMarket {
   const m = decode("market", info);
+  const name = Uint8Array.from(m.name as number[]);
+  const end = name.indexOf(0);
   return {
     authority: m.authority as PublicKey,
     marketId: big(m.marketId),
+    collateralMint: m.collateralMint as PublicKey,
+    yesMint: m.yesMint as PublicKey,
+    noMint: m.noMint as PublicKey,
+    vault: m.vault as PublicKey,
+    startTs: big(m.startTs),
     endTs: big(m.endTs),
-    totalLpShares: big(m.totalLpShares),
+    lZero: big(m.lZero),
+    reserveYes: big(m.reserveYes),
+    reserveNo: big(m.reserveNo),
+    lastAccrualTs: big(m.lastAccrualTs),
     cumYesPerShare: big(m.cumYesPerShare),
     cumNoPerShare: big(m.cumNoPerShare),
+    totalYesDistributed: big(m.totalYesDistributed),
+    totalNoDistributed: big(m.totalNoDistributed),
+    totalLpShares: big(m.totalLpShares),
     resolved: m.resolved as boolean,
     winningSide: m.winningSide as number,
+    bump: m.bump as number,
+    name: new TextDecoder().decode(end < 0 ? name : name.subarray(0, end)),
+    initialPriceBps: m.initialPriceBps as number,
+    group: m.group as PublicKey,
+    unclaimedExcessYes: big(m.unclaimedExcessYes),
+    unclaimedExcessNo: big(m.unclaimedExcessNo),
   };
 }
 
@@ -106,7 +154,50 @@ export function outcomeTokenAccounts(pmAmmMarket: PublicKey, owner: PublicKey) {
   };
 }
 
+/**
+ * pm-AMM's protocol DAO: its collateral account takes half of every swap fee, the market authority's the other half
+ * (`swap::PROTOCOL_DAO`, sparkfun-labs/pm-amm @ d5b407b; the program checks the account's owner).
+ */
+export const PM_AMM_PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
+
+/** pm-AMM `SwapDirection`, as Anchor names its variants (IDL order). */
+export const SWAP_DIRECTIONS = ["usdcToYes", "usdcToNo", "yesToUsdc", "noToUsdc", "yesToNo", "noToYes"] as const;
+export type SwapDirection = (typeof SWAP_DIRECTIONS)[number];
+
 export const pmAmmIx = {
+  /**
+   * Swaps `amountIn` (base units) of `signer`'s collateral, YES or NO (its associated token accounts, which must exist
+   * and which pm-AMM requires to be the signer's) the given way, refusing less than `minOutput` (after the fee). The
+   * fee goes half to pm-AMM's DAO and half to the market's authority (`creator`; for our markets the adapter PDA, which
+   * never swaps, so its account is always given).
+   */
+  swap: (a: {
+    signer: PublicKey;
+    pmAmmMarket: PublicKey;
+    direction: SwapDirection;
+    amountIn: bigint;
+    minOutput: bigint;
+    creator?: PublicKey;
+  }): Promise<TransactionInstruction> => {
+    const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
+    return m.swap!({ [a.direction]: {} }, new BN(a.amountIn.toString()), new BN(a.minOutput.toString()))
+      .accountsStrict({
+        signer: a.signer,
+        market: a.pmAmmMarket,
+        collateralMint: COLLATERAL_MINT,
+        yesMint: t.yesMint,
+        noMint: t.noMint,
+        vault: pmAmmPda.vault(a.pmAmmMarket),
+        userCollateral: getAssociatedTokenAddressSync(COLLATERAL_MINT, a.signer),
+        userYes: t.userYes,
+        userNo: t.userNo,
+        daoUsdc: getAssociatedTokenAddressSync(COLLATERAL_MINT, PM_AMM_PROTOCOL_DAO, true),
+        creatorUsdc: getAssociatedTokenAddressSync(COLLATERAL_MINT, a.creator ?? pmammPda.authority(), true),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction();
+  },
+
   /** Deposits `amount` collateral (base units) from `signer`'s associated collateral account as liquidity. */
   depositLiquidity: (a: {
     signer: PublicKey;

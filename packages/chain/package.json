@@ -17,7 +17,8 @@
     "@parallax/core": "workspace:*",
     "@scure/base": "^2.4.0",
     "@solana/spl-token": "^0.4.13",
-    "@solana/web3.js": "^1.98.4"
+    "@solana/web3.js": "^1.98.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@solana/kit": "^8.0.0",

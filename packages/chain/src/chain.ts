@@ -6,7 +6,8 @@
 // before anything is broadcast), then broadcasts and rebroadcasts the same signed bytes until the transaction is
 // confirmed or its blockhash expires; an expired transaction can never land, so it is rebuilt with a fresh blockhash
 // a bounded number of times before the caller gets TransactionNotLanded. A send with a deadline (the end of the phase
-// it targets) never outlives it: no attempt, broadcast or retry starts after it.
+// it targets) never outlives it: no attempt, broadcast or retry starts after it. The same steps are offered one at a
+// time (PreparedSends, prepared.ts) to callers that must record a transaction before it is broadcast.
 
 import {
   Connection,
@@ -22,6 +23,15 @@ import {
 } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { DeadlineReached, RpcUnavailable, TransactionNotLanded, transactionError } from "./errors";
+import type { PreparedSends, PreparedTransaction, TransactionFate } from "./prepared";
+import {
+  recordedTransactionFromJson,
+  SignaturesJson,
+  type ChainHistory,
+  type HistoryPage,
+  type RecordedTransaction,
+  type SignatureInfo,
+} from "./history";
 
 export type AccountData = Pick<AccountInfo<Buffer>, "data" | "owner" | "lamports" | "executable">;
 
@@ -108,8 +118,9 @@ export type RpcChainOptions = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export class RpcChain implements Chain {
+export class RpcChain implements Chain, ChainHistory, PreparedSends {
   readonly #connections: { url: string; connection: Connection }[];
+  readonly #timeoutMs: number;
   readonly #attempts: number;
   readonly #backoffMs: number;
   readonly #sendAttempts: number;
@@ -124,6 +135,7 @@ export class RpcChain implements Chain {
   constructor(options: RpcChainOptions) {
     if (options.endpoints.length === 0) throw new Error("RpcChain needs at least one endpoint");
     const timeout = options.requestTimeoutMs ?? 15_000;
+    this.#timeoutMs = timeout;
     this.#commitment = options.commitment ?? "confirmed";
     this.#connections = options.endpoints.map((url) => ({
       url,
@@ -166,15 +178,44 @@ export class RpcChain implements Chain {
   }
 
   /** One RPC call with bounded retries and failover; no retry starts at or after `deadlineMs` (local epoch ms). */
-  async call<T>(what: string, fn: (c: Connection) => Promise<T>, deadlineMs = Infinity): Promise<T> {
+  call<T>(what: string, fn: (c: Connection) => Promise<T>, deadlineMs = Infinity): Promise<T> {
+    return this.#attempt(what, (endpoint) => fn(endpoint.connection), deadlineMs);
+  }
+
+  /**
+   * One JSON-RPC request, with `call`'s retries and failover; the result is checked by `parse`. A JSON-RPC error is
+   * retried like a transport error (on another endpoint), and is the error if every attempt fails.
+   */
+  rpc<T>(method: string, params: unknown[], parse: (result: unknown) => T): Promise<T> {
+    return this.#attempt(method, async ({ url }) => {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { result?: unknown; error?: { code?: number; message?: string } };
+      if (body.error) throw new Error(`${method}: ${body.error.code} ${body.error.message}`);
+      if (!("result" in body)) throw new Error(`${method}: no result`);
+      return parse(body.result);
+    });
+  }
+
+  async #attempt<T>(
+    what: string,
+    fn: (endpoint: { url: string; connection: Connection }) => Promise<T>,
+    deadlineMs = Infinity,
+  ): Promise<T> {
     let last: unknown;
     const n = this.#connections.length;
     for (let attempt = 0; attempt < this.#attempts; attempt++) {
       if (attempt > 0 && this.#localMs() >= deadlineMs) break;
       const i = (this.#preferred + attempt) % n;
-      const { url, connection } = this.#connections[i]!;
+      const endpoint = this.#connections[i]!;
+      const { url } = endpoint;
       try {
-        const result = await fn(connection);
+        const result = await fn(endpoint);
         this.#preferred = i;
         return result;
       } catch (e) {
@@ -213,6 +254,35 @@ export class RpcChain implements Chain {
     return this.#clock.chainSecs + Math.floor((this.#localMs() - this.#clock.atMs) / 1000);
   }
 
+  /** ChainHistory: always at finalized, whatever this chain's commitment. */
+  signaturesFor(address: PublicKey, page: HistoryPage): Promise<SignatureInfo[]> {
+    const config = {
+      commitment: "finalized",
+      limit: page.limit,
+      ...(page.before === undefined ? {} : { before: page.before }),
+      ...(page.until === undefined ? {} : { until: page.until }),
+    };
+    return this.rpc("getSignaturesForAddress", [address.toBase58(), config], (r) =>
+      SignaturesJson.parse(r).map((s) => ({
+        signature: s.signature,
+        slot: s.slot,
+        blockTime: s.blockTime ?? null,
+        failed: s.err != null,
+      })),
+    );
+  }
+
+  /** ChainHistory: the JSON encoding, which records the inner instructions' stack heights. */
+  async fetchTransaction(signature: string): Promise<RecordedTransaction | null> {
+    const tx = await this.rpc(
+      "getTransaction",
+      [signature, { encoding: "json", commitment: "finalized", maxSupportedTransactionVersion: 0 }],
+      (r) => (r === null ? null : recordedTransactionFromJson(r)),
+    );
+    if (tx !== null && tx.signature !== signature) throw new Error(`asked for ${signature}, served ${tx.signature}`);
+    return tx;
+  }
+
   async signatureLanded(signature: string): Promise<boolean> {
     const { value } = await this.call("getSignatureStatuses", (c) =>
       c.getSignatureStatuses([signature], { searchTransactionHistory: true }),
@@ -249,42 +319,88 @@ export class RpcChain implements Chain {
     deadlineMs: number,
     sent: { signature: string | null },
   ): Promise<string> {
-    let signature: string | null = null;
     for (let attempt = 0; attempt < this.#sendAttempts; attempt++) {
-      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
-      const { blockhash, lastValidBlockHeight } = await this.call(
-        "getLatestBlockhash",
-        (c) => c.getLatestBlockhash(this.#commitment),
-        deadlineMs,
-      );
-      const tx = new VersionedTransaction(
-        new TransactionMessage({
-          payerKey: signers[0].publicKey,
-          recentBlockhash: blockhash,
-          instructions: [...instructions],
-        }).compileToV0Message(),
-      );
-      tx.sign([...signers]);
-
-      const sim = await this.call(
-        "simulateTransaction",
-        (c) => c.simulateTransaction(tx, { sigVerify: false, commitment: this.#commitment }),
-        deadlineMs,
-      );
-      if (sim.value.err === "BlockhashNotFound") {
-        this.#log(`send: the simulating node has not seen blockhash ${blockhash} yet; retrying`);
-        continue;
-      }
-      if (sim.value.err) throw transactionError(sim.value.err, sim.value.logs ?? []);
-      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(signature);
-
-      signature = base58.encode(tx.signatures[0]!);
-      sent.signature = signature;
-      if (await this.#broadcastUntilSettled(tx.serialize(), signature, lastValidBlockHeight, deadlineMs))
-        return signature;
-      this.#log(`send: ${signature} expired without landing (attempt ${attempt + 1}/${this.#sendAttempts})`);
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(sent.signature);
+      const tx = await this.#prepare(instructions, signers, deadlineMs);
+      if (!tx) continue;
+      if (this.#localMs() >= deadlineMs) throw new DeadlineReached(sent.signature);
+      sent.signature = tx.signature;
+      if (await this.#broadcastUntilSettled(tx.bytes, tx.signature, tx.lastValidBlockHeight, deadlineMs))
+        return tx.signature;
+      this.#log(`send: ${tx.signature} expired without landing (attempt ${attempt + 1}/${this.#sendAttempts})`);
     }
-    throw new TransactionNotLanded(signature ?? "(none sent)");
+    throw new TransactionNotLanded(sent.signature ?? "(none sent)");
+  }
+
+  /** Built with a fresh blockhash, signed and simulated; null if the simulating node had not seen the blockhash yet. */
+  async #prepare(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+    deadlineMs: number,
+  ): Promise<PreparedTransaction | null> {
+    const { blockhash, lastValidBlockHeight } = await this.call(
+      "getLatestBlockhash",
+      (c) => c.getLatestBlockhash(this.#commitment),
+      deadlineMs,
+    );
+    const tx = new VersionedTransaction(
+      new TransactionMessage({
+        payerKey: signers[0].publicKey,
+        recentBlockhash: blockhash,
+        instructions: [...instructions],
+      }).compileToV0Message(),
+    );
+    tx.sign([...signers]);
+    const sim = await this.call(
+      "simulateTransaction",
+      (c) => c.simulateTransaction(tx, { sigVerify: false, commitment: this.#commitment }),
+      deadlineMs,
+    );
+    if (sim.value.err === "BlockhashNotFound") {
+      this.#log(`send: the simulating node has not seen blockhash ${blockhash} yet; retrying`);
+      return null;
+    }
+    if (sim.value.err) throw transactionError(sim.value.err, sim.value.logs ?? []);
+    return { signature: base58.encode(tx.signatures[0]!), bytes: tx.serialize(), lastValidBlockHeight };
+  }
+
+  /** PreparedSends: a fresh blockhash at most `sendAttempts` times (a node that has not seen it yet asks again). */
+  async prepare(
+    instructions: readonly TransactionInstruction[],
+    signers: readonly [Signer, ...Signer[]],
+  ): Promise<PreparedTransaction> {
+    for (let attempt = 0; attempt < this.#sendAttempts; attempt++) {
+      const tx = await this.#prepare(instructions, signers, Infinity);
+      if (tx) return tx;
+    }
+    throw new RpcUnavailable("prepare: no simulating node had seen a fresh blockhash");
+  }
+
+  async broadcast(tx: PreparedTransaction): Promise<void> {
+    if (!(await this.#broadcastUntilSettled(tx.bytes, tx.signature, tx.lastValidBlockHeight, Infinity)))
+      throw new TransactionNotLanded(tx.signature);
+  }
+
+  /**
+   * PreparedSends. Both reads go to one endpoint (a call that fails on either is retried, both reads, on the next): the
+   * finalized block height with the slot it was read at (getEpochInfo), then the status (searching the history). Once
+   * the finalized chain is past the last valid height, a landing could only be in a finalized block, which a status
+   * read of a view at least as new as that slot would show; a status answered from an older view (a lagging node behind
+   * a load balancer) cannot rule it out, so the fate stays pending. Executed outcomes count only at confirmed commitment
+   * or better: a processed status (success or failure) may be on a fork that is dropped, and the same bytes could then
+   * execute differently elsewhere.
+   */
+  fate(tx: Pick<PreparedTransaction, "signature" | "lastValidBlockHeight">): Promise<TransactionFate> {
+    return this.#attempt("fate", async ({ connection: c }) => {
+      const finalized = await c.getEpochInfo("finalized");
+      if (finalized.blockHeight === undefined) throw new Error("getEpochInfo answered no block height");
+      const { context, value } = await c.getSignatureStatuses([tx.signature], { searchTransactionHistory: true });
+      const status = value[0];
+      if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized"))
+        return status.err ? "failed" : "confirmed";
+      if (status || context.slot < finalized.absoluteSlot) return "pending";
+      return finalized.blockHeight > tx.lastValidBlockHeight ? "expired" : "pending";
+    });
   }
 
   /**

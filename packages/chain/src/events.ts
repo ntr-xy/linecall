@@ -64,7 +64,13 @@ export type FetchedTransaction = {
     innerInstructions?:
       | readonly {
           index: number;
-          instructions: readonly { programIdIndex: number; accounts: readonly number[]; data: string }[];
+          instructions: readonly {
+            programIdIndex: number;
+            accounts: readonly number[];
+            data: string;
+            /** Its CPI stack height, when recorded (ChainHistory's transactions carry it). */
+            stackHeight?: number | null;
+          }[];
         }[]
       | null;
     loadedAddresses?: { writable: readonly PublicKey[]; readonly: readonly PublicKey[] } | undefined;
@@ -112,13 +118,15 @@ const EMITTERS: readonly Emitter[] = [
 
 /**
  * The transaction's account keys as its instructions index them: the message's own, then the addresses its lookups
- * loaded (writable, then read-only), which a v0 transaction's meta must give in full.
+ * loaded (writable, then read-only), which a v0 transaction's meta must give in full. Throws EventDecodeError when it
+ * does not (or there is no meta).
  */
-function accountKeys(tx: FetchedTransaction, loaded: FetchedTransaction["meta"] & object): readonly PublicKey[] {
+export function transactionAccountKeys(tx: FetchedTransaction): readonly PublicKey[] {
+  if (tx.meta === null) throw new EventDecodeError("the transaction has no meta: its outcome is unknown");
   const { staticAccountKeys, addressTableLookups } = tx.transaction.message;
   const writable = addressTableLookups.reduce((n, l) => n + l.writableIndexes.length, 0);
   const readonly = addressTableLookups.reduce((n, l) => n + l.readonlyIndexes.length, 0);
-  const addresses = loaded.loadedAddresses ?? { writable: [], readonly: [] };
+  const addresses = tx.meta.loadedAddresses ?? { writable: [], readonly: [] };
   if (addresses.writable.length !== writable || addresses.readonly.length !== readonly)
     throw new EventDecodeError(
       `the meta loads ${addresses.writable.length} + ${addresses.readonly.length} addresses for lookups of ` +
@@ -172,7 +180,7 @@ export function transactionEvents(tx: FetchedTransaction): TransactionEvents {
   if (meta.err === undefined) throw new EventDecodeError("the transaction's meta has no error field");
   if (meta.err !== null) return { status: "failed", err: meta.err };
   if (!meta.innerInstructions) throw new EventDecodeError("the transaction's inner instructions were not recorded");
-  const keys = accountKeys(tx, meta);
+  const keys = transactionAccountKeys(tx);
   const key = (index: number) => {
     const k = keys[index];
     if (k === undefined) throw new EventDecodeError(`account index ${index} past the ${keys.length} account keys`);

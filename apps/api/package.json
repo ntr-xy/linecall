@@ -1,0 +1,29 @@
+{
+  "name": "@parallax/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax API: an indexer of the oracle, the pm-AMM adapter and our pm-AMM markets into SQLite (current state from accounts, history from events and per-instruction pm-AMM flows), served as REST with OpenAPI 3.1",
+  "bin": {
+    "parallax-api": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@hono/zod-openapi": "^1.6.4",
+    "@parallax/chain": "workspace:*",
+    "@parallax/core": "workspace:*",
+    "@scure/base": "^2.4.0",
+    "@solana/spl-token": "^0.4.13",
+    "@solana/web3.js": "^1.98.4",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@solana/kit": "^8.0.0",
+    "litesvm": "1.6.3"
+  }
+}

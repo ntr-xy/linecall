@@ -1,0 +1,131 @@
+// The API's configuration, from the environment only (no secrets in the repo). Everything the process needs is here,
+// so it runs the same on a laptop and on AWS.
+//
+//   SOLANA_RPC               comma-separated RPC endpoints, failover in order (default public devnet)
+//   PARALLAX_DB              SQLite file (WAL mode; the API is its only writer)              required
+//   PARALLAX_CORS_ORIGINS    comma-separated origins the web app is served from (https://host[:port]); CORS and
+//                            WebSocket upgrades from a browser are allowed from these only (default: none)
+//   PARALLAX_PORT            listen port (default 8787)
+//   PARALLAX_POLL_SECS       indexer poll interval: history of the programs and live markets (default 15)
+//   PARALLAX_RECONCILE_SECS  how often current state (accounts) is reconciled (default 60)
+//   PARALLAX_LP_POLL_SECS    how often a live market's liquidity positions are read (default 600)
+//   PARALLAX_SETTLED_POLL_SECS  how often a resolved market's history and positions are read (default 21600)
+//   PARALLAX_HISTORY_PER_ADDRESS  transactions ingested per followed address per poll, at most (default 100)
+//   PARALLAX_RPC_CREDITS_PER_DAY  the indexer's RPC credit budget (Helius credits; default 100000, DESIGN.md §2a)
+//   PARALLAX_RPC_RPS         the indexer's RPC request rate, per second (default 10)
+//   PARALLAX_HOUSE_WALLETS   comma-separated wallets the leaderboard does not rank (the keeper's)
+//   PARALLAX_SPECS_DIR       specs/<hash>.json and specs/blobs/<sha256> (the repo's specs/)      required
+//   PARALLAX_TRUSTED_PROXIES comma-separated CIDRs of the reverse proxies in front of the API: X-Forwarded-For is read
+//                            only through peers in them (limits.ts) (default: none, so the socket peer is the client)
+//   PARALLAX_READINGS_PER_MIN  readings a client address may post per minute (default 30)
+//   PARALLAX_DRIP_KEYPAIR    path to the drip wallet's keypair file (solana-keygen JSON); unset: the drip is off.
+//                            Read once at start; neither its contents nor its path are ever logged
+//   PARALLAX_DRIP_HOURLY_LAMPORTS  the drip's global budget over any hour (default 0.5 SOL: 50 drips)
+//   PARALLAX_DRIP_DAILY_LAMPORTS   over any 24 hours (default 2 SOL: 200 drips)
+//   PARALLAX_DRIP_RESERVE_LAMPORTS the drip wallet never drops below this (default 0.1 SOL)
+//   PARALLAX_DRIP_PER_CLIENT_PER_HOUR  drips a client address (IPv6: its /64) may receive per hour (default 5)
+//   PARALLAX_DRIP_PER_SITE_PER_HOUR    drips an IPv6 /48 may receive per hour, across its /64s (default 10)
+
+import { endpointsFromEnv } from "@parallax/chain";
+import { z } from "zod";
+import { parseCidr, type Cidr } from "./limits";
+
+const list = (s: string) =>
+  s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+const int = (fallback: number) => z.coerce.number().int().min(0).default(fallback);
+
+const Env = z.object({
+  PARALLAX_DB: z.string().min(1),
+  PARALLAX_CORS_ORIGINS: z.string().default(""),
+  PARALLAX_PORT: int(8787),
+  PARALLAX_POLL_SECS: int(15).pipe(z.number().min(1)),
+  PARALLAX_RECONCILE_SECS: int(60).pipe(z.number().min(1)),
+  PARALLAX_LP_POLL_SECS: int(600),
+  PARALLAX_SETTLED_POLL_SECS: int(21_600),
+  PARALLAX_HISTORY_PER_ADDRESS: int(100).pipe(z.number().min(1)),
+  PARALLAX_RPC_CREDITS_PER_DAY: int(100_000).pipe(z.number().min(1)),
+  PARALLAX_RPC_RPS: int(10).pipe(z.number().min(1)),
+  PARALLAX_HOUSE_WALLETS: z.string().default(""),
+  PARALLAX_SPECS_DIR: z.string().min(1),
+  PARALLAX_TRUSTED_PROXIES: z.string().default(""),
+  PARALLAX_READINGS_PER_MIN: int(30).pipe(z.number().min(1)),
+  PARALLAX_DRIP_KEYPAIR: z.string().min(1).optional(),
+  PARALLAX_DRIP_HOURLY_LAMPORTS: int(500_000_000),
+  PARALLAX_DRIP_DAILY_LAMPORTS: int(2_000_000_000),
+  PARALLAX_DRIP_RESERVE_LAMPORTS: int(100_000_000),
+  PARALLAX_DRIP_PER_CLIENT_PER_HOUR: int(5).pipe(z.number().min(1)),
+  PARALLAX_DRIP_PER_SITE_PER_HOUR: int(10).pipe(z.number().min(1)),
+});
+
+/** An origin a browser sends: scheme, host and optional port, nothing else. */
+const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
+
+export type Config = {
+  rpc: string[];
+  dbPath: string;
+  corsOrigins: string[];
+  port: number;
+  pollSecs: number;
+  reconcileSecs: number;
+  lpPollSecs: number;
+  settledPollSecs: number;
+  historyPerAddress: number;
+  rpcBudget: { creditsPerDay: number; requestsPerSecond: number };
+  houseWallets: string[];
+  specsDir: string;
+  trustedProxies: Cidr[];
+  readingsPerMinute: number;
+  drip: {
+    /** The keypair file's path (never logged); null: the drip is off. */
+    keypairPath: string | null;
+    hourlyLamports: number;
+    dailyLamports: number;
+    reserveLamports: number;
+    perClientPerHour: number;
+    perSitePerHour: number;
+  };
+};
+
+export function configFromEnv(env: Record<string, string | undefined> = process.env): Config {
+  const parsed = Env.safeParse(env);
+  if (!parsed.success)
+    throw new Error(`configuration: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  const e = parsed.data;
+  const corsOrigins = list(e.PARALLAX_CORS_ORIGINS);
+  for (const o of corsOrigins)
+    if (!ORIGIN.test(o))
+      throw new Error(`configuration: PARALLAX_CORS_ORIGINS: not an origin (scheme://host[:port]): ${o}`);
+  let trustedProxies: Cidr[];
+  try {
+    trustedProxies = list(e.PARALLAX_TRUSTED_PROXIES).map(parseCidr);
+  } catch (err) {
+    throw new Error(`configuration: PARALLAX_TRUSTED_PROXIES: ${(err as Error).message}`);
+  }
+  return {
+    rpc: endpointsFromEnv(env),
+    dbPath: e.PARALLAX_DB,
+    corsOrigins,
+    port: e.PARALLAX_PORT,
+    pollSecs: e.PARALLAX_POLL_SECS,
+    reconcileSecs: e.PARALLAX_RECONCILE_SECS,
+    lpPollSecs: e.PARALLAX_LP_POLL_SECS,
+    settledPollSecs: e.PARALLAX_SETTLED_POLL_SECS,
+    historyPerAddress: e.PARALLAX_HISTORY_PER_ADDRESS,
+    rpcBudget: { creditsPerDay: e.PARALLAX_RPC_CREDITS_PER_DAY, requestsPerSecond: e.PARALLAX_RPC_RPS },
+    houseWallets: list(e.PARALLAX_HOUSE_WALLETS),
+    specsDir: e.PARALLAX_SPECS_DIR,
+    trustedProxies,
+    readingsPerMinute: e.PARALLAX_READINGS_PER_MIN,
+    drip: {
+      keypairPath: e.PARALLAX_DRIP_KEYPAIR ?? null,
+      hourlyLamports: e.PARALLAX_DRIP_HOURLY_LAMPORTS,
+      dailyLamports: e.PARALLAX_DRIP_DAILY_LAMPORTS,
+      reserveLamports: e.PARALLAX_DRIP_RESERVE_LAMPORTS,
+      perClientPerHour: e.PARALLAX_DRIP_PER_CLIENT_PER_HOUR,
+      perSitePerHour: e.PARALLAX_DRIP_PER_SITE_PER_HOUR,
+    },
+  };
+}
