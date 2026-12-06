@@ -49,6 +49,10 @@ test("an odd segment between the anchor and the window must have started under 3
   );
   expect(guard(listing(1000, 720, { durs: { 1302: "5.066666" } }))).toBeNull(); // 34.9 min
   expect(guard(listing(1000, 720, { durs: { 1180: "5.066666" } }))).toMatch(/odd segment sq 1180 .* 45\.0 min/);
+  // The anchor's own segment counts: odd and 60 min old (an anchor at least 50 min deep is always over 35 min old).
+  expect(guard(listing(1000, 720, { durs: { 1000: "5.066666" } }))).toMatch(
+    /odd segment sq 1000 \(152 frames\) .* 60\.0 min/,
+  );
   // In the window, or after it, an odd segment needs nothing; nor does a whole-ms one of another length.
   expect(guard(listing(1000, 720, { durs: { 1650: "5.066666", 1700: "0.133333" } }))).toBeNull();
   expect(guard(listing(1000, 720, { durs: { 1180: "2.0" } }))).toBeNull();
