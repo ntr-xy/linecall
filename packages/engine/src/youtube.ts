@@ -28,7 +28,7 @@ import {
 import { parseMediaPlaylist, PlaylistError, type MediaPlaylist, type PlaylistSegment } from "./hls";
 import type { SegmentSource } from "./pipeline";
 import { runTool, ToolFailure } from "./proc";
-import { validateSegment, type FetchedSegment } from "./segment";
+import { framesIn, validateSegment, type FetchedSegment } from "./segment";
 import type { SourceTools } from "./toolchain";
 import { guardIssue } from "./time-guard";
 import { iso, selectWindow, type SegmentInfo, type Selection } from "./window";
@@ -145,6 +145,8 @@ export class YouTubeSource implements SegmentSource {
   private primary = 0;
   /** The window being read (set by plan). */
   private range: TrackingRange | null = null;
+  /** The segments plan() committed to, once it has. */
+  private planned: SegmentInfo[] | null = null;
 
   constructor(
     readonly locator: SourceLocator,
@@ -165,6 +167,7 @@ export class YouTubeSource implements SegmentSource {
    */
   async plan(range: TrackingRange): Promise<SegmentInfo[]> {
     this.range = range;
+    this.planned = null;
     const verdicts: Verdict[] = [];
     for (const [i, client] of this.clients.entries()) {
       const s = await this.session(client, true);
@@ -182,6 +185,7 @@ export class YouTubeSource implements SegmentSource {
         }
         this.primary = i;
         this.log(`planning from ${client} itag ${s.itag}`);
+        this.planned = sel.segments;
         return sel.segments;
       }
       const v = this.shortfall(s, sel.shortfall, sel.gap, sel.reason);
@@ -371,6 +375,7 @@ export class YouTubeSource implements SegmentSource {
       bySq: new Map(playlist.segments.map((p) => [p.sq, p])),
     };
     if (sel.ok && issue === null) this.agree(s, sel.segments);
+    else if (this.planned) this.near(s, this.planned);
     this.sessions.set(client, s);
     return s;
   }
@@ -378,8 +383,8 @@ export class YouTubeSource implements SegmentSource {
   /**
    * Record the window times of a snapshot that may time it (time-guard.ts), whether resolved to plan or while
    * fetching; any two such snapshots must give every sq the same time, or the feed contradicts itself
-   * (FeedInconsistent). Other snapshots' times are not compared: one anchored across an odd segment from another may
-   * differ from it by 1 ms, and its times are never used.
+   * (FeedInconsistent). Other snapshots are never committed, and one anchored across an odd segment from another may
+   * differ from it by 1 ms: they are held to near() instead.
    */
   private agree(s: Session, window: readonly SegmentInfo[]): void {
     for (const p of window) {
@@ -388,6 +393,26 @@ export class YouTubeSource implements SegmentSource {
       else if (k.pdtMs !== p.pdtMs || k.durMs !== p.durMs)
         throw new FeedInconsistent(
           `sq ${p.sq}: ${k.client} places it at ${iso(k.pdtMs)} for ${k.durMs} ms, ${s.client} at ${iso(p.pdtMs)} for ${p.durMs} ms`,
+        );
+    }
+  }
+
+  /**
+   * A snapshot that may not time the window still serves its bytes by sq (fetchFrom), so it must list the committed
+   * segments as the same footage: the same frames, and a start within 1 ms of the committed one (each is a rounding
+   * of one frame time from an anchor itself rounded, so off by at most 0.5 ms: the two differ by at most 1).
+   * FeedInconsistent otherwise. What it does not know (an untimed segment, a refused EXTINF) is not compared.
+   */
+  private near(s: Session, planned: readonly SegmentInfo[]): void {
+    for (const p of planned) {
+      const q = s.bySq.get(p.sq);
+      if (!q) continue;
+      const frames = framesIn(p.durMs, this.rung.fps);
+      if (q.frames !== null && q.frames !== frames)
+        throw new FeedInconsistent(`sq ${p.sq}: planned as ${frames} frames, ${s.client} lists ${q.frames}`);
+      if (q.pdtMs !== null && Math.abs(q.pdtMs - p.pdtMs) > 1)
+        throw new FeedInconsistent(
+          `sq ${p.sq}: planned at ${iso(p.pdtMs)}, ${s.client} places it at ${iso(q.pdtMs)}, more than 1 ms apart`,
         );
     }
   }

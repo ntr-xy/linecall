@@ -503,6 +503,34 @@ describe("fetch", () => {
     await expect(src.fetch(seg2(4616500))).rejects.toThrow(SourceUnreachable);
   });
 
+  test("a snapshot that may not time the window still serves it if it lists the same footage within 1 ms", async () => {
+    // android_vr: an odd pair (62 + 58 frames, no net shift) 87 min before its edge, so it fails the time guard, and its
+    // anchor printed `ms` later, so its window starts are `ms` after the plan's (default's).
+    const set = (sq: number, v: string) => (t: string) =>
+      t.replace(new RegExp(`#EXTINF:2\\.0,\\n(https://[^\\n]*/sq/${sq}/)`), `#EXTINF:${v},\n$1`);
+    const later = (ms: number) => (t: string) =>
+      t.replace(
+        /#EXT-X-PROGRAM-DATE-TIME:(.*)/,
+        (_, x: string) => `#EXT-X-PROGRAM-DATE-TIME:${new Date(Date.parse(x) + ms).toISOString()}`,
+      );
+    const android =
+      (ms: number, ...more: ((t: string) => string)[]) =>
+      (t: string) =>
+        [set(4614000, "2.066666"), set(4614001, "1.933333"), later(ms), ...more].reduce((x, f) => f(x), t);
+    const read = async (playlist: (t: string) => string) => {
+      const h = await ready({ default: { get: () => ({ status: 200, body: OTHER_RUNG }) }, android_vr: { playlist } });
+      return h.src.fetch(seg2(4616500));
+    };
+    // 1 ms: never compared exactly (it is not committed), and close enough to be the same footage.
+    expect((await read(android(1))).bytes).toEqual(SEGMENT);
+    await expect(read(android(2))).rejects.toThrow(
+      /sq 4616500: planned at .*, android_vr places it at .*, more than 1 ms apart/,
+    );
+    await expect(read(android(0, set(4616513, "2.033333")))).rejects.toThrow(
+      /sq 4616513: planned as 60 frames, android_vr lists 61/,
+    );
+  });
+
   test("a segment whose access units do not fill its EXTINF is refused", async () => {
     // Served from the 5 s playlists, the 2 s body holds 60 access units where 150 are needed.
     const h = harness({ default: {} });
