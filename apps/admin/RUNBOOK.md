@@ -79,7 +79,12 @@ upgradeable loader.
 While both run, the old deployment's verifiers and keeper must run from a **separate checkout** pinned to the old
 main, the commit they were started from (its `packages/chain/idl/` names `FzYF…` and `7tBz…`; this checkout's IDLs
 have named the new ids since `23d7ba5`). Never run them from this checkout: its `@parallax/chain` talks to the new
-ids. Give the two sets of processes separate data directories, status files and lock files.
+ids. Give the two sets of processes separate data directories and status files, but the same engine lock (`--lock`,
+default `~/.parallax/engine.lock`): it is machine-wide so that reads never overlap, and overlapping reads miss commit
+deadlines (in the slice 8 rehearsal one concurrent read slowed a live verifier's from about 190 s to 265 s, and two
+live verifiers abstained on that window). One machine reads about one window every 3 to 4 minutes, and the old feed's
+three verifiers already take most of every 10 minutes: run the new verifiers on another machine, or start them only
+as the old ones stop.
 
 The old feed `tokyo-yasukuni` is not retired: its bond is a free devnet stake token, and once the old programs are
 closed no round can be opened or settled on it. Closing a program does not delete the accounts it owns: they stay
