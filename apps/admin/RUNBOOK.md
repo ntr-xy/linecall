@@ -96,7 +96,35 @@ the close (only the closed program could close them), so every account that can 
    `allOracleAccounts(chain, "commit")`, or the RPC method directly with each account type's discriminator as a
    memcmp filter at offset 0). None may be left except those that cannot be closed (a round a market still follows,
    for instance); write down each one left and why. Then stop the old keeper.
-5. Only then close both old programs with their upgrade authority:
+5. Empty the old treasury (the slashed stake) to the config authority with `withdraw_treasury`. The old checkout has
+   no `parallax-admin`; run this from its root with the config authority's keypair (it sends only if the treasury holds
+   anything):
+
+   ```sh
+   KEY=<path to the config authority keypair> bun -e '
+   import { DEVNET_GENESIS_HASH, endpointsFromEnv, fetchConfig, oracleIx, oraclePda, RpcChain, tokenBalance } from "@parallax/chain";
+   import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+   import { Keypair } from "@solana/web3.js";
+   const key = Keypair.fromSecretKey(Uint8Array.from(await Bun.file(process.env.KEY).json()));
+   const chain = new RpcChain({ endpoints: endpointsFromEnv() });
+   await chain.checkCluster(DEVNET_GENESIS_HASH);
+   const { mint } = await fetchConfig(chain);
+   const amount = await tokenBalance(chain, oraclePda.treasury(mint));
+   console.log(`treasury ${oraclePda.treasury(mint).toBase58()} holds ${amount}`);
+   if (amount) {
+     const destination = getAssociatedTokenAddressSync(mint, key.publicKey);
+     console.log(await chain.send([
+       createAssociatedTokenAccountIdempotentInstruction(key.publicKey, destination, key.publicKey, mint),
+       await oracleIx.withdrawTreasury({ authority: key.publicKey, mint, destination, amount }),
+     ], [key]));
+   }'
+   ```
+
+6. List the old adapter's Market accounts (`allMarkets(chain)` from the old checkout, or `getProgramAccounts` on
+   `7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi`). The adapter has no instruction that closes one, so each is
+   stranded at the close with its rent: write each down. Every one must be resolved first (step 1): a pm-AMM market
+   whose adapter is closed can never resolve.
+7. Only then close both old programs with their upgrade authority:
    `solana program close FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH --bypass-warning -u devnet` and
    `solana program close 7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi --bypass-warning -u devnet`. This returns the
    rent of their ProgramData accounts, about 2.1 SOL together (an earlier note's 5.8 SOL was wrong). It cannot be
