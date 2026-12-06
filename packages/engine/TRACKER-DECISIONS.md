@@ -1275,3 +1275,15 @@ but omission. Written before any held-out window was counted, decoded or listed.
   and down 1.30 s, tolerance 350 ms) the only maximum matching pairs both events across directions, so both are wrong
   directions where the old count said one. On the six dev dumps under both trackers nothing changes (golden.json's
   pinned errors stand).
+
+## 2026-12-06 — re-check of the held-out pins (PASS WITH FIXES), its fixes
+
+- A held-out window with a committed hand count is never excluded by the outcome its manifest names (an unread
+  capture, a `missing_segments` or `feed_down` reading): it was hand-counted from slit-scans of its whole capture, every
+  segment validated as the engine validates it, so such an outcome is false. The only held-out exclusion left is a
+  capture the declaration records as failed (no hand count exists for it). score.ts prints the declaration's sha256.
+- A held-out hand count must be version 2: a version 1 file would report every anchor as seen.
+- The wrong-direction property test drew nearly all instances from one direction (a float LCG lost its low bits);
+  now Park–Miller, with a check that the instances mix directions, and the re-check's counterexample as a fixed test.
+- An estimated row is ceil(−a / b), the first frame at or past the line, as a seen row is; a frame that shows the
+  lowest edge decides over the fit.

@@ -87,8 +87,10 @@ the Tokyo dev hand counts, without its overlays.
   2. In each frame used, measure the anchor's signed perpendicular distance to the counting line in pixels (positive
      before the line, negative past it).
   3. Fit the distance as a straight line in the frame number, d = a + b · k, by ordinary least squares over all the
-     frames used (constant motion). The anchor row is the frame at which the fit reaches 0, −a / b, rounded to the
-     nearest frame (a half to the later frame). Record the vehicle with `"anchor": "estimated"`, and an adjudication
+     frames used (constant motion). The anchor row is the first frame at which the fit is on or past the line,
+     ceil(−a / b), as a seen row is the first frame on or past the line. If that frame is one in which the lowest edge
+     is visible, the frame decides, not the fit: the row is the first visible frame on or past the line, and the
+     vehicle is `seen`. Otherwise record the vehicle with `"anchor": "estimated"`, and an adjudication
      listing every frame used with its distance, the fit (a and b) and the row.
   4. The row is **unplaced** when the frames used cannot place it: fewer than two of them; or all on one side of the
      hidden stretch, with the first and last of them less than 0.3 s apart (fewer than 9 frame intervals at 30 fps);
