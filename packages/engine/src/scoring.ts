@@ -1,8 +1,16 @@
-// What scripts/score.ts scores, and what it refuses (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05): the
-// manifest of windows, and the checks that make each window either scored or a reported exclusion. Pure: score.ts
-// reads the files and prints; every refusal here is a ScoreRefusal, before anything is scored.
+// What scripts/score.ts scores, and what it refuses (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05 and on
+// 2026-12-06): the manifest of windows, the committed held-out declaration and its pins, and the checks that make each
+// window either scored or a reported exclusion. Pure: score.ts reads the files and prints; every refusal here is a
+// ScoreRefusal, before anything is scored.
 
-import { checkReading, ReadingV2, type EncodedSpec, type Reading, type ViewResult } from "@parallax/core";
+import {
+  checkReading,
+  ReadingV2,
+  SourceLocatorJson,
+  type EncodedSpec,
+  type Reading,
+  type ViewResult,
+} from "@parallax/core";
 import { z } from "zod";
 import { truthEvents, type HandCount } from "./handcount";
 import { dumpIssues, type Dump, type TruthEvent } from "./replay";
@@ -18,24 +26,130 @@ const refuse = (why: string): never => {
   throw new ScoreRefusal(why);
 };
 
-/** A window: the engine's Reading of it, its dump (none for a feed failure) and its truth. */
-const ManifestWindow = z.strictObject({
+const nat = z.int().min(0);
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const feed = z.enum(FEEDS);
+
+/** A window's identity: its feed and its start instant (two spellings of one instant are one window). */
+const keyOf = (w: { feed: string; start: string }) => `${w.feed} ${parseRfc3339Ms(w.start)}`;
+const distinctWindows = (ws: readonly { feed: string; start: string }[]) => new Set(ws.map(keyOf)).size === ws.length;
+
+/** A window with footage or a feed failure: the engine's outcome for it, its dump (none for a failure) and its truth. */
+const ReadWindow = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9._-]+$/),
-  feed: z.enum(FEEDS),
+  feed,
   start: z.string(),
   reading: z.string().min(1),
   dump: z.string().min(1).nullable(),
   truth: z.string().min(1),
 });
+/** A window whose capture failed outright: nothing was counted or read. Only a held-out window declared so. */
+const FailedWindow = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9._-]+$/),
+  feed,
+  start: z.string(),
+  capture: z.literal("failed"),
+});
 export const Manifest = z.strictObject({
   lock: z.string().min(1),
   windows: z
-    .array(ManifestWindow)
+    .array(z.union([ReadWindow, FailedWindow]))
     .min(1)
-    .refine((ws) => new Set(ws.map((w) => w.name)).size === ws.length, "window names must be distinct"),
+    .refine((ws) => new Set(ws.map((w) => w.name)).size === ws.length, "window names must be distinct")
+    .refine(distinctWindows, "a window (feed and start) is listed once"),
 });
 export type Manifest = z.infer<typeof Manifest>;
-export type ManifestWindow = z.infer<typeof ManifestWindow>;
+export type ManifestWindow = Manifest["windows"][number];
+
+/**
+ * The held-out set, committed before any held-out truth exists (packages/engine/handcounts/held-out.json): every
+ * held-out window by feed and start, and the slots that pin what is scored on it. `truthSha256` is filled in the
+ * commit that adds the truth files; `captureFailed` instead, with why, for a window whose capture failed outright (it
+ * has no footage, so no truth); `lock` at the freeze. Until a slot is filled, scoring that window is refused.
+ */
+export const HeldOutDeclaration = z.strictObject({
+  lock: z.strictObject({ path: z.string().min(1), sha256: sha256Hex }).nullable(),
+  windows: z
+    .array(
+      z
+        .strictObject({
+          feed,
+          start: z.string(),
+          truthSha256: sha256Hex.nullable(),
+          captureFailed: z.string().min(1).nullable(),
+        })
+        .refine((w) => w.truthSha256 === null || w.captureFailed === null, "a window with a truth file was captured"),
+    )
+    .min(1)
+    .refine(distinctWindows, "a window (feed and start) is declared once"),
+});
+export type HeldOutDeclaration = z.infer<typeof HeldOutDeclaration>;
+export type DeclaredWindow = HeldOutDeclaration["windows"][number];
+
+/**
+ * The held-out pins. Null when no manifest window is a declared held-out window: dev scoring, unpinned. Otherwise
+ * refused unless the manifest lists exactly the declared set, its lock is the declared one (path, and sha256 of its
+ * bytes), every truth file's sha256 is the declared one, and a window is listed as a failed capture iff the
+ * declaration records it so; an unfilled slot is refused. Returns each window's declared entry, by name.
+ */
+export function heldOutPins(
+  manifest: Manifest,
+  declaration: HeldOutDeclaration,
+  lockSha256: string,
+  truthSha256: ReadonlyMap<string, string>,
+): Map<string, DeclaredWindow> | null {
+  const declared = new Map(declaration.windows.map((d) => [keyOf(d), d]));
+  const held = manifest.windows.filter((w) => declared.has(keyOf(w)));
+  if (held.length === 0) return null;
+  const others = manifest.windows.filter((w) => !declared.has(keyOf(w)));
+  if (others.length)
+    refuse(
+      `the held-out set is scored alone: ${others.map((w) => `${w.name} (${w.feed} ${w.start})`).join(", ")} is not declared held-out`,
+    );
+  const listed = new Set(held.map(keyOf));
+  const missing = declaration.windows.filter((d) => !listed.has(keyOf(d)));
+  if (missing.length)
+    refuse(
+      `the manifest leaves out declared held-out windows: ${missing.map((d) => `${d.feed} ${d.start}`).join(", ")}`,
+    );
+  const lock = declaration.lock ?? refuse("the held-out lock is not yet recorded in the declaration (the freeze)");
+  if (manifest.lock !== lock.path || lockSha256 !== lock.sha256)
+    refuse(`the lock ${manifest.lock} (sha256 ${lockSha256}) is not the declared ${lock.path} (sha256 ${lock.sha256})`);
+  const pins = new Map<string, DeclaredWindow>();
+  for (const w of held) {
+    const d = declared.get(keyOf(w))!;
+    if (d.captureFailed !== null) {
+      if (!("capture" in w))
+        refuse(
+          `${w.name}: the declaration records its capture as failed (${d.captureFailed}): nothing to read or score`,
+        );
+    } else {
+      if ("capture" in w) refuse(`${w.name}: listed as a failed capture, which the declaration does not record`);
+      if (d.truthSha256 === null) refuse(`${w.name}: its truth file's sha256 is not yet recorded in the declaration`);
+      const sha = truthSha256.get(w.name);
+      if (sha !== d.truthSha256)
+        refuse(`${w.name}: its truth file has sha256 ${sha}, the declaration ${d.truthSha256}`);
+    }
+    pins.set(w.name, d);
+  }
+  return pins;
+}
+
+/**
+ * What dump-detections.ts writes in place of a Reading when the capture cannot provide the window (DirectorySource's
+ * CaptureIncomplete). That is a local problem, never a statement about the feed, so it is no Reading; but the window
+ * is not dropped either: it is a reported exclusion, counted against the protocol's minimums.
+ */
+export const UnreadCapture = z.strictObject({
+  capture: z.literal("incomplete"),
+  source: SourceLocatorJson,
+  startMs: nat,
+  reason: z.string().min(1),
+});
+export type UnreadCapture = z.infer<typeof UnreadCapture>;
+
+/** The engine's outcome for a window, as `reading` in the manifest names it. */
+const Outcome = z.union([UnreadCapture, ReadingV2]);
 
 export type Admitted =
   | {
@@ -49,29 +163,41 @@ export type Admitted =
   | { kind: "excluded"; name: string; why: string };
 
 /**
- * One window, scored or excluded, or refused. The truth must be of the window, its vehicles inside it, and of the
- * reading's video. A feed failure (missing_segments, feed_down) has no dump and is excluded. Every other reading
- * follows the feed's spec (checkReading), is of the window's start, has a dump that is the count of that very reading
- * (dumpIssues), and the truth counted the dump's footage (first PDT and fps, so frames are the same).
+ * One window, scored or excluded, or refused. A failed capture is excluded only as declared (`declared`, the window's
+ * held-out entry if any). Otherwise the truth must be of the window, its vehicles inside it, and of the outcome's
+ * video. An unread capture, or a feed failure (missing_segments, feed_down), has no dump and is excluded. Every other
+ * reading follows the feed's spec (checkReading), is of the window's start, has a dump that is the count of that very
+ * reading (dumpIssues), and the truth counted the dump's footage (first PDT and fps, so frames are the same).
  */
 export function admitWindow(
   w: ManifestWindow,
   spec: EncodedSpec,
-  files: { reading: unknown; truth: HandCount; dump: Dump | null },
+  files: { outcome: unknown; truth: HandCount | null; dump: Dump | null },
+  declared: DeclaredWindow | undefined,
   engineVersion: string,
 ): Admitted {
+  if ("capture" in w) {
+    if (!declared?.captureFailed)
+      return refuse(`${w.name}: a failed capture is excluded only as the held-out declaration records it`);
+    return { kind: "excluded", name: w.name, why: `capture failed: ${declared.captureFailed} (declared)` };
+  }
   const startMs = parseRfc3339Ms(w.start);
-  const hand = files.truth;
+  const hand = files.truth ?? refuse(`${w.name}: no hand count`);
   if (hand.window.feed !== w.feed || parseRfc3339Ms(hand.window.start) !== startMs)
     refuse(`${w.name}: its hand count is of ${hand.window.feed} ${hand.window.start}`);
   const truth = truthEvents(hand);
   if (truth.some((e) => e.tMs < 0 || e.tMs >= spec.spec.window.lengthS * 1000))
     refuse(`${w.name}: its hand count lists a vehicle whose anchor row is outside the window`);
 
-  const reading = ReadingV2.parse(files.reading);
-  if (reading.window.startMs !== startMs)
-    refuse(`${w.name}: its reading is of ${reading.window.startMs}, not ${w.start}`);
-  if (hand.footage.video !== reading.source.id) refuse(`${w.name}: its hand count is of video ${hand.footage.video}`);
+  const outcome = Outcome.parse(files.outcome);
+  const startOf = "capture" in outcome ? outcome.startMs : outcome.window.startMs;
+  if (startOf !== startMs) refuse(`${w.name}: its reading is of ${startOf}, not ${w.start}`);
+  if (hand.footage.video !== outcome.source.id) refuse(`${w.name}: its hand count is of video ${hand.footage.video}`);
+  if ("capture" in outcome) {
+    if (files.dump !== null) refuse(`${w.name}: an unread capture has no dump`);
+    return { kind: "excluded", name: w.name, why: `capture incomplete: ${outcome.reason}` };
+  }
+  const reading = outcome;
   try {
     checkReading(reading, spec, reading.source);
   } catch (e) {

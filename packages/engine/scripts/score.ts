@@ -4,15 +4,22 @@
 //
 //   bun packages/engine/scripts/score.ts --manifest <manifest.json> [--joins]
 //
-// The manifest (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05; src/scoring.ts), paths relative to its own
-// directory:
+// The manifest (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05 and 2026-12-06; src/scoring.ts), paths
+// relative to its own directory:
 //   {"lock": "<repository-relative specs lock>",
 //    "windows": [{"name", "feed", "start": "<RFC 3339>", "reading": "<file.json>", "dump": "<file.jsonl.gz>" | null,
-//                 "truth": "<file.json>"}]}
+//                 "truth": "<file.json>"}
+//              | {"name", "feed", "start", "capture": "failed"}]}
 // A window's spec is its feed's spec in the lock (FEEDS), never a path; the lock must agree with the repository
-// (verifyLock). `reading` is the Reading the engine gave for the window (dump-detections.ts --reading); a feed failure
-// has no dump and is excluded, every other window is scored, whatever its view; its view is reported apart. `truth`
-// is the window's blind hand count (packages/engine/HANDCOUNT.md). Every check is src/scoring.ts admitWindow's.
+// (verifyLock). `reading` is the engine's outcome for the window (dump-detections.ts --reading): its Reading, or the
+// record of a capture that could not provide the window (UnreadCapture). An unread capture or a feed failure has no
+// dump and is excluded, reported and counted against the minimums; every other window is scored, whatever its view;
+// its view is reported apart. `truth` is the window's blind hand count (packages/engine/HANDCOUNT.md). A window whose
+// capture failed outright (`"capture": "failed"`) is excluded only as the held-out declaration records it.
+//
+// Held-out windows are pinned by the committed declaration (handcounts/held-out.json, src/scoring.ts heldOutPins): a
+// manifest naming any of them is refused unless it names exactly the declared set, the declared lock, and truth files
+// of the declared sha256. A manifest of dev windows only is scored without those pins.
 //
 // Nothing is configurable here: the primary is each window's spec's own configuration, the comparator greedy_iou_v1
 // with that spec's iouMin and maxAgeSamples, the tolerance matchMsOf(spec), the pass rule and the protocol's minimums
@@ -36,12 +43,14 @@ import {
   type ReplayConfig,
   type WindowScore,
 } from "../src/replay";
-import { admitWindow, Manifest, ScoreRefusal, type Admitted } from "../src/scoring";
+import { admitWindow, heldOutPins, HeldOutDeclaration, Manifest, ScoreRefusal, type Admitted } from "../src/scoring";
 import { SpecTemplates, verifyLock } from "../src/spec-build";
 import { DECISIONS_FILE, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const TEMPLATES = join(import.meta.dir, "../calibration/spec-templates.json");
+/** The committed held-out declaration (src/scoring.ts HeldOutDeclaration): fixed, never an argument. */
+const DECLARATION = join(import.meta.dir, "../handcounts/held-out.json");
 
 const { values } = parseArgs({ options: { manifest: { type: "string" }, joins: { type: "boolean" } } });
 if (!values.manifest) {
@@ -52,16 +61,29 @@ const base = dirname(resolve(values.manifest));
 const at = (p: string) => resolve(base, p);
 const sha256Of = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 
-/** Every window of the manifest scored, excluded or refused (src/scoring.ts), before anything is scored. */
+/**
+ * Every window of the manifest scored, excluded or refused (src/scoring.ts), before anything is scored: the held-out
+ * pins first, then the lock, then each window.
+ */
 async function admit(manifestFile: string) {
   const manifest = Manifest.parse(await Bun.file(manifestFile).json());
-  // Each truth file by its bytes: its sha256 is the one committed before the window was scored (HANDCOUNT.md).
+  // Each truth file by its bytes: its sha256 is the one committed before the window was scored (HANDCOUNT.md; for a
+  // held-out window, the declaration's).
   const truths = new Map<string, { file: string; sha256: string; hand: HandCount }>();
   for (const w of manifest.windows) {
+    if (!("truth" in w)) continue;
     const bytes = await Bun.file(at(w.truth)).bytes();
     const hand = HandCount.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
     truths.set(w.name, { file: w.truth, sha256: sha256Of(bytes), hand });
   }
+  const lockSha256 = sha256Of(await Bun.file(join(REPO, manifest.lock)).bytes());
+  const pins = heldOutPins(
+    manifest,
+    HeldOutDeclaration.parse(await Bun.file(DECLARATION).json()),
+    lockSha256,
+    new Map([...truths].map(([name, t]) => [name, t.sha256])),
+  );
+
   // The lock, as the repository test verifies it; each feed's spec from it.
   const lock = await verifyLock(REPO, manifest.lock, SpecTemplates.parse(await Bun.file(TEMPLATES).json()), {
     recorded: recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()),
@@ -76,17 +98,18 @@ async function admit(manifestFile: string) {
 
   const admitted: Admitted[] = [];
   for (const w of manifest.windows) {
+    const read = "reading" in w;
     const files = {
-      reading: await Bun.file(at(w.reading)).json(),
-      truth: truths.get(w.name)!.hand,
-      dump: w.dump !== null ? await loadDump(at(w.dump)) : null,
+      outcome: read ? await Bun.file(at(w.reading)).json() : null,
+      truth: truths.get(w.name)?.hand ?? null,
+      dump: read && w.dump !== null ? await loadDump(at(w.dump)) : null,
     };
-    admitted.push(admitWindow(w, specs.get(w.feed)!, files, ENGINE_VERSION));
+    admitted.push(admitWindow(w, specs.get(w.feed)!, files, pins?.get(w.name), ENGINE_VERSION));
   }
-  return { manifest, truths, specs, admitted };
+  return { manifest, lockSha256, truths, pins, specs, admitted };
 }
 
-const { manifest, truths, specs, admitted } = await admit(values.manifest).catch((e: unknown) => {
+const { manifest, lockSha256, truths, pins, specs, admitted } = await admit(values.manifest).catch((e: unknown) => {
   if (!(e instanceof ScoreRefusal)) throw e;
   console.error(`score: ${e.message}`);
   process.exit(65);
@@ -94,10 +117,15 @@ const { manifest, truths, specs, admitted } = await admit(values.manifest).catch
 const scored = admitted.flatMap((a) => (a.kind === "scored" ? [a] : []));
 const excluded = admitted.flatMap((a) => (a.kind === "excluded" ? [a] : []));
 
-console.log(`lock ${manifest.lock}; engine ${ENGINE_VERSION}`);
+console.log(`lock ${manifest.lock} sha256 ${lockSha256}; engine ${ENGINE_VERSION}`);
+console.log(
+  pins
+    ? `held-out: the declared set of ${pins.size} windows, the declared lock, every truth file the declared one`
+    : "dev: no declared held-out window, so no held-out pins",
+);
 for (const [feed, spec] of specs) console.log(`  ${feed}: spec ${spec.hash}, tolerance ${matchMsOf(spec.spec)} ms`);
 for (const [name, t] of truths) console.log(`  truth ${name}: ${t.file} sha256 ${t.sha256}\n    ${anchorsOf(t.hand)}`);
-for (const x of excluded) console.log(`  excluded ${x.name}: ${x.why}`);
+for (const x of excluded) console.log(`  excluded ${x.name}: ${x.why} (not scored: counted against the minimums)`);
 
 // The view, reported apart: never an exclusion.
 console.log("\nview (reported, not gating the count)");
@@ -156,7 +184,7 @@ for (const { name, of } of configs) {
     `  ${v.pooled.pass ? "ok  " : "FAIL"} pooled: ${v.pooled.errors} misses/extras over ${v.pooled.vehicles} hand-counted vehicles (${pct}%, limit 2%); wrong directions ${v.wrongDirections} (not gating)`,
   );
   console.log(
-    `  minimums: ${scores.length} windows (≥ ${MIN_WINDOWS}), ${v.pooled.vehicles} vehicles (≥ ${MIN_VEHICLES})${v.underpowered ? ": UNDERPOWERED" : ""}`,
+    `  minimums: ${scores.length} scored windows (≥ ${MIN_WINDOWS}; ${excluded.length} excluded), ${v.pooled.vehicles} vehicles (≥ ${MIN_VEHICLES})${v.underpowered ? ": UNDERPOWERED" : ""}`,
   );
   console.log(`  verdict: ${v.pass ? "PASS" : "FAIL"}${v.underpowered ? " (underpowered)" : ""}`);
   passed.push(v.pass);

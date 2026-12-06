@@ -1,0 +1,14 @@
+{
+  "lock": null,
+  "windows": [
+    { "feed": "tokyo-yasukuni", "start": "2026-12-04T11:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "tokyo-yasukuni", "start": "2026-12-04T12:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "tokyo-yasukuni", "start": "2026-12-04T14:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "tokyo-yasukuni", "start": "2026-12-04T15:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "tokyo-yasukuni", "start": "2026-12-07T09:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "tokyo-yasukuni", "start": "2026-12-07T10:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "tokyo-yasukuni", "start": "2026-12-07T11:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "jackson-town-square", "start": "2026-12-04T19:00:00Z", "truthSha256": null, "captureFailed": null },
+    { "feed": "jackson-town-square", "start": "2026-12-04T20:00:00Z", "truthSha256": null, "captureFailed": null }
+  ]
+}

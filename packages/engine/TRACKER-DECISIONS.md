@@ -1222,3 +1222,43 @@ amended in the same commit):
 - **One frame clock.** The hand count's frame times, the slit-scan's rows and the engine's crossing times are one
   function (`src/frame-clock.ts`), so the truth and the count cannot drift apart by a rounding or an offset; the dev
   truth file's times (2003, 3537, 5137, 7803 and 11070 ms) are pinned.
+
+## 2026-12-06 — the scorer, amended: the held-out set pinned, capture failures excluded and reported
+
+Amends "the scorer, amended before any held-out truth is unsealed" (2026-12-05) after an adversarial review of
+`scripts/score.ts`: it scored whatever windows, truth files and lock its manifest named, so the held-out set could be
+narrowed, widened or re-pointed after the fact, and a window whose capture could not be read had no representation
+but omission. Written before any held-out window was counted, decoded or listed.
+
+- **The held-out set is a committed declaration**, `packages/engine/handcounts/held-out.json` (`src/scoring.ts
+  HeldOutDeclaration`, zod-validated, at a fixed path, never a `score.ts` argument). It lists the nine held-out
+  windows by feed and start: tokyo-yasukuni 2026-12-04 11:00, 12:00, 14:00, 15:00 and 2026-12-07 09:00, 10:00, 11:00
+  UTC; jackson-town-square 2026-12-04 19:00 and 20:00 UTC. Each window has a `truthSha256` slot, filled in the one
+  commit that adds the held-out truth files, or instead a `captureFailed` reason for a window whose capture failed
+  outright (no footage, so no truth); the declaration has one `lock` slot (path and sha256 of the lock file's bytes),
+  filled at the freeze. All are empty (null) now. A path containing `heldout` is avoided on purpose: refuseHeldOut
+  refuses such paths by name, and the declaration is metadata, not a capture.
+- **The pins** (`heldOutPins`). A window is identified by its feed and start instant (two spellings of one instant are
+  one window; a manifest lists a window once). If any manifest window is a declared held-out window, `score.ts` refuses
+  unless the manifest lists exactly the declared set (no dev window beside it, none left out), its lock is the declared
+  one (path and sha256), every truth file's sha256 equals the declared one, and a window is listed as a failed capture
+  iff the declaration records it so. An unfilled slot is a refusal: nothing held-out is scored before the truths and
+  the lock are recorded. A manifest of dev windows only (the Jackson dev window with `test/specs/lock.json`) matches no
+  declared window and is scored without the pins, as before.
+- **A capture failure is an exclusion, never an omission.** Two kinds, one treatment: excluded, reported by name and
+  reason, and counted against the protocol's minimums (only scored windows count towards them; `score.ts` prints the
+  excluded count beside them).
+  - *The capture exists but cannot provide the window* (DirectorySource's `CaptureIncomplete`: no readable index, a
+    segment missing or not the segment). That says nothing about the feed, so it never becomes a Reading (a
+    `missing_segments` Reading would be a false statement about the feed). Instead `dump-detections.ts`, the tool that
+    tried the read, writes an unread-capture record (`UnreadCapture`: the source, the window start and the
+    CaptureIncomplete message) in the reading's place, no dump, and exits 66 as the CLI does. The manifest names it as
+    the window's `reading`; `score.ts` checks its start and the truth's video and excludes the window. Its truth file,
+    counted from the same capture through the slit-scan, is still pinned by hash.
+  - *The capture failed outright* (nothing on disk to read or count). The window is listed in the manifest as
+    `{"name", "feed", "start", "capture": "failed"}`, which is accepted only for a held-out window whose declaration
+    entry records `captureFailed`: the failure is committed with the truths, before any score, never asserted by the
+    manifest alone. A dev manifest cannot list one.
+- **Refactored for test, unchanged in substance:** every per-window check of `score.ts` (feed and start, video, first
+  PDT and fps, vehicles inside the window, reading against its spec, dump against its reading) is `src/scoring.ts
+  admitWindow`, and each is pinned by a test that fails when the check is removed.

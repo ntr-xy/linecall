@@ -1,5 +1,6 @@
-// What score.ts scores and refuses (src/scoring.ts): each window's checks (the hand count against its window, its
-// reading and its dump), on synthetic inputs only.
+// What score.ts scores and refuses (src/scoring.ts): the committed held-out declaration and its pins, and each
+// window's checks (the hand count against its window, its reading and its dump), on synthetic inputs and the dev
+// window's metadata only.
 
 import { describe, expect, test } from "bun:test";
 import { detectionRecipeHash, evidenceRoot, fromHex, toHex } from "@parallax/core";
@@ -9,10 +10,138 @@ import { join } from "node:path";
 import { firstSampled, sampledCount } from "../src/decode";
 import { HandCount } from "../src/handcount";
 import { DumpHeader, type Dump } from "../src/replay";
-import { admitWindow, ScoreRefusal } from "../src/scoring";
+import {
+  admitWindow,
+  heldOutPins,
+  HeldOutDeclaration,
+  Manifest,
+  ScoreRefusal,
+  type DeclaredWindow,
+} from "../src/scoring";
 import { goldenSpecs, loadGolden } from "./fixtures";
 
+const DECLARATION = join(import.meta.dir, "../handcounts/held-out.json");
+const committed = HeldOutDeclaration.parse(await Bun.file(DECLARATION).json());
 const sha = (c: string) => c.repeat(64);
+
+describe("the committed held-out declaration", () => {
+  test("names exactly the nine held-out windows, by feed and start", () => {
+    expect(committed.windows.map((w) => `${w.feed} ${w.start}`)).toEqual([
+      "tokyo-yasukuni 2026-12-04T11:00:00Z",
+      "tokyo-yasukuni 2026-12-04T12:00:00Z",
+      "tokyo-yasukuni 2026-12-04T14:00:00Z",
+      "tokyo-yasukuni 2026-12-04T15:00:00Z",
+      "tokyo-yasukuni 2026-12-07T09:00:00Z",
+      "tokyo-yasukuni 2026-12-07T10:00:00Z",
+      "tokyo-yasukuni 2026-12-07T11:00:00Z",
+      "jackson-town-square 2026-12-04T19:00:00Z",
+      "jackson-town-square 2026-12-04T20:00:00Z",
+    ]);
+  });
+
+  test("a window is declared once, and one with a truth file was captured", () => {
+    const w = committed.windows[0]!;
+    expect(() =>
+      HeldOutDeclaration.parse({ ...committed, windows: [w, { ...w, start: "2026-12-04T20:00:00+09:00" }] }),
+    ).toThrow(/declared once/);
+    expect(() =>
+      HeldOutDeclaration.parse({ lock: null, windows: [{ ...w, truthSha256: sha("a"), captureFailed: "x" }] }),
+    ).toThrow(/was captured/);
+  });
+});
+
+describe("heldOutPins", () => {
+  const lock = { path: "packages/engine/specs/lock.json", sha256: sha("1") };
+  const read = (name: string, feed: "tokyo-yasukuni" | "jackson-town-square", start: string) => ({
+    name,
+    feed,
+    start,
+    reading: `${name}.reading.json`,
+    dump: `${name}.jsonl.gz`,
+    truth: `${name}.truth.json`,
+  });
+  const declared: HeldOutDeclaration = {
+    lock,
+    windows: [
+      { feed: "tokyo-yasukuni", start: "2026-12-04T11:00:00Z", truthSha256: sha("a"), captureFailed: null },
+      { feed: "jackson-town-square", start: "2026-12-04T19:00:00Z", truthSha256: null, captureFailed: "no segments" },
+    ],
+  };
+  const tokyo = read("t11", "tokyo-yasukuni", "2026-12-04T11:00:00Z");
+  const failed = {
+    name: "j19",
+    feed: "jackson-town-square" as const,
+    start: "2026-12-04T19:00:00Z",
+    capture: "failed" as const,
+  };
+  const manifest = (windows: Manifest["windows"], lockPath = lock.path) => Manifest.parse({ lock: lockPath, windows });
+  const truths = new Map([["t11", sha("a")]]);
+  const pins = (m: Manifest, d: HeldOutDeclaration = declared, lockSha = lock.sha256, t = truths) =>
+    heldOutPins(m, d, lockSha, t);
+  const refused = (f: () => unknown, why: RegExp) => {
+    expect(f).toThrow(ScoreRefusal);
+    expect(f).toThrow(why);
+  };
+
+  test("a manifest of dev windows only has no pins: the Jackson dev window under the test lock", () => {
+    const dev = manifest(
+      [read("jackson-dev", "jackson-town-square", "2026-12-04T17:30:00Z")],
+      "packages/engine/test/specs/lock.json",
+    );
+    expect(heldOutPins(dev, committed, sha("0"), new Map([["jackson-dev", sha("0")]]))).toBeNull();
+  });
+
+  test("the declared set, the declared lock and the declared truths: pinned, each window to its entry", () => {
+    const p = pins(manifest([tokyo, failed]))!;
+    expect([...p.keys()]).toEqual(["t11", "j19"]);
+    expect(p.get("j19")!.captureFailed).toBe("no segments");
+    // One instant, two spellings: the same window.
+    expect(pins(manifest([{ ...tokyo, start: "2026-12-04T20:00:00+09:00" }, failed]))).not.toBeNull();
+  });
+
+  test("exactly the declared set: a held-out window beside another, or one left out, is refused", () => {
+    refused(
+      () => pins(manifest([tokyo, failed, read("dev", "tokyo-yasukuni", "2026-12-04T10:00:00Z")])),
+      /scored alone/,
+    );
+    refused(
+      () => pins(manifest([tokyo])),
+      /leaves out declared held-out windows: jackson-town-square 2026-12-04T19:00:00Z/,
+    );
+    // Today's declaration: one held-out window alone is refused (the other eight are left out).
+    refused(
+      () => heldOutPins(manifest([tokyo]), committed, lock.sha256, truths),
+      /leaves out declared held-out windows/,
+    );
+  });
+
+  test("the lock: refused until recorded, and unless it is the declared one by path and bytes", () => {
+    refused(() => pins(manifest([tokyo, failed]), { ...declared, lock: null }), /lock is not yet recorded/);
+    refused(() => pins(manifest([tokyo, failed]), declared, sha("2")), /is not the declared/);
+    refused(() => pins(manifest([tokyo, failed], "packages/engine/test/specs/lock.json")), /is not the declared/);
+  });
+
+  test("the truths: refused until recorded, and unless each file's sha256 is the declared one", () => {
+    const unrecorded = { ...declared, windows: [{ ...declared.windows[0]!, truthSha256: null }, declared.windows[1]!] };
+    refused(() => pins(manifest([tokyo, failed]), unrecorded), /t11: its truth file's sha256 is not yet recorded/);
+    refused(
+      () => pins(manifest([tokyo, failed]), declared, lock.sha256, new Map([["t11", sha("b")]])),
+      /t11: its truth file has sha256 b+, the declaration a+/,
+    );
+  });
+
+  test("a failed capture is listed iff the declaration records it", () => {
+    refused(
+      () => pins(manifest([tokyo, read("j19", "jackson-town-square", "2026-12-04T19:00:00Z")])),
+      /records its capture as failed/,
+    );
+    const capturedBoth = {
+      ...declared,
+      windows: [declared.windows[0]!, { ...declared.windows[1]!, truthSha256: sha("c"), captureFailed: null }],
+    };
+    refused(() => pins(manifest([tokyo, failed]), capturedBoth), /j19: listed as a failed capture/);
+  });
+});
 
 describe("admitWindow: each window scored, excluded or refused", async () => {
   const encoded = (await goldenSpecs(await loadGolden())).primary;
@@ -86,15 +215,20 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
     dump: "d",
     truth: "t",
   };
-  const admit = (files: { reading?: unknown; truth?: HandCount; dump?: Dump | null } = {}) =>
+  const admit = (
+    files: { outcome?: unknown; truth?: HandCount; dump?: Dump | null } = {},
+    win: Manifest["windows"][number] = w,
+    declared?: DeclaredWindow,
+  ) =>
     admitWindow(
-      w,
+      win,
       encoded,
       {
-        reading: "reading" in files ? files.reading : reading,
+        outcome: "outcome" in files ? files.outcome : reading,
         truth: files.truth ?? hand(),
         dump: "dump" in files ? files.dump! : dump,
       },
+      declared,
       "0.3.0",
     );
   const refused = (f: () => unknown, why: RegExp) => {
@@ -135,10 +269,10 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
 
   test("a reading of another start, or not following the spec, is refused", () => {
     refused(
-      () => admit({ reading: { ...reading, window: { startMs: startMs + 60_000, lengthMs: 60_000 } } }),
+      () => admit({ outcome: { ...reading, window: { startMs: startMs + 60_000, lengthMs: 60_000 } } }),
       /its reading is of/,
     );
-    refused(() => admit({ reading: { ...reading, specHash: sha("e") } }), /does not follow tokyo-yasukuni's spec/);
+    refused(() => admit({ outcome: { ...reading, specHash: sha("e") } }), /does not follow tokyo-yasukuni's spec/);
   });
 
   test("a dump that is not the reading's count is refused", () => {
@@ -152,15 +286,38 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
   test("a feed failure is excluded and has no dump", () => {
     const { value: _, view: __, metric: ___, ...base } = reading;
     const failure = { ...base, status: "missing_segments", segments: [], evidenceRoot: toHex(evidenceRoot([])) };
-    expect(admit({ reading: failure, dump: null })).toEqual({
+    expect(admit({ outcome: failure, dump: null })).toEqual({
       kind: "excluded",
       name: "w",
       why: "missing_segments (a feed failure)",
     });
-    refused(() => admit({ reading: failure }), /has no footage, so no dump/);
+    refused(() => admit({ outcome: failure }), /has no footage, so no dump/);
   });
 
-  test("score.ts end to end: a manifest is scored", async () => {
+  test("an unread capture (CaptureIncomplete) is a reported exclusion, never an omission", () => {
+    const unread = { capture: "incomplete", source, startMs, reason: "sq 104: 104.ts is not in the capture" };
+    expect(admit({ outcome: unread, dump: null })).toEqual({
+      kind: "excluded",
+      name: "w",
+      why: "capture incomplete: sq 104: 104.ts is not in the capture",
+    });
+    refused(() => admit({ outcome: unread }), /an unread capture has no dump/);
+    refused(() => admit({ outcome: { ...unread, startMs: startMs + 60_000 }, dump: null }), /its reading is of/);
+    refused(() => admit({ outcome: unread, truth: hand({ video: "3MUS7A8OTXo" }), dump: null }), /of video/);
+  });
+
+  test("a failed capture is excluded only as declared", () => {
+    const failed = { name: "w", feed: "tokyo-yasukuni" as const, start: w.start, capture: "failed" as const };
+    const entry = { feed: "tokyo-yasukuni" as const, start: w.start, truthSha256: null, captureFailed: "fetch failed" };
+    expect(admit({}, failed, entry)).toEqual({
+      kind: "excluded",
+      name: "w",
+      why: "capture failed: fetch failed (declared)",
+    });
+    refused(() => admit({}, failed), /only as the held-out declaration records it/);
+  });
+
+  test("score.ts end to end: a dev manifest is scored unpinned, an unread capture excluded; a held-out one refused", async () => {
     const dir = await mkdtemp(join(tmpdir(), "score-"));
     const put = (file: string, v: unknown) => Bun.write(join(dir, file), JSON.stringify(v));
     // A dump the replay accepts: the spec's recipe, every sampled frame empty, so the reading's value 0 replays.
@@ -172,18 +329,42 @@ describe("admitWindow: each window scored, excluded or refused", async () => {
     );
     await put("r.json", reading);
     await put("t.json", hand());
+    const later = "2026-12-03T23:44:00Z";
+    await put("u.json", {
+      capture: "incomplete",
+      source,
+      startMs: startMs + 3_600_000,
+      reason: "sq 9: 9.ts is not in the capture",
+    });
+    await put("u-truth.json", { ...hand({ start: later, firstPdtMs: firstPdtMs + 3_600_000 }), vehicles: [] });
     const lock = "packages/engine/test/specs/lock.json";
     await put("dev.json", {
       lock,
-      windows: [{ ...w, name: "dev", reading: "r.json", dump: "d.jsonl.gz", truth: "t.json" }],
+      windows: [
+        { ...w, name: "dev", reading: "r.json", dump: "d.jsonl.gz", truth: "t.json" },
+        { ...w, name: "dev-unread", start: later, reading: "u.json", dump: null, truth: "u-truth.json" },
+      ],
+    });
+    await put("held.json", {
+      lock,
+      windows: [
+        { ...w, name: "t11", start: "2026-12-04T11:00:00Z", reading: "r.json", dump: "d.jsonl.gz", truth: "t.json" },
+      ],
     });
     const score = (manifest: string) =>
       Bun.spawnSync(["bun", join(import.meta.dir, "../scripts/score.ts"), "--manifest", join(dir, manifest)]);
     const dev = score("dev.json");
     const out = dev.stdout.toString();
     expect(dev.exitCode, dev.stderr.toString()).toBe(0);
+    expect(out).toContain("dev: no declared held-out window, so no held-out pins");
+    expect(out).toContain("excluded dev-unread: capture incomplete: sq 9: 9.ts is not in the capture");
     expect(out).toContain("dev: 0 (0/0) vs hand 1 (1/0)");
-    expect(out).toContain("minimums: 1 windows (≥ 6)");
+    expect(out).toContain("minimums: 1 scored windows (≥ 6; 1 excluded)");
+    const held = score("held.json");
+    expect(held.exitCode).toBe(65);
+    expect(held.stderr.toString()).toMatch(
+      /^score: the manifest leaves out declared held-out windows: tokyo-yasukuni 2026-12-04T12:00:00Z/,
+    );
     await rm(dir, { recursive: true });
   });
 });

@@ -5,11 +5,15 @@
 //       --source <platform>:<id> --start <YYYY-MM-DDTHH:MM:SSZ> --out <file.jsonl.gz> --reading <file.json> \
 //       [--blobs <dir>]
 //
-// --reading receives the Reading the engine gave for the window, whatever its status (scripts/score.ts reports its
-// view and excludes a feed failure). A window whose view does not match is still counted, by the engine's own
-// detection and metric (Engine.count, what a read runs after a matching view), and dumped: its count is scored apart
-// from its view (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05). A feed failure has no footage: the
-// reading is written and no dump.
+// --reading receives the engine's outcome for the window: the Reading it gave, whatever its status (scripts/score.ts
+// reports its view and excludes a feed failure), or an unread capture's record (below). A window whose view does not
+// match is still counted, by the engine's own detection and metric (Engine.count, what a read runs after a matching
+// view), and dumped: its count is scored apart from its view (TRACKER-DECISIONS.md, the scorer as amended on
+// 2026-12-05). A feed failure has no footage: the reading is written and no dump. A capture that cannot provide the window (CaptureIncomplete: no readable index, a
+// segment missing or not the segment) gives no Reading, since it says nothing about the feed; its record
+// (src/scoring.ts UnreadCapture) is written in the reading's place, no dump, and the exit status is 66 (as the CLI's):
+// score.ts excludes the window and reports it, so a capture failure is never an omission (the scorer as amended on
+// 2026-12-06).
 //
 // Output, gzip-compressed JSONL: a header line, then one line per sampled frame in order:
 //   {"recipe", "source", "startMs", "firstPdtMs", "fps", "firstSampled", "sampleEvery", "frames", "engine", "platform",
@@ -17,14 +21,16 @@
 //                                                        value: the count of these rows under the spec
 //   {"f": frame, "c": [[x1, y1, x2, y2, cls, score], ...]}   candidates in anchor order, boxes in 1e-4 frame units
 
-import { decodeSpec, detectionRecipeHash, evidenceRoot, parseSource, toHex } from "@parallax/core";
+import { decodeSpec, detectionRecipeHash, evidenceRoot, parseSource, toHex, type Reading } from "@parallax/core";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DirectorySource } from "../src/directory-source";
+import { CaptureIncomplete } from "../src/errors";
 import { Deadline, READ_BUDGET_MS } from "../src/deadline";
 import { Engine } from "../src/engine";
 import type { Decoder, Detector } from "../src/pipeline";
 import { DumpHeader } from "../src/replay";
+import { UnreadCapture } from "../src/scoring";
 import { parseRfc3339Ms } from "../src/time";
 import { OrtYolox, suppress, type Candidate } from "../src/yolox";
 
@@ -78,9 +84,20 @@ const decoding: Decoder = {
     }
   },
 };
-const source = await DirectorySource.open(values.segments, parseSource(values.source), spec.spec.source.rung);
 const engine = Engine.assemble(spec, { ...parts, detector: recording, decoder: decoding });
-const reading = await engine.read(startMs, source);
+const locator = parseSource(values.source);
+let source: DirectorySource;
+let reading: Reading;
+try {
+  source = await DirectorySource.open(values.segments, locator, spec.spec.source.rung);
+  reading = await engine.read(startMs, source);
+} catch (e) {
+  if (!(e instanceof CaptureIncomplete)) throw e;
+  const unread = UnreadCapture.parse({ capture: "incomplete", source: locator, startMs, reason: e.message });
+  await Bun.write(values.reading, JSON.stringify(unread, null, 2) + "\n");
+  log(`the capture cannot provide the window (${e.message}): wrote its record to ${values.reading}, no dump`);
+  process.exit(66);
+}
 await Bun.write(values.reading, JSON.stringify(reading, null, 2) + "\n");
 let value: number;
 switch (reading.status) {
