@@ -1345,3 +1345,15 @@ Everything of the earlier amendments stands unless changed here; before the fina
   must also lie within the hours; the engine's tests no longer import apps/admin.
 
 Recorded: `packages/engine/calibration/view-protocol.json` sha256 `65c57eba331358f6b8cac2e80a18cf1685f4de331dfc64ea0fa635ca07a70c11`.
+
+## 2026-12-06 — the final view calibration and the freeze
+
+One final run (lane A f710ae3, protocol 65c57eba…, manifest status final, run once; report committed as
+calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted before the run:
+
+- **Tokyo `ErHJBXTmm2Q` (night, `0x1fff00`, UTC 8–20):** identity P 853 / N 703, margin 150, pass (threshold 778);
+  aim 6/6 windows, 30/30 frames, pass. Built: tokyo-yasukuni `4937f0cc…`, tokyo-yasukuni-640x640 `73fb1b65…`.
+- **Jackson `3MUS7A8OTXo` (day, `0x7f8000`):** identity insufficient (P 856 / N 763, margin 93 < 100); aim pass.
+  No view, so jackson-town-square is not built and the lock lists it as unshipped. Its two held-out windows are
+  excluded as "feed not shipped", never counted (held-out.json `unshipped`).
+- held-out.json pins the lock (calibration/specs.lock.json, sha256 9bc7645a…).
