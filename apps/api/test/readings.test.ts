@@ -5,7 +5,7 @@
 // not hold readings back; only a round the reconciles never saw whole waits for history past its reveal end.
 // Everything else is refused with its reason. Specs and blobs are served by hash.
 
-import { evidenceRoot, fromHex, ReadingV1, revealOf, signReading, toHex, type Reading } from "@parallax/core";
+import { evidenceRoot, fromHex, ReadingV2, revealOf, signReading, toHex, type Reading } from "@parallax/core";
 import {
   commitsOfRound,
   fetchOracleAccount,
@@ -25,14 +25,14 @@ import { indexed, SPEC, type Indexed } from "./harness";
 import { window, world, type World } from "./world";
 
 const vectorReading = (name: string) =>
-  ReadingV1.parse(readingVectors.againstSpec.find((c) => c.name === name)!.reading);
+  ReadingV2.parse(readingVectors.againstSpec.find((c) => c.name === name)!.reading);
 
 /** A golden reading moved to the window starting at `windowStart` (unix seconds), its evidence root recomputed. */
 function moved(r: Reading, windowStart: number): Reading {
   const delta = windowStart * 1000 - r.window.startMs;
   const segments = r.segments.map((s) => ({ ...s, pdtMs: s.pdtMs + delta }));
   const root = evidenceRoot(segments.map((s) => ({ ...s, payloadHash: fromHex(s.payloadHash) })));
-  return ReadingV1.parse({
+  return ReadingV2.parse({
     ...r,
     window: { ...r.window, startMs: windowStart * 1000 },
     segments,
@@ -94,7 +94,7 @@ describe("readings and observations", () => {
     expect((await post(sign(down, 1))).status).toBe(422);
     // A different reading of verifier 0 cannot replace the stored one.
     // (Another ffmpeg patch release still follows the spec and still reveals the same.)
-    const tweaked = ReadingV1.parse({ ...ok, engine: { ...ok.engine, ffmpeg: "9.0.3" } });
+    const tweaked = ReadingV2.parse({ ...ok, engine: { ...ok.engine, ffmpeg: "9.0.3" } });
     expect((await post(sign(tweaked, 0))).status).toBe(409);
 
     // Verifier 2 did not commit: a reconcile past the commit end read every commit of the round, so that is known
