@@ -1,8 +1,9 @@
 // Specs built, never hand-edited: a spec template (calibration/spec-templates.json: everything but the view, fixed
 // before calibration) plus the view calibration produced for the template's camera (the final report's `view`, or for
 // test fixtures scripts/fixture-specs.ts). A lock file pins what was built: each template's spec hash and the view it
-// got, and the final calibration report the views came from (committed beside the lock, pinned by its sha256), so a
-// test can re-derive every view from that report, rebuild every locked spec, and compare (verifyLock).
+// got, the templates not built because their camera got no view (their feeds are not shipped), and the final
+// calibration report the views came from (committed beside the lock, pinned by its sha256), so a test can re-derive
+// every view and every unshipped template from that report, rebuild every locked spec, and compare (verifyLock).
 
 import {
   encodeSpec,
@@ -42,6 +43,8 @@ export const SpecsLock = z.strictObject({
    */
   report: z.strictObject({ path: z.string().min(1), sha256: Hex64 }).nullable(),
   specs: z.array(z.strictObject({ name, camera, spec: z.string().regex(/^[0-9a-f]{64}$/), view: SpecV1.shape.view })),
+  /** The templates not built: their camera got no view in the final report, so their feeds are not shipped. */
+  unshipped: z.array(z.strictObject({ name, camera })),
 });
 export type SpecsLock = z.output<typeof SpecsLock>;
 
@@ -56,12 +59,29 @@ export function buildSpecs(templates: SpecTemplates, views: ReadonlyMap<string, 
   });
 }
 
-/** The lock of built specs stored in `dir`, their views from `report` (null: test fixtures). */
-export const lockOf = (dir: string, report: SpecsLock["report"], built: readonly BuiltSpec[]): SpecsLock => ({
+/** The lock of built specs stored in `dir`, their views from `report` (null: test fixtures), and the templates not built. */
+export const lockOf = (
+  dir: string,
+  report: SpecsLock["report"],
+  built: readonly BuiltSpec[],
+  unshipped: SpecsLock["unshipped"],
+): SpecsLock => ({
   dir,
   report,
   specs: built.map((b) => ({ name: b.name, camera: b.camera, spec: b.encoded.hash, view: b.encoded.spec.view })),
+  unshipped: unshipped.map(({ name, camera }) => ({ name, camera })),
 });
+
+/** The templates whose camera has a view in `views` (built), and the others (unshipped). */
+export function shippedOf(
+  templates: SpecTemplates,
+  views: ReadonlyMap<string, Spec["view"]>,
+): { shipped: SpecTemplates; unshipped: SpecsLock["unshipped"] } {
+  return {
+    shipped: templates.filter((t) => views.has(t.camera)),
+    unshipped: templates.filter((t) => !views.has(t.camera)).map(({ name, camera }) => ({ name, camera })),
+  };
+}
 /** A calibration report that cannot give the specs (build-specs.ts exits 65). */
 export class BuildRefusal extends Error {
   override name = "BuildRefusal";
@@ -84,11 +104,12 @@ const sha256Of = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(by
 const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
 
 /**
- * Each template's camera's view from a calibration report. Refused (BuildRefusal) unless the report is final, was
- * written under the protocol whose sha256 TRACKER-DECISIONS.md records last (`bound.recorded`), embeds that
+ * The view of each template's camera that has one (both its checks passed) from a calibration report; a camera whose
+ * view is null gets none, and its templates are not built (shippedOf). Refused (BuildRefusal) unless the report is
+ * final, was written under the protocol whose sha256 TRACKER-DECISIONS.md records last (`bound.recorded`), embeds that
  * protocol's text hashing to the sha256 it claims and equal to the committed protocol file (`bound.protocol`), read its
- * windows exactly as every template reads (rung and decode), and gives every template's camera a view (both its checks
- * passed).
+ * windows exactly as every template reads (rung and decode), has every template's camera, and gives at least one a
+ * view.
  */
 export function viewsFromReport(
   report: ReportForBuild,
@@ -115,9 +136,9 @@ export function viewsFromReport(
       );
     const camera = report.cameras.find((c) => c.video === t.camera);
     if (!camera) throw new BuildRefusal(`template ${t.name}: the report has no camera ${t.camera}`);
-    if (!camera.view) throw new BuildRefusal(`template ${t.name}: camera ${camera.name} did not pass both checks`);
-    views.set(t.camera, camera.view);
+    if (camera.view) views.set(t.camera, camera.view);
   }
+  if (!views.size) throw new BuildRefusal("no template's camera passed both checks: nothing to build");
   return views;
 }
 
@@ -144,10 +165,11 @@ export async function unlockedSpecs(dir: string, locked: ReadonlySet<string>, lo
 
 /**
  * The lock at `lockFile` (repository-relative), refused (LockMismatch, or BuildRefusal from viewsFromReport) unless it
- * agrees with the repository `repo`: its report, if any, has the pinned sha256 and gives exactly the lock's views
- * (viewsFromReport under `bound`); every locked spec rebuilds from its template and view to its hash, and its file
- * holds exactly those bytes; every view blob is present; and the lock's directory holds no other file but superseded
- * specs (unlockedSpecs).
+ * agrees with the repository `repo`: its report, if any, has the pinned sha256 and gives exactly the lock's views and
+ * unshipped templates (viewsFromReport under `bound`, shippedOf); every unshipped entry is a template whose camera has
+ * no locked spec, and every other template is locked; every locked spec rebuilds from its template and view to its
+ * hash, and its file holds exactly those bytes; every view blob is present; and the lock's directory holds no other
+ * file but superseded specs (unlockedSpecs).
  */
 export async function verifyLock(
   repo: string,
@@ -161,13 +183,19 @@ export async function verifyLock(
     if (sha256Of(bytes) !== lock.report.sha256)
       throw new LockMismatch(`the report ${lock.report.path} has sha256 ${sha256Of(bytes)}, not ${lock.report.sha256}`);
     const report = ReportForBuild.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
-    const derived = lockOf(lock.dir, lock.report, buildSpecs(templates, viewsFromReport(report, bound, templates)));
+    const views = viewsFromReport(report, bound, templates);
+    const { shipped, unshipped } = shippedOf(templates, views);
+    const derived = lockOf(lock.dir, lock.report, buildSpecs(shipped, views), unshipped);
     if (!Bun.deepEquals(derived, lock, true))
-      throw new LockMismatch(`the report ${lock.report.path} does not give the lock's views`);
+      throw new LockMismatch(`the report ${lock.report.path} does not give the lock's views and unshipped templates`);
   }
-  const built = buildSpecs(templates, new Map(lock.specs.map((s) => [s.camera, s.view])));
-  if (!Bun.deepEquals(lockOf(lock.dir, lock.report, built), lock, true))
-    throw new LockMismatch("the lock's specs do not rebuild from the templates and their views to its hashes");
+  const lockedViews = new Map(lock.specs.map((s) => [s.camera, s.view]));
+  const { shipped, unshipped } = shippedOf(templates, lockedViews);
+  const built = buildSpecs(shipped, lockedViews);
+  if (!Bun.deepEquals(lockOf(lock.dir, lock.report, built, unshipped), lock, true))
+    throw new LockMismatch(
+      "the lock's specs and unshipped templates do not rebuild from the templates and their views to its hashes",
+    );
   for (const b of built) {
     const file = Bun.file(join(repo, lock.dir, `${b.encoded.hash}.json`));
     if (!(await file.exists()) || !sameBytes(await file.bytes(), b.encoded.bytes))

@@ -108,7 +108,9 @@ export type PinnedWindow = DeclaredWindow & { unshipped: string | null };
 /**
  * The held-out pins. Null when no manifest window is a declared held-out window: dev scoring, unpinned. Otherwise
  * refused unless the manifest lists exactly the declared set, its lock is the declared one (path, and sha256 of its
- * bytes), the unshipped feeds are recorded, a window is listed as not shipped iff its feed is declared unshipped (no
+ * bytes), the unshipped feeds are recorded and are exactly the feeds the verified lock leaves unbuilt (its
+ * `unshipped` templates that are feeds, which the lock derives from the final report), a window is listed as not
+ * shipped iff its feed is declared unshipped (no
  * truth file, no other slot then matters), every other truth file's sha256 is the declared one, and a window is
  * listed as a failed capture iff the declaration records it so; an unfilled slot is refused. Returns each window's
  * declared entry, by name.
@@ -116,7 +118,7 @@ export type PinnedWindow = DeclaredWindow & { unshipped: string | null };
 export function heldOutPins(
   manifest: Manifest,
   declaration: HeldOutDeclaration,
-  lockSha256: string,
+  lock: { sha256: string; unshipped: readonly string[] },
   truthSha256: ReadonlyMap<string, string>,
 ): Map<string, PinnedWindow> | null {
   const declared = new Map(declaration.windows.map((d) => [keyOf(d), d]));
@@ -133,11 +135,20 @@ export function heldOutPins(
     refuse(
       `the manifest leaves out declared held-out windows: ${missing.map((d) => `${d.feed} ${d.start}`).join(", ")}`,
     );
-  const lock = declaration.lock ?? refuse("the held-out lock is not yet recorded in the declaration (the freeze)");
-  if (manifest.lock !== lock.path || lockSha256 !== lock.sha256)
-    refuse(`the lock ${manifest.lock} (sha256 ${lockSha256}) is not the declared ${lock.path} (sha256 ${lock.sha256})`);
+  const pinned = declaration.lock ?? refuse("the held-out lock is not yet recorded in the declaration (the freeze)");
+  if (manifest.lock !== pinned.path || lock.sha256 !== pinned.sha256)
+    refuse(
+      `the lock ${manifest.lock} (sha256 ${lock.sha256}) is not the declared ${pinned.path} (sha256 ${pinned.sha256})`,
+    );
   const unshipped =
     declaration.unshipped ?? refuse("the unshipped feeds are not yet recorded in the declaration (the freeze)");
+  const declaredOff = unshipped.map((u) => u.feed).sort();
+  const lockOff = lock.unshipped.filter((n) => (FEEDS as readonly string[]).includes(n)).sort();
+  if (!Bun.deepEquals(declaredOff, lockOff))
+    refuse(
+      `the declaration's unshipped feeds (${declaredOff.join(", ") || "none"}) are not the lock's feeds without a view ` +
+        `(${lockOff.join(", ") || "none"})`,
+    );
   const pins = new Map<string, PinnedWindow>();
   for (const w of held) {
     const d = declared.get(keyOf(w))!;

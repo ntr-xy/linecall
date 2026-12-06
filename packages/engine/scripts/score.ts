@@ -69,8 +69,8 @@ const at = (p: string) => resolve(base, p);
 const sha256Of = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 
 /**
- * Every window of the manifest scored, excluded or refused (src/scoring.ts), before anything is scored: the held-out
- * pins first, then the lock, then each window.
+ * Every window of the manifest scored, excluded or refused (src/scoring.ts), before anything is scored: the lock
+ * first, then the held-out pins against it, then each window.
  */
 async function admit(manifestFile: string) {
   const manifest = Manifest.parse(await Bun.file(manifestFile).json());
@@ -84,20 +84,21 @@ async function admit(manifestFile: string) {
     truths.set(w.name, { file: w.truth, sha256: sha256Of(bytes), hand });
   }
   const lockSha256 = sha256Of(await Bun.file(join(REPO, manifest.lock)).bytes());
+  // The lock, as the repository test verifies it: its specs, and its templates unbuilt for want of a view.
+  const lock = await verifyLock(REPO, manifest.lock, SpecTemplates.parse(await Bun.file(TEMPLATES).json()), {
+    recorded: recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()),
+    protocol: await Bun.file(PROTOCOL_FILE).bytes(),
+  });
   const declarationBytes = await Bun.file(HELD_OUT_FILE).bytes();
   const declarationSha256 = sha256Of(declarationBytes);
   const pins = heldOutPins(
     manifest,
     HeldOutDeclaration.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(declarationBytes))),
-    lockSha256,
+    { sha256: lockSha256, unshipped: lock.unshipped.map((u) => u.name) },
     new Map([...truths].map(([name, t]) => [name, t.sha256])),
   );
 
-  // The lock, as the repository test verifies it; each feed's spec from it.
-  const lock = await verifyLock(REPO, manifest.lock, SpecTemplates.parse(await Bun.file(TEMPLATES).json()), {
-    recorded: recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()),
-    protocol: await Bun.file(PROTOCOL_FILE).bytes(),
-  });
+  // Each feed's spec from the lock.
   const specs = new Map<string, EncodedSpec>();
   for (const feed of new Set(manifest.windows.filter((w) => !("shipped" in w)).map((w) => w.feed))) {
     const locked = lock.specs.find((s) => s.name === feed);

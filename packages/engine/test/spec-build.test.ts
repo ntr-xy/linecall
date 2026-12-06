@@ -18,6 +18,7 @@ import {
   SpecsLock,
   SpecTemplates,
   unlockedSpecs,
+  shippedOf,
   verifyLock,
   viewsFromReport,
   type ProtocolBinding,
@@ -72,7 +73,7 @@ describe("every committed lock agrees with the repository", () => {
   });
 });
 
-describe("a final report gives every template its camera's view, or is refused", () => {
+describe("a final report gives each template its camera's view, if it has one, or is refused", () => {
   const view: Spec["view"] = {
     identity: { kind: "sobel_orientation_v1", mask: "a".repeat(64), reference: "b".repeat(64), threshold: 700 },
     aim: { kind: "edge_alignment_v1", reference: "c".repeat(64), ...AIM_TOLERANCE },
@@ -109,14 +110,24 @@ describe("a final report gives every template its camera's view, or is refused",
     for (const b of built) expect(b.encoded.spec.view).toEqual(b.camera === TOKYO ? view : jacksonView);
   });
 
-  test("refused: provisional, an earlier protocol, another rung or decode, a camera absent or failed", () => {
+  test("refused: provisional, an earlier protocol, another rung or decode, a camera absent, no camera with a view", () => {
     refused((r) => (r.status = "provisional"), /the report is provisional, not final/);
     refused((r) => (r.protocol.sha256 = RECORDED.at(-2)!), /is not the last recorded one/);
     refused((r) => (r.read.rung.height = 1080), /reads .*; the report read/);
     refused((r) => (r.read.decode.sampleEvery = 2), /reads .*; the report read/);
     refused((r) => (r.cameras = r.cameras.slice(1)), /the report has no camera ErHJBXTmm2Q/);
-    refused((r) => (r.cameras[0]!.view = null), /camera Tokyo did not pass both checks/);
-    refused((r) => (r.cameras[1]!.view = null), /camera Jackson did not pass both checks/);
+    refused((r) => r.cameras.forEach((c) => (c.view = null)), /no template's camera passed both checks/);
+  });
+
+  test("a camera without a view: its templates are not built but locked as unshipped; the others are built", () => {
+    const r = report();
+    r.cameras[1]!.view = null;
+    const views = viewsFromReport(r, BOUND, TEMPLATES);
+    expect([...views.keys()]).toEqual([TOKYO]);
+    const { shipped, unshipped } = shippedOf(TEMPLATES, views);
+    expect(shipped.map((x) => x.name)).toEqual(["tokyo-yasukuni", "tokyo-yasukuni-640x640"]);
+    expect(unshipped).toEqual([{ name: "jackson-town-square", camera: JACKSON }]);
+    expect(buildSpecs(shipped, views).map((b) => b.name)).toEqual(["tokyo-yasukuni", "tokyo-yasukuni-640x640"]);
   });
 
   test("refused: an embedded protocol text that does not hash to its sha256, or is not the committed file", () => {
@@ -175,13 +186,13 @@ describe("build-specs.ts", () => {
       },
     };
   };
-  const report = (view: Spec["view"] | null, status = "final") => ({
+  const report = (view: Spec["view"] | null, status = "final", jackson: Spec["view"] | null = view) => ({
     status,
     protocol: { sha256: RECORDED.at(-1)!, text: PROTOCOL_TEXT },
     read: { rung: TEMPLATES[0]!.spec.source.rung, decode: TEMPLATES[0]!.spec.decode },
     cameras: [
       { name: "Tokyo", video: TOKYO, view },
-      { name: "Jackson", video: JACKSON, view },
+      { name: "Jackson", video: JACKSON, view: jackson },
     ],
   });
 
@@ -206,12 +217,18 @@ describe("build-specs.ts", () => {
     expect(await Bun.file(join(out, "blobs")).exists()).toBe(false);
   });
 
-  /** build-specs.ts run on a final report of a synthetic view: the temp directory, its specs dir, lock and view. */
-  const build = async () => {
+  /**
+   * build-specs.ts run on a final report of a synthetic view (Jackson's null if `jacksonFails`): the temp directory,
+   * its specs dir, lock and view.
+   */
+  const build = async (jacksonFails = false) => {
     const dir = await mkdtemp(join(tmpdir(), "parallax-build-"));
     const out = join(dir, "specs");
     const view = await blobs(dir);
-    await Bun.write(join(dir, "final.json"), JSON.stringify(report(view), null, 2));
+    await Bun.write(
+      join(dir, "final.json"),
+      JSON.stringify(report(view, "final", jacksonFails ? null : view), null, 2),
+    );
     const lockFile = join(dir, "calibration", "lock.json");
     const r = await run(["--report", join(dir, "final.json"), "--blobs", dir, "--out", out, "--lock", lockFile]);
     return { dir, out, lockFile, view, r };
@@ -235,6 +252,7 @@ describe("build-specs.ts", () => {
         relative(REPO, out),
         { path: relative(REPO, join(dir, "calibration", REPORT_FILE)), sha256: sha256Of(reportBytes) },
         built,
+        [],
       ),
     );
     expect(await Bun.file(join(REPO, lock.report!.path)).bytes()).toEqual(reportBytes);
@@ -276,6 +294,44 @@ describe("build-specs.ts", () => {
     await expect(verify(c.lockFile)).rejects.toThrow(LockMismatch);
     await expect(verify(c.lockFile)).rejects.toThrow(
       new RegExp(`holds files the lock does not name: ${stray.hash}\\.json`),
+    );
+  });
+  test("a camera without a view: build-specs builds the others and locks its templates as unshipped", async () => {
+    const { out, lockFile, view, r } = await build(true);
+    expect([r.code, r.err.includes("refusing")]).toEqual([0, false]);
+    const built = buildSpecs(TEMPLATES.slice(0, 2), new Map([[TOKYO, view]]));
+    expect(r.out).toBe(
+      built.map((b) => `${b.name}: ${b.encoded.hash}\n`).join("") +
+        `jackson-town-square: not built (camera ${JACKSON} has no view): not shipped\n`,
+    );
+    const verify = () => verifyLock(REPO, relative(REPO, lockFile), TEMPLATES, BOUND);
+    const lock = await verify();
+    expect(lock.specs.map((x) => x.name)).toEqual(["tokyo-yasukuni", "tokyo-yasukuni-640x640"]);
+    expect(lock.unshipped).toEqual([{ name: "jackson-town-square", camera: JACKSON }]);
+    expect((await readdir(out)).filter((n) => n.endsWith(".json")).length).toBe(2);
+    // The unshipped set is the report's: a lock claiming Jackson shipped, or Tokyo's comparator unshipped, is refused.
+    await Bun.write(lockFile, JSON.stringify({ ...lock, unshipped: [] }));
+    await expect(verify()).rejects.toThrow(/does not give the lock's views and unshipped templates/);
+    const extra = [...lock.unshipped, { name: "tokyo-yasukuni-640x640", camera: TOKYO }];
+    await Bun.write(lockFile, JSON.stringify({ ...lock, unshipped: extra }));
+    await expect(verify()).rejects.toThrow(/does not give the lock's views and unshipped templates/);
+  });
+
+  test("a lock without a report: its unshipped templates are exactly those without a locked spec", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "parallax-lock-"));
+    const fixture = SpecsLock.parse(await Bun.file(join(REPO, FIXTURES)).json());
+    const copy = async (lock: SpecsLock) => {
+      // The fixture lock beside its own specs: a copy of its directory under the temp dir.
+      const specsDir = join(dir, "specs");
+      await Bun.$`cp -R ${join(REPO, fixture.dir)} ${specsDir}`.quiet();
+      await Bun.$`rm -f ${join(specsDir, "lock.json")}`.quiet();
+      const file = join(specsDir, "lock.json");
+      await Bun.write(file, JSON.stringify({ ...lock, dir: relative(REPO, specsDir) }));
+      return relative(REPO, file);
+    };
+    const claimed = await copy({ ...fixture, unshipped: [{ name: "jackson-town-square", camera: JACKSON }] });
+    await expect(verifyLock(REPO, claimed, TEMPLATES, BOUND)).rejects.toThrow(
+      /the lock's specs and unshipped templates do not rebuild/,
     );
   });
 });

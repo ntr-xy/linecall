@@ -1,13 +1,14 @@
 // Build the deployment's specs from the final view calibration: every template of calibration/spec-templates.json
-// with its camera's view from the report (src/spec-build.ts). No spec is ever edited by hand.
+// whose camera has a view in the report, with that view (src/spec-build.ts); a template whose camera got no view is
+// not built, and the lock lists it as unshipped. No spec is ever edited by hand.
 //
 //   bun packages/engine/scripts/build-specs.ts --report <calibration.json> --blobs <dir> [--out specs]
 //       [--lock packages/engine/calibration/specs.lock.json]
 //
 // Refused (exit 65, nothing written) unless the report is final and was written under the protocol whose sha256
 // TRACKER-DECISIONS.md records last, embeds that protocol's text hashing to the sha256 it claims and equal to the
-// committed calibration/view-protocol.json, read its windows exactly as every template reads (rung and decode), and
-// every template's camera passed both checks; and unless every view's blobs are in --blobs with their pinned bytes and
+// committed calibration/view-protocol.json, read its windows exactly as every template reads (rung and decode), has
+// every template's camera, and at least one camera passed both checks; and unless every view's blobs are in --blobs with their pinned bytes and
 // are what the kinds may pin (the engine's own loader: checkView, checkAim; exit 78 otherwise, as the engine would
 // refuse them). Writes <out>/<hash>.json, <out>/blobs/<sha256>.bin, the report's bytes as REPORT_FILE beside the lock,
 // and the lock (its `dir` is --out and its `report` that copy with its sha256, both relative to the repository).
@@ -26,6 +27,7 @@ import {
   lockOf,
   REPORT_FILE,
   ReportForBuild,
+  shippedOf,
   SpecTemplates,
   viewsFromReport,
 } from "../src/spec-build";
@@ -68,9 +70,15 @@ try {
     await IdentityAndAim.load(view, report.read.rung, values.blobs);
     console.error(`camera ${camera}: blobs check`);
   }
-  const built = buildSpecs(templates, views);
+  const { shipped, unshipped } = shippedOf(templates, views);
+  const built = buildSpecs(shipped, views);
   const reportSha256 = new Bun.CryptoHasher("sha256").update(reportBytes).digest("hex");
-  const lock = lockOf(relative(REPO, out), { path: relative(REPO, reportFile), sha256: reportSha256 }, built);
+  const lock = lockOf(
+    relative(REPO, out),
+    { path: relative(REPO, reportFile), sha256: reportSha256 },
+    built,
+    unshipped,
+  );
 
   // Staged beside each destination (one filesystem, so each rename is atomic).
   await mkdir(dirname(out), { recursive: true });
@@ -96,6 +104,7 @@ try {
   await rename(join(lockStage, REPORT_FILE), reportFile);
   await rename(join(lockStage, basename(lockFile)), lockFile);
   for (const b of built) console.log(`${b.name}: ${b.encoded.hash}`);
+  for (const u of unshipped) console.log(`${u.name}: not built (camera ${u.camera} has no view): not shipped`);
   console.error(`wrote ${relative(REPO, lockFile)} and ${relative(REPO, reportFile)}`);
 } catch (e) {
   if (e instanceof BuildRefusal) {

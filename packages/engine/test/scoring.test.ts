@@ -96,8 +96,14 @@ describe("heldOutPins", () => {
   };
   const manifest = (windows: Manifest["windows"], lockPath = lock.path) => Manifest.parse({ lock: lockPath, windows });
   const truths = new Map([["t11", sha("a")]]);
-  const pins = (m: Manifest, d: HeldOutDeclaration = declared, lockSha = lock.sha256, t = truths) =>
-    heldOutPins(m, d, lockSha, t);
+  /** The pins under a lock whose unbuilt templates are `off` (by default the declaration's unshipped feeds). */
+  const pins = (
+    m: Manifest,
+    d: HeldOutDeclaration = declared,
+    lockSha = lock.sha256,
+    t = truths,
+    off: string[] = (d.unshipped ?? []).map((u) => u.feed),
+  ) => heldOutPins(m, d, { sha256: lockSha, unshipped: off }, t);
   const refused = (f: () => unknown, why: RegExp) => {
     expect(f).toThrow(ScoreRefusal);
     expect(f).toThrow(why);
@@ -108,7 +114,9 @@ describe("heldOutPins", () => {
       [read("jackson-dev", "jackson-town-square", "2026-12-04T17:30:00Z")],
       "packages/engine/test/specs/lock.json",
     );
-    expect(heldOutPins(dev, committed, sha("0"), new Map([["jackson-dev", sha("0")]]))).toBeNull();
+    expect(
+      heldOutPins(dev, committed, { sha256: sha("0"), unshipped: [] }, new Map([["jackson-dev", sha("0")]])),
+    ).toBeNull();
   });
 
   test("the declared set, the declared lock and the declared truths: pinned, each window to its entry", () => {
@@ -130,7 +138,7 @@ describe("heldOutPins", () => {
     );
     // Today's declaration: one held-out window alone is refused (the other eight are left out).
     refused(
-      () => heldOutPins(manifest([tokyo]), committed, lock.sha256, truths),
+      () => heldOutPins(manifest([tokyo]), committed, { sha256: lock.sha256, unshipped: [] }, truths),
       /leaves out declared held-out windows/,
     );
   });
@@ -155,6 +163,31 @@ describe("heldOutPins", () => {
       () => pins(manifest([tokyo, failed]), { ...declared, unshipped: null }),
       /unshipped feeds are not yet recorded/,
     );
+  });
+
+  test("the declared unshipped feeds are exactly the lock's feeds without a view", () => {
+    const why = "no view in the final calibration";
+    const j19 = {
+      name: "j19",
+      feed: "jackson-town-square" as const,
+      start: "2026-12-04T19:00:00Z",
+      shipped: false as const,
+    };
+    const notShipped = { ...declared, unshipped: [{ feed: "jackson-town-square" as const, why }] };
+    // The lock leaves Jackson unbuilt, the declaration ships it; and the other way round.
+    refused(
+      () => pins(manifest([tokyo, failed]), declared, lock.sha256, truths, ["jackson-town-square"]),
+      /the declaration's unshipped feeds \(none\) are not the lock's feeds without a view \(jackson-town-square\)/,
+    );
+    refused(
+      () => pins(manifest([tokyo, j19]), notShipped, lock.sha256, truths, []),
+      /unshipped feeds \(jackson-town-square\) are not the lock's feeds without a view \(none\)/,
+    );
+    // An unbuilt template that is no feed (the comparator) is not the declaration's to list.
+    expect(pins(manifest([tokyo, failed]), declared, lock.sha256, truths, ["tokyo-yasukuni-640x640"])).not.toBeNull();
+    expect(
+      pins(manifest([tokyo, j19]), notShipped, lock.sha256, truths, ["jackson-town-square"])!.get("j19"),
+    ).toMatchObject({ unshipped: why });
   });
 
   test("a feed not shipped: its windows listed as not shipped iff declared, needing no truth file", () => {
