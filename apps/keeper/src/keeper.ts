@@ -33,7 +33,7 @@ import { ComputeBudgetProgram, type Keypair, type PublicKey, type TransactionIns
 import type { KeeperConfig } from "./config";
 import type { Logger } from "./log";
 import { iso, plan, type Action, type Alert } from "./plan";
-import { readSnapshot, type Snapshot } from "./snapshot";
+import { adapterFeeAccount, readSnapshot, type Snapshot } from "./snapshot";
 import type { StatusBook } from "./status";
 
 /**
@@ -243,17 +243,21 @@ export class Keeper {
         ]);
       }
       case "sweepFees":
-        return send([
-          await pmammIx.sweepFees({
-            feeAccount: getAssociatedTokenAddressSync(COLLATERAL_MINT, pmammPda.authority(), true),
-          }),
-        ]);
+        return send([await pmammIx.sweepFees({ feeAccount: adapterFeeAccount() })]);
       case "openMarket": {
         const id = await this.#freeMarketId(action, alerts);
         if (id === null) return null;
         return send(
           [
             pmAmmComputeLimit(),
+            // No market exists that cannot be traded: pm-AMM refuses every swap while the creator-fee account is
+            // missing, and nothing else creates it. Idempotent, so only a deployment's first market pays its rent.
+            createAssociatedTokenAccountIdempotentInstruction(
+              me,
+              adapterFeeAccount(),
+              pmammPda.authority(),
+              COLLATERAL_MINT,
+            ),
             await pmammIx.openMarket({
               payer: me,
               feed: action.feed,

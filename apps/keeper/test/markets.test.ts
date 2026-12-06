@@ -34,6 +34,7 @@ import {
 import { T0, overrideChain } from "@parallax/chain/testing";
 import { BN } from "@anchor-lang/core";
 import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
   createTransferInstruction,
@@ -605,7 +606,9 @@ describe("opening a market", () => {
     expect(opens.length).toBe(1);
     const [open] = opens;
     expect(open!.ixs.map((ix) => ix.programId.toBase58())).toEqual(
-      [ComputeBudgetProgram.programId, PMAMM_PROGRAM_ID, PM_AMM_PROGRAM_ID].map((p) => p.toBase58()),
+      [ComputeBudgetProgram.programId, ASSOCIATED_TOKEN_PROGRAM_ID, PMAMM_PROGRAM_ID, PM_AMM_PROGRAM_ID].map((p) =>
+        p.toBase58(),
+      ),
     );
     expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(open!.ixs[0]!).units).toBe(TRANSACTION_MAX_COMPUTE_UNITS);
     const consumed = (env.svm.getTransaction(open!.signature as never) as TransactionMetadata).computeUnitsConsumed();
@@ -615,6 +618,9 @@ describe("opening a market", () => {
     const { market } = await marketOn(h, T0 + HOUR);
     const [position] = await env.chain.accounts([pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey)]);
     expect(decodeLpPosition(position!).shares).toBeGreaterThan(0n);
+    // Tradeable: the creator-fee account pm-AMM's swaps pay into exists from the deployment's first market on.
+    const feeAccount = getAssociatedTokenAddressSync(COLLATERAL_MINT, pmammPda.authority(), true);
+    expect(await tokenBalance(env.chain, feeAccount)).toBe(0n);
   });
 
   test("a seed that fails leaves no market behind", async () => {

@@ -193,8 +193,15 @@ async function readRounds(
   return { ok: true, rounds, commits };
 }
 
+/**
+ * The adapter's creator-fee account: the adapter PDA's collateral account, the creator account of every market it
+ * opens. pm-AMM pays half of each swap's fee into it and refuses a swap while it does not exist; sweep_fees drains it.
+ */
+export const adapterFeeAccount = (): PublicKey =>
+  getAssociatedTokenAddressSync(COLLATERAL_MINT, pmammPda.authority(), true);
+
 async function readMarkets(chain: Chain, keeper: PublicKey, feeds: Map<string, Feed>): Promise<MarketSide> {
-  const feeAccount = getAssociatedTokenAddressSync(COLLATERAL_MINT, pmammPda.authority(), true);
+  const feeAccount = adapterFeeAccount();
   const [adapter, fees] = await chain.accounts([PMAMM_PROGRAM_ID, feeAccount]);
   if (adapter?.executable !== true)
     return { ok: true, adapterDeployed: false, unresolved: [], holdings: [], feesToSweep: null };
