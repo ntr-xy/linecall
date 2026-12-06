@@ -1067,7 +1067,7 @@ unchanged. Written before the code, and before any blind count of a held-out win
   - **a feed failure** (`missing_segments`, `feed_down`) has no dump: the window is excluded and reported (architecture
     §12: feed failures still exclude); every other window has a dump;
   - **the dump** was made under that very spec (`header.reading.spec`), of the reading's source, start, first segment
-    PDT and evidence root; by this engine version (`header.engine.version` = ENGINE_VERSION, 0.3.0 today) running the
+    PDT and evidence root; by this engine version (`header.engine.version` = ENGINE_VERSION, 0.4.0 today) running the
     spec's pins (core `checkEngineIdentity`); with the spec's fps and sampleEvery and the first sampled frame the PDT
     rule gives (`decode.ts firstSampled(firstPdtMs, fps, sampleEvery)`); for an ok reading, the reading's value.
 - **The view is reported, never an exclusion** (architecture §12, "held-out scoring separates the claims"). The count
