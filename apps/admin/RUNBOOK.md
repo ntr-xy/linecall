@@ -141,6 +141,46 @@ the close (only the closed program could close them), so every account that can 
    the close (config, pool, vaults, feed, any round or commit left, any stake not withdrawn) keeps its rent and
    balance stranded for good.
 
+## Rehearsing on a local validator
+
+§1 and §2 run unchanged against a `solana-test-validator`, with these differences (from the slice 8 rehearsal):
+
+- Start it with devnet's programs and feature set, and devnet's collateral mint under a key you hold:
+
+  ```sh
+  solana-test-validator --ledger <dir> --rpc-port 18899 --faucet-port 19900 --gossip-port 18001 \
+    --dynamic-port-range 18002-18040 --url devnet --clone-feature-set \
+    --clone-upgradeable-program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y \
+    --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s \
+    --account 3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ <mint.json>
+  ```
+
+  `<mint.json>` is `solana account 3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ -u devnet --output json` with the
+  mint authority (data bytes 4..36) replaced by the rehearsal wallet and the supply (bytes 36..44) zeroed, so the
+  wallet can mint the bonds, stakes and the keeper's seed. The adapter pins this mint, so a mint at any other address
+  cannot stand in for it.
+- pm-AMM pays half of each swap's fee to its DAO's token account `8b3zL2mXyVC33xuobCRcDhSGxzFHm61HJvZWDEyYm7Dp`
+  (the associated account of `4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph` for the mint): create it before a trade.
+- Rent: even with `--clone-feature-set` the validator charges the legacy 6,960 lamports per byte (devnet's 2,575 comes
+  from features activated after its genesis, which a new genesis does not replay), so the deploys cost about 2.7
+  times §1's budget: the oracle about 4.79 SOL kept and 9.6 SOL at its peak, the adapter about 1.93 SOL.
+- Point every command at it: `SOLANA_RPC=http://127.0.0.1:18899`; the validator's genesis hash
+  (`solana genesis-hash -u http://127.0.0.1:18899`) as the manifest's `genesisHash` (or `--genesis`) for
+  `parallax-admin`, and as `SOLANA_GENESIS` for `parallax-verifier run`.
+- Never point a rehearsal at a live deployment's data directories, status file or engine lock. A real read pins 8
+  detector threads, so on a machine that also runs live verifiers the rehearsal's reads slow theirs (from about 190 s
+  to 265 s in slice 8, and they missed commit deadlines): there, give the verifiers a `--lock` of the rehearsal's own
+  and a stand-in engine (`PARALLAX_ENGINE`) that prints a valid Reading for the window, or rehearse on another machine.
+- A market needs hours of history (§2 step 7). To reach one sooner, stop the first validator and start a second from
+  its accounts (`solana account <address> --output json` for the config, pool, vaults, feeds, Verifier accounts and
+  token accounts, each passed as `--account`, with the programs as `--upgradeable-program <id> <.so> <wallet>`), the
+  feed's `clean_rounds`, `failures` and the hour's histogram entry rewritten in place, and the Verifier accounts'
+  `open_commits` and `exposure` zeroed (their Commit accounts are not carried over). Mark what this skipped.
+- A swap costs about 530k compute units (the deposit about the same), so a swap transaction needs a compute-unit limit
+  above the 200k per-instruction default.
+- `--warp-slot` does not move the validator's clock (it follows vote timestamps), so round retention (12 h at the
+  least) cannot be waited out locally: closing settled rounds is not rehearsable on a local validator.
+
 ## Commands
 
 | Command                                                  | Signed by        | Notes                                                                                                               |
