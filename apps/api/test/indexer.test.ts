@@ -16,7 +16,7 @@ import { Keypair, type PublicKey } from "@solana/web3.js";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { ledgers, resolvedProfit } from "../src/ledger";
 import { indexed, snapshot, type Indexed } from "./harness";
-import { swapIx, USDC, window, world, type World } from "./world";
+import { Reveal, ROOT, swapIx, USDC, window, world, type World } from "./world";
 
 describe("indexing a world", () => {
   let w: World;
@@ -165,3 +165,24 @@ describe("indexing a world", () => {
     expect(snapshot(fresh.db)).toEqual(snapshot(ix.db));
   }, 60_000);
 });
+
+test("a commit account read before its reveal does not hide the reveal's event", async () => {
+  const w = await world();
+  const round = await w.round(window(6));
+  const r = await w.roundAccount(round);
+  const v = w.verifiers[0]!;
+  const reveal = Reveal.of(57n, ROOT, "ok");
+  w.chain.setTime(Number(r.commitStart));
+  await w.chain.send([await w.commit(round, 0, reveal)], [v.authority]);
+  const x = indexed(w);
+  await x.indexer.sync();
+  expect(x.views.round(round.toBase58())!.commits.map((c) => [c.closed, c.reveal])).toEqual([[false, null]]);
+  w.chain.setTime(Number(r.commitEnd));
+  await w.chain.send([await w.reveal(round, 0, reveal)], [v.authority]);
+  // History is read more often than the accounts: the reveal's event is indexed, the account still unrevealed.
+  await x.indexer.ingestHistory();
+  expect(x.db.query("SELECT COUNT(*) AS n FROM events WHERE name = 'commitRevealed'").get()).toEqual({ n: 1 });
+  expect(x.views.round(round.toBase58())!.commits.map((c) => [c.closed, c.reveal])).toEqual([
+    [false, { value: "57", evidenceRoot: Buffer.from(ROOT).toString("hex"), status: "ok" }],
+  ]);
+}, 60_000);
