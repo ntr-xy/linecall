@@ -33,13 +33,16 @@ the Tokyo dev hand counts, without its overlays.
 - **What counts:** a car, bus or truck (vans, pickups and SUVs are cars or trucks; the class is recorded, it does not
   gate) whose **anchor crosses the counting line segment**. Motorbikes, bicycles and pedestrians never count (the spec
   counts classes 2, 5 and 7 only). A parked vehicle does not count unless it drives across the line.
-- **The anchor** is the bottom edge of the vehicle's box (its lowest point in the image), at the box's horizontal
-  centre: the point the engine tracks. A vehicle crosses the segment iff its anchor passes over the line between the
-  segment's two ends; a vehicle passing beyond an end does not count, wherever its body goes.
+- **The anchor** is the bottom edge of the whole vehicle (its lowest point in the image, hidden parts included: where
+  its lowest edge is, not the lowest point that can be seen), at the vehicle's horizontal centre: the point the engine
+  tracks. A vehicle crosses the segment iff its anchor passes over the line between the segment's two ends; a vehicle
+  passing beyond an end does not count, wherever its body goes.
 - **The anchor row** is the frame at which the anchor is on the line: for a vehicle moving down the image, its front
   is lowest and reaches the line first, so the blob's **first row**; for a vehicle moving up the image, its rear is
   lowest and leaves the line last, so the blob's **last row**. Read the frame from the ticks and the 10-frame marks;
-  when the reading is uncertain by more than a few frames, open the frames.
+  when the reading is uncertain by more than a few frames, open the frames. When the lowest edge is hidden as it
+  reaches the line (behind another vehicle, a pole or snow, or beyond the frame edge), the blob shows what hides it,
+  not the vehicle: the row is estimated on the frames (**hidden anchors**, below).
 - **Window membership:** a vehicle belongs to the window iff its anchor row's window time is in **[0, 60 s)**. Rows
   outside are not listed.
 - **Direction:** +1 for a vehicle moving down the image (toward the camera), −1 up; decided per feed (below), never by
@@ -65,6 +68,19 @@ the Tokyo dev hand counts, without its overlays.
 - **Unclear blobs:** a blob that may be two vehicles or none (snow, a shadow, a pedestrian, a door), a vehicle
   crossing near either end of the segment, a vehicle that stops on the line, or a turning vehicle, is decided on its
   frames.
+- **Hidden anchors:** a vehicle whose lowest edge is hidden while it reaches the line is decided on its frames, and its
+  anchor row is estimated from motion, never taken from the lowest point that can be seen:
+  1. In the frames where the lowest edge is visible, measure the anchor's signed perpendicular distance to the counting
+     line in pixels (positive before the line, negative past it).
+  2. If the lowest edge is visible within 1 s before the hidden stretch and within 1 s after it, take the nearest such
+     frame on each side; otherwise take the two nearest frames on the side that has them, both within 1 s of the hidden
+     stretch. Assume constant motion: the distance is linear in the frame number through those two frames.
+  3. The anchor row is the frame, rounded to the nearest, at which that line reaches distance 0. Record the vehicle with
+     `"anchor": "estimated"`, and an adjudication naming the two frames, their distances and the row.
+  4. If no two such frames exist, record the best estimate the frames allow (from a visible body point's motion, the
+     vehicles around it, or the queue) with `"anchor": "unplaced"`, and an adjudication saying why. The vehicle still
+     counts if its estimated row is in the window, the window is still scored, and the scorer reports it beside the
+     score. Window membership is decided on the estimated row in either case.
 - Each decision is one line in the truth file's `adjudications`: the frames looked at and what was decided.
 
 ## The truth file
@@ -76,7 +92,7 @@ JSON, read by `src/handcount.ts` (`HandCount`):
   "window": { "feed": "jackson-town-square", "start": "2026-12-04T17:30:00Z" },
   "footage": { "video": "3MUS7A8OTXo", "firstPdtMs": 1796391…, "fps": 30 },
   "slitscans": [{ "file": "slit--10s.png", "sha256": "…" }],
-  "vehicles": [{ "frame": 312, "dir": 1, "class": "car", "lane": "approach, left", "note": "" }],
+  "vehicles": [{ "frame": 312, "dir": 1, "class": "car", "lane": "approach, left", "anchor": "seen", "note": "" }],
   "adjudications": ["frames 140, 146, 152: the pickup's anchor reaches the line at 146, inside the window"]
 }
 ```
@@ -86,6 +102,8 @@ JSON, read by `src/handcount.ts` (`HandCount`):
 - `vehicles` lists every counted vehicle in frame order with its anchor row `frame`, never a time: the scorer derives
   the time, floor(((firstPdtMs − start) · fps + 1000 · frame) / fps) ms, as the engine times a frame, and refuses a
   vehicle outside [0, 60 s).
+- Each vehicle's `anchor` says how its row was read: `seen` (the lowest edge visible on the line), `estimated` or
+  `unplaced` (hidden anchors, above). A truth file written before this field existed reads as all `seen`.
 
 ## Commit by hash first
 

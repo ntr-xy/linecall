@@ -27,6 +27,11 @@ export const HandCount = z.strictObject({
       dir: z.union([z.literal(1), z.literal(-1)]),
       class: z.enum(["car", "bus", "truck"]),
       lane: z.string().min(1),
+      /**
+       * How the anchor row was read (HANDCOUNT.md): `seen` on the line, `estimated` from motion while the lowest edge
+       * was hidden, `unplaced` (a best estimate, reported beside the score). Absent in truth files written before it.
+       */
+      anchor: z.enum(["seen", "estimated", "unplaced"]).default("seen"),
       note: z.string(),
     }),
   ),
@@ -39,6 +44,21 @@ export type HandCount = z.infer<typeof HandCount>;
 export function frameTimeMs(h: HandCount, frame: number): number {
   const offsetMs = h.footage.firstPdtMs - parseRfc3339Ms(h.window.start);
   return Math.floor((offsetMs * h.footage.fps + frame * 1000) / h.footage.fps);
+}
+
+/**
+ * How the hand count's anchor rows were read, reported beside the score: the tally of each kind, and the vehicles
+ * whose row was estimated or unplaced, by time and direction.
+ */
+export function anchorsOf(h: HandCount): string {
+  const kinds = ["seen", "estimated", "unplaced"] as const;
+  return `anchors: ${kinds
+    .map((k) => {
+      const of = h.vehicles.filter((v) => v.anchor === k);
+      const at = of.map((v) => `${(frameTimeMs(h, v.frame) / 1000).toFixed(2)} s ${v.dir > 0 ? "down" : "up"}`);
+      return `${of.length} ${k}${k === "seen" || at.length === 0 ? "" : ` (${at.join(", ")})`}`;
+    })
+    .join(", ")}`;
 }
 
 /** The hand count's crossings as the scorer takes them. */

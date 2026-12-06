@@ -45,7 +45,7 @@ import {
   type TruthEvent,
   type WindowScore,
 } from "../src/replay";
-import { HandCount, truthEvents } from "../src/handcount";
+import { anchorsOf, HandCount, truthEvents } from "../src/handcount";
 import { SpecTemplates, verifyLock } from "../src/spec-build";
 import { parseRfc3339Ms } from "../src/time";
 import { DECISIONS_FILE, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
@@ -126,6 +126,7 @@ for (const w of manifest.windows) {
   const hand = HandCount.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(truthBytes)));
   if (hand.window.feed !== w.feed || parseRfc3339Ms(hand.window.start) !== startMs)
     refuse(`${w.name}: its hand count is of ${hand.window.feed} ${hand.window.start}`);
+  truths.push(`    ${anchorsOf(hand)}`);
   if (hand.footage.video !== reading.source.id) refuse(`${w.name}: its hand count is of video ${hand.footage.video}`);
   const truth = truthEvents(hand);
   if (truth.some((e) => e.tMs < 0 || e.tMs >= spec.spec.window.lengthS * 1000))

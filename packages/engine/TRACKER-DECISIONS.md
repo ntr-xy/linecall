@@ -1168,3 +1168,26 @@ not committed), scored by `score.ts` with the test fixture lock:
   before any held-out count.
 - The window's traffic across this line is light (one green phase of the approach; nothing from 12 s to 60 s), so this
   window checks the geometry and the pipeline end to end, not the tracker.
+
+## 2026-12-06 — the hand-count procedure, amended before any held-out count: hidden anchors
+
+Settles the gap the Jackson dev window showed (above): the van whose lower front the SUV ahead hid was hand-timed by
+its lowest *visible* point, 1.0 s after the detector put its front on the line. Decided by the user on 6 Dec, before
+any held-out window was counted, decoded or listed; no held-out output exists to have informed it.
+
+- **The anchor is physical:** the bottom edge of the whole vehicle, hidden parts included, not the lowest point that
+  can be seen. The truth stays independent of what the detector does with an occluded vehicle.
+- **A hidden anchor is estimated from motion** (HANDCOUNT.md, "hidden anchors"): the anchor's signed distance to the
+  line is read in the nearest frames where the lowest edge is visible (one on each side of the hidden stretch, else the
+  two nearest on one side, all within 1 s of it) and taken as linear in the frame number; the row is where it reaches 0.
+  The truth file records the vehicle with `"anchor": "estimated"` and the frames and distances in an adjudication.
+- **When no such frames exist** the vehicle is recorded with a best estimate as `"anchor": "unplaced"`. It still
+  counts, its window is still scored and never dropped (dropping occluded windows would bias the held-out set toward
+  light traffic and cost windows the protocol's minimums need), and `score.ts` reports the estimated and unplaced
+  vehicles of each window beside the score.
+- **Rejected:** "the first visible part to touch the line" (it is the lowest visible point again for a vehicle moving
+  down the image, so it repeats the van's error), and refusing a window with an occluded crossing (above).
+- **Schema:** `HandCount` vehicles gain `anchor` (`seen` | `estimated` | `unplaced`), defaulting to `seen` so a truth
+  file written before it, such as the dev window's (sha256 `16a308a2…`, unchanged), parses with its times unchanged.
+  The dev truth is not revised: under this amendment its van would be `estimated`, and that is recorded here, not
+  corrected there. The scorer's matching, tolerance, gate and minimums are unchanged.
