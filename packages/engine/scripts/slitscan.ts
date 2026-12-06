@@ -23,6 +23,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { reportIndex, ReportSegments } from "../src/capture-report";
 import { firstFrameAtMs, frameTimeMs } from "../src/frame-clock";
 import { framesIn, validateSegment } from "../src/segment";
 import { SpecTemplates } from "../src/spec-build";
@@ -66,16 +67,12 @@ const lengthMs = spec.window.lengthS * 1000;
 // The window's segments, as the engine selects and validates them.
 const Report = z.object({
   video: z.string(),
-  segments: z.array(z.object({ sq: z.int().min(0), pdt: z.iso.datetime(), durationS: z.number().positive() })),
+  segments: ReportSegments,
 });
 const report = Report.parse(await Bun.file(join(values.capture, "report.json")).json());
 if (report.video !== template.camera)
   throw new Error(`the capture is of ${report.video}, the template's camera is ${template.camera}`);
-const index = report.segments.map((s) => {
-  const durMs = s.durationS * 1000;
-  if (!Number.isInteger(durMs)) throw new Error(`sq ${s.sq}: ${s.durationS} s is not a whole number of ms`);
-  return { sq: s.sq, pdtMs: Date.parse(s.pdt), durMs };
-});
+const index = reportIndex(report.segments, rung.fps);
 const sel = selectWindow(index, trackingRange(spec, startMs));
 if (!sel.ok) throw new Error(`the capture does not hold the window: ${sel.reason}`);
 const segments = sel.segments;
