@@ -1067,7 +1067,7 @@ unchanged. Written before the code, and before any blind count of a held-out win
   - **a feed failure** (`missing_segments`, `feed_down`) has no dump: the window is excluded and reported (architecture
     §12: feed failures still exclude); every other window has a dump;
   - **the dump** was made under that very spec (`header.reading.spec`), of the reading's source, start, first segment
-    PDT and evidence root; by this engine version (`header.engine.version` = ENGINE_VERSION, 0.4.0 today) running the
+    PDT and evidence root; by this engine version (`header.engine.version` = ENGINE_VERSION, 0.3.0 today) running the
     spec's pins (core `checkEngineIdentity`); with the spec's fps and sampleEvery and the first sampled frame the PDT
     rule gives (`decode.ts firstSampled(firstPdtMs, fps, sampleEvery)`); for an ok reading, the reading's value.
 - **The view is reported, never an exclusion** (architecture §12, "held-out scoring separates the claims"). The count
@@ -1365,16 +1365,32 @@ calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted befo
   playlist, for as long as the segment stayed in a client's DVR (1 h default, 4 h android_vr): about 6% of rounds.
   Two playlists fetched together (test/fixtures/youtube-odd-*.m3u8) show that YouTube prints a PDT as the
   frame-accurate time rounded to the ms: android_vr's anchor plus the exact frames to default's head is …19.990667,
-  and default prints …19.991.
-- **The rule** (src/hls.ts). An EXTINF is integer µs holding `round(us · fps / 10⁶)` frames, refused unless within
-  1 µs of that; a refused one untimes its segment and the rest, never the playlist. Each client takes its anchor as
-  exact and times every segment at the nearest ms to anchor + frames since (halves up, integer arithmetic); a
-  segment lasts to the next start. On whole-ms playlists this is the exact sum, as before. The cross-client check
-  stays exact over every timed segment. Frame times within a window stay on the floor frame clock from its first
-  segment's PDT.
-- **Residual risk.** With one odd segment in a DVR span, every client gets YouTube's own value whichever side of it
-  its anchor lies. Two odd segments that do not cancel, with a client's anchor between them, can put two verifiers'
-  starts 1 ms apart: different evidence roots (EvidenceDisagreement) for the rounds that read that span, or
-  FeedInconsistent for a verifier whose two clients disagree. Pinned as known in test/hls-window.test.ts.
-- An earlier draft trusted only whole-ms starts and fell back to the other client otherwise; it was dropped because
-  every live window after an odd segment would have been unplaceable for the hour it stays in the default DVR.
+  and default prints …19.991. Default lists 720 segments (60 min), android_vr 2880 (240 min), at 21:48Z and 23:01Z.
+- **Times** (src/hls.ts). An EXTINF is integer µs holding `round(us · fps / 10⁶)` frames, refused unless within 1 µs
+  of that; a refused one untimes its segment and the rest, never the playlist. A client takes its anchor as exact
+  and times every segment at the nearest ms to anchor + frames since (halves up, integer arithmetic); a segment lasts
+  to the next start. On whole-ms playlists this is the exact sum, as before. Frame times within a window stay on the
+  floor frame clock from its first segment's PDT.
+- **Why that is not enough.** An anchor is a rounding of a frame time whose sub-ms phase is unknown (every odd segment
+  shifts it). Two anchors with no odd segment between them time every segment alike; two on either side of an odd
+  segment O may differ by 1 ms after it, and an ok reveal that disagrees with a final round is penalised.
+- **The time guard** (src/time-guard.ts), on the one playlist snapshot a plan is made from, in media time (summed
+  EXTINF frames) to its live edge (the end of its last segment): (1) the window ends ≤ L = 10 min before the edge;
+  (2) the anchor is ≥ D = 50 min before it, or tags sq 0; (3) every odd segment from the anchor to the window's start
+  started < G = 35 min before it; (4) the window is timed from one anchor, every segment from it through the window
+  timed. A client that fails it cannot time the window (unreachable); the next client is asked. D ≥ G + L + 5 min,
+  and D is under default's 60 min.
+- **Proof.** Let V1, V2 both pass with O between their anchors, a1 < O < a2 ≤ the window's start. V1 sees O between
+  its anchor and the window, so O's age at V1's edge is < G. Both edges are within L after the window's end, so
+  within L of each other, and O's age at V2's edge is < G + L. a2 is after O, so V2's depth is < G + L ≤ D, against
+  (2). So all verifiers that pass time the window identically, for any number of odd segments and any phase.
+- **The cross-client check** compares, exactly, the window times of every snapshot that passes the guard (planning
+  or resolved while fetching); other snapshots' times are never used, so they are not compared.
+- **Cost.** A window is read only within 10 min of the live edge. Live windows after an odd segment are unreachable
+  from when it is 35 min old until default's 60 min listing has passed it (android_vr has it too): about 25 min per
+  odd segment, against the 60 min of refused playlists before.
+
+### Note, 2026-12-06
+
+The scorer's dump check above names engine 0.3.0, as it was that day; since the frame time base the engine is 0.4.0,
+and a dump made by 0.3.0 is refused by the same rule.

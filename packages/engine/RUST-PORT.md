@@ -14,7 +14,9 @@ Everything below is a place where "the same algorithm" is not enough.
   EXTINF makes it and every later segment untimed, not the playlist refused. A segment starts at the nearest ms to
   the anchor plus its frames since it, halves up: `R(anchorMs · fps + cf · 1000, fps)`, `R(n, d) = floor((2n + d) /
   2d)` in exact integer arithmetic (`src/hls.ts startAfter`); its duration is the next start minus its own (the last
-  segment's end by the same rule). Every timed segment takes part in the exact cross-client check (`src/youtube.ts`).
+  segment's end by the same rule). A plan is used only if its playlist snapshot passes the time guard
+  (`src/time-guard.ts`: lag, depth, odd-segment age and one anchor, in integer frames); the exact cross-client check
+  compares the window times of every snapshot that passes it (`src/youtube.ts`).
   Frame times within a window are the floor frame clock from the first segment's PDT (`src/frame-clock.ts`), which
   a later segment's rounded start may exceed by 1 ms. A discontinuity without a new PDT makes the following
   segments untimed (not refused).
