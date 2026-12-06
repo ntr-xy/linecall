@@ -33,6 +33,8 @@ export function reportIndex(segments: ReportSegments, fps: number): SegmentInfo[
   return segments.map((s, i) => {
     let frames;
     try {
+      // report.json stores the EXTINF as a JSON number, not its text, so extinfUs cannot read it: the float nearest
+      // a decimal of at most 6 places is within 1e-15 relative of it, so rounding its µs recovers that decimal.
       frames = segmentFrames(Math.round(s.durationS * 1_000_000), fps);
     } catch (e) {
       if (e instanceof PlaylistError) throw new CaptureReportError(`sq ${s.sq}: ${s.durationS} s: ${e.message}`);
