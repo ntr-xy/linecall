@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { trackingRange } from "@parallax/core";
 import { join } from "node:path";
-import { extinfMs, parseMediaPlaylist, PlaylistError } from "../src/hls";
+import { frameTimeMs } from "../src/frame-clock";
+import { extinfUs, parseMediaPlaylist, PlaylistError, segmentFrames } from "../src/hls";
+import { framesIn } from "../src/segment";
 import { selectWindow, type SegmentInfo } from "../src/window";
 import { goldenSpecs, loadGolden } from "./fixtures";
 
@@ -9,33 +11,39 @@ const BASE = "https://example.invalid/hls_playlist/itag/232/playlist/index.m3u8"
 
 const playlist = (...body: string[]) => ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:5", ...body].join("\n");
 
-test("segment start = last PDT anchor + exact EXTINF sum; sq from MEDIA-SEQUENCE, checked against /sq/N/", () => {
+test("segment start = last PDT anchor + the frame clock over the EXTINF frames; sq from MEDIA-SEQUENCE, checked against /sq/N/", () => {
   const pl = parseMediaPlaylist(
     playlist(
       "#EXT-X-MEDIA-SEQUENCE:4612028",
       "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T22:43:54.433+00:00",
       "#EXTINF:5.0,",
       "https://cdn.invalid/videoplayback/sq/4612028/goap/x",
-      "#EXTINF:5.005,",
+      "#EXTINF:5.066666,",
       "https://cdn.invalid/videoplayback/sq/4612029/goap/x",
+      "#EXTINF:5.0,",
+      "https://cdn.invalid/videoplayback/sq/4612030/goap/x",
       "#EXT-X-DISCONTINUITY",
       "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T22:45:00.000Z",
       "#EXTINF:5.0,",
-      "rel/sq/4612030/x",
+      "rel/sq/4612031/x",
     ),
     BASE,
+    30,
   );
+  const t = Date.parse("2026-12-03T22:43:54.433Z");
   expect(pl.ended).toBe(false);
-  expect(pl.segments.map(({ sq, pdtMs, durMs }) => ({ sq, pdtMs, durMs }))).toEqual([
-    { sq: 4612028, pdtMs: Date.parse("2026-12-03T22:43:54.433Z"), durMs: 5000 },
-    { sq: 4612029, pdtMs: Date.parse("2026-12-03T22:43:59.433Z"), durMs: 5005 },
-    { sq: 4612030, pdtMs: Date.parse("2026-12-03T22:45:00.000Z"), durMs: 5000 },
+  expect(pl.segments.map(({ uri: _, ...s }) => s)).toEqual([
+    { sq: 4612028, pdtMs: t, durMs: 5000, exact: true },
+    // 152 frames: 5066.667 ms, so the next start (302 frames in) is floored, 10066 ms after the anchor.
+    { sq: 4612029, pdtMs: t + 5000, durMs: 5066, exact: true },
+    { sq: 4612030, pdtMs: t + 10066, durMs: 5000, exact: false },
+    { sq: 4612031, pdtMs: Date.parse("2026-12-03T22:45:00.000Z"), durMs: 5000, exact: true },
   ]);
-  expect(pl.segments[2]!.uri).toBe("https://example.invalid/hls_playlist/itag/232/playlist/rel/sq/4612030/x");
+  expect(pl.segments[3]!.uri).toBe("https://example.invalid/hls_playlist/itag/232/playlist/rel/sq/4612031/x");
 });
 
 test("segments without a PDT anchor are listed but untimed", () => {
-  const none = parseMediaPlaylist(playlist("#EXT-X-MEDIA-SEQUENCE:1", "#EXTINF:5.0,", "a"), BASE);
+  const none = parseMediaPlaylist(playlist("#EXT-X-MEDIA-SEQUENCE:1", "#EXTINF:5.0,", "a"), BASE, 30);
   expect(none.segments.map((s) => s.pdtMs)).toEqual([null]);
   expect([none.firstSq, none.lastSq]).toEqual([1, 1]);
   const unanchored = playlist(
@@ -52,7 +60,7 @@ test("segments without a PDT anchor are listed but untimed", () => {
     "#EXTINF:5.0,",
     "d",
   );
-  const pl = parseMediaPlaylist(unanchored, BASE);
+  const pl = parseMediaPlaylist(unanchored, BASE, 30);
   // After a discontinuity without a new anchor the old one says nothing; the next PDT times the rest again.
   expect(pl.segments.map((s) => s.pdtMs)).toEqual([
     Date.parse("2026-12-03T22:00:00Z"),
@@ -66,9 +74,9 @@ test("segments without a PDT anchor are listed but untimed", () => {
     "#EXT-X-DISCONTINUITY",
     "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T22:30:00Z\n#EXT-X-DISCONTINUITY",
   );
-  expect(parseMediaPlaylist(reordered, BASE).segments[1]!.pdtMs).toBe(Date.parse("2026-12-03T22:30:00Z"));
-  expect(() => parseMediaPlaylist("<html>", BASE)).toThrow(PlaylistError);
-  expect(() => parseMediaPlaylist("", BASE)).toThrow(PlaylistError);
+  expect(parseMediaPlaylist(reordered, BASE, 30).segments[1]!.pdtMs).toBe(Date.parse("2026-12-03T22:30:00Z"));
+  expect(() => parseMediaPlaylist("<html>", BASE, 30)).toThrow(PlaylistError);
+  expect(() => parseMediaPlaylist("", BASE, 30)).toThrow(PlaylistError);
 });
 
 test("sq in the URI must match the playlist position", () => {
@@ -78,16 +86,90 @@ test("sq in the URI must match the playlist position", () => {
     "#EXTINF:5.0,",
     "x/sq/11/y",
   );
-  expect(() => parseMediaPlaylist(pl, BASE)).toThrow(/sq 11/);
+  expect(() => parseMediaPlaylist(pl, BASE, 30)).toThrow(/sq 11/);
 });
 
-test("EXTINF is exact milliseconds or refused", () => {
-  expect(extinfMs("5")).toBe(5000);
-  expect(extinfMs("5.0")).toBe(5000);
-  expect(extinfMs("2.002000")).toBe(2002);
-  expect(() => extinfMs("5.0004")).toThrow(/finer than 1 ms/);
-  expect(() => extinfMs("0.000")).toThrow(/not positive/);
-  expect(() => extinfMs("-5")).toThrow(PlaylistError);
+test("EXTINF: integer µs within 1 µs of a whole number of frames, or refused", () => {
+  const frames = (s: string) => segmentFrames(extinfUs(s), 30);
+  // YouTube's odd segments (4, 62, 152, 154 frames) and its ordinary ones.
+  expect(["0.133333", "2.066666", "5.066666", "5.133333", "5.0", "5", "2.000000"].map(frames)).toEqual([
+    4, 62, 152, 154, 150, 150, 60,
+  ]);
+  expect(extinfUs("2.066666")).toBe(2_066_666);
+  // 2.067 s is 62.01 frames; 7 decimals are more than µs; 5.005 s is not whole frames at 30 fps.
+  for (const s of ["2.067", "2.0666666", "5.005", "0.000", "0.016666", "-5", "5.", "abc"])
+    expect(() => frames(s), s).toThrow(PlaylistError);
+  // At another rung's fps the same rule: 2.002 s is 50.05 frames at 25 fps, 2.0 s is 50.
+  expect(segmentFrames(extinfUs("2.0"), 25)).toBe(50);
+  expect(() => segmentFrames(extinfUs("2.002"), 25)).toThrow(PlaylistError);
+});
+
+test("a refused EXTINF untimes its segment and the rest up to the next anchor; the playlist still parses", () => {
+  const pl = parseMediaPlaylist(
+    playlist(
+      "#EXT-X-MEDIA-SEQUENCE:1",
+      "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T22:00:00Z",
+      "#EXTINF:5.0,",
+      "a",
+      "#EXTINF:2.067,",
+      "b",
+      "#EXTINF:5.0,",
+      "c",
+      "#EXT-X-PROGRAM-DATE-TIME:2026-12-03T23:00:00Z",
+      "#EXTINF:5.0,",
+      "d",
+    ),
+    BASE,
+    30,
+  );
+  expect(pl.segments.map((s) => [s.pdtMs, s.durMs])).toEqual([
+    [Date.parse("2026-12-03T22:00:00Z"), 5000],
+    [null, null],
+    [null, null],
+    [Date.parse("2026-12-03T23:00:00Z"), 5000],
+  ]);
+});
+
+// Two real playlists of one rung of the Tokyo feed, fetched 2026-12-06 (test/fixtures, URIs replaced by seg/<sq>.ts,
+// trimmed after sq 4662520): android_vr's itag 95 (4 h DVR, head sq 4660320) holds one odd segment, sq 4662165 at
+// 5.066666 s (152 frames); the default client's itag 232 (1 h DVR) starts after it, at sq 4662479.
+const FIXTURES = join(import.meta.dir, "fixtures");
+const ODD = 4662165;
+const vr = parseMediaPlaylist(await Bun.file(join(FIXTURES, "youtube-odd-itag95.m3u8")).text(), BASE, 30);
+const web = parseMediaPlaylist(await Bun.file(join(FIXTURES, "youtube-odd-itag232.m3u8")).text(), BASE, 30);
+const VR0 = Date.parse("2026-12-06T17:48:24.924Z");
+const bySq = (p: typeof vr, sq: number) => p.segments.find((s) => s.sq === sq)!;
+
+test("the real playlists parse, the odd segment timed; after it, android_vr's starts are floored", () => {
+  expect([vr.firstSq, vr.lastSq, web.firstSq, web.lastSq]).toEqual([4660320, 4662520, 4662479, 4662520]);
+  expect(vr.segments.every((s) => s.pdtMs !== null) && web.segments.every((s) => s.pdtMs !== null)).toBe(true);
+  const { uri: _, ...odd } = bySq(vr, ODD);
+  expect(odd).toEqual({ sq: ODD, pdtMs: VR0 + 5000 * (ODD - 4660320), durMs: 5066, exact: true });
+  expect(vr.segments.filter((s) => s.sq > ODD && s.pdtMs !== null && s.exact)).toEqual([]);
+  // Default's head: android_vr's anchor plus 323852 frames is …19.990667; default prints …19.991 (its rounding), and
+  // android_vr's floored start is …19.990, which is why only exact starts are trusted.
+  expect(bySq(web, 4662479)).toMatchObject({ pdtMs: Date.parse("2026-12-06T20:48:19.991Z"), exact: true });
+  expect(bySq(vr, 4662479)).toMatchObject({ pdtMs: Date.parse("2026-12-06T20:48:19.990Z"), exact: false });
+  expect(web.segments.every((s) => s.pdtMs !== null && s.exact && s.durMs === 5000)).toBe(true);
+});
+
+test("within a window, each segment's start is the frame clock's time of its first frame", () => {
+  // A window over the odd segment, its first segment exact: frame k of the footage at frameTimeMs is where each
+  // segment's PDT puts it.
+  const startMs = VR0 + 5000 * (ODD - 4660320) - 20_000;
+  const sel = selectWindow(
+    vr.segments.flatMap((s) => (s.pdtMs === null ? [] : [{ sq: s.sq, pdtMs: s.pdtMs, durMs: s.durMs }])),
+    { beginMs: startMs - 5000, endMs: startMs + 65_000 },
+  );
+  if (!sel.ok) throw new Error(sel.reason);
+  const clock = { offsetMs: sel.segments[0]!.pdtMs - startMs, fps: 30 };
+  let cumFrames = 0;
+  for (const s of sel.segments) {
+    expect(frameTimeMs(clock, cumFrames), `sq ${s.sq}`).toBe(s.pdtMs - startMs);
+    cumFrames += framesIn(s.durMs, 30);
+  }
+  expect(sel.segments.map((s) => s.durMs)).toContain(5066);
+  expect(frameTimeMs(clock, cumFrames)).toBe(sel.segments.at(-1)!.pdtMs + sel.segments.at(-1)!.durMs - startMs);
 });
 
 const tokyo = (await goldenSpecs(await loadGolden())).models.get("640x640")!.spec;

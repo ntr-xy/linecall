@@ -21,6 +21,11 @@ const PLAYLIST = {
   default: await Bun.file(join(FIXTURES, "youtube-itag232.m3u8")).text(),
   android_vr: await Bun.file(join(FIXTURES, "youtube-itag95.m3u8")).text(),
 };
+// Real playlists of 2026-12-06 with an odd segment (sanitised: URIs replaced by seg/<sq>.ts, trimmed after sq 4662520).
+const ODD_PLAYLISTS = {
+  default: await Bun.file(join(FIXTURES, "youtube-odd-itag232.m3u8")).text(),
+  android_vr: await Bun.file(join(FIXTURES, "youtube-odd-itag95.m3u8")).text(),
+};
 // Both playlists: sq 4615898 (232's DVR head) starts at 2026-12-04T04:06:24.438Z; every segment is 5 s.
 const SQ0 = 4615898;
 const T0 = Date.parse("2026-12-04T04:06:24.438Z");
@@ -71,8 +76,8 @@ type ClientScript = {
 };
 
 /** The client's real playlist, URIs tagged with the resolution generation, optionally with 2 s segments. */
-const served = (client: "default" | "android_vr", gen: number, twoSeconds: boolean) => {
-  let text = PLAYLIST[client].replaceAll(
+const served = (client: "default" | "android_vr", gen: number, twoSeconds: boolean, playlists = PLAYLIST) => {
+  let text = playlists[client].replaceAll(
     "https://cdn.invalid/videoplayback/",
     `https://cdn.invalid/${client}/g${gen}/`,
   );
@@ -85,7 +90,7 @@ const served = (client: "default" | "android_vr", gen: number, twoSeconds: boole
 
 function harness(
   script: Partial<Record<"default" | "android_vr", ClientScript>>,
-  opts: { twoSeconds?: boolean; now?: number } = {},
+  opts: { twoSeconds?: boolean; now?: number; playlists?: typeof PLAYLIST; clients?: string[] } = {},
 ) {
   const log: string[] = [];
   const gens: Record<string, number> = {};
@@ -110,7 +115,7 @@ function harness(
       const m = url.match(/^https:\/\/manifest\.invalid\/(\w+)\//);
       if (m) {
         const client = m[1] as "default" | "android_vr";
-        const text = served(client, gens[client]!, opts.twoSeconds ?? false);
+        const text = served(client, gens[client]!, opts.twoSeconds ?? false, opts.playlists);
         const edited = script[client]!.playlist?.(text, gens[client]!) ?? text;
         return typeof edited === "string" ? { status: 200, body: new TextEncoder().encode(edited) } : edited;
       }
@@ -127,7 +132,11 @@ function harness(
     },
   };
   const now = opts.now ?? at(EDGE.default + 2);
-  const src = new YouTubeSource({ platform: "youtube", id: "ErHJBXTmm2Q" }, RUNG, { transport: t, now: () => now });
+  const src = new YouTubeSource({ platform: "youtube", id: "ErHJBXTmm2Q" }, RUNG, {
+    transport: t,
+    now: () => now,
+    ...(opts.clients ? { clients: opts.clients } : {}),
+  });
   return { src, log, sleeps: () => sleeps };
 }
 
@@ -262,6 +271,82 @@ describe("plan on real playlists", () => {
       );
     const { src } = harness({ default: {}, android_vr: { playlist: shifted } });
     await expect(src.plan(range(4614000, 4614014))).rejects.toThrow(FeedInconsistent);
+  });
+});
+
+describe("an odd segment (real playlists of 2026-12-06, test/hls-window.test.ts)", () => {
+  // android_vr (4 h DVR, head sq 4660320) holds sq 4662165 at 5.066666 s (152 frames); default (1 h DVR) starts after
+  // it, at sq 4662479, and prints the rounded frame-accurate time. Every other segment is 5 s.
+  const ODD = 4662165;
+  const VR0 = Date.parse("2026-12-06T17:48:24.924Z");
+  const WEB0 = Date.parse("2026-12-06T20:48:19.991Z");
+  /** android_vr's exact starts, up to the odd segment; default's, from its head. */
+  const vrAt = (sq: number) => VR0 + 5000 * (sq - 4660320);
+  const webAt = (sq: number) => WEB0 + 5000 * (sq - 4662479);
+  const odd = (opts: { clients?: string[]; playlists?: typeof PLAYLIST } = {}) =>
+    harness({ default: {}, android_vr: {} }, { now: webAt(4662530), playlists: ODD_PLAYLISTS, ...opts });
+
+  test("a window before the odd segment is read from android_vr, below default's head", async () => {
+    const { src, log } = odd();
+    const planned = await src.plan({ beginMs: vrAt(4662100), endMs: vrAt(4662114) });
+    expect(planned).toEqual(
+      Array.from({ length: 14 }, (_, i) => ({ sq: 4662100 + i, pdtMs: vrAt(4662100 + i), durMs: 5000 })),
+    );
+    expect(log).toEqual(["resolve default", "resolve android_vr"]);
+  });
+
+  test("a window over it, starting exactly, has its frames' floored times", async () => {
+    const planned = await odd().src.plan({ beginMs: vrAt(ODD - 4), endMs: vrAt(ODD - 4) + 70_000 });
+    expect(planned.map((s) => [s.sq, s.pdtMs - vrAt(ODD - 4), s.durMs])).toEqual([
+      ...[0, 1, 2, 3].map((i) => [ODD - 4 + i, 5000 * i, 5000]),
+      [ODD, 20_000, 5066],
+      ...Array.from({ length: 9 }, (_, i) => [ODD + 1 + i, 25_066 + 5000 * i, 5000]),
+    ]);
+  });
+
+  test("a client that cannot place the window's start exactly yields it to the other, without contradicting it", async () => {
+    // After the odd segment android_vr's starts are floored (…990), default's exact (…991): android_vr asked first
+    // cannot place the window; default plans it, and the two clients' times are not compared where one is floored.
+    const { src, log } = odd({ clients: ["android_vr", "default"] });
+    const planned = await src.plan({ beginMs: webAt(4662490), endMs: webAt(4662504) });
+    expect(planned).toEqual(
+      Array.from({ length: 14 }, (_, i) => ({ sq: 4662490 + i, pdtMs: webAt(4662490 + i), durMs: 5000 })),
+    );
+    expect(log).toEqual(["resolve android_vr", "resolve default"]);
+  });
+
+  test("a window after the odd segment and below default's head: no client places it, so no conclusion", async () => {
+    await expect(odd().src.plan({ beginMs: webAt(4662300) - 1, endMs: webAt(4662314) - 1 })).rejects.toThrow(
+      /android_vr: cannot place the window: sq 4662300 starts a fraction of a ms after the PDT anchor/,
+    );
+    await expect(odd().src.plan({ beginMs: webAt(4662300) - 1, endMs: webAt(4662314) - 1 })).rejects.toThrow(
+      SourceUnreachable,
+    );
+  });
+
+  test("constructed: a later 148-frame segment restores android_vr's whole-ms starts; both clients then agree", async () => {
+    // sq 4662200 at 4.933333 s: 152 + 148 frames is 10 s again, so from sq 4662201 on android_vr's starts are exact,
+    // at vrAt(sq) again, and default's head, sq 4662479, is at android_vr's anchor + 10795000 ms (…19.924), which
+    // default prints.
+    const playlists = {
+      android_vr: ODD_PLAYLISTS.android_vr.replace("#EXTINF:5.0,\nseg/4662200.ts", "#EXTINF:4.933333,\nseg/4662200.ts"),
+      default: ODD_PLAYLISTS.default.replace("20:48:19.991", "20:48:19.924"),
+    };
+    expect(playlists.android_vr).not.toBe(ODD_PLAYLISTS.android_vr);
+    const w = { beginMs: vrAt(4662490), endMs: vrAt(4662504) };
+    const fromWeb = await odd({ playlists }).src.plan(w);
+    const vrFirst = odd({ playlists, clients: ["android_vr", "default"] });
+    expect(await vrFirst.src.plan(w)).toEqual(fromWeb);
+    expect(vrFirst.log).toEqual(["resolve android_vr"]);
+    expect(fromWeb[0]).toEqual({ sq: 4662490, pdtMs: vrAt(4662490), durMs: 5000 });
+    // Both resolved (a window below default's head, placed by android_vr): their common sq agree exactly.
+    const both = odd({ playlists });
+    expect((await both.src.plan({ beginMs: vrAt(4662300), endMs: vrAt(4662314) }))[0]).toEqual({
+      sq: 4662300,
+      pdtMs: vrAt(4662300),
+      durMs: 5000,
+    });
+    expect(both.log).toEqual(["resolve default", "resolve android_vr"]);
   });
 });
 

@@ -114,7 +114,9 @@ describe("compareToTruth", () => {
       { tMs: 1300, dir: -1 },
     ];
     const errors = compareToTruth(events, truth, 350);
-    expect(errors.filter((e) => e.kind === "wrong_direction")).toEqual([{ kind: "wrong_direction", tMs: 1000, dir: 1 }]);
+    expect(errors.filter((e) => e.kind === "wrong_direction")).toEqual([
+      { kind: "wrong_direction", tMs: 1000, dir: 1 },
+    ]);
     expect(errors.filter((e) => e.kind === "miss")).toEqual([{ kind: "miss", tMs: 600, dir: 1 }]);
     expect(errors.filter((e) => e.kind === "extra")).toEqual([]);
   });
@@ -285,5 +287,20 @@ describe("dumpIssues: a held-out window's dump is the count of its reading, unde
       "its engine is not the reading's",
     ]);
     expect(issues({ engine: { ...header.engine, ort: "1.30.0" } })[0]).toContain("spec's pins");
+  });
+
+  test("a reading over a 62-frame segment: its 2066 or 2067 ms durations are its frames", () => {
+    // Two 2.066666 s segments, timed on the frame clock: 2066 ms, then 2067 (4133.333 ms in all, floored twice).
+    const durs = [...Array<number>(13).fill(5000), 2066, 2067];
+    const segments = durs.map((durMs, i) => ({
+      sq: i,
+      pdtMs: firstPdtMs + durs.slice(0, i).reduce((a, b) => a + b, 0),
+      durMs,
+    }));
+    const frames = sampledCount(13 * 150 + 2 * 62, first, 3);
+    expect(issues({ frames }, { segments } as Partial<Reading>)).toEqual([]);
+    expect(issues({}, { segments } as Partial<Reading>)).toEqual([
+      `it holds ${header.frames} sampled frames; the reading's segments ${frames}`,
+    ]);
   });
 });

@@ -17,10 +17,17 @@ export type FetchedSegment = SegmentInfo & { bytes: Uint8Array; payloadHash: Uin
 
 type Rung = Spec["source"]["rung"];
 
-/** The frames a segment of `durMs` must hold at `fps`; SegmentDefect if that is not a whole number. */
+/**
+ * The frames a segment of `durMs` must hold at `fps`: round(durMs · fps / 1000), accepted iff within 1 ms of it
+ * (|durMs · fps − frames · 1000| < fps). A duration is the difference of two starts each floored to the ms from the
+ * frame clock (hls.ts), so it is within 1 ms of its frames' exact length: 2066 or 2067 ms for 62 frames at 30 fps.
+ * SegmentDefect otherwise.
+ */
 export function framesIn(durMs: number, fps: number): number {
-  if ((durMs * fps) % 1000 !== 0) throw new SegmentDefect(`${durMs} ms at ${fps} fps is not a whole number of frames`);
-  return (durMs * fps) / 1000;
+  const frames = Math.round((durMs * fps) / 1000);
+  if (frames < 1 || Math.abs(durMs * fps - frames * 1000) >= fps)
+    throw new SegmentDefect(`${durMs} ms at ${fps} fps is not a whole number of frames`);
+  return frames;
 }
 
 /** What a stream's bytes are as evidence: the video payload hash and the access units it holds. */

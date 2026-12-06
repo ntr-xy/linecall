@@ -9,9 +9,15 @@ Everything below is a place where "the same algorithm" is not enough.
 ## Inputs and evidence
 
 - **Playlist times** (`src/hls.ts`, `src/time.ts`): PDT is strict RFC 3339 with an explicit offset, at most 3
-  non-zero fraction digits, computed with integer days-from-civil. EXTINF is exact decimal milliseconds; finer is
-  refused. A discontinuity without a new PDT makes the following segments untimed (not refused).
-- **Segment validity** (`src/segment.ts`, `src/sps.ts`): core's strict demuxer, access units = fps × EXTINF, the
+  non-zero fraction digits, computed with integer days-from-civil. EXTINF is integer µs (at most 6 decimals) and
+  holds `round(us · fps / 10⁶)` frames, refused unless within 1 µs of it (`|us · fps − frames · 10⁶| ≤ fps`); a refused
+  EXTINF makes it and every later segment untimed, not the playlist refused. A segment starts at
+  `anchor + floor(cf · 1000 / fps)` (cf: frames since the PDT anchor; the frame clock, `src/frame-clock.ts`), and its
+  duration is its end's start minus its own. A window is timed from a playlist only if its first segment's start is
+  exact (`cf · 1000 % fps == 0`); otherwise that client cannot place it (`src/youtube.ts`), and only exact starts take
+  part in the cross-client check. A discontinuity without a new PDT makes the following segments untimed (not refused).
+- **Segment validity** (`src/segment.ts`, `src/sps.ts`): core's strict demuxer, access units = the frames of the
+  duration (`framesIn`: `round(durMs · fps / 1000)`, within 1 ms), the
   SPS's codec string and cropped size must equal the rung, and the first coded slice (first NAL of type 1–5) must be
   an IDR slice (type 5). Wrong rung is a distinct error (skip to the next client).
 - **Window selection** (`src/window.ts`) uses core's `trackingRange`/`overlaps`/`contiguous`/`covers`; the

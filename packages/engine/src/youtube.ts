@@ -119,6 +119,8 @@ type Session = {
   playlist: MediaPlaylist;
   /** The listed segments that a PDT anchor places in time, ascending. */
   timed: SegmentInfo[];
+  /** The timed sq whose start is exact, a whole number of ms after its anchor (hls.ts). */
+  exact: Set<number>;
   bySq: Map<number, PlaylistSegment>;
 };
 
@@ -134,7 +136,7 @@ export class YouTubeSource implements SegmentSource {
   private readonly now: () => number;
   /** Per client, the latest resolution. */
   private readonly sessions = new Map<string, Session>();
-  /** Every timed sq any playlist has listed, with its time and the client that listed it first. */
+  /** Every exactly timed sq any playlist has listed, with its time and the client that listed it first. */
   private readonly known = new Map<number, { pdtMs: number; durMs: number; client: string }>();
   /** The client whose playlist the window was planned from; fetches start there. */
   private primary = 0;
@@ -166,6 +168,17 @@ export class YouTubeSource implements SegmentSource {
       }
       const sel = selectWindow(s.timed, range);
       if (sel.ok) {
+        const first = sel.segments[0]!;
+        // The trust rule (hls.ts): a window is timed only from a playlist that places its first segment exactly.
+        if (!s.exact.has(first.sq)) {
+          const v = unreachable(
+            s,
+            `cannot place the window: sq ${first.sq} starts a fraction of a ms after the PDT anchor`,
+          );
+          this.log(v.why);
+          verdicts.push(v);
+          continue;
+        }
         this.primary = i;
         this.log(`planning from ${client} itag ${s.itag}`);
         return sel.segments;
@@ -325,12 +338,13 @@ export class YouTubeSource implements SegmentSource {
     if (res.status !== 200) throw new SourceUnreachable(`${client}: playlist: HTTP ${res.status}`);
     let playlist: MediaPlaylist;
     try {
-      playlist = parseMediaPlaylist(new TextDecoder().decode(res.body), f.url);
+      playlist = parseMediaPlaylist(new TextDecoder().decode(res.body), f.url, this.rung.fps);
     } catch (e) {
       if (e instanceof PlaylistError) throw new SourceUnreachable(`${client} itag ${f.format_id}: ${e.message}`);
       throw e;
     }
     const timed: SegmentInfo[] = [];
+    const exact = new Set<number>();
     for (const p of playlist.segments) {
       if (p.pdtMs === null) continue;
       const prev = timed.at(-1);
@@ -340,6 +354,10 @@ export class YouTubeSource implements SegmentSource {
           `${client}: sq ${p.sq} is timed ${iso(p.pdtMs)}, not after sq ${prev.sq} (${iso(prev.pdtMs)})`,
         );
       timed.push({ sq: p.sq, pdtMs: p.pdtMs, durMs: p.durMs });
+      // Only an exact start is the feed's time; a floored one may differ by 1 ms from the same sq's start in a
+      // playlist anchored after it (hls.ts), and no window is timed from it.
+      if (!p.exact) continue;
+      exact.add(p.sq);
       const k = this.known.get(p.sq);
       if (!k) this.known.set(p.sq, { pdtMs: p.pdtMs, durMs: p.durMs, client });
       else if (k.pdtMs !== p.pdtMs || k.durMs !== p.durMs)
@@ -353,6 +371,7 @@ export class YouTubeSource implements SegmentSource {
       headers: f.http_headers ?? {},
       playlist,
       timed,
+      exact,
       bySq: new Map(playlist.segments.map((p) => [p.sq, p])),
     };
     this.sessions.set(client, s);
