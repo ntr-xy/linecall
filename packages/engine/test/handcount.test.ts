@@ -12,28 +12,50 @@ import { goldenSpecs, loadGolden } from "./fixtures";
 const DEV = join(import.meta.dir, "../handcounts/jackson-dev-2026-12-04T1730Z.json");
 const devJson = async () => JSON.parse(await Bun.file(DEV).text());
 
-describe("HandCount anchors", () => {
-  test("a truth file written before the anchor field reads as all seen, its times unchanged", async () => {
+/** The dev truth file as a version 2 file, with these anchors. */
+const asV2 = async (anchors: (string | undefined)[]) => {
+  const raw = await devJson();
+  return {
+    version: 2,
+    ...raw,
+    vehicles: raw.vehicles.map((v: object, i: number) => (anchors[i] === undefined ? v : { ...v, anchor: anchors[i] })),
+  };
+};
+
+describe("HandCount versions and anchors", () => {
+  test("a truth file without a version (v1, the dev window's) reads as all seen, its times unchanged", async () => {
     const h = HandCount.parse(await devJson());
+    expect(h.version).toBe(1);
     expect(h.vehicles.map((v) => v.anchor)).toEqual(["seen", "seen", "seen", "seen", "seen"]);
     expect(truthEvents(h).map((e) => e.tMs)).toEqual(h.vehicles.map((v) => frameTimeMs(h, v.frame)));
     expect(anchorsOf(h)).toBe("anchors: 5 seen, 0 estimated, 0 unplaced");
   });
 
-  test("estimated and unplaced vehicles are reported by time and direction", async () => {
+  test("a v1 file has no anchor field: one is refused, so a v2 file cannot pass as v1 by dropping its version", async () => {
     const raw = await devJson();
-    raw.vehicles[1].anchor = "estimated";
-    raw.vehicles[3].anchor = "unplaced";
-    raw.vehicles[4].anchor = "seen";
-    const h = HandCount.parse(raw);
+    raw.vehicles[1].anchor = "seen";
+    expect(() => HandCount.parse(raw)).toThrow();
+  });
+
+  test("a v2 file needs every vehicle's anchor", async () => {
+    expect(HandCount.parse(await asV2(["seen", "estimated", "seen", "unplaced", "seen"])).version).toBe(2);
+    const missing = await asV2(["seen", "estimated", "seen", undefined, "seen"]);
+    expect(() => HandCount.parse(missing)).toThrow();
+    const v3 = { ...(await asV2(["seen", "seen", "seen", "seen", "seen"])), version: 3 };
+    expect(() => HandCount.parse(v3)).toThrow();
+  });
+
+  test("estimated and unplaced vehicles are reported by time and direction", async () => {
+    const h = HandCount.parse(await asV2(["seen", "estimated", "seen", "unplaced", "seen"]));
     const t = (i: number) => (frameTimeMs(h, h.vehicles[i]!.frame) / 1000).toFixed(2);
     expect(anchorsOf(h)).toBe(`anchors: 3 seen, 1 estimated (${t(1)} s down), 1 unplaced (${t(3)} s down)`);
   });
 
   test("an anchor kind the procedure does not define is refused", async () => {
-    const raw = await devJson();
-    raw.vehicles[0].anchor = "visible";
-    expect(() => HandCount.parse(raw)).toThrow();
+    const visible = await asV2(["visible", "seen", "seen", "seen", "seen"]);
+    expect(() => HandCount.parse(visible)).toThrow();
+    const seen = await asV2(["seen", "seen", "seen", "seen", "seen"]);
+    expect(() => HandCount.parse(seen)).not.toThrow();
   });
 });
 

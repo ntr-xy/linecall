@@ -89,6 +89,7 @@ JSON, read by `src/handcount.ts` (`HandCount`):
 
 ```json
 {
+  "version": 2,
   "window": { "feed": "jackson-town-square", "start": "2026-12-04T17:30:00Z" },
   "footage": { "video": "3MUS7A8OTXo", "firstPdtMs": 1796391…, "fps": 30 },
   "slitscans": [{ "file": "slit--10s.png", "sha256": "…" }],
@@ -99,11 +100,14 @@ JSON, read by `src/handcount.ts` (`HandCount`):
 
 - `footage.firstPdtMs` is the PDT of the first segment of the tracking range (the slit-scan tool prints it): frame 0.
   The scorer refuses a truth file whose footage is not its dump's.
+- `version` is 2: a truth file written under this procedure says so. A file without `version` is the legacy v1
+  schema (truth files written before the hidden-anchor amendment of 2026-12-06, such as the Jackson dev window's): its
+  vehicles have no `anchor` field (one is refused) and read as all `seen`.
 - `vehicles` lists every counted vehicle in frame order with its anchor row `frame`, never a time: the scorer derives
-  the time, floor(((firstPdtMs − start) · fps + 1000 · frame) / fps) ms, as the engine times a frame, and refuses a
-  vehicle outside [0, 60 s).
-- Each vehicle's `anchor` says how its row was read: `seen` (the lowest edge visible on the line), `estimated` or
-  `unplaced` (hidden anchors, above). A truth file written before this field existed reads as all `seen`.
+  the time, floor(((firstPdtMs − start) · fps + 1000 · frame) / fps) ms, with the engine's own frame clock
+  (`src/frame-clock.ts`), and refuses a vehicle outside [0, 60 s).
+- Each vehicle's `anchor` is required and says how its row was read: `seen` (the lowest edge visible on the line, read
+  on frames), `estimated` or `unplaced` (hidden anchors, above).
 
 ## Commit by hash first
 
