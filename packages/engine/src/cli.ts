@@ -20,6 +20,8 @@
 //       malformed, unsupported kind, or not the pinned yt-dlp and deno from scripts/toolchain.env), or the spec is
 //       superseded (written for an earlier spec schema); no Reading
 //   1   anything else (a bug); no Reading
+// A YouTube window cannot be timed (exit 75, by design; src/time-guard.ts) if it ended more than 10 min before the
+// live edge, or if no client lists the stream at least 50 min deep (a stream younger than that).
 
 import {
   canonicalize,

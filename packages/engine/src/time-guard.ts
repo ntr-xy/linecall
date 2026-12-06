@@ -12,14 +12,21 @@
 //      DEPTH_MS is not timed: nothing tells a stream's true first segment from a playlist head);
 //   3. every odd segment from the anchor to the window's start started less than ODD_AGE_MS before the live edge;
 //   4. the window's segments are timed from one anchor, every segment from it through the window timed.
-// Why it suffices: let V1 and V2 both pass for one window with an odd O between their anchors, a1 < O < a2 < the
-// window's start. V1 sees O between its anchor and the window, so O's age at V1's edge is < ODD_AGE_MS. Both lags are
-// ≤ LAG_MS, so the two edges are within LAG_MS of each other (both within it after the window's end), and O's age at
-// V2's edge is < ODD_AGE_MS + LAG_MS. V2's anchor is after O, so V2's depth is < ODD_AGE_MS + LAG_MS ≤ DEPTH_MS,
-// against (2). So all verifiers that pass time the window identically,
-// whatever the number of odd segments and their phases. Constants: DEPTH_MS ≥ ODD_AGE_MS + LAG_MS with a 5 min
-// margin, and below the 60 min the default client lists (720 segments, measured 2026-12-06 at 21:48Z and 23:01Z;
-// android_vr lists 2880, 240 min).
+// Why it suffices: let V1 and V2 both pass for one window with an odd O between their anchors, a1 < O < a2. V2's
+// anchor is ≥ DEPTH_MS before its edge and its window ends ≤ LAG_MS before it, so a2 is ≥ DEPTH_MS − LAG_MS before
+// the window's end; the tracking range (window + preroll + postroll) plus a segment at either end is shorter than
+// that, so a2, and O, precede V1's first segment, and V1 sees O between its anchor and the window: O's age at V1's
+// edge is < ODD_AGE_MS. The two may select windows ending one segment apart (starts 1 ms apart at a boundary), so their edges
+// are within LAG_MS + one segment, and O's age at V2's edge is < ODD_AGE_MS + LAG_MS + one segment. V2's anchor is
+// after O, so V2's depth is less than that, ≤ DEPTH_MS, against (2). So all verifiers that pass time the window
+// identically, whatever the number of odd segments and their phases. Constants: DEPTH_MS ≥ ODD_AGE_MS + LAG_MS with
+// a 5 min margin (it covers one 5 s segment, and a 70 s tracking range plus two segments), and below the 60 min the
+// default client lists (720 segments, measured 2026-12-06 at 21:48Z and 23:01Z; android_vr lists 2880, 240 min).
+//
+// Timing dependency: the verifier's last read is commitMarginSecs (45 s) before the commit deadline, so a late retry
+// passes (1) only while observe + commit − 45 s − (window + postroll) ≤ LAG_MS: 90 + 480 − 45 − 65 = 460 s today.
+// Longer phases (the oracle config, apps/admin manifest.ts) make late retries abstain; nothing checks it, as the
+// phases and LAG_MS meet in no single place (TRACKER-DECISIONS.md, "the frame time base").
 
 import type { MediaPlaylist, PlaylistSegment } from "./hls";
 
