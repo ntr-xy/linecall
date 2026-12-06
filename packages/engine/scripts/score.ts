@@ -4,151 +4,100 @@
 //
 //   bun packages/engine/scripts/score.ts --manifest <manifest.json> [--joins]
 //
-// The manifest (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05), paths relative to its own directory:
+// The manifest (TRACKER-DECISIONS.md, the scorer as amended on 2026-12-05; src/scoring.ts), paths relative to its own
+// directory:
 //   {"lock": "<repository-relative specs lock>",
 //    "windows": [{"name", "feed", "start": "<RFC 3339>", "reading": "<file.json>", "dump": "<file.jsonl.gz>" | null,
 //                 "truth": "<file.json>"}]}
 // A window's spec is its feed's spec in the lock (FEEDS), never a path; the lock must agree with the repository
 // (verifyLock). `reading` is the Reading the engine gave for the window (dump-detections.ts --reading); a feed failure
 // has no dump and is excluded, every other window is scored, whatever its view; its view is reported apart. `truth`
-// is the window's blind hand count (packages/engine/HANDCOUNT.md). Nothing is configurable here: the primary is each
-// window's spec's own configuration, the comparator greedy_iou_v1 with that spec's iouMin and maxAgeSamples, the
-// tolerance matchMsOf(spec), the pass rule and the protocol's minimums verdictOf (src/replay.ts), all pre-declared in
-// TRACKER-DECISIONS.md. Candidate rules are explored on dev windows with scripts/evaluate.ts.
+// is the window's blind hand count (packages/engine/HANDCOUNT.md). Every check is src/scoring.ts admitWindow's.
+//
+// Nothing is configurable here: the primary is each window's spec's own configuration, the comparator greedy_iou_v1
+// with that spec's iouMin and maxAgeSamples, the tolerance matchMsOf(spec), the pass rule and the protocol's minimums
+// verdictOf (src/replay.ts), all pre-declared in TRACKER-DECISIONS.md. Candidate rules are explored on dev windows with
+// scripts/evaluate.ts.
 
-import {
-  aimMatches,
-  checkReading,
-  decodeSpec,
-  identityMatches,
-  ReadingV2,
-  type EncodedSpec,
-  type Reading,
-  type ViewResult,
-} from "@parallax/core";
+import { aimMatches, decodeSpec, identityMatches, type EncodedSpec, type ViewResult } from "@parallax/core";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { z } from "zod";
 import { ENGINE_VERSION } from "../src/engine";
+import { anchorsOf, HandCount } from "../src/handcount";
 import {
   compareToTruth,
   configOf,
-  dumpIssues,
   loadDump,
   matchMsOf,
   MIN_VEHICLES,
   MIN_WINDOWS,
   replay,
   verdictOf,
-  type Dump,
   type ReplayConfig,
-  type TruthEvent,
   type WindowScore,
 } from "../src/replay";
-import { anchorsOf, HandCount, truthEvents } from "../src/handcount";
+import { admitWindow, Manifest, ScoreRefusal, type Admitted } from "../src/scoring";
 import { SpecTemplates, verifyLock } from "../src/spec-build";
-import { parseRfc3339Ms } from "../src/time";
 import { DECISIONS_FILE, PROTOCOL_FILE, recordedProtocolHashes } from "../src/view-calibration-protocol";
-
-/** The feeds scored: each the name of its primary template in the lock (calibration/spec-templates.json). */
-const FEEDS = ["tokyo-yasukuni", "jackson-town-square"] as const;
 
 const REPO = resolve(import.meta.dir, "../../..");
 const TEMPLATES = join(import.meta.dir, "../calibration/spec-templates.json");
-
-const Manifest = z.strictObject({
-  lock: z.string().min(1),
-  windows: z
-    .array(
-      z.strictObject({
-        name: z.string().regex(/^[A-Za-z0-9._-]+$/),
-        feed: z.enum(FEEDS),
-        start: z.string(),
-        reading: z.string().min(1),
-        dump: z.string().min(1).nullable(),
-        truth: z.string().min(1),
-      }),
-    )
-    .min(1)
-    .refine((ws) => new Set(ws.map((w) => w.name)).size === ws.length, "window names must be distinct"),
-});
 
 const { values } = parseArgs({ options: { manifest: { type: "string" }, joins: { type: "boolean" } } });
 if (!values.manifest) {
   console.error("usage: score.ts --manifest <manifest.json> [--joins]");
   process.exit(64);
 }
-const refuse = (why: string): never => {
-  console.error(`score: ${why}`);
-  process.exit(65);
-};
 const base = dirname(resolve(values.manifest));
 const at = (p: string) => resolve(base, p);
-const manifest = Manifest.parse(await Bun.file(values.manifest).json());
+const sha256Of = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 
-// The lock, as the repository test verifies it; each feed's spec from it.
-const lock = await verifyLock(REPO, manifest.lock, SpecTemplates.parse(await Bun.file(TEMPLATES).json()), {
-  recorded: recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()),
-  protocol: await Bun.file(PROTOCOL_FILE).bytes(),
+/** Every window of the manifest scored, excluded or refused (src/scoring.ts), before anything is scored. */
+async function admit(manifestFile: string) {
+  const manifest = Manifest.parse(await Bun.file(manifestFile).json());
+  // Each truth file by its bytes: its sha256 is the one committed before the window was scored (HANDCOUNT.md).
+  const truths = new Map<string, { file: string; sha256: string; hand: HandCount }>();
+  for (const w of manifest.windows) {
+    const bytes = await Bun.file(at(w.truth)).bytes();
+    const hand = HandCount.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+    truths.set(w.name, { file: w.truth, sha256: sha256Of(bytes), hand });
+  }
+  // The lock, as the repository test verifies it; each feed's spec from it.
+  const lock = await verifyLock(REPO, manifest.lock, SpecTemplates.parse(await Bun.file(TEMPLATES).json()), {
+    recorded: recordedProtocolHashes(await Bun.file(DECISIONS_FILE).text()),
+    protocol: await Bun.file(PROTOCOL_FILE).bytes(),
+  });
+  const specs = new Map<string, EncodedSpec>();
+  for (const feed of new Set(manifest.windows.map((w) => w.feed))) {
+    const locked = lock.specs.find((s) => s.name === feed);
+    if (!locked) throw new ScoreRefusal(`the lock ${manifest.lock} has no feed ${feed}`);
+    specs.set(feed, decodeSpec(await Bun.file(join(REPO, lock.dir, `${locked.spec}.json`)).bytes()));
+  }
+
+  const admitted: Admitted[] = [];
+  for (const w of manifest.windows) {
+    const files = {
+      reading: await Bun.file(at(w.reading)).json(),
+      truth: truths.get(w.name)!.hand,
+      dump: w.dump !== null ? await loadDump(at(w.dump)) : null,
+    };
+    admitted.push(admitWindow(w, specs.get(w.feed)!, files, ENGINE_VERSION));
+  }
+  return { manifest, truths, specs, admitted };
+}
+
+const { manifest, truths, specs, admitted } = await admit(values.manifest).catch((e: unknown) => {
+  if (!(e instanceof ScoreRefusal)) throw e;
+  console.error(`score: ${e.message}`);
+  process.exit(65);
 });
-const specs = new Map<string, EncodedSpec>();
-for (const feed of new Set(manifest.windows.map((w) => w.feed))) {
-  const locked = lock.specs.find((s) => s.name === feed) ?? refuse(`the lock ${manifest.lock} has no feed ${feed}`);
-  specs.set(feed, decodeSpec(await Bun.file(join(REPO, lock.dir, `${locked.spec}.json`)).bytes()));
-}
-
-type Scored = {
-  name: string;
-  spec: EncodedSpec;
-  reading: Reading & { view: ViewResult };
-  dump: Dump;
-  truth: TruthEvent[];
-};
-const scored: Scored[] = [];
-const excluded: { name: string; status: string }[] = [];
-/** Each truth file's sha256, to compare with the one committed before the window was scored (HANDCOUNT.md). */
-const truths: string[] = [];
-for (const w of manifest.windows) {
-  const spec = specs.get(w.feed)!;
-  const startMs = parseRfc3339Ms(w.start);
-  const reading = ReadingV2.parse(await Bun.file(at(w.reading)).json());
-  try {
-    checkReading(reading, spec, reading.source);
-  } catch (e) {
-    refuse(`${w.name}: its reading does not follow ${w.feed}'s spec ${spec.hash}: ${(e as Error).message}`);
-  }
-  if (reading.window.startMs !== startMs)
-    refuse(`${w.name}: its reading is of ${reading.window.startMs}, not ${w.start}`);
-  const truthBytes = await Bun.file(at(w.truth)).bytes();
-  truths.push(
-    `  truth ${w.name}: ${w.truth} sha256 ${new Bun.CryptoHasher("sha256").update(truthBytes).digest("hex")}`,
-  );
-  const hand = HandCount.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(truthBytes)));
-  if (hand.window.feed !== w.feed || parseRfc3339Ms(hand.window.start) !== startMs)
-    refuse(`${w.name}: its hand count is of ${hand.window.feed} ${hand.window.start}`);
-  truths.push(`    ${anchorsOf(hand)}`);
-  if (hand.footage.video !== reading.source.id) refuse(`${w.name}: its hand count is of video ${hand.footage.video}`);
-  const truth = truthEvents(hand);
-  if (truth.some((e) => e.tMs < 0 || e.tMs >= spec.spec.window.lengthS * 1000))
-    refuse(`${w.name}: its hand count lists a vehicle whose anchor row is outside the window`);
-  if (reading.status === "missing_segments" || reading.status === "feed_down") {
-    if (w.dump !== null) refuse(`${w.name}: a ${reading.status} reading has no footage, so no dump`);
-    excluded.push({ name: w.name, status: reading.status });
-    continue;
-  }
-  if (w.dump === null) refuse(`${w.name}: a ${reading.status} reading needs its dump`);
-  const dump = await loadDump(at(w.dump!));
-  const issues = dumpIssues(dump.header, reading, spec, ENGINE_VERSION);
-  if (issues.length) refuse(`${w.name}: its dump cannot be scored: ${issues.join("; ")}`);
-  if (hand.footage.firstPdtMs !== dump.header.firstPdtMs || hand.footage.fps !== dump.header.fps)
-    refuse(`${w.name}: its hand count's footage (first PDT, fps) is not its dump's: frames would not be the same`);
-  scored.push({ name: w.name, spec, reading, dump, truth });
-}
+const scored = admitted.flatMap((a) => (a.kind === "scored" ? [a] : []));
+const excluded = admitted.flatMap((a) => (a.kind === "excluded" ? [a] : []));
 
 console.log(`lock ${manifest.lock}; engine ${ENGINE_VERSION}`);
 for (const [feed, spec] of specs) console.log(`  ${feed}: spec ${spec.hash}, tolerance ${matchMsOf(spec.spec)} ms`);
-for (const t of truths) console.log(t);
-for (const x of excluded) console.log(`  excluded ${x.name}: ${x.status} (a feed failure)`);
+for (const [name, t] of truths) console.log(`  truth ${name}: ${t.file} sha256 ${t.sha256}\n    ${anchorsOf(t.hand)}`);
+for (const x of excluded) console.log(`  excluded ${x.name}: ${x.why}`);
 
 // The view, reported apart: never an exclusion.
 console.log("\nview (reported, not gating the count)");
