@@ -250,8 +250,9 @@ export class Keeper {
         return send(
           [
             pmAmmComputeLimit(),
-            // No market exists that cannot be traded: pm-AMM refuses every swap while the creator-fee account is
-            // missing, and nothing else creates it. Idempotent, so only a deployment's first market pays its rent.
+            // pm-AMM refuses a swap while the creator-fee account is missing; its own SDK and app create it first,
+            // but a client that does not is refused. Created here so every market of ours is tradeable by any client.
+            // Idempotent, so only a deployment's first market pays its rent.
             createAssociatedTokenAccountIdempotentInstruction(
               me,
               adapterFeeAccount(),
