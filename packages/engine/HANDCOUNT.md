@@ -25,8 +25,8 @@ the Tokyo dev hand counts, without its overlays.
    numbers are the engine's: frame 0 is the first frame of the first segment of the tracking range. Columns are 10 s of
    window time; the left margin has a tick per second (labelled), a blue mark every 10 frames, and a bar: grey outside
    [0, 60 s), orange within 0.3 s of either window edge. The tool prints each image's sha256.
-3. Frames, for adjudication: the same command with `--frames <n,n,…>` writes those source frames whole, with the
-   counting line drawn in red and nothing else.
+3. Frames, for every anchor row and every adjudication: the same command with `--frames <n,n,…>` writes those source
+   frames whole, with the counting line drawn in red and nothing else.
 
 ## Counting rules
 
@@ -37,12 +37,18 @@ the Tokyo dev hand counts, without its overlays.
   its lowest edge is, not the lowest point that can be seen), at the vehicle's horizontal centre: the point the engine
   tracks. A vehicle crosses the segment iff its anchor passes over the line between the segment's two ends; a vehicle
   passing beyond an end does not count, wherever its body goes.
-- **The anchor row** is the frame at which the anchor is on the line: for a vehicle moving down the image, its front
-  is lowest and reaches the line first, so the blob's **first row**; for a vehicle moving up the image, its rear is
-  lowest and leaves the line last, so the blob's **last row**. Read the frame from the ticks and the 10-frame marks;
-  when the reading is uncertain by more than a few frames, open the frames. When the lowest edge is hidden as it
-  reaches the line (behind another vehicle, a pole or snow, or beyond the frame edge), the blob shows what hides it,
-  not the vehicle: the row is estimated on the frames (**hidden anchors**, below).
+- **The frame edge is not an occluder.** A vehicle clipped by the edge of the image is measured on its in-frame part:
+  the bottom edge of its in-frame box, at that box's horizontal centre. Nothing beyond the image exists for the counter
+  or for the engine (whose detector boxes the in-frame part too). "Hidden parts included" is about occlusion by
+  something inside the image (another vehicle, a pole, snow), never about the image's edge. Jackson's line ends at the
+  right frame edge (x 1279 px): a vehicle crossing there is measured on its in-frame part.
+- **The anchor row** is the first frame at which the anchor is on the line or past it (in the vehicle's direction of
+  travel). It is **always read on frames** (`--frames`): the bottom edge at the vehicle's horizontal centre against
+  the red line, never the blob's first or last row. The blob's first (or last) row is where any part of the vehicle
+  meets the line: on a slanted line a corner, 2–4 frames before the anchor. The slit-scan is for finding the vehicles;
+  for each blob, open every third frame across it, then every frame between the last before the line and the first on
+  or past it. When the lowest edge is hidden by something in the image as it reaches the line, the row is estimated
+  on the frames (**hidden anchors**, below).
 - **Window membership:** a vehicle belongs to the window iff its anchor row's window time is in **[0, 60 s)**. Rows
   outside are not listed.
 - **Direction:** +1 for a vehicle moving down the image (toward the camera), −1 up; decided per feed (below), never by
@@ -68,19 +74,29 @@ the Tokyo dev hand counts, without its overlays.
 - **Unclear blobs:** a blob that may be two vehicles or none (snow, a shadow, a pedestrian, a door), a vehicle
   crossing near either end of the segment, a vehicle that stops on the line, or a turning vehicle, is decided on its
   frames.
-- **Hidden anchors:** a vehicle whose lowest edge is hidden while it reaches the line is decided on its frames, and its
-  anchor row is estimated from motion, never taken from the lowest point that can be seen:
-  1. In the frames where the lowest edge is visible, measure the anchor's signed perpendicular distance to the counting
-     line in pixels (positive before the line, negative past it).
-  2. If the lowest edge is visible within 1 s before the hidden stretch and within 1 s after it, take the nearest such
-     frame on each side; otherwise take the two nearest frames on the side that has them, both within 1 s of the hidden
-     stretch. Assume constant motion: the distance is linear in the frame number through those two frames.
-  3. The anchor row is the frame, rounded to the nearest, at which that line reaches distance 0. Record the vehicle with
-     `"anchor": "estimated"`, and an adjudication naming the two frames, their distances and the row.
-  4. If no two such frames exist, record the best estimate the frames allow (from a visible body point's motion, the
-     vehicles around it, or the queue) with `"anchor": "unplaced"`, and an adjudication saying why. The vehicle still
-     counts if its estimated row is in the window, the window is still scored, and the scorer reports it beside the
-     score. Window membership is decided on the estimated row in either case.
+- **Touching blobs, by rule:** whenever a blob touches or merges with another blob, or touches the end of the slit at
+  the frame edge, its vehicles (how many, which, whether an anchor is hidden, and each row) are decided on the frames,
+  however clear the blob looks: there the slit shows whatever is in front, so the counter's own doubt cannot be what
+  calls for the frames.
+- **Hidden anchors:** a vehicle whose lowest edge is hidden by something in the image (not the frame edge, above) while
+  it reaches the line is decided on its frames, and its anchor row is estimated from motion, never taken from the
+  lowest point that can be seen:
+  1. The hidden stretch is the frames h0..h1 in which the lowest edge at the vehicle's horizontal centre is hidden.
+     The frames used are **every** frame within 1 s of it, on both sides (h0 − fps ≤ k < h0 and h1 < k ≤ h1 + fps), in
+     which that lowest edge is visible; open them all.
+  2. In each frame used, measure the anchor's signed perpendicular distance to the counting line in pixels (positive
+     before the line, negative past it).
+  3. Fit the distance as a straight line in the frame number, d = a + b · k, by ordinary least squares over all the
+     frames used (constant motion). The anchor row is the frame at which the fit reaches 0, −a / b, rounded to the
+     nearest frame (a half to the later frame). Record the vehicle with `"anchor": "estimated"`, and an adjudication
+     listing every frame used with its distance, the fit (a and b) and the row.
+  4. The row is **unplaced** when the frames used cannot place it: fewer than two of them; or all on one side of the
+     hidden stretch, with the first and last of them less than 0.3 s apart (fewer than 9 frame intervals at 30 fps);
+     or a fit that does not move towards the line (b ≥ 0: the distance is positive before the line). Then record the
+     best estimate the frames allow (from a visible body point's motion, the vehicles around it, or the queue) with
+     `"anchor": "unplaced"`, and an adjudication saying which of these held and how the estimate was made. The vehicle
+     still counts if its estimated row is in the window, the window is still scored, and the scorer reports it beside
+     the score. Window membership is decided on the estimated row in either case.
 - Each decision is one line in the truth file's `adjudications`: the frames looked at and what was decided.
 
 ## The truth file

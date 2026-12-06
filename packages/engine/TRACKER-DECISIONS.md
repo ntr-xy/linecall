@@ -1191,3 +1191,34 @@ any held-out window was counted, decoded or listed; no held-out output exists to
   file written before it, such as the dev window's (sha256 `16a308a2…`, unchanged), parses with its times unchanged.
   The dev truth is not revised: under this amendment its van would be `estimated`, and that is recorded here, not
   corrected there. The scorer's matching, tolerance, gate and minimums are unchanged.
+
+### Amendments after review, 2026-12-06, still before any held-out count
+
+An adversarial review of the procedure above found its hidden-anchor rule and its anchor row open to more than one
+reading. Settled by the lead on 6 Dec, before any held-out window was counted, decoded or listed (HANDCOUNT.md, as
+amended in the same commit):
+
+- **Hidden anchors are fitted, not drawn through two frames.** The anchor's signed distance to the line is measured on
+  every frame within 1 s of the hidden stretch, on both sides, in which the lowest edge is visible, and fitted by
+  ordinary least squares as linear in the frame number; the row is where the fit reaches 0, rounded to the nearest
+  frame (a half to the later). Two frames, possibly adjacent, let one pixel of measurement move the row by many frames.
+  The adjudication lists every frame used, its distance, the fit and the row. **Unplaced**, exactly: fewer than two
+  frames used; or all on one side with the first and last less than 0.3 s apart; or a fit not moving towards the line
+  (slope ≥ 0).
+- **Frames are mandatory by rule** whenever a blob touches or merges with another blob, or touches the slit's end at
+  the frame edge: there the slit shows the occluder, so the counter's own doubt cannot be the trigger.
+- **The frame edge is not an occluder** (the lead's decision). A vehicle clipped by the image edge is measured on its
+  in-frame part (its in-frame box's bottom edge and horizontal centre): nothing beyond the image exists for the counter
+  or for the engine, whose detector boxes the in-frame part too. "Hidden parts included" applies to occlusion by things
+  inside the image. Jackson's line ends at the right frame edge (x 1279 px), so this decides every crossing there.
+- **The anchor row is always read on frames**: the bottom edge at the vehicle's horizontal centre on the line, never the
+  blob's first or last row, which on a slanted line is a corner, 2–4 frames early (the dev count already read its rows
+  this way, as its adjudications say). The slit-scan finds the vehicles; frames (every third across each blob, then
+  every frame at the crossing) fix the row.
+- **The truth file is versioned** instead of defaulting a missing anchor to `seen`: a file under the amended procedure
+  carries `"version": 2` and every vehicle a required `anchor`; a file without `version` is the legacy v1 schema, which
+  allows no `anchor` field and reads as all `seen`. A v2 file cannot then pass as v1 by leaving its anchors out. The
+  dev truth file (sha256 `16a308a2…`) is v1 and parses unchanged.
+- **One frame clock.** The hand count's frame times, the slit-scan's rows and the engine's crossing times are one
+  function (`src/frame-clock.ts`), so the truth and the count cannot drift apart by a rounding or an offset; the dev
+  truth file's times (2003, 3537, 5137, 7803 and 11070 ms) are pinned.
