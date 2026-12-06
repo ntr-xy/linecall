@@ -1307,7 +1307,7 @@ Everything of the earlier amendments stands unless changed here; before the fina
   2026-12-03 through 2026-12-15 inclusive (`service` in the protocol file). The report gives the hours and the admin
   manifest's `hours` string, the on-chain mask in hex (bit h: windows starting in hour h): Tokyo UTC 8–20, `0x1fff00`;
   Jackson UTC 15–22, `0x7f8000`. Tokyo's 08:00 is −6.46° on its worst day, flagged near a boundary and kept.
-- **Positives** (the threshold, the references, the maps, the transforms' sources) are the declared positives whose
+- **Positives** (the threshold, the references, the maps) are the declared positives whose
   window lies wholly within the operating hours and that are not declared obstructed. A declared positive outside the
   hours is still read, scored against the final calibration and reported in its own table, and is in no reference,
   map, P or availability. Tokyo: positives 3 Dec 20:30Z, 4 Dec 13:30, 14:30, 15:30Z, 5 Dec 08:30, 10:00Z; outside
@@ -1322,8 +1322,9 @@ Everything of the earlier amendments stands unless changed here; before the fina
   **required negative** of its own camera for both identity and aim (`obstructed windows` in both policies; kind
   `obstructed`): the checks must reject it.
 - **Unchanged:** P (the least leave-one-out positive), N (the greatest required negative), the 100 margin, the mask
-  rule, aim's tolerances, every other negative (camera and synthetic; each target's declared positives, in its hours or
-  not, stay required negatives of the other), the read rung and decode, final and provisional.
+  rule, aim's tolerances, every other negative (camera, transform and synthetic: the transforms are of every declared
+  positive, in the hours or not, obstructed or not; each target's declared positives stay required negatives of the
+  other), the read rung and decode, final and provisional.
 - **Held-out consequence, declared now.** A feed whose camera gets no view in the final calibration is not shipped: its
   held-out windows are excluded and reported as "feed not shipped (no view)", never counted. The held-out declaration
   gains `unshipped` ({feed, why}), filled at the freeze with the lock (null now; scoring held-out windows is refused

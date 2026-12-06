@@ -216,6 +216,16 @@ describe("calibrateCameras", () => {
     expect(tokyo!.outside[0]!.aim.result.fit).toEqual({ tx: 0, ty: 0, scalePermille: 0, rollPermille: 0 });
   });
 
+  test("transforms are of every declared positive: in the hours, outside them, obstructed", () => {
+    const sources = (negatives: { name: string }[], transform: string) =>
+      negatives.filter((n) => n.name.startsWith(`${transform}: `)).map((n) => n.name.slice(transform.length + 2));
+    const declared = (i: number) => plan().targets[i]!.positives.map((p) => p.input.label);
+    expect(sources(tokyo!.aim.negatives, "shift 64 px right")).toEqual(declared(0));
+    expect(sources(tokyo!.identity.negatives, "shift 16 px right")).toEqual(declared(0));
+    expect(sources(jackson!.aim.negatives, "shift 64 px right")).toEqual(declared(1));
+    expect(declared(0).length).toBe(5);
+  });
+
   test("an obstructed window is no positive but a required negative of both checks, and it must fail them", () => {
     expect(jackson!.positives.map((r) => r.window)).toEqual([
       `${JACKSON} 2026-12-04T18:00:00.000Z C@95+calib`,
@@ -236,7 +246,7 @@ describe("calibrateCameras", () => {
 
   test("only required negatives count: a reported 16 px shift matches aim and scores high, yet does not count", () => {
     const shift = jackson!.identity.negatives.filter((n) => n.name.startsWith("shift 16 px right"));
-    expect(shift.map((n) => n.required)).toEqual([false, false]);
+    expect(shift.map((n) => n.required)).toEqual([false, false, false]);
     expect(Math.max(...shift.map((n) => n.score))).toBeGreaterThan(jackson!.identity.verdict.n);
     const required = jackson!.identity.negatives.filter((n) => n.required).map((n) => n.score);
     expect(jackson!.identity.verdict.n).toBe(Math.max(...required));

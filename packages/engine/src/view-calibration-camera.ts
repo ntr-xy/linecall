@@ -107,7 +107,7 @@ const where = (w: CalibrationWindow) =>
  * operating group over `service` (operatingHours). A declared positive is obstructed if declared so (a required
  * negative of its camera wherever a policy names OBSTRUCTED), else a positive if its window lies wholly within the
  * operating hours, else outside them: scored against the final calibration and reported, in no reference, map, P or
- * availability. Transforms are of the positives. Refused (ManifestRefusal) if a window is not what its declaration says
+ * availability. Transforms are of every declared positive (in the hours or not, obstructed or not). Refused (ManifestRefusal) if a window is not what its declaration says
  * (checkWindow), if two declared positives of a camera overlap, or if a camera has fewer than two positives. `finals`
  * holds a camera only if both its checks pass.
  */
@@ -135,7 +135,7 @@ export function calibrateCameras(
     const clear = positives.filter((p) => !p.declared.obstructed);
     const inHours = clear.filter((p) => withinHours(p.input.span!, operating.hours));
     const outside = clear.filter((p) => !withinHours(p.input.span!, operating.hours));
-    return { target, operating, positives: inHours, obstructed, outside };
+    return { target, operating, declared: positives, positives: inHours, obstructed, outside };
   });
   for (const { target, positives, operating } of sorted)
     if (positives.length < 2)
@@ -157,7 +157,7 @@ export function calibrateCameras(
 
   const cameras: CameraReport[] = [];
   const finals = new Map<string, CameraFinal>();
-  for (const { target: c, positives, operating, obstructed, outside } of sorted) {
+  for (const { target: c, declared: all, positives, operating, obstructed, outside } of sorted) {
     const pos = positives.map((p) => p.input);
     const excluded = overlayCells(c.overlays);
     const mask = aimMask(c.overlays);
@@ -260,7 +260,7 @@ export function calibrateCameras(
     for (const t of TRANSFORMS) {
       const use = usedBy(t.name);
       if (use.identity === null && use.aim === null) continue;
-      for (const w of pos)
+      for (const { input: w } of all)
         negative(
           `${t.name}: ${w.label}`,
           "transform",
