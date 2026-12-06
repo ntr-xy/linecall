@@ -3,9 +3,10 @@
 // Each counted vehicle is recorded by its anchor row: the source frame (counted from the first frame of the first
 // segment of the window's tracking range, as the engine counts frames) at which its anchor, the bottom edge of its box,
 // is on the counting line. Its time from window start is derived, never written: the footage's first PDT and frame rate
-// fix it, as they fix the engine's (line-crossing.ts timeMs).
+// fix it, through the engine's own frame clock (frame-clock.ts).
 
 import { z } from "zod";
+import { frameTimeMs as clockTimeMs } from "./frame-clock";
 import type { TruthEvent } from "./replay";
 import { parseRfc3339Ms } from "./time";
 
@@ -40,10 +41,9 @@ export const HandCount = z.strictObject({
 });
 export type HandCount = z.infer<typeof HandCount>;
 
-/** The time (ms from window start, floored) of a source frame of the footage. */
+/** The time (ms from window start) of a source frame of the footage, as the engine times that frame. */
 export function frameTimeMs(h: HandCount, frame: number): number {
-  const offsetMs = h.footage.firstPdtMs - parseRfc3339Ms(h.window.start);
-  return Math.floor((offsetMs * h.footage.fps + frame * 1000) / h.footage.fps);
+  return clockTimeMs({ offsetMs: h.footage.firstPdtMs - parseRfc3339Ms(h.window.start), fps: h.footage.fps }, frame);
 }
 
 /**

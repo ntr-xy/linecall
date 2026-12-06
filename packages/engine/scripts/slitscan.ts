@@ -23,6 +23,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { firstFrameAtMs, frameTimeMs } from "../src/frame-clock";
 import { framesIn, validateSegment } from "../src/segment";
 import { SpecTemplates } from "../src/spec-build";
 import { parseRfc3339Ms } from "../src/time";
@@ -81,10 +82,11 @@ const segments = sel.segments;
 for (const s of segments) validateSegment(await Bun.file(join(values.capture, `${s.sq}.ts`)).bytes(), s, rung);
 const frames = segments.reduce((n, s) => n + framesIn(s.durMs, rung.fps), 0);
 const firstPdtMs = segments[0]!.pdtMs;
-/** Window time (ms) of a source frame, floored as the engine floors it. */
-const timeOf = (f: number) => Math.floor(((firstPdtMs - startMs) * rung.fps + f * 1000) / rung.fps);
+const clock = { offsetMs: firstPdtMs - startMs, fps: rung.fps };
+/** Window time (ms) of a source frame, as the engine times it. */
+const timeOf = (f: number) => frameTimeMs(clock, f);
 /** The first source frame at or after window time t (ms). */
-const frameAt = (tMs: number) => Math.ceil(((tMs - (firstPdtMs - startMs)) * rung.fps) / 1000);
+const frameAt = (tMs: number) => firstFrameAtMs(clock, tMs);
 const input = `concat:${segments.map((s) => join(values.capture!, `${s.sq}.ts`)).join("|")}`;
 console.log(
   `${report.video} window ${values.start}: sq ${segments[0]!.sq}..${segments.at(-1)!.sq}, ${frames} frames, ` +

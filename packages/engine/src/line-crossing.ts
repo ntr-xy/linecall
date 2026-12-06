@@ -25,17 +25,15 @@
 // track's previous side was known (diagnostics), so their effect can be audited per run.
 //
 // All arithmetic is exact: boxes are integer frame units, distances are compared as integer cross products in
-// pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms.
+// pixel-proportional ("square") units, and the crossing time is a rational floored to whole ms (frame-clock.ts).
 
 import type { Spec } from "@parallax/core";
+import { frameTimeMs, type FramePos } from "./frame-clock";
 import { compareFractions, containedAtLeast, containment, iou, iouAtLeast, type Box } from "./geometry";
 import type { Detection, FrameClock, Metric, MetricResult, Sample } from "./pipeline";
 
 type LineCrossingSpec = Extract<Spec["metric"], { kind: "line_crossing" }>;
 export type Side = -1 | 0 | 1;
-
-/** An exact frame position num / den (den > 0). */
-type FramePos = { num: bigint; den: bigint };
 
 /** One vehicle, followed by one or more tracks (several only under greedy_iou_v2): it counts once. */
 type Vehicle = { counted: boolean };
@@ -222,7 +220,7 @@ export class LineCrossing implements Metric {
   joinCensus(): string[] {
     return this.joins.map(
       (j) =>
-        `join ${j.reason} t=${this.timeMs({ num: BigInt(j.frame), den: 1n })}ms track ${j.track} -> ${j.parent} distance ${this.distance(j.cross)}`,
+        `join ${j.reason} t=${frameTimeMs(this.clock, j.frame)}ms track ${j.track} -> ${j.parent} distance ${this.distance(j.cross)}`,
     );
   }
 
@@ -265,7 +263,7 @@ export class LineCrossing implements Metric {
     if (t.side !== 0 && side !== t.side && !t.vehicle.counted && this.withinSegment(ax, ay)) {
       t.vehicle.counted = true;
       this.counts[t.ownSide === 0 ? "inherited" : "crossed"]++;
-      const tMs = this.timeMs(t.zero ?? { num: BigInt(frame), den: 1n });
+      const tMs = frameTimeMs(this.clock, t.zero ?? frame);
       if (tMs >= 0 && tMs < this.clock.lengthMs) this.events.push({ tMs, track: t.id, dir: side, cls: d.cls });
     }
     t.side = side;
@@ -277,14 +275,5 @@ export class LineCrossing implements Metric {
   private withinSegment(ax: bigint, ay: bigint): boolean {
     const dot = ax * this.dx + ay * this.dy;
     return dot >= 0n && dot <= this.lenSq;
-  }
-
-  /** floor(offsetMs + frame · 1000 / fps) for an exact frame position. */
-  private timeMs(f: FramePos): number {
-    const fps = BigInt(this.clock.fps);
-    const n = BigInt(this.clock.offsetMs) * fps * f.den + f.num * 1000n;
-    const d = fps * f.den;
-    const q = n / d;
-    return Number(n % d !== 0n && n < 0n ? q - 1n : q);
   }
 }
