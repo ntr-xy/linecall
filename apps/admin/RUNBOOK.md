@@ -64,7 +64,9 @@ upgradeable loader.
 6. Start the new keeper and verifiers from the new checkout, with fresh data directories and a fresh keeper status
    file and pause list: nothing of the old deployment's local state applies to the new one. Each verifier's specs
    directory (`--specs`, default the checkout's `specs/`) must hold every feed's spec `<hash>.json` and its view
-   blobs under `blobs/`; a missing one makes every read of that feed refuse and the verifier abstain.
+   blobs under `blobs/`; a missing one makes every read of that feed refuse and the verifier abstain. The keeper's
+   wallet pays every round's rent and each market's (about 0.03 SOL, never returned) and seeds each market with
+   `markets.seedUsdc` mUSDC: fund it with both (it alerts below `alerts.lowSol` and `alerts.lowUsdc`).
 7. Expect rounds from the first keeper tick, and no market for hours: the adapter opens one only on a window whose
    feed history is eligible (`FeedPricing::check_eligible` in `programs/oracle/src/odds.rs`): at least 24 recorded
    rounds in the stats epoch with at most 10% failed and 12 clean, and at least 3 finalized rounds in the window's UTC
