@@ -1,0 +1,55 @@
+{
+  "dir": "specs",
+  "report": {
+    "path": "packages/engine/calibration/view-calibration-report.json",
+    "sha256": "301ad1e30906a8fa44e63ff4b9a51d2f06d3ccf3b8fee7347472093f2bd08f5d"
+  },
+  "specs": [
+    {
+      "name": "tokyo-yasukuni",
+      "camera": "ErHJBXTmm2Q",
+      "spec": "4937f0ccf0fb78d8cc43fe972d838558bf1e9d8fee9bb90e1d8e08f29c5ccd85",
+      "view": {
+        "identity": {
+          "kind": "sobel_orientation_v1",
+          "mask": "9d8abc3675a3a9d7517c097c7904a84eed2d241378d8a0e015723ea7d84090f1",
+          "reference": "37ce72ac9ffda35725b7e7ea4f552cddc09ede193a66e4617a2ac7ffedff82b8",
+          "threshold": 778
+        },
+        "aim": {
+          "kind": "edge_alignment_v1",
+          "reference": "6018ae0162e6fbe3dab8f442087a59625c585742026257b30a8014f39c15012b",
+          "maxShift": 2,
+          "maxScale": 34,
+          "maxRoll": 34
+        }
+      }
+    },
+    {
+      "name": "tokyo-yasukuni-640x640",
+      "camera": "ErHJBXTmm2Q",
+      "spec": "73fb1b65876f02be212a862e237d396c505ae214da634c86d15a226601c94ab3",
+      "view": {
+        "identity": {
+          "kind": "sobel_orientation_v1",
+          "mask": "9d8abc3675a3a9d7517c097c7904a84eed2d241378d8a0e015723ea7d84090f1",
+          "reference": "37ce72ac9ffda35725b7e7ea4f552cddc09ede193a66e4617a2ac7ffedff82b8",
+          "threshold": 778
+        },
+        "aim": {
+          "kind": "edge_alignment_v1",
+          "reference": "6018ae0162e6fbe3dab8f442087a59625c585742026257b30a8014f39c15012b",
+          "maxShift": 2,
+          "maxScale": 34,
+          "maxRoll": 34
+        }
+      }
+    }
+  ],
+  "unshipped": [
+    {
+      "name": "jackson-town-square",
+      "camera": "3MUS7A8OTXo"
+    }
+  ]
+}
