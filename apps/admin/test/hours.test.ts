@@ -31,4 +31,12 @@ describe("operating hours as written", () => {
     for (const text of ["22-1", "9-17", "0", "23", "1,3,5"])
       expect(parseHours(formatHours(parseHours(text)))).toBe(parseHours(text));
   });
+
+  test("the masks view calibration reports for its cameras read as their hours", () => {
+    // packages/engine operatingOf: Tokyo night UTC 8-20, Jackson day UTC 15-22, written as the on-chain mask in hex.
+    expect(hoursOf(parseHours("0x1fff00"))).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(formatHours(parseHours("0x1fff00"))).toBe("8-20");
+    expect(hoursOf(parseHours("0x7f8000"))).toEqual([15, 16, 17, 18, 19, 20, 21, 22]);
+    expect(formatHours(parseHours("0x7f8000"))).toBe("15-22");
+  });
 });

@@ -8,7 +8,6 @@ import { describe, expect, test } from "bun:test";
 import { link, mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseHours } from "../../../apps/admin/src/hours";
 import { HELD_OUT_FILE, HeldOutDeclaration } from "../src/scoring";
 import { SpecTemplates } from "../src/spec-build";
 import { sunElevation, SYNTHETICS, TRANSFORMS } from "../src/view-calibration";
@@ -298,7 +297,7 @@ describe("operating hours, computed from the sun", async () => {
       [15, 16, 17, 18, 19, 20, 21, 22],
       "0x7f8000",
     ]);
-    // The mask: bit h for hour h (apps/admin's parseHours reads these strings: apps/admin/test).
+    // The mask: bit h for hour h, in hex (apps/admin/test/hours.test.ts reads these strings with parseHours).
     for (const o of [tokyo, jackson]) expect(Number(o.mask)).toBe(o.hours.reduce((m, h) => m | (1 << h), 0));
   });
 
