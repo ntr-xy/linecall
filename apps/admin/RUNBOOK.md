@@ -33,10 +33,13 @@ change.
 1. Build: `scripts/build-sbf.sh oracle`, then `scripts/build-sbf.sh pmamm`. Each installs its program keypair from
    `$PARALLAX_KEYS_DIR` after checking that it matches `declare_id!`, and refuses any other.
 2. Check that the third-party programs the adapter calls still run the pinned bytes: `bun run verify-programs`.
-3. Deploy the oracle, then the adapter, with the wallet that becomes the upgrade authority:
-   `solana program deploy target/deploy/oracle.so --program-id $PARALLAX_KEYS_DIR/oracle-keypair.json -u devnet`, then
-   `solana program deploy target/deploy/pmamm.so --program-id $PARALLAX_KEYS_DIR/pmamm-keypair.json -u devnet`. If a
-   deploy fails midway, recover or close its buffer (`solana program show --buffers -u devnet`) before retrying.
+3. Deploy the oracle, then the adapter, with the wallet that becomes the upgrade authority, named explicitly (without
+   `-k` the CLI's default keypair pays and becomes the upgrade authority):
+   `solana program deploy target/deploy/oracle.so --program-id $PARALLAX_KEYS_DIR/oracle-keypair.json -k <wallet> -u devnet`,
+   then
+   `solana program deploy target/deploy/pmamm.so --program-id $PARALLAX_KEYS_DIR/pmamm-keypair.json -k <wallet> -u devnet`.
+   `solana program show <program id> -u devnet` must then name the wallet as `Authority`. If a deploy fails midway,
+   recover or close its buffer (`solana program show --buffers --buffer-authority <wallet> -u devnet`) before retrying.
 
 Every `parallax-admin` plan refuses unless both programs are deployed at these ids, executable and owned by the
 upgradeable loader.
@@ -53,7 +56,8 @@ upgradeable loader.
    registered yet are listed as pending approvals, not refused.
 4. The verifiers register from the new checkout (`parallax-verifier register --key <path to its authority keypair>
 --stake <tokens>`), each printing its Verifier account.
-5. Second pass: `parallax-admin setup manifest.json --key <…>` again (it approves the listed verifiers that have
+5. Second pass: add the printed Verifier accounts to the manifest's `verifiers`, then
+   `parallax-admin setup manifest.json --key <…>` again (it approves the listed verifiers that have
    registered and is otherwise a no-op), or approve one at a time with
    `parallax-admin approve-verifier <verifier account> --key <…> --apply`. Anything setup must not change is refused
    with the command that changes it.
