@@ -1,5 +1,6 @@
 // The reading engine, behind its CLI contract only (packages/engine/src/cli.ts):
 //   parallax read --spec <specs/HASH.json> --start <YYYY-MM-DDTHH:MM:SSZ> --source <platform:id> --save <dir>
+//                 --blobs <specs/blobs>
 //   exit 0: exactly one Reading (canonical JSON) on stdout; any other exit: no Reading (75 = try again later,
 //   65/66/78 = errors, 64 usage, 1 bug). The verifier treats every non-reading exit alike: retry until its deadline.
 //
@@ -11,6 +12,8 @@ import { join, resolve } from "node:path";
 
 export type ReadJob = {
   specPath: string;
+  /** The spec's view blobs (`<sha256>.bin`): the `blobs/` beside the spec file. */
+  blobsDir: string;
   /** Window start, epoch ms (whole second). */
   startMs: number;
   /** The stream the round's window is read from (the Round's source, read at read time). */
@@ -59,7 +62,17 @@ export class CliEngine implements ReadingEngine {
     if (job.deadlineMs <= Date.now())
       return { kind: "no-reading", exitCode: null, detail: "deadline passed before the read" };
     if (job.signal?.aborted) return { kind: "no-reading", exitCode: null, detail: "shutting down" };
-    const args = ["read", "--spec", job.specPath, "--start", start, "--source", formatSource(job.source)];
+    const args = [
+      "read",
+      "--spec",
+      job.specPath,
+      "--blobs",
+      job.blobsDir,
+      "--start",
+      start,
+      "--source",
+      formatSource(job.source),
+    ];
     const proc = Bun.spawn([...this.command, ...args, "--save", job.saveDir], {
       stdin: "ignore",
       stdout: "pipe",

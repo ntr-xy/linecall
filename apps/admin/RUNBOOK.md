@@ -33,10 +33,13 @@ change.
 1. Build: `scripts/build-sbf.sh oracle`, then `scripts/build-sbf.sh pmamm`. Each installs its program keypair from
    `$PARALLAX_KEYS_DIR` after checking that it matches `declare_id!`, and refuses any other.
 2. Check that the third-party programs the adapter calls still run the pinned bytes: `bun run verify-programs`.
-3. Deploy the oracle, then the adapter, with the wallet that becomes the upgrade authority:
-   `solana program deploy target/deploy/oracle.so --program-id $PARALLAX_KEYS_DIR/oracle-keypair.json -u devnet`, then
-   `solana program deploy target/deploy/pmamm.so --program-id $PARALLAX_KEYS_DIR/pmamm-keypair.json -u devnet`. If a
-   deploy fails midway, recover or close its buffer (`solana program show --buffers -u devnet`) before retrying.
+3. Deploy the oracle, then the adapter, with the wallet that becomes the upgrade authority, named explicitly (without
+   `-k` the CLI's default keypair pays and becomes the upgrade authority):
+   `solana program deploy target/deploy/oracle.so --program-id $PARALLAX_KEYS_DIR/oracle-keypair.json -k <wallet> -u devnet`,
+   then
+   `solana program deploy target/deploy/pmamm.so --program-id $PARALLAX_KEYS_DIR/pmamm-keypair.json -k <wallet> -u devnet`.
+   `solana program show <program id> -u devnet` must then name the wallet as `Authority`. If a deploy fails midway,
+   recover or close its buffer (`solana program show --buffers --buffer-authority <wallet> -u devnet`) before retrying.
 
 Every `parallax-admin` plan refuses unless both programs are deployed at these ids, executable and owned by the
 upgradeable loader.
@@ -53,19 +56,35 @@ upgradeable loader.
    registered yet are listed as pending approvals, not refused.
 4. The verifiers register from the new checkout (`parallax-verifier register --key <path to its authority keypair>
 --stake <tokens>`), each printing its Verifier account.
-5. Second pass: `parallax-admin setup manifest.json --key <…>` again (it approves the listed verifiers that have
+5. Second pass: add the printed Verifier accounts to the manifest's `verifiers`, then
+   `parallax-admin setup manifest.json --key <…>` again (it approves the listed verifiers that have
    registered and is otherwise a no-op), or approve one at a time with
    `parallax-admin approve-verifier <verifier account> --key <…> --apply`. Anything setup must not change is refused
    with the command that changes it.
 6. Start the new keeper and verifiers from the new checkout, with fresh data directories and a fresh keeper status
-   file and pause list: nothing of the old deployment's local state applies to the new one.
+   file and pause list: nothing of the old deployment's local state applies to the new one. Each verifier's specs
+   directory (`--specs`, default the checkout's `specs/`) must hold every feed's spec `<hash>.json` and its view
+   blobs under `blobs/`; a missing one makes every read of that feed refuse and the verifier abstain. The keeper's
+   wallet pays every round's rent and each market's (about 0.03 SOL, never returned) and seeds each market with
+   `markets.seedUsdc` mUSDC: fund it with both (it alerts below `alerts.lowSol` and `alerts.lowUsdc`).
+7. Expect rounds from the first keeper tick, and no market for hours: the adapter opens one only on a window whose
+   feed history is eligible (`FeedPricing::check_eligible` in `programs/oracle/src/odds.rs`): at least 24 recorded
+   rounds in the stats epoch with at most 10% failed and 12 clean, and at least 3 finalized rounds in the window's UTC
+   hour with a mean of at least 10. At a 10-minute cadence the first market can open about 4 hours after the first
+   round, and each hour of the day only once three of its windows have finalized. Until then the keeper logs each
+   refused window once (`ineligibleFeedHistory`, `ineligibleHourHistory`, …) and moves on.
 
 ## 3. The switch, and winding down the old deployment
 
 While both run, the old deployment's verifiers and keeper must run from a **separate checkout** pinned to the old
 main, the commit they were started from (its `packages/chain/idl/` names `FzYF…` and `7tBz…`; this checkout's IDLs
 have named the new ids since `23d7ba5`). Never run them from this checkout: its `@parallax/chain` talks to the new
-ids. Give the two sets of processes separate data directories, status files and lock files.
+ids. Give the two sets of processes separate data directories and status files, but the same engine lock (`--lock`,
+default `~/.parallax/engine.lock`): it is machine-wide so that reads never overlap, and overlapping reads miss commit
+deadlines (in the slice 8 rehearsal one concurrent read slowed a live verifier's from about 190 s to 265 s, and two
+live verifiers abstained on that window). One machine reads about one window every 3 to 4 minutes, and the old feed's
+three verifiers already take most of every 10 minutes: run the new verifiers on another machine, or start them only
+as the old ones stop.
 
 The old feed `tokyo-yasukuni` is not retired: its bond is a free devnet stake token, and once the old programs are
 closed no round can be opened or settled on it. Closing a program does not delete the accounts it owns: they stay
@@ -86,13 +105,81 @@ the close (only the closed program could close them), so every account that can 
    `allOracleAccounts(chain, "commit")`, or the RPC method directly with each account type's discriminator as a
    memcmp filter at offset 0). None may be left except those that cannot be closed (a round a market still follows,
    for instance); write down each one left and why. Then stop the old keeper.
-5. Only then close both old programs with their upgrade authority:
+5. Empty the old treasury (the slashed stake) to the config authority with `withdraw_treasury`. The old checkout has
+   no `parallax-admin`; run this from its root with the config authority's keypair (it sends only if the treasury holds
+   anything):
+
+   ```sh
+   KEY=<path to the config authority keypair> bun -e '
+   import { DEVNET_GENESIS_HASH, endpointsFromEnv, fetchConfig, oracleIx, oraclePda, RpcChain, tokenBalance } from "@parallax/chain";
+   import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+   import { Keypair } from "@solana/web3.js";
+   const key = Keypair.fromSecretKey(Uint8Array.from(await Bun.file(process.env.KEY).json()));
+   const chain = new RpcChain({ endpoints: endpointsFromEnv() });
+   await chain.checkCluster(DEVNET_GENESIS_HASH);
+   const { mint } = await fetchConfig(chain);
+   const amount = await tokenBalance(chain, oraclePda.treasury(mint));
+   console.log(`treasury ${oraclePda.treasury(mint).toBase58()} holds ${amount}`);
+   if (amount) {
+     const destination = getAssociatedTokenAddressSync(mint, key.publicKey);
+     console.log(await chain.send([
+       createAssociatedTokenAccountIdempotentInstruction(key.publicKey, destination, key.publicKey, mint),
+       await oracleIx.withdrawTreasury({ authority: key.publicKey, mint, destination, amount }),
+     ], [key]));
+   }'
+   ```
+
+6. List the old adapter's Market accounts (`allMarkets(chain)` from the old checkout, or `getProgramAccounts` on
+   `7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi`). The adapter has no instruction that closes one, so each is
+   stranded at the close with its rent: write each down. Every one must be resolved first (step 1): a pm-AMM market
+   whose adapter is closed can never resolve.
+7. Only then close both old programs with their upgrade authority:
    `solana program close FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH --bypass-warning -u devnet` and
    `solana program close 7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi --bypass-warning -u devnet`. This returns the
    rent of their ProgramData accounts, about 2.1 SOL together (an earlier note's 5.8 SOL was wrong). It cannot be
    undone: the ids can never be deployed again and every later transaction to them fails. Any account still open at
    the close (config, pool, vaults, feed, any round or commit left, any stake not withdrawn) keeps its rent and
    balance stranded for good.
+
+## Rehearsing on a local validator
+
+§1 and §2 run unchanged against a `solana-test-validator`, with these differences (from the slice 8 rehearsal):
+
+- Start it with devnet's programs and feature set, and devnet's collateral mint under a key you hold:
+
+  ```sh
+  solana-test-validator --ledger <dir> --rpc-port 18899 --faucet-port 19900 --gossip-port 18001 \
+    --dynamic-port-range 18002-18040 --url devnet --clone-feature-set \
+    --clone-upgradeable-program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y \
+    --clone-upgradeable-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s \
+    --account 3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ <mint.json>
+  ```
+
+  `<mint.json>` is `solana account 3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ -u devnet --output json` with the
+  mint authority (data bytes 4..36) replaced by the rehearsal wallet and the supply (bytes 36..44) zeroed, so the
+  wallet can mint the bonds, stakes and the keeper's seed. The adapter pins this mint, so a mint at any other address
+  cannot stand in for it.
+- pm-AMM pays half of each swap's fee to its DAO's token account `8b3zL2mXyVC33xuobCRcDhSGxzFHm61HJvZWDEyYm7Dp`
+  (the associated account of `4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph` for the mint): create it before a trade.
+- Rent: even with `--clone-feature-set` the validator charges the legacy 6,960 lamports per byte (devnet's 2,575 comes
+  from features activated after its genesis, which a new genesis does not replay), so the deploys cost about 2.7
+  times §1's budget: the oracle about 4.79 SOL kept and 9.6 SOL at its peak, the adapter about 1.93 SOL.
+- Point every command at it: `SOLANA_RPC=http://127.0.0.1:18899`; the validator's genesis hash
+  (`solana genesis-hash -u http://127.0.0.1:18899`) as the manifest's `genesisHash` (or `--genesis`) for
+  `parallax-admin`, and as `SOLANA_GENESIS` for `parallax-verifier run`.
+- Never point a rehearsal at a live deployment's data directories, status file or engine lock. A real read pins 8
+  detector threads, so on a machine that also runs live verifiers the rehearsal's reads slow theirs (from about 190 s
+  to 265 s in slice 8, and they missed commit deadlines): there, give the verifiers a `--lock` of the rehearsal's own
+  and a stand-in engine (`PARALLAX_ENGINE`) that prints a valid Reading for the window, or rehearse on another machine.
+- A market needs hours of history (§2 step 7). To reach one sooner, stop the first validator and start a second from
+  its accounts (`solana account <address> --output json` for the config, pool, vaults, feeds, Verifier accounts and
+  token accounts, each passed as `--account`, with the programs as `--upgradeable-program <id> <.so> <wallet>`), the
+  feed's `clean_rounds`, `failures` and the hour's histogram entry rewritten in place, and the Verifier accounts'
+  `open_commits` and `exposure` zeroed (their Commit accounts are not carried over). Mark what this skipped.
+- A swap costs about 530k compute units (the deposit about the same), so a swap transaction needs a compute-unit limit
+  above the 200k per-instruction default.
+- `--warp-slot` does not move the validator's clock (it follows vote timestamps), so round retention (12 h at the
+  least) cannot be waited out locally: closing settled rounds is not rehearsable on a local validator.
 
 ## Commands
 
