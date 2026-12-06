@@ -1332,9 +1332,16 @@ Everything of the earlier amendments stands unless changed here; before the fina
   gains `unshipped` ({feed, why}), filled at the freeze with the lock (null now; scoring held-out windows is refused
   until it is); a manifest lists such a window as `{"name", "feed", "start", "shipped": false}`, accepted only for a
   feed the declaration records, with no spec, reading or truth (src/scoring.ts heldOutPins, admitWindow). The minimums
-  (6 windows, 250 vehicles) count only scored windows, as before.
+  (6 windows, 250 vehicles) count only scored windows, as before. build-specs builds only the templates whose camera
+  has a view; the lock records the others as `unshipped` ({name, camera}), which verifyLock re-derives from the pinned
+  final report (a camera absent from it, or no camera with a view, is refused). score.ts verifies the lock first, and
+  heldOutPins refuses unless the declaration's unshipped feeds are exactly the lock's unbuilt templates that are feeds.
 - **Prediction, committed before the final run.** Tokyo passes identity and aim under its night hours. Jackson stays
   identity-insufficient: its synthetic 8 px blocks negative (about 775) is within 100 of its best positives (about
   847–861), whatever positives are excluded. If so, Jackson ships no view and is not deployed.
+- **Review (6769873..db2269c, PASS WITH FIXES), its fixes, the protocol file unchanged:** a camera without a view no
+  longer stops the build (the lock's `unshipped`, above); the transforms are of every declared positive again; the
+  hours cover each window's footage, preroll to postroll, from its templates (they do not change); a held-out window
+  must also lie within the hours; the engine's tests no longer import apps/admin.
 
 Recorded: `packages/engine/calibration/view-protocol.json` sha256 `65c57eba331358f6b8cac2e80a18cf1685f4de331dfc64ea0fa635ca07a70c11`.
