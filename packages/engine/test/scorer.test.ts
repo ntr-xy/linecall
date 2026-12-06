@@ -199,6 +199,16 @@ describe("dumpIssues: a held-out window's dump is the count of its reading, unde
     };
     expect(one({ reading: { ...header.reading, spec: "f".repeat(64) } })).toContain("made under spec");
     expect(one({ startMs: header.startMs + 1000 })).toContain("window starts");
+    expect(one({ source: { platform: "youtube", id: "3MUS7A8OTXo" } })).toBe(
+      "it is of youtube:3MUS7A8OTXo, the reading of youtube:ErHJBXTmm2Q",
+    );
+    // The reading's first segment one frame later: same durations, so only the first PDT differs.
+    const later = reading.segments.map((s, i) => (i === 0 ? { ...s, pdtMs: s.pdtMs + 33 } : s));
+    expect(one({}, { segments: later } as Partial<Reading>)).toBe(
+      `its first PDT is ${firstPdtMs}, the reading's first segment's ${firstPdtMs + 33}`,
+    );
+    // Another frame rate shifts its first sampled frame and frame count as well; the fps is named among them.
+    expect(issues({ fps: 25 })).toContain("its fps 25 is not the spec's");
     expect(one({ reading: { ...header.reading, evidenceRoot: "0".repeat(64) } })).toContain("evidence root");
     expect(one({ reading: { ...header.reading, value: 3 } })).toContain("count is 3");
     expect(one({ frames: header.frames - 1 })).toContain("sampled frames");
