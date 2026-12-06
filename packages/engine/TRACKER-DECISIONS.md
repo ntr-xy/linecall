@@ -1376,7 +1376,8 @@ calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted befo
   segment O may differ by 1 ms after it, and an ok reveal that disagrees with a final round is penalised.
 - **The time guard** (src/time-guard.ts), on the one playlist snapshot a plan is made from, in media time (summed
   EXTINF frames) to its live edge (the end of its last segment): (1) the window ends ≤ L = 10 min before the edge;
-  (2) the anchor is ≥ D = 50 min before it, or tags sq 0; (3) every odd segment from the anchor to the window's start
+  (2) the anchor is ≥ D = 50 min before it (no exception: a stream younger than 50 min is not timed; the lead removed
+  an sq-0 exemption whose premise, that a fresh stream's playlist starts at MEDIA-SEQUENCE 0, was unverified); (3) every odd segment from the anchor to the window's start
   started < G = 35 min before it; (4) the window is timed from one anchor, every segment from it through the window
   timed. A client that fails it cannot time the window (unreachable); the next client is asked. D ≥ G + L + 5 min,
   and D is under default's 60 min.

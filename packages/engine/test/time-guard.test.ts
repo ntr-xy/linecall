@@ -37,9 +37,8 @@ test("a window ending up to 10 min before the live edge, anchored at least 50 mi
   expect(guard(listing(1000, 599))).toMatch(
     /its anchor \(sq 1000\) is 49\.9 min before the live edge, less than 50 min/,
   );
-  // An anchor on the stream's first segment needs no depth.
-  expect(guard(listing(0, 100))).toBeNull();
-  expect(guard(listing(1, 100))).toMatch(/less than 50 min/);
+  // No exception for a playlist that starts at sq 0: depth is required whatever the head.
+  expect(guard(listing(0, 100))).toMatch(/less than 50 min/);
 });
 
 test("an odd segment between the anchor and the window must have started under 35 min before the live edge", () => {
