@@ -342,13 +342,14 @@ export type HeldOutGroup = { feed: string; start: string; midpoint: string; sun:
 /**
  * Every declared held-out window's appearance group, by target camera: the sun at the midpoint of its counted window
  * (its feed's template's window length from its start) at the camera's location. Refused (ProtocolRefusal) unless every
- * held-out window's feed is a template of a target camera and lies in that camera's operating group, and every target
- * camera has a held-out window: a feed operates only in the group its count accuracy is measured in. From the
+ * held-out window's feed is a template of a target camera, lies in that camera's operating group and its counted
+ * window wholly within its operating hours (`operating`, operatingOf), and every target camera has a held-out window: a feed operates only in the group its count accuracy is measured in. From the
  * declaration's times only; no held-out capture is read.
  */
 export function checkHeldOutGroups(
   protocol: Protocol,
   templates: TemplatesWindows,
+  operating: ReadonlyMap<string, OperatingHours>,
   heldOut: readonly { feed: string; start: string }[],
 ): Map<string, HeldOutGroup[]> {
   const groups = new Map(protocol.targets.map((t) => [t.video, [] as HeldOutGroup[]]));
@@ -360,13 +361,19 @@ export function checkHeldOutGroups(
       throw new ProtocolRefusal(`held-out ${w.feed} ${w.start}: its camera ${template.camera} is not a target camera`);
     const startMs = Date.parse(w.start);
     if (Number.isNaN(startMs)) throw new ProtocolRefusal(`held-out ${w.feed}: ${w.start} is not an instant`);
-    const mid = midpoint({ startMs, endMs: startMs + template.spec.window.lengthS * 1000 });
+    const span = { startMs, endMs: startMs + template.spec.window.lengthS * 1000 };
+    const mid = midpoint(span);
     const sun = sunElevation(target.location.lat, target.location.lon, mid);
     const appearance = appearanceOf(sun);
     if (appearance !== target.operating)
       throw new ProtocolRefusal(
         `held-out ${w.feed} ${w.start} is ${appearance} (sun ${sun.toFixed(2)}° at ${new Date(mid).toISOString()}), ` +
           `but ${target.name} operates ${target.operating}: a feed operates only in the group its held-out windows measure`,
+      );
+    const hours = operating.get(target.video)!.hours;
+    if (!withinHours(span, hours))
+      throw new ProtocolRefusal(
+        `held-out ${w.feed} ${w.start} is not within ${target.name}'s operating hours (UTC ${hours.join(" ")})`,
       );
     groups
       .get(target.video)!

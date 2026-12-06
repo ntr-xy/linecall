@@ -337,9 +337,10 @@ describe("the held-out windows' group: a feed operates only in the group its cou
   const templates = SpecTemplates.parse(await Bun.file(join(dirname(PROTOCOL_FILE), "spec-templates.json")).json());
   // The declaration's times only: no held-out capture is named, listed or read.
   const declared = HeldOutDeclaration.parse(await Bun.file(HELD_OUT_FILE).json()).windows;
+  const OPERATING = operatingOf(PROTOCOL, templates);
 
   test("the committed declaration: Tokyo's seven windows at night, Jackson's two by day", () => {
-    const groups = checkHeldOutGroups(PROTOCOL, templates, declared);
+    const groups = checkHeldOutGroups(PROTOCOL, templates, OPERATING, declared);
     expect(groups.get(TOKYO)!.map((g) => [g.start, g.appearance])).toEqual(
       [
         "2026-12-04T11:00:00Z",
@@ -359,8 +360,8 @@ describe("the held-out windows' group: a feed operates only in the group its cou
 
   test("refused: a held-out window in another group, of no template, of no target camera; a target without one", () => {
     const refused = (p: Protocol, ws: { feed: string; start: string }[], why: RegExp) => {
-      expect(() => checkHeldOutGroups(p, templates, ws)).toThrow(ProtocolRefusal);
-      expect(() => checkHeldOutGroups(p, templates, ws)).toThrow(why);
+      expect(() => checkHeldOutGroups(p, templates, operatingOf(p, templates), ws)).toThrow(ProtocolRefusal);
+      expect(() => checkHeldOutGroups(p, templates, operatingOf(p, templates), ws)).toThrow(why);
     };
     // Jackson at 03:00 local (10:00 UTC): night, but Jackson operates by day.
     refused(
@@ -375,6 +376,13 @@ describe("the held-out windows' group: a feed operates only in the group its cou
       PROTOCOL,
       [...declared, { feed: "boston", start: "2026-12-04T19:00:00Z" }],
       /no spec template is feed boston/,
+    );
+    // Tokyo on 15 Dec at 07:59 UTC (16:59 JST): night at its midpoint (-6.37°), but its window starts in hour 7, not
+    // an operating hour (the sun is above -6° in it on some days of the service).
+    refused(
+      PROTOCOL,
+      [...declared, { feed: "tokyo-yasukuni", start: "2026-12-15T07:59:00Z" }],
+      /held-out tokyo-yasukuni 2026-12-15T07:59:00Z is not within Tokyo .* operating hours \(UTC 8 9 10/,
     );
     const tokyoOnly = copy();
     tokyoOnly.targets.pop();

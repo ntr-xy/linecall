@@ -15,7 +15,7 @@
 // Refused unless the protocol file's sha256, the recorded one and the manifest's agree; unless every obstructed
 // window's evidence file has its declared sha256; unless every declared held-out window (handcounts/held-out.json, its
 // feed's camera by calibration/spec-templates.json; times only, no held-out capture is read) lies in its camera's
-// operating group, and every target camera has one; if the manifest maps an
+// operating group and operating hours, and every target camera has one; if the manifest maps an
 // undeclared window or leaves out a declared negative or an `always` positive (a final manifest: any positive); if
 // a window is not what its declaration says. Every input is refused if it names
 // a held-out capture, by its path and by its resolved path, or if it is a file with more than one hard link, before
@@ -77,7 +77,12 @@ await checkEvidence(protocol, (file) => readInput(join(dirname(PROTOCOL_FILE), f
 const json = async (path: string): Promise<unknown> => JSON.parse(fileRecord(await readInput(path)).text);
 const templates = SpecTemplates.parse(await json(TEMPLATES));
 const operating = operatingOf(protocol, templates);
-const heldOut = checkHeldOutGroups(protocol, templates, HeldOutDeclaration.parse(await json(HELD_OUT_FILE)).windows);
+const heldOut = checkHeldOutGroups(
+  protocol,
+  templates,
+  operating,
+  HeldOutDeclaration.parse(await json(HELD_OUT_FILE)).windows,
+);
 if (values["write-blobs"] && manifest.status !== "final") {
   console.error(`--write-blobs needs a final manifest; this one is ${manifest.status}`);
   process.exit(64);

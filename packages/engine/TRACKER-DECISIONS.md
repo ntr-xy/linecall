@@ -1300,8 +1300,9 @@ Everything of the earlier amendments stands unless changed here; before the fina
   its declared held-out windows (handcounts/held-out.json). Declared per target in the protocol file (`operating`):
   Tokyo `ErHJBXTmm2Q` **night**, Jackson `3MUS7A8OTXo` **day**. The tool refuses unless every held-out window of the
   feed (its camera by calibration/spec-templates.json) is in that group, by the protocol's sun function at the
-  midpoint of its 60 s window, and every target camera has one: from the declaration's times only, no held-out capture
-  is read (`checkHeldOutGroups`). Tokyo's seven windows are night, Jackson's two day.
+  midpoint of its 60 s window, with that window wholly within the operating hours (below), and every target camera has
+  one: from the declaration's times only, no held-out capture is read (`checkHeldOutGroups`). Tokyo's seven windows
+  are night, Jackson's two day.
 - **Operating hours**, computed by the tool, never typed (`operatingOf`): UTC hour h operates iff the sun at the
   camera's location is in its operating group throughout the footage of any window starting in hour h, h:00 − preroll
   through (h + 1):00 + length + postroll (its spec templates' window: 5 s, 60 s, 5 s), sampled every minute and at the
