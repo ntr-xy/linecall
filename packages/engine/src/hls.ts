@@ -1,32 +1,27 @@
 // HLS media playlists, as YouTube live serves them.
 //
 // Time rule input. A segment holds a whole number of frames of the rung (segmentFrames: its #EXTINF to the µs, within
-// 1 µs of a whole frame; YouTube prints 5.066666 for 152 frames at 30 fps). Its wall-clock start is the frame clock
-// (frame-clock.ts frameTimeMs) run from the last #EXT-X-PROGRAM-DATE-TIME anchor: anchor + floor(cf · 1000 / fps),
-// cf being the frames since the anchor; its duration is its end's start minus its own. The start is `exact` when
-// cf · 1000 / fps is a whole number of ms (always, on a playlist of whole-ms segments); otherwise it is floored, and a
-// window whose first segment it is is not timed from this playlist (youtube.ts). YouTube prints a PDT as the
-// frame-accurate time rounded to the ms (measured 2026-12-06: a 1 h playlist's head printed …991 where a 4 h one's
-// anchor plus the exact frames since gives …990.667), and an anchor is such a rounding itself, so a floored start
-// need not be what a playlist anchored at that segment prints; an exact one is.
+// 1 µs of a whole frame; YouTube prints 5.066666 for 152 frames at 30 fps). Every timed segment starts at the last
+// #EXT-X-PROGRAM-DATE-TIME anchor plus the frames since it, to the nearest ms (startAfter), and lasts to the next such
+// start (the last one to its own end, by the same rule). YouTube prints a PDT as the frame-accurate time rounded to the
+// ms (measured 2026-12-06: android_vr's anchor plus the exact frames to default's head is …990.667, and default prints
+// …991), so taking the anchor as exact and rounding gives YouTube's own value on whichever side of one odd segment a
+// client's anchor lies. Two odd segments that do not cancel, with anchors between them, can still put two clients'
+// starts 1 ms apart (TRACKER-DECISIONS.md, "the frame time base"). On whole-ms segments the rule is the exact sum.
 //
 // A segment with no anchor (none yet, or a discontinuity without a new one) is untimed: it is listed, but nothing
 // about the window can be concluded from it. So is a segment whose EXTINF is refused, and every segment after it up to
 // the next anchor: no frame count, so no time. YouTube's live playlists carry one PDT at the top and none after (S1).
 
-import { frameTimeMs } from "./frame-clock";
 import { parseRfc3339Ms, TimeError } from "./time";
 
 export class PlaylistError extends Error {
   override name = "PlaylistError";
 }
 
-/**
- * A listed segment. A timed one has its start and duration (ms) and whether the start is exact, a whole number of ms
- * after its anchor; an untimed one (no anchor places it, or no frame count) has neither.
- */
+/** A listed segment: timed (start and duration, ms), or untimed when no anchor places it or its length is unknown. */
 export type PlaylistSegment = { sq: number; uri: string } & (
-  { pdtMs: number; durMs: number; exact: boolean } | { pdtMs: null; durMs: null }
+  { pdtMs: number; durMs: number } | { pdtMs: null; durMs: null }
 );
 
 export type MediaPlaylist = {
@@ -87,10 +82,9 @@ export function parseMediaPlaylist(text: string, baseUrl: string, fps: number): 
       const uri = new URL(line, baseUrl).href;
       if (anchorMs === null || extinf.frames === null) segments.push({ sq, uri, pdtMs: null, durMs: null });
       else {
-        const start = startAfter(anchorMs, cf, fps);
+        const pdtMs = startAfter(anchorMs, cf, fps);
         cf += extinf.frames;
-        const endMs = startAfter(anchorMs, cf, fps).pdtMs;
-        segments.push({ sq, uri, pdtMs: start.pdtMs, durMs: endMs - start.pdtMs, exact: start.exact });
+        segments.push({ sq, uri, pdtMs, durMs: startAfter(anchorMs, cf, fps) - pdtMs });
       }
       extinf = null;
       discontinuity = anchored = false;
@@ -135,9 +129,14 @@ export function segmentFrames(us: number, fps: number): number {
 }
 
 /**
- * The time advance: where the frame `cf` frames after an anchor at `anchorMs` starts, on the frame clock
- * (anchorMs + floor(cf · 1000 / fps)), and whether that is exact (cf · 1000 a multiple of fps) rather than floored.
+ * The time advance: the start of the frame `cf` frames after an anchor at `anchorMs`, to the nearest ms, halves up:
+ * R(anchorMs · fps + cf · 1000, fps), R(n, d) = floor((2n + d) / 2d), in exact integer arithmetic. (At 30 fps no half
+ * occurs; at 48 fps, frame 3 is 62.5 ms in.)
  */
-export function startAfter(anchorMs: number, cf: number, fps: number): { pdtMs: number; exact: boolean } {
-  return { pdtMs: frameTimeMs({ offsetMs: anchorMs, fps }, cf), exact: (cf * 1000) % fps === 0 };
+export function startAfter(anchorMs: number, cf: number, fps: number): number {
+  const d = BigInt(fps);
+  const n = BigInt(anchorMs) * d + BigInt(cf) * 1000n;
+  const [num, den] = [2n * n + d, 2n * d];
+  const q = num / den;
+  return Number(num % den !== 0n && num < 0n ? q - 1n : q);
 }

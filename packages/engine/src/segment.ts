@@ -19,8 +19,8 @@ type Rung = Spec["source"]["rung"];
 
 /**
  * The frames a segment of `durMs` must hold at `fps`: round(durMs · fps / 1000), accepted iff within 1 ms of it
- * (|durMs · fps − frames · 1000| < fps). A duration is the difference of two starts each floored to the ms from the
- * frame clock (hls.ts), so it is within 1 ms of its frames' exact length: 2066 or 2067 ms for 62 frames at 30 fps.
+ * (|durMs · fps − frames · 1000| < fps). A duration is the difference of two starts each rounded to the nearest ms
+ * (hls.ts startAfter), so it is less than 1 ms from its frames' exact length: 2066 or 2067 ms for 62 frames at 30 fps.
  * SegmentDefect otherwise.
  */
 export function framesIn(durMs: number, fps: number): number {

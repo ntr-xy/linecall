@@ -276,77 +276,49 @@ describe("plan on real playlists", () => {
 
 describe("an odd segment (real playlists of 2026-12-06, test/hls-window.test.ts)", () => {
   // android_vr (4 h DVR, head sq 4660320) holds sq 4662165 at 5.066666 s (152 frames); default (1 h DVR) starts after
-  // it, at sq 4662479, and prints the rounded frame-accurate time. Every other segment is 5 s.
+  // it, at sq 4662479, printing the rounded frame-accurate time. Every other segment is 5 s.
   const ODD = 4662165;
   const VR0 = Date.parse("2026-12-06T17:48:24.924Z");
-  const WEB0 = Date.parse("2026-12-06T20:48:19.991Z");
-  /** android_vr's exact starts, up to the odd segment; default's, from its head. */
-  const vrAt = (sq: number) => VR0 + 5000 * (sq - 4660320);
-  const webAt = (sq: number) => WEB0 + 5000 * (sq - 4662479);
+  /** A segment's start: android_vr's anchor plus 5 s each, and 66.667 ms more after the odd segment, rounded. */
+  const at = (sq: number) => VR0 + 5000 * (sq - 4660320) + (sq > ODD ? 67 : 0);
   const odd = (opts: { clients?: string[]; playlists?: typeof PLAYLIST } = {}) =>
-    harness({ default: {}, android_vr: {} }, { now: webAt(4662530), playlists: ODD_PLAYLISTS, ...opts });
+    harness({ default: {}, android_vr: {} }, { now: at(4662530), playlists: ODD_PLAYLISTS, ...opts });
+  const run = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ sq: from + i, pdtMs: at(from + i), durMs: from + i === ODD ? 5067 : 5000 }));
 
   test("a window before the odd segment is read from android_vr, below default's head", async () => {
     const { src, log } = odd();
-    const planned = await src.plan({ beginMs: vrAt(4662100), endMs: vrAt(4662114) });
-    expect(planned).toEqual(
-      Array.from({ length: 14 }, (_, i) => ({ sq: 4662100 + i, pdtMs: vrAt(4662100 + i), durMs: 5000 })),
-    );
+    expect(await src.plan({ beginMs: at(4662100), endMs: at(4662114) })).toEqual(run(4662100, 14));
     expect(log).toEqual(["resolve default", "resolve android_vr"]);
   });
 
-  test("a window over it, starting exactly, has its frames' floored times", async () => {
-    const planned = await odd().src.plan({ beginMs: vrAt(ODD - 4), endMs: vrAt(ODD - 4) + 70_000 });
-    expect(planned.map((s) => [s.sq, s.pdtMs - vrAt(ODD - 4), s.durMs])).toEqual([
-      ...[0, 1, 2, 3].map((i) => [ODD - 4 + i, 5000 * i, 5000]),
-      [ODD, 20_000, 5066],
-      ...Array.from({ length: 9 }, (_, i) => [ODD + 1 + i, 25_066 + 5000 * i, 5000]),
-    ]);
+  test("a window over it: the odd segment lasts 5067 ms, and the starts after it are rounded", async () => {
+    expect(await odd().src.plan({ beginMs: at(ODD - 4), endMs: at(ODD - 4) + 70_000 })).toEqual(run(ODD - 4, 14));
+    expect(at(ODD + 1) - at(ODD)).toBe(5067);
   });
 
-  test("a client that cannot place the window's start exactly yields it to the other, without contradicting it", async () => {
-    // After the odd segment android_vr's starts are floored (…990), default's exact (…991): android_vr asked first
-    // cannot place the window; default plans it, and the two clients' times are not compared where one is floored.
-    const { src, log } = odd({ clients: ["android_vr", "default"] });
-    const planned = await src.plan({ beginMs: webAt(4662490), endMs: webAt(4662504) });
-    expect(planned).toEqual(
-      Array.from({ length: 14 }, (_, i) => ({ sq: 4662490 + i, pdtMs: webAt(4662490 + i), durMs: 5000 })),
-    );
-    expect(log).toEqual(["resolve android_vr", "resolve default"]);
+  test("both clients timed: every sq they share gets the same time, whichever side of the odd segment the anchor is", async () => {
+    // A window after the odd segment, below default's head: default resolves first and lacks it, android_vr plans it;
+    // the cross-client check compares sq 4662479..4662520, which android_vr times from before the odd segment.
+    const { src, log } = odd();
+    expect(await src.plan({ beginMs: at(4662300), endMs: at(4662314) })).toEqual(run(4662300, 14));
+    expect(log).toEqual(["resolve default", "resolve android_vr"]);
+    // A window after default's head: the same segments from either client.
+    const w = { beginMs: at(4662490), endMs: at(4662504) };
+    expect(await odd().src.plan(w)).toEqual(run(4662490, 14));
+    expect(await odd({ clients: ["android_vr", "default"] }).src.plan(w)).toEqual(run(4662490, 14));
   });
 
-  test("a window after the odd segment and below default's head: no client places it, so no conclusion", async () => {
-    await expect(odd().src.plan({ beginMs: webAt(4662300) - 1, endMs: webAt(4662314) - 1 })).rejects.toThrow(
-      /android_vr: cannot place the window: sq 4662300 starts a fraction of a ms after the PDT anchor/,
-    );
-    await expect(odd().src.plan({ beginMs: webAt(4662300) - 1, endMs: webAt(4662314) - 1 })).rejects.toThrow(
-      SourceUnreachable,
-    );
-  });
-
-  test("constructed: a later 148-frame segment restores android_vr's whole-ms starts; both clients then agree", async () => {
-    // sq 4662200 at 4.933333 s: 152 + 148 frames is 10 s again, so from sq 4662201 on android_vr's starts are exact,
-    // at vrAt(sq) again, and default's head, sq 4662479, is at android_vr's anchor + 10795000 ms (…19.924), which
-    // default prints.
-    const playlists = {
-      android_vr: ODD_PLAYLISTS.android_vr.replace("#EXTINF:5.0,\nseg/4662200.ts", "#EXTINF:4.933333,\nseg/4662200.ts"),
-      default: ODD_PLAYLISTS.default.replace("20:48:19.991", "20:48:19.924"),
+  test("a default anchor 1 ms off what android_vr's frames give is inconsistent", async () => {
+    // Default printing …990 (android_vr's anchor plus the frames, floored) contradicts android_vr's rounded …991.
+    const floored = {
+      ...ODD_PLAYLISTS,
+      default: ODD_PLAYLISTS.default.replace("20:48:19.991", "20:48:19.990"),
     };
-    expect(playlists.android_vr).not.toBe(ODD_PLAYLISTS.android_vr);
-    const w = { beginMs: vrAt(4662490), endMs: vrAt(4662504) };
-    const fromWeb = await odd({ playlists }).src.plan(w);
-    const vrFirst = odd({ playlists, clients: ["android_vr", "default"] });
-    expect(await vrFirst.src.plan(w)).toEqual(fromWeb);
-    expect(vrFirst.log).toEqual(["resolve android_vr"]);
-    expect(fromWeb[0]).toEqual({ sq: 4662490, pdtMs: vrAt(4662490), durMs: 5000 });
-    // Both resolved (a window below default's head, placed by android_vr): their common sq agree exactly.
-    const both = odd({ playlists });
-    expect((await both.src.plan({ beginMs: vrAt(4662300), endMs: vrAt(4662314) }))[0]).toEqual({
-      sq: 4662300,
-      pdtMs: vrAt(4662300),
-      durMs: 5000,
-    });
-    expect(both.log).toEqual(["resolve default", "resolve android_vr"]);
+    expect(floored.default).not.toBe(ODD_PLAYLISTS.default);
+    await expect(odd({ playlists: floored }).src.plan({ beginMs: at(4662300), endMs: at(4662314) })).rejects.toThrow(
+      /sq 4662479: default places it at 2026-12-06T20:48:19.990Z for 5000 ms, android_vr at 2026-12-06T20:48:19.991Z/,
+    );
   });
 });
 

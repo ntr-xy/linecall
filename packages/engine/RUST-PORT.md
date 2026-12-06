@@ -11,11 +11,13 @@ Everything below is a place where "the same algorithm" is not enough.
 - **Playlist times** (`src/hls.ts`, `src/time.ts`): PDT is strict RFC 3339 with an explicit offset, at most 3
   non-zero fraction digits, computed with integer days-from-civil. EXTINF is integer µs (at most 6 decimals) and
   holds `round(us · fps / 10⁶)` frames, refused unless within 1 µs of it (`|us · fps − frames · 10⁶| ≤ fps`); a refused
-  EXTINF makes it and every later segment untimed, not the playlist refused. A segment starts at
-  `anchor + floor(cf · 1000 / fps)` (cf: frames since the PDT anchor; the frame clock, `src/frame-clock.ts`), and its
-  duration is its end's start minus its own. A window is timed from a playlist only if its first segment's start is
-  exact (`cf · 1000 % fps == 0`); otherwise that client cannot place it (`src/youtube.ts`), and only exact starts take
-  part in the cross-client check. A discontinuity without a new PDT makes the following segments untimed (not refused).
+  EXTINF makes it and every later segment untimed, not the playlist refused. A segment starts at the nearest ms to
+  the anchor plus its frames since it, halves up: `R(anchorMs · fps + cf · 1000, fps)`, `R(n, d) = floor((2n + d) /
+  2d)` in exact integer arithmetic (`src/hls.ts startAfter`); its duration is the next start minus its own (the last
+  segment's end by the same rule). Every timed segment takes part in the exact cross-client check (`src/youtube.ts`).
+  Frame times within a window are the floor frame clock from the first segment's PDT (`src/frame-clock.ts`), which
+  a later segment's rounded start may exceed by 1 ms. A discontinuity without a new PDT makes the following
+  segments untimed (not refused).
 - **Segment validity** (`src/segment.ts`, `src/sps.ts`): core's strict demuxer, access units = the frames of the
   duration (`framesIn`: `round(durMs · fps / 1000)`, within 1 ms), the
   SPS's codec string and cropped size must equal the rung, and the first coded slice (first NAL of type 1–5) must be

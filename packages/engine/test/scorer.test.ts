@@ -290,8 +290,8 @@ describe("dumpIssues: a held-out window's dump is the count of its reading, unde
   });
 
   test("a reading over a 62-frame segment: its 2066 or 2067 ms durations are its frames", () => {
-    // Two 2.066666 s segments, timed on the frame clock: 2066 ms, then 2067 (4133.333 ms in all, floored twice).
-    const durs = [...Array<number>(13).fill(5000), 2066, 2067];
+    // Two 2.066666 s segments, each start rounded from the anchor: 2067 ms, then 2066 (4133.333 ms in all).
+    const durs = [...Array<number>(13).fill(5000), 2067, 2066];
     const segments = durs.map((durMs, i) => ({
       sq: i,
       pdtMs: firstPdtMs + durs.slice(0, i).reduce((a, b) => a + b, 0),

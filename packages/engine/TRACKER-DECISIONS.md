@@ -1357,3 +1357,24 @@ calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted befo
   No view, so jackson-town-square is not built and the lock lists it as unshipped. Its two held-out windows are
   excluded as "feed not shipped", never counted (held-out.json `unshipped`).
 - held-out.json pins the lock (calibration/specs.lock.json, sha256 9bc7645a…).
+
+## 2026-12-06 — the frame time base (engine 0.4.0)
+
+- **Measured.** YouTube occasionally lists one segment that is not 5 s (EXTINF 0.133333, 2.066666, 5.066666,
+  5.133333: 4, 62, 152, 154 frames at 30 fps). The engine refused any EXTINF finer than 1 ms and with it the whole
+  playlist, for as long as the segment stayed in a client's DVR (1 h default, 4 h android_vr): about 6% of rounds.
+  Two playlists fetched together (test/fixtures/youtube-odd-*.m3u8) show that YouTube prints a PDT as the
+  frame-accurate time rounded to the ms: android_vr's anchor plus the exact frames to default's head is …19.990667,
+  and default prints …19.991.
+- **The rule** (src/hls.ts). An EXTINF is integer µs holding `round(us · fps / 10⁶)` frames, refused unless within
+  1 µs of that; a refused one untimes its segment and the rest, never the playlist. Each client takes its anchor as
+  exact and times every segment at the nearest ms to anchor + frames since (halves up, integer arithmetic); a
+  segment lasts to the next start. On whole-ms playlists this is the exact sum, as before. The cross-client check
+  stays exact over every timed segment. Frame times within a window stay on the floor frame clock from its first
+  segment's PDT.
+- **Residual risk.** With one odd segment in a DVR span, every client gets YouTube's own value whichever side of it
+  its anchor lies. Two odd segments that do not cancel, with a client's anchor between them, can put two verifiers'
+  starts 1 ms apart: different evidence roots (EvidenceDisagreement) for the rounds that read that span, or
+  FeedInconsistent for a verifier whose two clients disagree. Pinned as known in test/hls-window.test.ts.
+- An earlier draft trusted only whole-ms starts and fell back to the other client otherwise; it was dropped because
+  every live window after an odd segment would have been unplaceable for the hour it stays in the default DVR.
