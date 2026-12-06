@@ -37,9 +37,11 @@ describe("compareToTruth", () => {
   });
 
   test("as many pairs as an exhaustive maximum matching, regardless of direction; as few across directions as any", () => {
+    // Park–Miller: every product stays below 2^53, so no low bits are lost (an LCG with a larger multiplier in floats
+    // returned 0 for rand(2) almost always, and the instances were nearly all of one direction).
     let seed = 12345;
     const rand = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      seed = (seed * 16807) % 2147483647;
       return seed % n;
     };
     // Kuhn's augmenting paths from an empty matching: an independent maximum bipartite matching.
@@ -80,6 +82,7 @@ describe("compareToTruth", () => {
     const random = (): Ev[] =>
       Array.from({ length: 1 + rand(7) }, () => ({ tMs: rand(3000), dir: rand(2) ? 1 : -1 }) as Ev);
     const sameDir = (xs: Ev[], dir: 1 | -1) => xs.filter((x) => x.dir === dir);
+    let mixed = 0;
     for (let k = 0; k < 3000; k++) {
       const es = random();
       const ts = random();
@@ -92,7 +95,28 @@ describe("compareToTruth", () => {
       expect(ts.length - count("miss"), instance).toBe(all);
       expect(cheapestMaximum(es, ts, 350), instance).toEqual([all, count("wrong_direction")]);
       expect(count("wrong_direction"), instance).toBeGreaterThanOrEqual(all - directed);
+      mixed += Number(es.some((e) => e.dir === 1) && es.some((e) => e.dir === -1));
     }
+    // The instances do mix directions, so the fewest-across property is exercised.
+    expect(mixed).toBeGreaterThan(1000);
+  });
+
+  test("among maximum matchings, the gate takes one with the fewest pairs across directions", () => {
+    // Pairing every event across directions is also maximum here (two pairs); the cheapest pairs the up event with the
+    // up crossing, so only the down event at 1000 goes across.
+    const events: Ev[] = [
+      { tMs: 1000, dir: 1 },
+      { tMs: 900, dir: -1 },
+    ];
+    const truth: Ev[] = [
+      { tMs: 950, dir: -1 },
+      { tMs: 600, dir: 1 },
+      { tMs: 1300, dir: -1 },
+    ];
+    const errors = compareToTruth(events, truth, 350);
+    expect(errors.filter((e) => e.kind === "wrong_direction")).toEqual([{ kind: "wrong_direction", tMs: 1000, dir: 1 }]);
+    expect(errors.filter((e) => e.kind === "miss")).toEqual([{ kind: "miss", tMs: 600, dir: 1 }]);
+    expect(errors.filter((e) => e.kind === "extra")).toEqual([]);
   });
 
   test("the gate is direction-agnostic: a two-stage matching's miss and extra are wrong directions", () => {
