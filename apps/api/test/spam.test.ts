@@ -1,7 +1,8 @@
 // Spam bounds (DESIGN.md §2, §2a). Anyone can send transactions that name our addresses; each one listed must be
 // fetched to know it is nothing. So: each signature is fetched at most once whichever addresses list it, each address
-// ingests at most `perAddressPerPass` per pass (its cursor advancing), the oracle and the adapter go first and the
-// markets take turns, and every call is paid from a credit budget whose reserve keeps current state readable.
+// ingests at most `perAddressPerPass` per pass (its cursor advancing), the addresses take turns (the oracle and the
+// adapter first, a pass cut short resuming after the address it was cut in, so one flooded address cannot take every
+// pass), and every call is paid from a credit budget whose reserve keeps current state readable.
 
 import { ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID, type ChainHistory } from "@parallax/chain";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
@@ -97,15 +98,14 @@ describe("a flood of plain transactions naming our addresses", () => {
     expect(cursor(x, m1.pmAmmMarket)).not.toBe(cursor(x, ORACLE_PROGRAM_ID));
   }, 60_000);
 
-  test("the markets take turns: a pass cut short resumes with the market it did not reach", async () => {
+  test("the addresses take turns: a pass cut short resumes after the address it was cut in", async () => {
     const w = await world();
     const r = await w.round(window(6));
-    const [first, second] = [(await w.market(r, 11n, 45n)).pmAmmMarket, (await w.market(r, 12n, 45n)).pmAmmMarket]
+    const markets = [(await w.market(r, 11n, 45n)).pmAmmMarket, (await w.market(r, 12n, 45n)).pmAmmMarket]
       .map((m) => m.toBase58())
       .sort() as [string, string];
-    const markets = [first, second] as const;
     const order: string[] = [];
-    let cut: string | null = markets[1]!;
+    let cut: string | null = markets[0];
     const history: ChainHistory = {
       signaturesFor: async (a, o) => {
         if (o.before === undefined) order.push(a.toBase58());
@@ -120,10 +120,61 @@ describe("a flood of plain transactions naming our addresses", () => {
     const x = indexed(w, { history });
     const programs = [ORACLE_PROGRAM_ID.toBase58(), PMAMM_PROGRAM_ID.toBase58()];
     await expect(x.indexer.sync()).rejects.toThrow(/spent/);
-    expect(order).toEqual([...programs, markets[0], markets[1]]);
+    expect(order).toEqual([...programs, markets[0]]);
     order.length = 0;
     await x.indexer.sync();
-    expect(order).toEqual([...programs, markets[1], markets[0]]);
+    expect(order).toEqual([markets[1], ...programs, markets[0]]);
+    // A pass that finishes ends the cycle where it started: the next goes on from there.
+    order.length = 0;
+    await x.indexer.sync();
+    expect(order).toEqual([markets[1], ...programs, markets[0]]);
+  }, 60_000);
+
+  test("a flood on one market over the budget's headroom delays no other address: each progresses every pass", async () => {
+    const w = await world();
+    const r = await w.round(window(6));
+    const markets: PublicKey[] = [];
+    for (const id of [11n, 12n, 13n]) markets.push((await w.market(r, id, 45n)).pmAmmMarket);
+    // The flooded market is the middle one in the cycle: one market before it, one after.
+    const [a, flooded, c] = markets.sort((p, q) => p.toBase58().localeCompare(q.toBase58())) as [
+      PublicKey,
+      PublicKey,
+      PublicKey,
+    ];
+    // History is paid from a budget only once the index has caught up; then each pass has 12 credits above the
+    // reserve (a second refills one credit): the others need 6 (5 listings and the pass's one new transaction).
+    let now = 0;
+    let budget: RpcBudget | null = null;
+    const paid = () => (budget ? budgetedHistory(w.chain, budget) : w.chain);
+    const history: ChainHistory = {
+      signaturesFor: (address, o) => paid().signaturesFor(address, o),
+      fetchTransaction: (s) => paid().fetchTransaction(s),
+    };
+    const x = indexed(w, { history });
+    await catchUp(x);
+    await flood(w, 60, [flooded]);
+    budget = new RpcBudget({
+      creditsPerDay: 86_400,
+      requestsPerSecond: 1e6,
+      reserveCredits: 86_400 - 12,
+      clockMs: () => now,
+    });
+    const others = [ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID, a, c];
+    const name = (p: PublicKey) => (p.equals(a) ? "a" : p.equals(c) ? "c" : p.toBase58());
+    for (let pass = 1; pass <= 5; pass++) {
+      const [tick] = await flood(w, 1, others);
+      const floodedAt = cursor(x, flooded);
+      await expect(x.indexer.sync()).rejects.toThrow(/RPC credit budget/);
+      // The first pass meets the flood after the adapter and `a`, and is cut there; from then on every pass serves
+      // every other address before the flooded market's turn, which takes what is left.
+      const current = others.filter((o) => cursor(x, o) === tick).map(name);
+      expect({ pass, current }).toEqual({
+        pass,
+        current: pass === 1 ? others.filter((o) => !o.equals(c)).map(name) : others.map(name),
+      });
+      expect(cursor(x, flooded)).not.toBe(floodedAt);
+      now += 12_000;
+    }
   }, 60_000);
 
   test("a failed transaction is recorded from its listing, never fetched", async () => {

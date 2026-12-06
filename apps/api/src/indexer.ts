@@ -3,11 +3,11 @@
 //   reconcile  current state: every Feed, Round, Commit, Verifier and adapter Market account, and our markets' pm-AMM
 //              accounts, read at finalized and written wholesale (a closed account disappears), with the chain clock;
 //              at most every `reconcileSecs`, liquidity positions per market when due.
-//   history    for the oracle, the adapter, then each of our pm-AMM markets in turn (round-robin): the finalized
-//              signatures newer than the address's cursor, oldest first, at most `perAddressPerPass` per pass; each
-//              transaction's rows (readTransaction) and the cursor move in one SQLite transaction. Rows are
-//              insert-or-ignore and a pure function of the transaction and the set of our markets, so order, overlap
-//              and restarts change nothing (backfill == live).
+//   history    for the oracle, the adapter and each of our pm-AMM markets in turn (round-robin, a pass cut short
+//              resuming after the address it was cut in): the finalized signatures newer than the address's cursor,
+//              oldest first, at most `perAddressPerPass` per pass; each transaction's rows (readTransaction) and the
+//              cursor move in one SQLite transaction. Rows are insert-or-ignore and a pure function of the transaction
+//              and the set of our markets, so order, overlap and restarts change nothing (backfill == live).
 //
 // Each signature is fetched at most once whichever addresses list it: a transaction already read is not fetched again
 // (its row is the marker), and a successful one that executed pm-AMM keeps its recorded form, from which it is
@@ -178,8 +178,11 @@ export class Indexer {
   readonly #listings = new Map<string, Listing>();
   /** Fetched transactions an address halted at, by signature: retried from these bytes, not fetched again. */
   readonly #held = new Map<string, RecordedTransaction>();
-  /** The market the last history pass served last: the next pass starts after it (round-robin). */
-  #lastMarket = "";
+  /**
+   * The followed address whose history turn began last: the next pass starts after it (round-robin). A turn counts as
+   * taken when it begins, so a pass cut short inside one (the RPC budget spent, an error) resumes after that address.
+   */
+  #lastTurn: string | null = null;
   /** Transactions fetched since start (tests, logs). */
   fetched = 0;
   #running: Promise<void> | null = null;
@@ -534,9 +537,11 @@ export class Indexer {
   }
 
   /**
-   * New history of the oracle, the adapter, then every market of ours that is due, round-robin from the one after the
-   * last served (a market newly known is read from its first transaction), each at most `perAddressPerPass`
-   * transactions. Returns the halts left after the pass.
+   * New history of every followed address that is due, in one cycle (the oracle, the adapter, then our markets),
+   * round-robin from the one after the address whose turn began last (a market newly known is read from its first
+   * transaction), each at most `perAddressPerPass` transactions. A pass cut short in an address's turn resumes after
+   * it, so one address's backlog cannot take every pass's credits (DESIGN.md §2a). Returns the halts left after the
+   * pass.
    */
   async ingestHistory(): Promise<Halt[]> {
     const { touched, done } = this.#touched();
@@ -544,21 +549,24 @@ export class Indexer {
       const served = new Set<string>();
       const settled = this.#settledMarkets();
       const programs = [ORACLE_PROGRAM_ID.toBase58(), PMAMM_PROGRAM_ID.toBase58()];
+      // An address's place in the cycle, comparable whether or not it is still followed or due.
+      const place = (a: string) => (programs.includes(a) ? `0 ${programs.indexOf(a)}` : `1 ${a}`);
       const pending = () => {
         const markets = [...this.ourMarkets()]
           .sort()
-          .filter((m) => !served.has(m) && this.#due(`history ${m}`, settled.has(m) ? this.#settledPollSecs : 0));
-        const from = markets.findIndex((m) => m > this.#lastMarket);
-        const turn = from < 0 ? markets : [...markets.slice(from), ...markets.slice(0, from)];
-        return [...programs.filter((a) => !served.has(a)), ...turn];
+          .filter((m) => this.#due(`history ${m}`, settled.has(m) ? this.#settledPollSecs : 0));
+        const cycle = [...programs, ...markets].filter((a) => !served.has(a));
+        const last = this.#lastTurn;
+        const from = last === null ? 0 : cycle.findIndex((a) => place(a) > place(last));
+        return from <= 0 ? cycle : [...cycle.slice(from), ...cycle.slice(0, from)];
       };
       // Reading an address can make markets known (marketOpened), so go on until no address is left.
       for (let next = pending(); next.length > 0; next = pending())
         for (const address of next) {
+          this.#lastTurn = address;
           await this.#ingestAddress(new PublicKey(address), touched);
           served.add(address);
           this.#polled.set(`history ${address}`, this.#clock());
-          if (!programs.includes(address)) this.#lastMarket = address;
         }
       this.lastHistory = { at: this.#clock(), ok: true };
       return this.halts();

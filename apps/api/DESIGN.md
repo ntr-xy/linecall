@@ -35,10 +35,11 @@ amplifier), except `POST /v1/drip`, which must send (§7), behind its own limits
   fetch.
 - **Bounded per pass:** each address ingests at most `PARALLAX_HISTORY_PER_ADDRESS` (default 100) transactions per
   poll, its cursor advancing; the rest wait for the next poll. The listing is held in memory (at most 5000 signatures
-  per address, the oldest; a longer backlog is listed again from the cursor once those are ingested). Every pass reads
-  the oracle, then the adapter, then the markets in turn, starting after the market the previous pass served last, so
-  a pass cut short (the RPC budget, §2a) resumes with the market it did not reach. A flood of transactions naming a
-  market cannot delay the oracle's history, and one naming every followed address costs one fetch per transaction.
+  per address, the oldest; a longer backlog is listed again from the cursor once those are ingested). The addresses
+  take turns in one cycle (the oracle, the adapter, then the markets): every pass starts after the address whose turn
+  began last, so a pass cut short (the RPC budget, §2a) resumes after the address it was cut in, never with it again.
+  A flood naming one address therefore delays the others by at most one poll (§2a), and one naming every followed
+  address costs one fetch per transaction.
 - **What a transaction yields is a pure function of its bytes and the set of our markets:** the transaction row
   (slot, block time, ok/failed), its events (`(signature, position)`), its pm-AMM flows on our markets
   (`(signature, instruction, inner)`). Rows are insert-or-ignore, so re-reading a transaction (it appears in several
@@ -98,18 +99,24 @@ keeper's. (The drip's own RPC reads are bounded by the drip's limits, §7.)
 `getTransaction` credit (once, whichever addresses list it; listings add 1 per 1000); a failed one costs nothing (it
 is recorded from its listing). The steady state needs ≈ 77,100 credits a day, so the default budget leaves a headroom of
 ≈ 22,900 a day. A flood of more than **≈ 22,900 successful transactions a day (≈ 16 a minute, ≈ 0.27 a second) costs
-≈ 0.115 SOL a day in base fees**, free on devnet, and keeps history behind **for as long as it lasts**, not for a
-bounded delay: the backlog grows by the excess, and drains at the headroom rate once the flood stops. A slower flood
-is absorbed. The reconcile needs ≈ 43,900 a day and history stops at the reserve, so current state never starves.
+≈ 0.115 SOL a day in base fees**, free on devnet, and keeps the history of the addresses it names behind **for as
+long as it lasts**, not for a bounded delay: the backlog grows by the excess, and drains at the headroom rate once the
+flood stops. A slower flood is absorbed. The reconcile needs ≈ 43,900 a day and history stops at the reserve, so current state never starves.
 - **Stays fresh** (accounts, every reconcile): feeds, live rounds with their commits, phases and outcomes, verifiers,
   adapter markets, pm-AMM state (prices, quotes, eligibility), liquidity positions, and readings (§5a: decided from the
   commits the reconciles saw).
-- **Goes stale** (history): a pass reads the oracle first, then the adapter, then the markets, and ends at the first
-  refused call. A flood naming the oracle therefore stalls **all** history: rounds closed after retention (served from
-  events), round transactions and commit settlements, stats, market openings and resolutions, and every market's flows
-  (trades, volume, the leaderboard, wallets). A flood naming only a market leaves the oracle's and the adapter's
-  history fresh but stalls every market's flows, not just that market's: the round-robin resumes at the market it did
-  not finish, which is the flooded one.
+- **Goes stale** (history of the flooded address only): a pass reads every followed address in one round-robin
+  cycle (the oracle, the adapter, then the markets), each at most `perAddressPerPass` transactions, and ends at the
+  first refused call; the next pass starts **after** the address it was cut in (a turn counts once it begins). So the
+  flooded address is cut every pass and takes what the others leave, while every other address is read in full each
+  pass: from the second pass that meets the flood (the first is cut at the flooded address, so the addresses after it
+  in the cycle wait one poll), and as long as a poll's refill covers their own new transactions (≈ 11 credits a
+  15-s poll after the reconcile's share, against ≈ 6 needed). What stays behind is that address's history only: the
+  oracle's (rounds closed after retention, served from events; round transactions and commit settlements; stats),
+  the adapter's (market openings and resolutions), or one market's flows (its trades, volume, and its part of the
+  leaderboard and wallets). A transaction naming several addresses is fetched once, by the first turn that reaches
+  it. Floods of distinct transactions on k addresses cut the passes in turn, so the others are read at least every k
+  polls.
 - **Reported:** every pass cut by the budget fails, so `/v1/health` answers 503 with the history pass's error ("the
   RPC credit budget is spent for now ...") for as long as the flood keeps history at the reserve.
 
