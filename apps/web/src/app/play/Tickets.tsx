@@ -147,6 +147,15 @@ export function Leaderboard() {
       }
     >
       <ol className="grid gap-1.5 text-[13px]">
+        {board.data === undefined ? (
+          <li className="font-semibold text-dim">Loading the board…</li>
+        ) : (
+          rows.length === 0 && (
+            <li className="font-semibold leading-relaxed text-lit">
+              Nobody on the board yet. Trade a minute and take the top spot.
+            </li>
+          )
+        )}
         {rows.map((r) => (
           <li key={r.wallet} className="grid grid-cols-[20px_48px_1fr] items-baseline gap-2">
             <span className="font-extrabold text-dim">{r.rank}</span>

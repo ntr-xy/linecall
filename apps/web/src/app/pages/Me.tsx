@@ -241,7 +241,7 @@ function SaveProgress() {
       <button
         type="button"
         onClick={identity.save}
-        className="justify-self-start rounded-[10px] border-2 border-ink bg-yes px-3.5 py-2 text-xs font-extrabold tracking-[0.1em] text-white"
+        className="justify-self-start rounded-[10px] border-2 border-amber px-3.5 py-2 text-xs font-extrabold tracking-[0.1em] text-amber transition-colors hover:bg-amber hover:text-ink"
       >
         SAVE PROGRESS
       </button>

@@ -1,5 +1,6 @@
 // The marquee: the lit strip across the top of the cabinet. Brand, the cab (feed) on screen with the floor's other cabs,
 // the product's pages (Trade, Leaderboard, Proof, Portfolio), sound, and the player's balance.
+import { BRAND } from "@/lib/brand";
 import { lazy, Suspense } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChartCandlestick, ShieldCheck, Trophy, Wallet } from "lucide-react";
@@ -38,7 +39,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   return (
     <>
       <header className="marquee-lit mx-3 mt-3 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-4 border-ink px-4 py-2 shadow-[0_0_0_4px_oklch(0.25_0.02_50),0_0_40px_oklch(0.95_0.1_95/0.6)] sm:mx-6 lg:flex-nowrap lg:gap-x-6">
-        <Link to="/" aria-label="Parallax home" className="text-[34px] sm:text-[40px]">
+        <Link to="/" aria-label={`${BRAND.name} home`} className="text-[34px] sm:text-[40px]">
           <Wordmark />
         </Link>
         {/* On a phone the cab shares the ticker's row, under the brand and the balance. */}
@@ -111,7 +112,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
             <button
               type="button"
               onClick={identity.save}
-              className="hidden rounded-[10px] border-2 border-ink bg-yes px-3 py-2 text-xs font-extrabold tracking-[0.1em] text-white sm:block"
+              className="hidden rounded-[10px] border-2 border-ink px-3 py-2 text-xs font-extrabold tracking-[0.1em] text-ink transition-colors hover:bg-ink hover:text-marquee sm:block"
             >
               SAVE PROGRESS
             </button>
