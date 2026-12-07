@@ -330,10 +330,12 @@ export class Indexer {
             if (this.#due("reconcile", this.#reconcileSecs))
               await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
             await this.ingestHistory().catch((e) => errors.push(`history: ${message(e)}`));
-            if (this.#due("programs", this.#programsSecs))
-              await this.readPrograms()
-                .then(() => this.#polled.set("programs", this.#clock()))
-                .catch((e) => errors.push(`programs: ${message(e)}`));
+            // Paced by attempts, not successes: a read that keeps failing (a provider refusing dataSlice, say) is retried
+            // on the same cadence, its error served meanwhile, rather than on every poll at the credit budget's cost.
+            if (this.#due("programs", this.#programsSecs)) {
+              this.#polled.set("programs", this.#clock());
+              await this.readPrograms().catch((e) => errors.push(`programs: ${message(e)}`));
+            }
           } finally {
             const touched = this.#passTouched;
             this.#passTouched = null;

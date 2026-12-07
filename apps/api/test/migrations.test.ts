@@ -3,7 +3,7 @@
 
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate, MIGRATIONS, openDatabase, snapshotBeforeMigrating } from "../src/db";
@@ -89,6 +89,15 @@ test("one copy per version: a restart at the same version replaces it with the n
     { signature: "S1" },
     { signature: "S2" },
   ]);
+});
+
+test("a copy left half-made by an earlier start does not stop the next one", () => {
+  const behind = MIGRATIONS.length - 1;
+  const path = fileAt(behind);
+  writeFileSync(`${path}.pre-migration-${behind}.partial`, "torn");
+  openDatabase(path).close();
+  const kept = new Database(`${path}.pre-migration-${behind}`, { readonly: true, strict: true });
+  expect(kept.query("SELECT signature FROM drips").all()).toEqual([{ signature: "S1" }]);
 });
 
 test("a new database, or one already up to date, is opened without a copy", () => {

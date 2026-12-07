@@ -87,6 +87,7 @@ export function indexed(
     pageSize?: number;
     perAddressPerPass?: number;
     settledPollSecs?: number;
+    programsSecs?: number;
     clock?: () => number;
     houseWallets?: string[];
     specsDir?: string;
@@ -116,6 +117,7 @@ export function indexed(
     history,
     log: quiet,
     settledPollSecs: o.settledPollSecs ?? 0,
+    programsSecs: o.programsSecs ?? 0,
     ...(o.pageSize ? { pageSize: o.pageSize } : {}),
     ...(o.perAddressPerPass ? { perAddressPerPass: o.perAddressPerPass } : {}),
     ...(o.clock ? { clock: o.clock } : {}),

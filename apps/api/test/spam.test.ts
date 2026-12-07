@@ -249,7 +249,7 @@ describe("the RPC budget", () => {
     // The reconcile ran first; history then spent down to the reserve and no further; the programs read (current
     // state, two getMultipleAccounts) came last and may spend the reserve, as the reconcile may.
     expect(indexer.lastPrograms).toMatchObject({ ok: true });
-    expect(budget.credits).toBeGreaterThanOrEqual(57);
+    expect(budget.credits).toBeGreaterThanOrEqual(58);
     expect(budget.credits).toBeLessThan(59);
     expect(budget.spent.credits).toBeLessThanOrEqual(43);
   }, 60_000);

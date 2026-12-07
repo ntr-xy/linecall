@@ -147,3 +147,26 @@ test("the programs read is a job of its own: its failure keeps the last read, is
   clock.now += 15;
   expect((await ix.request("/v1/stats")).body.programs).toMatchObject({ readAt: T + 120, ok: true, error: null });
 }, 120_000);
+
+test("a programs read that keeps failing is retried on its cadence, not on every poll", async () => {
+  const w = await world();
+  const clock = { now: Math.floor(Date.now() / 1000) - 600 };
+  const tries = { n: 0 };
+  const ix = indexed(w, {
+    clock: () => clock.now,
+    programsSecs: 300,
+    chain: { accountHeads: () => (tries.n++, Promise.reject(new Error("dataSlice refused"))) },
+  });
+  await expect(ix.indexer.sync()).rejects.toThrow("programs: dataSlice refused");
+  expect(tries.n).toBe(1);
+  const failedAt = clock.now;
+  // Polls inside the cadence (the reconcile and history still run) leave the failed read alone.
+  for (const after of [15, 60, 299]) {
+    clock.now = failedAt + after;
+    await ix.indexer.sync();
+  }
+  expect(tries.n).toBe(1);
+  clock.now = failedAt + 300;
+  await expect(ix.indexer.sync()).rejects.toThrow("programs: dataSlice refused");
+  expect(tries.n).toBe(2);
+}, 120_000);
