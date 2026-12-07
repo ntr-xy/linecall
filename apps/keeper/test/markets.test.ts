@@ -729,4 +729,29 @@ describe("a window the oracle would refuse a market on", () => {
     expect((await markets(h)).map((m) => Number(m.market.windowStart))).toEqual([T0 + 2 * HOUR]);
     expect(opens.length).toBe(1);
   });
+
+  test("a feed with nothing to trade and every window refused is alerted on, with the oracle's reason", async () => {
+    const h = await harness({ markets: true, config: MARKET_CONFIG });
+    await h.env.setFeedRewarded(h.feed);
+    await h.env.recordHistory(h.feed, (hr) => hourly(hr).slice(0, 2)); // every hour short of samples
+    await h.env.fund(h.payer.publicKey, 1000n * USDC);
+    const keeper = h.keeper();
+    await keeper.tick();
+    const { actions, alerts } = await keeper.tick();
+    expect(kinds({ actions })).not.toContain("openMarket");
+    expect(alerts.filter((a) => a.kind === "marketsIneligible").map((a) => a.message)).toEqual([
+      expect.stringContaining("ineligibleHourHistory"),
+    ]);
+  });
+
+  test("is not alerted while the feed has a market, or one opens", async () => {
+    const h = await harness({ markets: true, config: MARKET_CONFIG });
+    await h.env.setFeedRewarded(h.feed);
+    await h.env.recordHistory(h.feed, (hr) => (hr === 10 ? hourly(hr).slice(0, 2) : hourly(hr)));
+    await h.env.fund(h.payer.publicKey, 1000n * USDC);
+    const keeper = h.keeper();
+    await keeper.tick();
+    for (let i = 0; i < 3; i++)
+      expect((await keeper.tick()).alerts.map((a) => a.kind)).not.toContain("marketsIneligible");
+  });
 });

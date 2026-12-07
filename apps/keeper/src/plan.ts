@@ -117,7 +117,8 @@ export type Alert = {
     | "marketId"
     | "lateOpensDeferred"
     | "syncsDeferred"
-    | "sourceChurn";
+    | "sourceChurn"
+    | "marketsIneligible";
   message: string;
 };
 
@@ -405,9 +406,11 @@ export function plan(s: Snapshot, p: Policy): Plan {
       if (syncing.has(key(address))) continue;
       // Only periods that have not started: none of their windows has, so every market on one is still unresolved and
       // in the snapshot. Periods that already have a market on this feed (it opened on its pm-AMM end_ts):
-      const taken = new Set(
-        unresolved.filter((m) => m.market.feed.equals(address)).map((m) => periodOf(m.pmAmmMarket.endTs, period)),
-      );
+      const own = unresolved.filter((m) => m.market.feed.equals(address));
+      const taken = new Set(own.map((m) => periodOf(m.pmAmmMarket.endTs, period)));
+      /** Why the oracle would refuse the windows skipped for it this tick. */
+      const refusals = new Set<string>();
+      let opened = false;
       for (
         let w = operatingWindowAtOrAfter(feed, now + 1n);
         w !== null && w - now <= lead;
@@ -423,13 +426,26 @@ export function plan(s: Snapshot, p: Policy): Plan {
         const threshold = hourMean(feed.histogram[hourOfDay(w)]!);
         if (threshold === null) continue; // no history in this hour: nothing to set K from
         // The oracle would refuse it (an open it is sure to refuse is never sent): the period passes to its next window.
-        if (pricing.refusal(w, threshold) !== null) continue;
+        const refusal = pricing.refusal(w, threshold);
+        if (refusal !== null) {
+          refusals.add(refusal);
+          continue;
+        }
         if (solLeft - cfg.markets.costSol - TX_FEE < cfg.reserveSol || usdcLeft < cfg.markets.seedUsdc) break;
         solLeft -= cfg.markets.costSol + TX_FEE;
         usdcLeft -= cfg.markets.seedUsdc;
         taken.add(periodOf(w, period));
         actions.push({ kind: "openMarket", feed: address, round: r.address, windowStart: w, threshold });
+        opened = true;
       }
+      // Nothing to trade on this feed and the oracle refuses what could open: said, so a feed that stops qualifying
+      // (an hour short of samples, a failure rate over the cap, history reset by a new stats epoch) is not mistaken
+      // for a keeper that stopped planning.
+      if (own.length === 0 && !opened && refusals.size > 0)
+        alerts.push({
+          kind: "marketsIneligible",
+          message: `feed ${name}: no market open and none can open within the lead: the oracle would refuse (${[...refusals].join(", ")})`,
+        });
     }
   }
 
