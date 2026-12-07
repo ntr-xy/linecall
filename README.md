@@ -7,6 +7,14 @@ A camera-count oracle and prediction markets on Solana devnet. Independent verif
 line on a public live camera over a fixed window, commit and reveal their counts on-chain, and markets settle on the
 agreed count. Anyone can rerun a reading with one command.
 
+**Play:** [app.linecall.trade](https://app.linecall.trade) · **Site and docs:** [linecall.trade](https://linecall.trade)
+· **API:** [api.linecall.trade](https://api.linecall.trade/v1/openapi.json) · **How it fits together:**
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+Contents: [Live on devnet](#live-on-devnet) · [What a count proves](#what-a-count-proves-and-what-you-trust) ·
+[Verify it on devnet](#verify-it-on-devnet) · [Check a round yourself](#check-a-round-yourself) · [Layout](#layout) ·
+[Develop](#develop) · [Security and license](#security-and-license)
+
 ## Live on devnet
 
 | | |
@@ -113,7 +121,9 @@ the window (its DVR keeps about an hour), so check recent rounds.
 ## Layout
 
 How the pieces fit, with a diagram of a round from camera to payout: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-Every program, package, operator tool and product app has its own README.
+Every program, package, operator tool and product app has its own README, and each top-level folder
+([programs](programs), [packages](packages), [operators](operators), [product](product), [scripts](scripts),
+[vectors](vectors)) has an index.
 
 **The protocol** (the programs' source paths are kept stable: a program's built bytes embed them, so these build to the
 deployed hashes):
@@ -147,22 +157,39 @@ deployed hashes):
 | `product/api` | indexer, REST (`/v1/openapi.json`), `WS /v1/live`, the faucet drip; api.linecall.trade |
 | `product/ops` | runs the live services under launchd from a pinned checkout, and the watchdog |
 
-`scripts/` holds the toolchain install, the SBF build, model and program fetches, and the full check (`check.sh`).
+`scripts/` holds the toolchain install, the SBF build, the IDL sync, model and program fetches, and the full gate
+(`check.sh`): [scripts/README.md](scripts/README.md).
 
-## Setup
+## Develop
+
+Needs macOS on Apple silicon or Linux on x86_64 (the platforms `scripts/toolchain.env` pins), [Bun](https://bun.sh)
+1.4.4, Rust via rustup (the version in `rust-toolchain.toml` installs itself), ffmpeg 9.0, and Python 3 for the vector
+check. Everything else is pinned in `scripts/toolchain.env` and installed into `.tools/`.
 
 ```sh
 scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
 bun install
+cp .env.example .env           # RPC endpoints, for anything that talks to devnet
 bun run fetch-models           # models in models/manifest.json, sha256-verified; exported ones need uv, git, network
 bun run fetch-programs         # programs/pmamm-tests/pins.json's binaries, from the local sha256 cache; devnet on first use
-scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
+scripts/check.sh               # the full gate: vectors, fmt, clippy, SBF builds, IDL copies, Rust and TS tests, types, pins
 ```
 
-Before a deploy, `bun run verify-programs` checks that the devnet programs we CPI still run the pinned bytes (sha256
-and deploy slot).
+Day to day:
 
-Programs build with `scripts/build-sbf.sh <name>` (pinned `cargo-build-sbf --arch v3`, then `anchor idl build`).
+| Task | Command |
+|---|---|
+| Test one package or app | `bun test` in its folder (the web app: `bun run test`) |
+| Test and typecheck every workspace | `bun run --filter '*' test`, `bun run --filter '*' typecheck` |
+| Test the Rust | `cargo test --workspace` (or `-p oracle`, `-p pmamm`, `-p pmamm-tests`, `-p parallax-core`) |
+| Build a program | `scripts/build-sbf.sh oracle` (pinned `cargo-build-sbf --arch v3`, then `anchor idl build`; never `anchor build`) |
+| Refresh the chain client after an interface change | `scripts/sync-chain-idl.sh` |
+| Run the sites locally | `bun run dev` in `product/web` (`VITE_DATA=mock` runs an in-browser simulation) |
+| Format | `bun run format` (prettier and cargo fmt, 120 columns) |
+| Before a deploy | `bun run verify-programs`: the devnet programs the adapter calls still run the pinned bytes (sha256, deploy slot) |
+
+Conventions (what must not move, commit style, safety rules) are in [CLAUDE.md](CLAUDE.md), which coding agents read
+too ([AGENTS.md](AGENTS.md) points to it).
 
 Read a window (one Reading as JSON on stdout, diagnostics on stderr):
 
@@ -180,3 +207,8 @@ Verify a spec without any tooling:
 ```sh
 (printf 'parallax/spec/v1\n'; cat specs/<hash>.json) | shasum -a 256
 ```
+
+## Security and license
+
+Report vulnerabilities privately: [SECURITY.md](SECURITY.md). Apache-2.0: [LICENSE](LICENSE). The upstream pm-AMM the
+adapter calls is MIT and is not built here ([programs/idls](programs/idls)).
