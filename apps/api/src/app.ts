@@ -297,7 +297,9 @@ export const routes = {
   drip: route({
     method: "post",
     path: "/v1/drip",
-    summary: "0.01 SOL of fee money for a new burner wallet: once per wallet, limited per client and globally",
+    summary:
+      "What a new burner wallet needs to play, in one transaction: 0.01 SOL of fee money and a stake of mUSDC; once " +
+      "per wallet, limited per client and globally",
     request: { body: { content: { "application/json": { schema: S.DripRequest } }, required: true } },
     responses: {
       200: json(S.DripResult, "Sent and confirmed"),
@@ -307,13 +309,16 @@ export const routes = {
       413: error("Body too large"),
       429: error("Too many requests or drips from this client address (see Retry-After)"),
       502: error("The transfer would fail, failed or did not land (the wallet may ask again)"),
-      503: error("The drip is off, busy, out of budget or at its reserve, or the chain is unreachable"),
+      503: error(
+        "The drip is off, busy, out of budget, at its SOL reserve or out of play money (poolLow), or the chain is " +
+          "unreachable",
+      ),
     },
   }),
   dripStatus: route({
     method: "get",
     path: "/v1/drip",
-    summary: "Whether the drip is on, what it sends, and its budgets",
+    summary: "Whether the drip is on, what it sends, its budgets, and its balances as last read",
     responses: { 200: json(S.DripStatus, "The drip") },
   }),
   livez: route({

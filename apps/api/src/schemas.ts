@@ -286,9 +286,12 @@ export const DripRequest = z
 export const DripResult = z
   .strictObject({
     signature,
-    lamports: z.int(),
+    lamports: z.int().openapi({ description: "the SOL sent (fee money)" }),
+    collateral: u64.openapi({ description: "the collateral sent (mUSDC base units, 6 decimals: the play stake)" }),
     status: z.enum(["confirmed", "pending"]).openapi({
-      description: "confirmed: the transfer is confirmed; pending: broadcast, not yet settled (watch the signature)",
+      description:
+        "confirmed: the transfer (SOL and collateral, one transaction) is confirmed; pending: broadcast, not yet " +
+        "settled (watch the signature)",
     }),
   })
   .openapi("DripResult");
@@ -299,10 +302,38 @@ export const DripStatus = z
     z.strictObject({
       enabled: z.literal(true),
       wallet: pubkey,
-      lamports: z.int().openapi({ description: "what one drip sends" }),
+      lamports: z.int().openapi({ description: "the SOL one drip sends" }),
+      collateral: u64.openapi({ description: "the collateral one drip sends (base units of `mint`)" }),
+      mint: pubkey.openapi({ description: "the collateral's mint (mUSDC, 6 decimals)" }),
+      pool: pubkey.openapi({
+        description: "the drip wallet's collateral account, which every drip's collateral is from",
+      }),
+      cost: z.int().openapi({
+        description:
+          "lamports one drip costs the drip wallet at most (the SOL sent, the rent of the player's collateral " +
+          "account, the fee): what the budgets and the reserve count",
+      }),
       perClientPerHour: z.int(),
       hourly: budget,
       daily: budget,
+      balances: z
+        .strictObject({
+          at: unix.openapi({ description: "local time of the read" }),
+          lamports: z.int().openapi({ description: "the drip wallet's SOL" }),
+          collateral: u64.openapi({ description: "the pool's collateral" }),
+          dripsLeft: z
+            .strictObject({
+              sol: z.int().openapi({ description: "drips the SOL above the reserve still pays for" }),
+              pool: z.int().openapi({ description: "drips the pool still covers" }),
+            })
+            .openapi({ description: "from these balances, less the sends that may not show in them yet" }),
+        })
+        .nullable()
+        .openapi({
+          description:
+            "the drip wallet's balances as last read (by a drip or every 30 s), never read on request; null until " +
+            "the first read",
+        }),
     }),
     z.strictObject({ enabled: z.literal(false) }),
   ])

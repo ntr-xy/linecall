@@ -11,7 +11,7 @@ agreed count. Anyone can rerun a reading with one command.
 | Oracle program | `2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ` |
 | pm-AMM adapter program | `83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2` |
 | Feed | `tokyo-yasukuni` (`Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP`): vehicles crossing a line in Kabukicho, Tokyo, in 60 s windows every 15 min, 08:00–20:00 UTC (the camera's night hours) |
-| Collateral | mock USDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (play money, from the pm-AMM devnet faucet) |
+| Collateral | mock USDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (play money: players get a stake from the API's drip, whose pool ops fills from the pm-AMM devnet faucet) |
 
 A market opens on every round once the feed has history for that hour of day: "Will verifiers observe more than K
 vehicles between hh:mm and hh:mm (or the next scheduled window if this one fails)?"

@@ -36,12 +36,13 @@ const indexer = new Indexer({
 });
 const views = new Views(db, () => indexer.chainNow(), { houseWallets: config.houseWallets });
 const specs = new SpecStore(config.specsDir);
-// The drip sends and confirms at confirmed (fate settles at finalized height); it is off without a keypair.
+// The drip sends and confirms at confirmed (fate settles at finalized height); it is off without a keypair. It reads the
+// rent of a token account once, here.
 const { keypairPath, ...dripLimits } = config.drip;
 const drip =
   keypairPath === null
     ? null
-    : new Drip({
+    : await Drip.open({
         db,
         chain: new RpcChain({ endpoints: config.rpc, commitment: "confirmed", log: (l) => log.warn(l) }),
         keypair: loadKeypair(keypairPath),
@@ -71,7 +72,11 @@ live.start();
 indexer.start(config.pollSecs);
 drip?.start(30);
 log.info(`api on :${server.port}, rpc ${config.rpc.map((u) => new URL(u).host).join(", ")}`);
-log.info(drip ? `drip from ${drip.wallet.toBase58()}` : "drip off (no PARALLAX_DRIP_KEYPAIR)");
+log.info(
+  drip
+    ? `drip from ${drip.wallet.toBase58()}, collateral from its pool ${drip.pool.toBase58()}`
+    : "drip off (no PARALLAX_DRIP_KEYPAIR)",
+);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {

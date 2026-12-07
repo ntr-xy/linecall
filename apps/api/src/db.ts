@@ -14,7 +14,8 @@
 //   commits_seen every commit any reconcile read, with its reveal once seen (kept after the account closes)
 //   commit_sets  rounds whose every commit is in commits_seen (sealed by a reconcile past the commit end)
 //   readings     signed readings verifiers published (not chain data: kept across everything else)
-//   drips        the drip's sends: recorded before broadcast, settled by their fate (not chain data either)
+//   drips        the drip's sends (SOL and collateral): recorded before broadcast, settled by their fate (not chain data
+//                either)
 //
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
@@ -187,6 +188,13 @@ export const MIGRATIONS: readonly string[] = [
   -- Rounds whose every commit is in commits_seen: a reconcile at or after the commit end read the Round with as many
   -- commits made (commitCount) as commits_seen holds for it. No commit can be made after the commit end.
   CREATE TABLE commit_sets (round TEXT PRIMARY KEY, commits INTEGER NOT NULL, sealed_at INTEGER NOT NULL);
+  `,
+  // 6: a drip also sends collateral (mUSDC) from the drip wallet's pool, and `lamports` becomes what a send costs the
+  // drip wallet at most (the SOL sent, the rent of the recipient's collateral account, the fee), which the budgets and
+  // the reserve count. Every earlier send moved SOL only, at a 5000-lamport fee.
+  `
+  ALTER TABLE drips ADD COLUMN collateral TEXT NOT NULL DEFAULT '0';
+  UPDATE drips SET lamports = lamports + 5000;
   `,
 ];
 
