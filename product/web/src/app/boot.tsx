@@ -30,7 +30,7 @@ async function world(): Promise<World> {
     return { source: sim, seat: null };
   }
   if (!PRIVY_APP_ID)
-    throw new BuildNotConfigured("VITE_PRIVY_APP_ID is not set: add it to apps/web/.env.local (see .env.example)");
+    throw new BuildNotConfigured("VITE_PRIVY_APP_ID is not set: add it to product/web/.env.local (see .env.example)");
   return { source: httpSource(API_URL), seat: <PrivySeat appId={PRIVY_APP_ID} /> };
 }
 

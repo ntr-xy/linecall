@@ -4,7 +4,7 @@
 #
 #   scripts/install-toolchain.sh             everything: build, deploy and run
 #   scripts/install-toolchain.sh --runtime   only what the running services need (the engine's yt-dlp and deno),
-#                                            for a checkout that only runs them (apps/ops deploys one)
+#                                            for a checkout that only runs them (product/ops deploys one)
 #
 # Afterwards .tools/bin holds: yt-dlp, deno, and unless --runtime: solana, solana-keygen, solana-test-validator,
 # cargo-build-sbf, anchor.

@@ -1,4 +1,4 @@
-// WS /v1/live (apps/api DESIGN.md §10): the API says which keys changed under a topic; the app refetches them over
+// WS /v1/live (product/api DESIGN.md §10): the API says which keys changed under a topic; the app refetches them over
 // REST, so the stream can never disagree with the routes. One socket per app, shared by every subscriber: topics are
 // reference-counted, re-sent after every reconnect, and the socket reconnects with capped, jittered backoff.
 //

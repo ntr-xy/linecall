@@ -4,10 +4,10 @@
 // view of every service, free disk), decides what to tell (watch.ts) and pushes it to ntfy (https://ntfy.sh/<topic>, read on a phone with the ntfy app). What it has
 // told is kept in a state file, so a restart neither repeats nor forgets an open issue.
 //
-//   bun apps/ops/src/watch-main.ts [--config ~/.parallax/v3/watch.json]
+//   bun product/ops/src/watch-main.ts [--config ~/.parallax/v3/watch.json]
 //
 // The configuration is machine-local (the topic is the only secret: whoever knows it reads the alerts). Format (also
-// apps/ops/watch.example.json):
+// product/ops/watch.example.json):
 //   { "ntfy": "https://ntfy.sh/<topic>", "api": "http://localhost:8787", "keeperStatus": "<status.json>",
 //     "feeds": ["tokyo-yasukuni"], "programs": { "oracle": "<upgrade authority>", "pmamm": "<upgrade authority>" },
 //     "services": "<services.json>", "state": "<watch-state.json>", "intervalSecs": 60 }

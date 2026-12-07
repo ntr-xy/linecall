@@ -48,9 +48,9 @@ change.
    --provider.cluster devnet` must equal the committed IDL. Rent is about 0.05 SOL for both (compressed); `anchor idl
    close` returns it. Done for the current deployment on 2026-12-07 (metadata 6A7dmoe7… oracle, GM8EdpqK… adapter).
 5. Tell the watch who may upgrade the programs: in the machine's watch config (`~/.parallax/v3/watch.json`, format in
-   `apps/ops/watch.example.json`) set `programs` to each program's upgrade authority by name (`oracle`, `pmamm`; null
+   `product/ops/watch.example.json`) set `programs` to each program's upgrade authority by name (`oracle`, `pmamm`; null
    for an immutable one). It alerts when what the API reads differs. A watch from a commit that reads `programs` refuses
-   to start without it, so set it before deploying such a watch (`bun apps/ops/src/main.ts --only watch`).
+   to start without it, so set it before deploying such a watch (`bun product/ops/src/main.ts --only watch`).
 
 Every `parallax-admin` plan refuses unless both programs are deployed at these ids, executable and owned by the
 upgradeable loader.

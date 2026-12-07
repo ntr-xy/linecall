@@ -1,5 +1,5 @@
 // What a wallet's holding on one of our markets is worth, in profit: the rule the API's leaderboard and wallets serve
-// (apps/api DESIGN.md §4) and the web's simulation models, in one place so they cannot drift.
+// (product/api DESIGN.md §4) and the web's simulation models, in one place so they cannot drift.
 //
 //   - resolved: collateral plus the winning side's tokens, one unit each; a negative token net (tokens disposed of
 //     that the ledger never saw acquired, a transfer in, say) is valued at the worse outcome, so gifts never show a gain;

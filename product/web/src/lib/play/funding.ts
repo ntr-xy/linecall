@@ -1,5 +1,5 @@
 // Funding a play wallet: the API's drip sends a fresh wallet fee SOL and a play stake of mUSDC in one transaction, and
-// a funded wallet that lost its stake a continue every 6 h (apps/api DESIGN.md §7). Its answers, said to the player:
+// a funded wallet that lost its stake a continue every 6 h (product/api DESIGN.md §7). Its answers, said to the player:
 // what went wrong, in the cabinet's words, and when asking again can work (now, at a time the API names, or never for
 // this wallet as it stands).
 import { countdown } from "../game/time";
@@ -26,7 +26,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 /**
  * Reads one drip answer. `retryAfter` is the Retry-After header in seconds (null when absent); `clock` is unix seconds.
- * Codes are the API's DripCode (apps/api/src/drip.ts).
+ * Codes are the API's DripCode (product/api/src/drip.ts).
  */
 export function dripAnswer(
   status: number,

@@ -1,4 +1,4 @@
-// The Linecall API over HTTP (contract: apps/api/DESIGN.md, /v1/openapi.json).
+// The Linecall API over HTTP (contract: product/api/DESIGN.md, /v1/openapi.json).
 import type { Spec } from "@parallax/core";
 import { liveChannel, liveUrl } from "./live";
 import { ApiError, ApiUnreachable, type DataSource } from "./source";

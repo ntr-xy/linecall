@@ -1,5 +1,5 @@
 // The live services file and what it renders to: the schema of ~/.parallax/v3/services.json (machine-local; format
-// in apps/ops/services.example.json), ${HOME}/${REPO} expansion, launchd agent property lists, and how a running
+// in product/ops/services.example.json), ${HOME}/${REPO} expansion, launchd agent property lists, and how a running
 // process is recognised as one of the services. Pure: main.ts does the git, install and launchctl work.
 
 import { readFileSync } from "node:fs";

@@ -10,7 +10,7 @@ Two static sites on Cloudflare (Workers static assets), the API on this Mac behi
 
 ## Release the sites
 
-From `apps/web`, build with the live addresses (they are compiled in), then upload each site:
+From `product/web`, build with the live addresses (they are compiled in), then upload each site:
 
 ```sh
 VITE_DATA=api VITE_API_URL=https://api.linecall.trade VITE_SITE_URL=https://linecall.trade \
@@ -27,6 +27,6 @@ whose URL may be public. `bunx wrangler login` once per machine.
 - The API's CORS list (`PARALLAX_CORS_ORIGINS` in `~/.parallax/v3/services.json`) holds both site origins.
 - Privy (dashboard.privy.io, this app, allowed domains) holds `https://app.linecall.trade`; without it the guest
   wallet is refused and the app cannot trade.
-- The tunnel runs as the ops service `tunnel` (`bun apps/ops/src/main.ts deploy --only tunnel`). Its management
+- The tunnel runs as the ops service `tunnel` (`bun product/ops/src/main.ts deploy --only tunnel`). Its management
   certificate is `~/.cloudflared/cert-linecall.pem` (pass `TUNNEL_ORIGIN_CERT` to `cloudflared tunnel …` commands);
   `~/.cloudflared/cert.pem` belongs to another project.

@@ -3,14 +3,15 @@
 // own, pinned to one commit: editing or rebuilding the development checkout never changes what is running, a crashed
 // service restarts by itself (KeepAlive), and a deploy is one command that is easy to repeat or roll back.
 //
-//   bun apps/ops/src/main.ts [--sha <commit>] [--services <file>] [--only a,b]   check out, install, write agents, (re)start
-//   bun apps/ops/src/main.ts status [--services <file>]                          what launchd runs, and from which commit
-//   bun apps/ops/src/main.ts stop --only a,b [--services <file>]                 unload agents (they stay stopped)
+//   bun product/ops/src/main.ts [--sha <commit>] [--services <file>] [--only a,b]   check out, install, write agents, (re)start
+//   bun product/ops/src/main.ts status [--services <file>]                          what launchd runs, and from which commit
+//   bun product/ops/src/main.ts stop --only a,b [--services <file>]                 unload agents (they stay stopped)
 //
-// The services file (default ~/.parallax/v3/services.json; format in apps/ops/services.example.json) is machine-local: it
-// names key files and data directories, so it is not committed. Its strings may use ${HOME} and ${REPO} (this
-// development checkout, where .keys/, .env and models/ live). A service whose command line is already running
-// outside launchd (a nohup start, a second deploy) is refused: two keepers or two copies of one verifier would race.
+// The services file (default ~/.parallax/v3/services.json; format in product/ops/services.example.json) is
+// machine-local: it names key files and data directories, so it is not committed. Its strings may use ${HOME} and
+// ${REPO} (this development checkout, where .keys/, .env and models/ live). A service whose command line is already
+// running outside launchd (a nohup start, a second deploy) is refused: two keepers or two copies of one verifier would
+// race.
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

@@ -1,5 +1,5 @@
 // The product's visible brand, in one place so a rename is one edit. In sentences the name is "Linecall"; the marquee
-// sets it in capitals, LINE in ink and CALL in the shell's deep orange (BRAND.wordmark). Usage: apps/web/BRAND.md.
+// sets it in capitals, LINE in ink and CALL in the shell's deep orange (BRAND.wordmark). Usage: product/web/BRAND.md.
 export const BRAND = {
   name: "Linecall",
   /** The marquee wordmark, split where the second half takes the shell colour. */
