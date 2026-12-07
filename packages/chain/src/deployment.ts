@@ -153,8 +153,9 @@ export function decodeMetadata(info: AccountData): { header: MetadataHeader; dat
 
 async function decompress(data: Uint8Array, compression: MetadataHeader["compression"]): Promise<Uint8Array> {
   if (compression === "none") return data;
-  // zlib is RFC 1950, which the Compression Streams standard calls "deflate".
-  const stream = new Blob([data])
+  // zlib is RFC 1950, which the Compression Streams standard calls "deflate". A Blob takes only views of an
+  // ArrayBuffer, hence the copy.
+  const stream = new Blob([Uint8Array.from(data)])
     .stream()
     .pipeThrough(new DecompressionStream(compression === "zlib" ? "deflate" : "gzip"));
   try {
