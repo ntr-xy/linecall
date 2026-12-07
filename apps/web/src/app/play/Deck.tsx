@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Market, Quote } from "@/lib/api/types";
 import type { Featured, Position } from "@/lib/game/feature";
 import { usualCount } from "@/lib/game/history";
@@ -28,6 +28,7 @@ import { cx } from "@/ui/cx";
 import { FundingError } from "@/lib/play/funding";
 import { useSeat } from "@/lib/play/seat";
 import { CoinSlot, WalletDown } from "./CoinSlot";
+import { ThumbBar, useOnScreen } from "./ThumbBar";
 import { InitialsEntry } from "./InitialsEntry";
 import type { Play } from "./usePlay";
 
@@ -106,6 +107,8 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const player = usePlayer();
   const seat = useSeat();
   const myRound = useMyRound(f.row.round.address);
+  const deckEl = useRef<HTMLDivElement>(null);
+  const deckOnScreen = useOnScreen(deckEl);
   const market = f.row.market;
   // A choice belongs to its market: the next round starts with a fresh one. The first may come from the link.
   const arrived = useSearch({ from: "/cab/$feed" }).side;
@@ -167,8 +170,39 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   useKeys({ y: () => pick("yes"), n: () => pick("no"), enter: () => void start() });
 
   const yesBps = f.row.stage.priceBps;
+  const startLabel = busy
+    ? player?.funding.state === "funding"
+      ? "COIN IN…"
+      : player?.funding.state === "reclaiming"
+        ? "CLEARING…"
+        : "SENDING"
+    : "START";
   return (
-    <div className="grid items-center gap-6 lg:grid-cols-[1.25fr_1fr_1fr_1.35fr_1.1fr] lg:gap-7">
+    <div ref={deckEl} className="grid items-center gap-6 lg:grid-cols-[1.25fr_1fr_1fr_1.35fr_1.1fr] lg:gap-7">
+      <ThumbBar
+        hidden={deckOnScreen}
+        sides={[
+          {
+            tone: "yes",
+            cap: "YES",
+            detail: `${multiple(quotes.yes.data) ?? "-.--"}×`,
+            chosen: side === null ? null : side === "yes",
+            onPress: () => pick("yes"),
+          },
+          {
+            tone: "no",
+            cap: "NO",
+            detail: `${multiple(quotes.no.data) ?? "-.--"}×`,
+            chosen: side === null ? null : side === "no",
+            onPress: () => pick("no"),
+          },
+        ]}
+        action={{
+          label: busy || stake === null ? startLabel : `${startLabel} · ${fmtUsdc(stake)}`,
+          disabled: problem !== null || busy,
+          onPress: () => void start(),
+        }}
+      />
       {seat.kind === "failed" && <WalletDown error={seat.error} />}
       {player && <CoinSlot funding={player.funding} now={play.now} onRetry={() => void start()} />}
       <div>
@@ -247,15 +281,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
         call={myRound.call ?? null}
       />
       <StartButton
-        label={
-          busy
-            ? player?.funding.state === "funding"
-              ? "COIN IN…"
-              : player?.funding.state === "reclaiming"
-                ? "CLEARING…"
-                : "SENDING"
-            : "START"
-        }
+        label={startLabel}
         detail={problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
         disabled={problem !== null}
         busy={busy}
@@ -442,6 +468,8 @@ function CalledDeck({ play, call }: { play: Play; call: Call }) {
 function CallDeck({ play, round }: { play: Play; round: { address: string; windowStart: number } }) {
   const { cab, feed } = play;
   const line = usualCount(feed, round.windowStart);
+  const deckEl = useRef<HTMLDivElement>(null);
+  const deckOnScreen = useOnScreen(deckEl);
   const source = useDataSource();
   const eligibility = useQuery({
     ...q.eligibility(source, feed.name, round.windowStart, line ?? 0),
@@ -470,7 +498,26 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
   const chosen = mine.call?.side ?? null;
   const outlook = eligibility.data ? outlookOf(eligibility.data) : null;
   return (
-    <div className="grid items-center gap-6 lg:grid-cols-[1.6fr_1fr_1fr_1.4fr] lg:gap-8">
+    <div ref={deckEl} className="grid items-center gap-6 lg:grid-cols-[1.6fr_1fr_1fr_1.4fr] lg:gap-8">
+      <ThumbBar
+        hidden={deckOnScreen}
+        sides={[
+          {
+            tone: "yes",
+            cap: "OVER",
+            detail: `> ${line}`,
+            chosen: chosen === null ? null : chosen === "over",
+            onPress: () => choose("over"),
+          },
+          {
+            tone: "no",
+            cap: "UNDER",
+            detail: `≤ ${line}`,
+            chosen: chosen === null ? null : chosen === "under",
+            onPress: () => choose("under"),
+          },
+        ]}
+      />
       <div>
         <p className="font-display text-2xl font-black leading-tight tracking-[0.04em] text-marquee">
           {outlook?.coming ? "FREE CALL · MARKET COMING" : "FREE PLAY · NO MARKET YET"}

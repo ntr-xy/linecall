@@ -38,7 +38,7 @@ function Playing({ play }: { play: Play }) {
       <TopBar feed={play.feed.name} cab={cabTitle(cab)} />
       <main
         style={reserve === null ? undefined : ({ "--stage-reserve": `${reserve}px` } as CSSProperties)}
-        className="grid flex-1 gap-5 px-3 pb-5 pt-5 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_330px] lg:grid-rows-[1fr_auto]"
+        className="grid flex-1 gap-5 px-3 pb-24 pt-5 lg:pb-5 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_330px] lg:grid-rows-[1fr_auto]"
       >
         <div className="order-4 lg:order-1">
           <RoundBoard play={play} />
