@@ -5,4 +5,6 @@ export const BRAND = {
   wordmark: ["PARAL", "LAX"] as const,
   tagline: "Bet the street. Live.",
   oneLiner: "A live street camera becomes a market, and anyone can rerun the count that settles it.",
+  /** The source: programs, engine, verifier and this site. Its README holds the setup and the rerun instructions. */
+  repo: "https://github.com/ntr-xy/parallax",
 } as const;
