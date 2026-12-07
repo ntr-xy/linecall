@@ -30,7 +30,7 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
   const median = medianCrossings(checked);
 
   return (
-    <article className="relative mx-auto w-full max-w-[480px] bg-paper px-7 pb-10 pt-7 text-[13px] leading-normal text-ink shadow-[0_10px_0_var(--color-shell-lo),0_24px_40px_-10px_oklch(0.3_0.12_40/0.55)] [mask:conic-gradient(from_-45deg_at_bottom,#0000,#000_1deg_89deg,#0000_90deg)_bottom/16px_51%_repeat-x,linear-gradient(#000_0_0)_top/100%_calc(100%-8px)_no-repeat]">
+    <article className="relative mx-auto w-full min-w-0 max-w-[480px] bg-paper px-7 pb-10 pt-7 text-[13px] leading-normal text-ink shadow-[0_10px_0_var(--color-shell-lo),0_24px_40px_-10px_oklch(0.3_0.12_40/0.55)] [mask:conic-gradient(from_-45deg_at_bottom,#0000,#000_1deg_89deg,#0000_90deg)_bottom/16px_51%_repeat-x,linear-gradient(#000_0_0)_top/100%_calc(100%-8px)_no-repeat]">
       <h1 className="text-center font-display text-3xl font-black leading-none tracking-[0.06em]">
         {cabTitle(cab).split(" · ")[0]} · ROUND RECEIPT
       </h1>
