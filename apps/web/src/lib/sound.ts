@@ -3,13 +3,12 @@
 // context is created and resumed on the first press or key anywhere: a cue the timer plays later (bets closing, the
 // minute starting) is then heard.
 // Sound is never the only signal: every cue has a visible counterpart.
-import { useSyncExternalStore } from "react";
+import { stored } from "./stored";
 
 export type Cue = "coin" | "press" | "tick" | "lock" | "go" | "reveal" | "win" | "lose" | "error";
 
-const KEY = "parallax.muted";
-const listeners = new Set<() => void>();
-let muted = typeof localStorage !== "undefined" && localStorage.getItem(KEY) === "1";
+// Earlier builds stored "1" / "0": read as JSON, those are the numbers 1 and 0.
+const muted = stored<boolean>("parallax.muted", false, (raw) => raw === true || raw === 1);
 let ctx: AudioContext | null = null;
 
 function audio(): AudioContext | null {
@@ -74,7 +73,7 @@ const CUES: Record<Cue, Note[]> = {
 };
 
 export function play(cue: Cue): void {
-  if (muted) return;
+  if (muted.get()) return;
   const a = audio();
   if (!a) return;
   const t0 = a.currentTime;
@@ -93,14 +92,8 @@ export function play(cue: Cue): void {
 }
 
 export function setMuted(m: boolean): void {
-  muted = m;
-  localStorage.setItem(KEY, m ? "1" : "0");
+  muted.set(m);
   if (!m) play("press");
-  for (const l of listeners) l();
 }
 
-export const useMuted = (): boolean =>
-  useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => muted,
-  );
+export const useMuted = (): boolean => muted.use();
