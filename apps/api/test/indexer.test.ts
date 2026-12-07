@@ -14,7 +14,8 @@ import {
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { ledgers, resolvedProfit } from "../src/ledger";
+import { resolvedProfit } from "@parallax/chain";
+import { ledgers } from "../src/ledger";
 import { indexed, snapshot, type Indexed } from "./harness";
 import { Reveal, ROOT, swapIx, USDC, window, world, type World } from "./world";
 
@@ -63,6 +64,13 @@ describe("indexing a world", () => {
     ix = indexed(w);
     await ix.indexer.sync();
   }, 120_000);
+
+  test("a payout claim is not a sale: the claimant's position bought YES and sold nothing", async () => {
+    const wallet = (await ix.request(`/v1/wallets/${t.yes.publicKey.toBase58()}`)).body;
+    const p = wallet.markets.find((x: { pmAmmMarket: string }) => x.pmAmmMarket === m.m1.pmAmmMarket.toBase58());
+    expect([p.yes, p.no, p.sold]).toEqual(["0", "0", { yes: "0", no: "0" }]);
+    expect(BigInt(p.bought.yes)).toBeGreaterThan(0n);
+  });
 
   test("current state is the accounts'", async () => {
     expect(ix.indexer.halts()).toEqual([]);
