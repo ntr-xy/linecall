@@ -216,6 +216,8 @@ const CROWD = Array.from({ length: 14 }, (_, i) => keyOf(`player/${i}`));
 // ---------------------------------------------------------------------------------------------------------------------
 
 export class Simulation implements DataSource {
+  /** The simulation is read on demand; it has no change stream, so the app polls it. */
+  readonly live = null;
   private readonly now: () => number;
   private readonly schedule: Schedule;
   private readonly roundCache = new Map<number, SimRound>();

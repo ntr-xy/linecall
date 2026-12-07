@@ -1,5 +1,6 @@
 // The Parallax API over HTTP (contract: apps/api/DESIGN.md, /v1/openapi.json).
 import type { Spec } from "@parallax/core";
+import { liveChannel, liveUrl } from "./live";
 import { ApiError, type DataSource } from "./source";
 import type {
   ErrorBody,
@@ -41,6 +42,7 @@ export function httpSource(base: string): DataSource {
   const enc = encodeURIComponent;
 
   return {
+    live: liveChannel(liveUrl(base)),
     feeds: async () => (await get<{ feeds: Feed[] }>("/v1/feeds")).feeds,
     feed: (name) => get<Feed>(`/v1/feeds/${enc(name)}`),
     rounds: async (feed, o) =>

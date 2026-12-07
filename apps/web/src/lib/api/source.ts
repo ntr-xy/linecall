@@ -1,5 +1,6 @@
 // What the web app reads, as one interface: the Parallax API (http.ts) or the in-browser simulation (mock.ts).
 import type { Spec } from "@parallax/core";
+import type { LiveChannel } from "./live";
 import type {
   Feed,
   Health,
@@ -16,6 +17,8 @@ import type {
 } from "./types";
 
 export interface DataSource {
+  /** Change notifications to refetch on, or null when the source has none (the app then polls). */
+  readonly live: LiveChannel | null;
   feeds(): Promise<Feed[]>;
   feed(name: string): Promise<Feed>;
   /** The feed spec by hash (the pinned recipe: window length, the counting line). */
