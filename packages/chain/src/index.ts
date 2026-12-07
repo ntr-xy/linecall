@@ -1,5 +1,6 @@
 export * from "./accounts";
 export * from "./chain";
+export * from "./deployment";
 export * from "./errors";
 export * from "./events";
 export * from "./history";
