@@ -111,19 +111,42 @@ the window (its DVR keeps about an hour), so check recent rounds.
 
 ## Layout
 
+How the pieces fit, with a diagram of a round from camera to payout: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Every program, package and app has its own README.
+
+**The protocol** (paths kept stable: a program's built bytes embed its source paths, so these build to the deployed
+hashes):
+
 | Path | What |
 |---|---|
+| `programs/` | Anchor programs (SBPFv3): `oracle` (feeds, verifiers, rounds, histogram, rewards) and `pmamm` (the pm-AMM adapter) |
 | `crates/parallax-core` | Rust, `no_std`: Q48 LMSR, commitment and evidence layouts, spec hash, reading status |
 | `packages/core` | TypeScript mirror (`@parallax/core`): spec and reading schemas, JCS, hashes, MPEG-TS video payload |
 | `packages/engine` | the reading engine and `parallax` CLI: segment sources, ffmpeg decode, YOLOX on ONNX Runtime, line crossing |
+| `packages/chain` | typed clients for both programs, account decoding, builders, the odds and schedule mirrors, RPC failover |
+| `apps/verifier` | a staked verifier: reads windows, commits, reveals |
+| `apps/keeper` | opens and cranks rounds; opens, seeds and resolves markets |
+| `apps/admin` | deployment setup and custody operations (plan first, `--apply` to send); `RUNBOOK.md` |
+| `tests/pmamm` | the adapter in LiteSVM against the pinned pm-AMM binary |
+| `idls/`, `fixtures/` | the upstream pm-AMM program's vendored IDL, and the sha256 of the devnet binaries LiteSVM loads |
+
+**Pinned data:**
+
+| Path | What |
+|---|---|
+| `specs/` | content-addressed specs: `specs/<hash>.json` (a feed's on-chain spec URI), blobs in `specs/blobs/<sha256>` |
 | `vectors/` | golden vectors both implementations must pass, written by an independent reference |
-| `programs/` | Anchor programs (SBPFv3); `pmamm` is the pm-AMM adapter |
-| `tests/` | workspace test crates; `tests/pmamm` runs the adapter in LiteSVM |
-| `idls/` | vendored IDLs of programs we CPI (`pm_amm.json`, upstream bytes) |
-| `fixtures/` | `programs.json`: sha256 of the devnet program binaries LiteSVM tests load; the binaries are fetched |
-| `specs/` | content-addressed specs: `specs/<hash>.json`, blobs in `specs/blobs/<sha256>` |
 | `models/` | detector manifest (`manifest.json`); model files are fetched, not committed |
-| `scripts/` | toolchain install, SBF build, model fetch, the full check |
+
+**The product** (Linecall):
+
+| Path | What |
+|---|---|
+| `product/web` | linecall.trade (landing, /docs/) and app.linecall.trade (play) |
+| `product/api` | indexer, REST (`/v1/openapi.json`), `WS /v1/live`, the faucet drip; api.linecall.trade |
+| `product/ops` | runs the live services under launchd from a pinned checkout, and the watchdog |
+
+`scripts/` holds the toolchain install, the SBF build, model and program fetches, and the full check (`check.sh`).
 
 ## Setup
 
