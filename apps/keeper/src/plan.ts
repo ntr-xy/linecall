@@ -410,7 +410,7 @@ export function plan(s: Snapshot, p: Policy): Plan {
       const taken = new Set(own.map((m) => periodOf(m.pmAmmMarket.endTs, period)));
       /** Why the oracle would refuse the windows skipped for it this tick. */
       const refusals = new Set<string>();
-      let opened = false;
+      let eligible = false;
       for (
         let w = operatingWindowAtOrAfter(feed, now + 1n);
         w !== null && w - now <= lead;
@@ -424,24 +424,26 @@ export function plan(s: Snapshot, p: Policy): Plan {
         if (r.round.statsEpoch !== feed.statsEpoch) continue;
         if (p.refused(r.address, feed)) continue;
         const threshold = hourMean(feed.histogram[hourOfDay(w)]!);
-        if (threshold === null) continue; // no history in this hour: nothing to set K from
         // The oracle would refuse it (an open it is sure to refuse is never sent): the period passes to its next window.
-        const refusal = pricing.refusal(w, threshold);
+        // Asked before K exists: an hour without samples is refused too (in the oracle's order of reasons).
+        const refusal = pricing.refusal(w, threshold ?? 0n);
         if (refusal !== null) {
           refusals.add(refusal);
           continue;
         }
+        if (threshold === null) continue; // never: an hour without samples is refused above (narrows K's type)
+        eligible = true;
         if (solLeft - cfg.markets.costSol - TX_FEE < cfg.reserveSol || usdcLeft < cfg.markets.seedUsdc) break;
         solLeft -= cfg.markets.costSol + TX_FEE;
         usdcLeft -= cfg.markets.seedUsdc;
         taken.add(periodOf(w, period));
         actions.push({ kind: "openMarket", feed: address, round: r.address, windowStart: w, threshold });
-        opened = true;
       }
-      // Nothing to trade on this feed and the oracle refuses what could open: said, so a feed that stops qualifying
+      // Nothing to trade on this feed and the oracle refuses every window that could open (not merely the wallet's budget
+      // stopping an eligible one, which lowSol / lowUsdc say): said, so a feed that stops qualifying
       // (an hour short of samples, a failure rate over the cap, history reset by a new stats epoch) is not mistaken
       // for a keeper that stopped planning.
-      if (own.length === 0 && !opened && refusals.size > 0)
+      if (own.length === 0 && !eligible && refusals.size > 0)
         alerts.push({
           kind: "marketsIneligible",
           message: `feed ${name}: no market open and none can open within the lead: the oracle would refuse (${[...refusals].join(", ")})`,

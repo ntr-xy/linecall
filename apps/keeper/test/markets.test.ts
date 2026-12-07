@@ -744,6 +744,19 @@ describe("a window the oracle would refuse a market on", () => {
     ]);
   });
 
+  test("a feed with no history at all (as after a new stats epoch) is alerted on too", async () => {
+    const h = await harness({ markets: true, config: MARKET_CONFIG });
+    await h.env.setFeedRewarded(h.feed);
+    await h.env.fund(h.payer.publicKey, 1000n * USDC);
+    const keeper = h.keeper();
+    await keeper.tick();
+    const { actions, alerts } = await keeper.tick();
+    expect(kinds({ actions })).not.toContain("openMarket");
+    expect(alerts.filter((a) => a.kind === "marketsIneligible").map((a) => a.message)).toEqual([
+      expect.stringContaining("ineligible"),
+    ]);
+  });
+
   test("is not alerted while the feed has a market, or one opens", async () => {
     const h = await harness({ markets: true, config: MARKET_CONFIG });
     await h.env.setFeedRewarded(h.feed);
