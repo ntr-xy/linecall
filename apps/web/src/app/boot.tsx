@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { httpSource } from "@/lib/api/http";
 import type { DataSource } from "@/lib/api/source";
 import { DataSourceProvider } from "@/lib/data/source";
+import { BuildNotConfigured } from "@/lib/build-config";
 import { API_URL, PRIVY_APP_ID } from "@/lib/env";
 import { takeSeat } from "@/lib/play/seat";
 import { PlayerProvider } from "@/lib/play/session";
@@ -28,7 +29,8 @@ async function world(): Promise<World> {
     takeSeat({ kind: "ready", account: sim.account(), identity: { kind: "simulated" } });
     return { source: sim, seat: null };
   }
-  if (!PRIVY_APP_ID) throw new Error("VITE_PRIVY_APP_ID is not set: add it to apps/web/.env.local (see .env.example)");
+  if (!PRIVY_APP_ID)
+    throw new BuildNotConfigured("VITE_PRIVY_APP_ID is not set: add it to apps/web/.env.local (see .env.example)");
   return { source: httpSource(API_URL), seat: <PrivySeat appId={PRIVY_APP_ID} /> };
 }
 

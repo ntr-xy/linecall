@@ -1,9 +1,10 @@
 // The marquee: the lit strip across the top of the cabinet. Brand, the cab (feed) on screen with the floor's other cabs,
 // the product's pages (Trade, Leaderboard, Proof, Portfolio), sound, and the player's balance.
+import { lazy, Suspense } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChartCandlestick, ShieldCheck, Trophy, Wallet } from "lucide-react";
 import { DATA_SOURCE } from "@/lib/env";
-import { CabSwitcher } from "./CabSwitcher";
+import { CabChipFace, cabChipClass, cabChipLabel } from "./CabChip";
 import { LedTicker } from "./LedTicker";
 import { Volume2, VolumeX } from "lucide-react";
 import { fmtUsdc } from "@/lib/game/money";
@@ -16,6 +17,9 @@ import { Wordmark } from "@/ui/Wordmark";
 const tab =
   "whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-extrabold uppercase tracking-[0.12em] text-ink";
 const activeTab = { className: "bg-ink !text-marquee" };
+
+/** The switcher's menu loads after the marquee paints; until then the chip shows the same face, inert. */
+const CabSwitcher = lazy(() => import("./CabSwitcher").then((m) => ({ default: m.CabSwitcher })));
 
 /** `feed`: the cab on screen (its name), switchable, or null off the play screen; `cab`: the title of a cab shown on a
  * page about one of its rounds (no switching there). */
@@ -33,7 +37,15 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
         {/* On a phone the cab shares the ticker's row, under the brand and the balance. */}
         {feed ? (
           <div className="order-last lg:order-none">
-            <CabSwitcher feed={feed} />
+            <Suspense
+              fallback={
+                <span aria-label={cabChipLabel(feed)} className={cabChipClass}>
+                  <CabChipFace feed={feed} />
+                </span>
+              }
+            >
+              <CabSwitcher feed={feed} />
+            </Suspense>
           </div>
         ) : cab ? (
           <span className="hidden items-center gap-2 whitespace-nowrap rounded-[10px] border-2 border-ink px-3 py-1.5 text-[13px] font-extrabold tracking-[0.08em] 2xl:flex">

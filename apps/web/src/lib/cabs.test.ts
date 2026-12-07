@@ -20,4 +20,16 @@ describe("lineup", () => {
     );
     expect(slots.map((s) => s.kind)).toEqual(["feed", "feed"]);
   });
+
+  test("orders by cab number whatever order the feeds come in; a feed with no cab entry goes last", () => {
+    const slots = lineup(
+      [
+        { name: "zz-unlisted", status: "active" },
+        { name: "jackson-town-square", status: "active" },
+        { name: "tokyo-yasukuni", status: "active" },
+      ],
+      [],
+    );
+    expect(slots.map((s) => s.feed)).toEqual(["tokyo-yasukuni", "jackson-town-square", "zz-unlisted"]);
+  });
 });

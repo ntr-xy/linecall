@@ -29,6 +29,9 @@ export function cabOf(feed: Pick<Feed, "name">): Cab {
 
 export const cabTitle = (c: Cab): string => `CAB ${c.number} · ${c.place}${c.city ? `, ${c.city}` : ""}`.toUpperCase();
 
+/** A cab's place on the floor: its catalogue number; a feed with no catalogue entry after every numbered cab. */
+const floorOrder = (feed: string): number => CABS[feed]?.number ?? Number.POSITIVE_INFINITY;
+
 /** One slot on the floor: a feed on-chain (with the oracle's status), or a camera the calibration left out. */
 export type CabSlot =
   { kind: "feed"; feed: string; cab: Cab; status: Feed["status"] } | { kind: "notCertified"; feed: string; cab: Cab };
@@ -37,7 +40,8 @@ export type CabSlot =
 export type Unshipped = readonly { name: string }[];
 
 /**
- * Every cab on the floor, in cab-number order: the oracle's feeds, then each unshipped camera that is not on-chain.
+ * Every cab on the floor: the oracle's feeds and each unshipped camera not on-chain, in cab-number order (feeds with no
+ * catalogue entry last, by name).
  * `unshipped` defaults to the frozen lock's.
  */
 export function lineup(
@@ -50,5 +54,5 @@ export function lineup(
     ...unshipped
       .filter((u) => !onChain.has(u.name))
       .map((u): CabSlot => ({ kind: "notCertified", feed: u.name, cab: cabOf(u) })),
-  ].sort((a, b) => a.cab.number.localeCompare(b.cab.number));
+  ].sort((a, b) => floorOrder(a.feed) - floorOrder(b.feed) || a.feed.localeCompare(b.feed));
 }

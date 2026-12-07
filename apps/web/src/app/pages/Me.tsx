@@ -29,7 +29,7 @@ function MePage({ player }: { player: Player }) {
   const record = callRecord(useMyRounds());
   const { collect, busy } = useCollect();
   const error = wallet.error ?? markets.error;
-  if (error) return <Fault title="TICKETS OFFLINE" error={error} />;
+  if (error) return <Fault title="PORTFOLIO OFFLINE" error={error} />;
   if (!wallet.data || !markets.data) return <Loading />;
   const held = wallet.data.markets
     .flatMap((p) => {
@@ -149,7 +149,7 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
         </div>
         <div className="grid gap-1.5 border-t-2 border-dashed border-deck-line pt-3">
           <dt>
-            <Cap>PnL · all time</Cap>
+            <Cap>PnL · open at exit value</Cap>
           </dt>
           <dd>
             <Segment

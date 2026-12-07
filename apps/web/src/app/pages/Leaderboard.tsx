@@ -6,6 +6,7 @@ import { usePlayer } from "@/lib/play/session";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 import { boardName } from "@/lib/game/names";
+import { explorerAddress } from "@/lib/explorer";
 import { shortKey } from "@/lib/format";
 import { TopBar } from "../shell/TopBar";
 import { Fault, Loading } from "../shell/States";
@@ -44,7 +45,17 @@ export function LeaderboardPage() {
                   <Segment value={String(r.rank)} width={2} className="text-2xl" />
                   <Segment value={boardName(r).text} kind={14} className="text-2xl" />
                   <span className="truncate font-mono text-xs text-dim">
-                    {shortKey(r.wallet)} · {r.markets} markets {you && <b className="text-amber">· YOU</b>}
+                    <a
+                      href={explorerAddress(r.wallet)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={r.wallet}
+                      aria-label={`Wallet ${r.wallet} on the Solana explorer`}
+                      className="underline decoration-dotted underline-offset-2 hover:text-lit"
+                    >
+                      {shortKey(r.wallet)}
+                    </a>{" "}
+                    · {r.markets} markets {you && <b className="text-amber">· YOU</b>}
                   </span>
                   <Segment
                     value={fmtUsdc(r.profit, { sign: true })}

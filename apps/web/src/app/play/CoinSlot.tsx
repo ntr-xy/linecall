@@ -22,7 +22,7 @@ export function CoinSlot({ funding, now, onRetry }: { funding: Funding; now: num
     ? funding.error.message
     : funding.state === "reclaiming"
       ? `Collecting ${funding.tickets} settled ticket${funding.tickets === 1 ? "" : "s"}: ${funding.tickets === 1 ? "its" : "their"} account deposits come back to pay this bet's fees.`
-      : "Play mUSDC and a little fee SOL are on their way to your wallet. Your bet goes in right after.";
+      : "Devnet mUSDC and a little fee SOL are on their way to your wallet. Your bet goes in right after.";
   const wait = retry?.kind === "at" ? Math.max(0, retry.at - now) : 0;
   return (
     <div

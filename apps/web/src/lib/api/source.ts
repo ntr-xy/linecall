@@ -44,6 +44,14 @@ export interface DataSource {
   health(): Promise<Health>;
 }
 
+/** The API never answered: the request failed before any response (offline, DNS, CORS, the API down). */
+export class ApiUnreachable extends Error {
+  override name = "ApiUnreachable";
+  constructor(url: string, cause: unknown) {
+    super(`${url}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+  }
+}
+
 /** A refusal or failure from the data source, with the API's stable code when it gave one. */
 export class ApiError extends Error {
   override name = "ApiError";

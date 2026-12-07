@@ -1,7 +1,7 @@
 // The Parallax API over HTTP (contract: apps/api/DESIGN.md, /v1/openapi.json).
 import type { Spec } from "@parallax/core";
 import { liveChannel, liveUrl } from "./live";
-import { ApiError, type DataSource } from "./source";
+import { ApiError, ApiUnreachable, type DataSource } from "./source";
 import type {
   Eligibility,
   ErrorBody,
@@ -21,10 +21,15 @@ import type {
 type Query = Record<string, string | number | undefined>;
 
 export function httpSource(base: string): DataSource {
+  /** Every request to the API: a fetch that gets no response at all is an ApiUnreachable, never a bare TypeError. */
+  const call = (url: URL, init?: RequestInit): Promise<Response> =>
+    fetch(url, init).catch((e: unknown) => {
+      throw new ApiUnreachable(url.origin, e);
+    });
   const request = (path: string, query: Query = {}): Promise<Response> => {
     const url = new URL(path, base);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
-    return fetch(url);
+    return call(url);
   };
   /** The body of a successful answer; any other answer becomes an ApiError carrying the API's own message. */
   const ok = async <T>(res: Response): Promise<T> => {
@@ -68,7 +73,7 @@ export function httpSource(base: string): DataSource {
     stats: () => get<Stats>("/v1/stats"),
     claimInitials: async (claim) => {
       await ok<unknown>(
-        await fetch(new URL("/v1/names", base), {
+        await call(new URL("/v1/names", base), {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(claim),
