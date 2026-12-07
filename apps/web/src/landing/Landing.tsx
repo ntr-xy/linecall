@@ -1,6 +1,7 @@
 // The landing page: the cabinet in attract mode. First viewport: lit marquee, the live camera on the CRT, the pitch
-// on the bezel, high scores, and the control deck whose PRESS START opens the app. Then how a round plays, the proof
-// (a real round's receipt), tonight's numbers, and the fine print.
+// on the bezel, high scores, and the control deck whose YES and NO open the app with that side chosen and whose PRESS
+// START opens it plain. Then how a round plays, the proof (a real round's receipt), tonight's numbers, and the fine
+// print.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { BRAND } from "@/lib/brand";
@@ -20,16 +21,24 @@ import { cx } from "@/ui/cx";
 import { Receipt } from "@/app/proof/Receipt";
 import { initials } from "@/app/play/Tickets";
 
+type Side = "yes" | "no";
+
+/** The app's cab for a feed, with the side chosen here when there is one (the cab route reads `side`: yes | no). */
+const cabLink = (feed: string, side?: Side): string =>
+  `${APP_URL}/cab/${encodeURIComponent(feed)}${side ? `?side=${side}` : ""}`;
+
 export function Landing() {
   const source = useDataSource();
   const feeds = useQuery(q.feeds(source));
   const live = feeds.data?.find((f) => f.status === "active");
   const { cab } = useCab(live?.name);
-  const play = live ? `${APP_URL}/cab/${encodeURIComponent(live.name)}` : APP_URL;
+  const play = live ? cabLink(live.name) : APP_URL;
+  // With no live feed there is no cab to choose a side on: YES and NO open the app like PRESS START.
+  const pick = (side: Side) => (live ? cabLink(live.name, side) : APP_URL);
   return (
     <div className="min-h-dvh">
       <Marquee play={play} cab={cab} />
-      <Hero cab={cab} play={play} />
+      <Hero cab={cab} play={play} pick={pick} />
       <HowToPlay />
       <Proof cab={cab} />
       <Numbers />
@@ -66,7 +75,7 @@ function Marquee({ play, cab }: { play: string; cab: CabState | null }) {
   );
 }
 
-function Hero({ cab, play }: { cab: CabState | null; play: string }) {
+function Hero({ cab, play, pick }: { cab: CabState | null; play: string; pick: (side: Side) => string }) {
   return (
     <main id="top" className="flex flex-col lg:min-h-[calc(100dvh-7.5rem)]">
       <section className="grid flex-1 items-center gap-8 px-5 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,760px)_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-0 lg:gap-y-8 lg:px-0">
@@ -90,7 +99,7 @@ function Hero({ cab, play }: { cab: CabState | null; play: string }) {
         {/* On a phone the deck (and PRESS START) comes right after the screen; on a desktop it is the cabinet's foot,
             flush with the bottom of the viewport. */}
         <div className="order-2 -mx-5 self-end sm:-mx-8 lg:order-none lg:col-span-3 lg:mx-0">
-          <Deck cab={cab} play={play} />
+          <Deck cab={cab} play={play} pick={pick} />
         </div>
       </section>
     </main>
@@ -185,8 +194,8 @@ function LastRound({ cab }: { cab: CabState | null }) {
   );
 }
 
-/** The control deck: today's prices on the two buttons, and the coin slot that opens the app. */
-function Deck({ cab, play }: { cab: CabState | null; play: string }) {
+/** The control deck: today's prices on the two caps, each opening the app with its side chosen, and the coin slot. */
+function Deck({ cab, play, pick }: { cab: CabState | null; play: string; pick: (side: Side) => string }) {
   const trade = cab?.view.trade ?? null;
   const yes = trade?.stage.priceBps ?? null;
   return (
@@ -197,14 +206,14 @@ function Deck({ cab, play }: { cab: CabState | null; play: string }) {
       <DeckButton
         tone="yes"
         cap="YES"
-        href={play}
+        href={pick("yes")}
         label={trade ? `Over ${trade.market.threshold}` : "Over the line"}
         price={yes}
       />
       <DeckButton
         tone="no"
         cap="NO"
-        href={play}
+        href={pick("no")}
         label={trade ? `${trade.market.threshold} or less` : "Under the line"}
         price={yes === null ? null : 10_000 - yes}
       />
@@ -236,7 +245,7 @@ function DeckButton({
   label,
   price,
 }: {
-  tone: "yes" | "no";
+  tone: Side;
   cap: string;
   href: string;
   label: string;
