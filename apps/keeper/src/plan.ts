@@ -439,8 +439,8 @@ export function plan(s: Snapshot, p: Policy): Plan {
         taken.add(periodOf(w, period));
         actions.push({ kind: "openMarket", feed: address, round: r.address, windowStart: w, threshold });
       }
-      // Nothing to trade on this feed and the oracle refuses every window that could open (not merely the wallet's budget
-      // stopping an eligible one, which lowSol / lowUsdc say): said, so a feed that stops qualifying
+      // Nothing to trade on this feed and the oracle refuses every window that could open (a wallet's budget stopping an
+      // eligible one is not this alert's to name): said, so a feed that stops qualifying
       // (an hour short of samples, a failure rate over the cap, history reset by a new stats epoch) is not mistaken
       // for a keeper that stopped planning.
       if (own.length === 0 && !eligible && refusals.size > 0)

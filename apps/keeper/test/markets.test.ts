@@ -757,6 +757,18 @@ describe("a window the oracle would refuse a market on", () => {
     ]);
   });
 
+  test("is not alerted when an eligible window is stopped by the wallet's budget, not by the oracle", async () => {
+    const h = await harness({ markets: true, config: MARKET_CONFIG });
+    await h.env.setFeedRewarded(h.feed);
+    await h.env.recordHistory(h.feed, (hr) => (hr === 10 ? hourly(hr).slice(0, 2) : hourly(hr)));
+    await h.env.fund(h.payer.publicKey, 10n * USDC); // below the 50 mUSDC seed: 11:00 is eligible but cannot be paid for
+    const keeper = h.keeper();
+    await keeper.tick();
+    const { actions, alerts } = await keeper.tick();
+    expect(kinds({ actions })).not.toContain("openMarket");
+    expect(alerts.map((a) => a.kind)).not.toContain("marketsIneligible");
+  });
+
   test("is not alerted while the feed has a market, or one opens", async () => {
     const h = await harness({ markets: true, config: MARKET_CONFIG });
     await h.env.setFeedRewarded(h.feed);
