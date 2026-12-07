@@ -10,6 +10,7 @@ import { configFromEnv } from "./config";
 import { openDatabase } from "./db";
 import { Drip, loadKeypair } from "./drip";
 import { OpeningDrip } from "./drip-opening";
+import { DripRefill } from "./drip-refill";
 import { Indexer } from "./indexer";
 import { Names } from "./names";
 import { LIVE_DEFAULTS, Live } from "./live";
@@ -81,11 +82,14 @@ live.start();
 indexer.start(config.pollSecs);
 log.info(`api on :${server.port}, rpc ${config.rpc.map((u) => new URL(u).host).join(", ")}`);
 if (!drip) log.info("drip off (no PARALLAX_DRIP_KEYPAIR)");
+const refill = drip && config.refill ? new DripRefill(drip, log, config.refill) : null;
+refill?.start(60);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     log.info(`${signal}: stopping`);
     indexer.stop();
+    refill?.stop();
     drip?.close();
     live.stop();
     void server.stop().then(() => {

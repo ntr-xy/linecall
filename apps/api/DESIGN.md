@@ -6,11 +6,11 @@ unbounded drip spend, a fakeable leaderboard, request-driven RPC, no liveness ro
 
 ## 1. Sources of truth
 
-| What | Source | Stored as |
-|---|---|---|
+| What                                                                                                                                            | Source                                                                                               | Stored as                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Current state: feeds, rounds, commits, verifiers, adapter markets, our pm-AMM markets with their mints' supplies and vault, liquidity positions | **accounts**, read at `finalized` by a periodic reconcile (getProgramAccounts / getMultipleAccounts) | `*_accounts` tables: the raw account bytes, replaced wholesale each reconcile (a closed account disappears); liquidity positions per market when due (§2 cost) |
-| History of our programs (oracle, adapter) | **CPI events** (`emit_cpi!`) decoded by `@parallax/chain`'s `transactionEvents` | `events`, keyed `(signature, position)` |
-| Trades and every other pm-AMM token flow on our markets | **pm-AMM instructions** on our markets, attributed per instruction (§3) | `pm_flows`, keyed `(signature, instruction, inner)` |
+| History of our programs (oracle, adapter)                                                                                                       | **CPI events** (`emit_cpi!`) decoded by `@parallax/chain`'s `transactionEvents`                      | `events`, keyed `(signature, position)`                                                                                                                        |
+| Trades and every other pm-AMM token flow on our markets                                                                                         | **pm-AMM instructions** on our markets, attributed per instruction (§3)                              | `pm_flows`, keyed `(signature, instruction, inner)`                                                                                                            |
 
 No log is parsed anywhere. Nothing derived from an event is ever used as current state while the account exists; an
 event is history only (a round closed after retention is served from its `roundOpened`/`roundFinalized` events).
@@ -74,14 +74,14 @@ about 12 oracle transactions each: open, 3 commits, 3 reveals, finalize, 3 commi
 per 12 h (6 a day; L ≤ 3 live at once; about 180 resolved after a month, R ≈ 90 on average), trades assumed ≤ 500 a
 day. A month is 2,592,000 s.
 
-| Work | Interval | Credits each | Per month |
-|---|---|---|---|
-| Reconcile: oracle scan 10, adapter scan 10, clock 1, mints and vaults ⌈4·markets/100⌉ ≈ 4 | 60 s | 25 | 1,080,000 |
-| Live markets' liquidity positions: L × 10 | 600 s | 30 | 129,600 |
-| Resolved markets: positions 10 + listing 1, × R | 6 h | 990 | 118,800 |
-| Listings: oracle, adapter, L live markets | 15 s | 5 | 864,000 |
-| `getTransaction`: ~3,500 oracle + ~500 pm-AMM a day, once each | | 1 | 120,000 |
-| **Total** | | | **≈ 2.3M (23% of the plan)** |
+| Work                                                                                      | Interval | Credits each | Per month                    |
+| ----------------------------------------------------------------------------------------- | -------- | ------------ | ---------------------------- |
+| Reconcile: oracle scan 10, adapter scan 10, clock 1, mints and vaults ⌈4·markets/100⌉ ≈ 4 | 60 s     | 25           | 1,080,000                    |
+| Live markets' liquidity positions: L × 10                                                 | 600 s    | 30           | 129,600                      |
+| Resolved markets: positions 10 + listing 1, × R                                           | 6 h      | 990          | 118,800                      |
+| Listings: oracle, adapter, L live markets                                                 | 15 s     | 5            | 864,000                      |
+| `getTransaction`: ~3,500 oracle + ~500 pm-AMM a day, once each                            |          | 1            | 120,000                      |
+| **Total**                                                                                 |          |              | **≈ 2.3M (23% of the plan)** |
 
 That is ≈ 77k credits a day and ≈ 0.45 requests/s on average (bursts of ~10 per poll). The previous cadence (five
 scans and every live market's positions at every 15-s poll) was ≈ 14.7M a month: more than the plan alone.
@@ -102,6 +102,7 @@ is recorded from its listing). The steady state needs ≈ 77,100 credits a day, 
 ≈ 0.115 SOL a day in base fees**, free on devnet, and keeps the history of the addresses it names behind **for as
 long as it lasts**, not for a bounded delay: the backlog grows by the excess, and drains at the headroom rate once the
 flood stops. A slower flood is absorbed. The reconcile needs ≈ 43,900 a day and history stops at the reserve, so current state never starves.
+
 - **Stays fresh** (accounts, every reconcile): feeds, live rounds with their commits, phases and outcomes, verifiers,
   adapter markets, pm-AMM state (prices, quotes, eligibility), liquidity positions, and readings (§5a: decided from the
   commits the reconciles saw).
@@ -204,7 +205,7 @@ tokens it would release now: a full `withdraw_liquidity` while M is unresolved, 
 accounts, attributed to its signer, enter the ledger. A collateral transfer (in the same transaction or not), the
 drip's SOL and stake, or a mint of collateral is not a pm-AMM flow and never counts. Tokens received by transfer only ever lower
 the recipient's figure (rule above). What remains possible, and is disclosed: value moved between wallets one person
-controls *through the pool* (one loses, the other gains, both through recorded trades); with free devnet collateral
+controls _through the pool_ (one loses, the other gains, both through recorded trades); with free devnet collateral
 this cannot be prevented by any accounting.
 
 ## 4a. Arcade initials
@@ -270,6 +271,7 @@ cannot be spammed. A round is **sealed** (`commit_sets`) when a reconcile at a c
 reads its Round account with `commitCount` equal to the commits recorded for it (Round and Commits come from one
 `getProgramAccounts` scan; no commit can be made after the commit end). The chain time is the reconcile's Clock read,
 taken alongside the scan, not inside it: the same assumption the commit-phase check above makes. Then:
+
 - a commit in `commits_seen` (or among the accounts or events): committed; its reveal is the recorded one (or the
   event's); with none, it is **never revealed** once a read at or past the reveal end showed none (no reveal is
   possible after it) or history covers the reveal phase, else 409 with `Retry-After`;
@@ -298,24 +300,24 @@ only when they hash to their name, as immutable.
 
 OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the drip's POST.
 
-| Endpoint | Serves |
-|---|---|
-| `GET /v1/feeds`, `GET /v1/feeds/{name}` | Feed accounts: spec (hash, version, uri), cadence/offset, **operating hours** (mask and hours), **stats epoch**, **source** locator and source operator, quorum/tolerance, counters, hour histogram (samples, failures, mean), next operating window |
-| `GET /v1/feeds/{name}/eligibility?threshold&windowStart` | §4 |
-| `GET /v1/feeds/{name}/rounds?before&limit` | round timeline: live Round accounts, plus rounds closed after retention from their events |
-| `GET /v1/rounds/{address}` | phase, outcome, deadlines, source, commits (accounts, else events), transactions |
-| `GET /v1/markets?feed&status`, `GET /v1/markets/{address}` | adapter Market accounts, `marketOpened` (opening price, id, round), pm-AMM state (resolved, winning side, end, price now), trade count and volume from flows |
-| `GET /v1/markets/{address}/quote?direction&amount&minOutput` | §4 |
-| `GET /v1/markets/{address}/trades?limit` | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader and its initials (§4a), house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays") |
-| `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4; each with the wallet's arcade initials (§4a) |
-| `POST /v1/names` | §4a: a wallet's arcade initials, signed by it |
-| `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a |
-| `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}` | §5a |
-| `GET /v1/stats` | §9 |
-| `POST /v1/drip`, `GET /v1/drip` | §7: fee SOL and a play stake of mUSDC for a new player; the drip's amounts, budgets and balances |
-| `WS /v1/live` | §10 (not in the OpenAPI document, which does not describe WebSockets) |
-| `GET /v1/livez` | liveness: the process serves (for load balancers); never looks at the index |
-| `GET /v1/health` | readiness: last reconcile and history pass (each must be ok and at most 3 polls + 60 s old: the indexer's lag), halts; 503 when stale, failing or halted |
+| Endpoint                                                                      | Serves                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/feeds`, `GET /v1/feeds/{name}`                                       | Feed accounts: spec (hash, version, uri), cadence/offset, **operating hours** (mask and hours), **stats epoch**, **source** locator and source operator, quorum/tolerance, counters, hour histogram (samples, failures, mean), next operating window |
+| `GET /v1/feeds/{name}/eligibility?threshold&windowStart`                      | §4                                                                                                                                                                                                                                                   |
+| `GET /v1/feeds/{name}/rounds?before&limit`                                    | round timeline: live Round accounts, plus rounds closed after retention from their events                                                                                                                                                            |
+| `GET /v1/rounds/{address}`                                                    | phase, outcome, deadlines, source, commits (accounts, else events), transactions                                                                                                                                                                     |
+| `GET /v1/markets?feed&status`, `GET /v1/markets/{address}`                    | adapter Market accounts, `marketOpened` (opening price, id, round), pm-AMM state (resolved, winning side, end, price now), trade count and volume from flows                                                                                         |
+| `GET /v1/markets/{address}/quote?direction&amount&minOutput`                  | §4                                                                                                                                                                                                                                                   |
+| `GET /v1/markets/{address}/trades?limit`                                      | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader and its initials (§4a), house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays")                             |
+| `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}`                      | §4; each with the wallet's arcade initials (§4a)                                                                                                                                                                                                     |
+| `POST /v1/names`                                                              | §4a: a wallet's arcade initials, signed by it                                                                                                                                                                                                        |
+| `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a                                                                                                                                                                                                                                                  |
+| `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}`                              | §5a                                                                                                                                                                                                                                                  |
+| `GET /v1/stats`                                                               | §9                                                                                                                                                                                                                                                   |
+| `POST /v1/drip`, `GET /v1/drip`                                               | §7: fee SOL and a play stake of mUSDC for a new player; the drip's amounts, budgets and balances                                                                                                                                                     |
+| `WS /v1/live`                                                                 | §10 (not in the OpenAPI document, which does not describe WebSockets)                                                                                                                                                                                |
+| `GET /v1/livez`                                                               | liveness: the process serves (for load balancers); never looks at the index                                                                                                                                                                          |
+| `GET /v1/health`                                                              | readiness: last reconcile and history pass (each must be ok and at most 3 polls + 60 s old: the indexer's lag), halts; 503 when stale, failing or halted                                                                                             |
 
 ## 7. The drip
 
@@ -323,8 +325,11 @@ OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the dri
 (architecture §12 "Drip") and a **play stake of collateral** (`PARALLAX_DRIP_COLLATERAL` base units of `COLLATERAL_MINT`,
 devnet's mUSDC with 6 decimals; default 100 mUSDC). Both come from a wallet of its own, whose keypair file is given by
 path (`PARALLAX_DRIP_KEYPAIR`; unset, the drip is off and answers 503 `dripDisabled`): the SOL from the wallet, the
-collateral from that wallet's own associated collateral account, its **pool**, which ops fills (from pm-AMM's devnet
-faucet, whose mint authority is not ours). The file is read once; neither its bytes nor its path are logged, and a
+collateral from that wallet's own associated collateral account, its **pool**, filled from pm-AMM's devnet faucet
+(whose mint authority is not ours): with `PARALLAX_DRIP_REFILL_URL` set, the API asks the faucet for the drip wallet
+when the pool covers fewer than `PARALLAX_DRIP_REFILL_BELOW` drips (default 20), at most once an hour (the faucet's
+limit per wallet), deciding from the balances the drip last read (`drip-refill.ts`); a refused or failed ask is logged
+and the watchdog's `drip.poolLow` stays the operator's signal. The file is read once; neither its bytes nor its path are logged, and a
 malformed file is refused without quoting it.
 
 **Why the stake comes from the drip.** Players used to take their collateral from pm-AMM's faucet themselves. It allows
@@ -352,6 +357,7 @@ own, holding under 0.005 SOL (it cannot pay fees yet), **once ever**: a wallet w
 
 **Limits, all counted from the recorded sends** (`drips` table), so a restart forgets nothing; a send counts while
 pending or landed, not once failed or expired:
+
 - per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour, and per IPv6 /48 at
   most `PARALLAX_DRIP_PER_SITE_PER_HOUR` (default 10) across its /64s (429 `clientLimit`);
 - global budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL ≈ 41 drips at devnet's rent)

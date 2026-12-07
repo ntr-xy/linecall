@@ -29,6 +29,9 @@
 //   PARALLAX_DRIP_RESERVE_LAMPORTS the drip wallet never drops below this (default 0.1 SOL)
 //   PARALLAX_DRIP_PER_CLIENT_PER_HOUR  drips a client address (IPv6: its /64) may receive per hour (default 5)
 //   PARALLAX_DRIP_PER_SITE_PER_HOUR    drips an IPv6 /48 may receive per hour, across its /64s (default 10)
+//   PARALLAX_DRIP_REFILL_URL       the play-money faucet the drip refills its pool from (drip-refill.ts; POST
+//                                  {wallet, role}); unset: the pool is refilled by hand
+//   PARALLAX_DRIP_REFILL_BELOW     refill when the pool covers fewer drips than this (default 20)
 
 import { endpointsFromEnv } from "@parallax/chain";
 import { z } from "zod";
@@ -69,6 +72,8 @@ const Env = z.object({
   PARALLAX_DRIP_RESERVE_LAMPORTS: int(100_000_000),
   PARALLAX_DRIP_PER_CLIENT_PER_HOUR: int(5).pipe(z.number().min(1)),
   PARALLAX_DRIP_PER_SITE_PER_HOUR: int(10).pipe(z.number().min(1)),
+  PARALLAX_DRIP_REFILL_URL: z.url().optional(),
+  PARALLAX_DRIP_REFILL_BELOW: int(20).pipe(z.number().min(1)),
 });
 
 /** An origin a browser sends: scheme, host and optional port, nothing else. */
@@ -101,6 +106,8 @@ export type Config = {
     perClientPerHour: number;
     perSitePerHour: number;
   };
+  /** Refilling the drip's pool from the faucet; null: by hand. */
+  refill: { faucetUrl: string; belowDrips: number } | null;
 };
 
 export function configFromEnv(env: Record<string, string | undefined> = process.env): Config {
@@ -143,5 +150,9 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
       perClientPerHour: e.PARALLAX_DRIP_PER_CLIENT_PER_HOUR,
       perSitePerHour: e.PARALLAX_DRIP_PER_SITE_PER_HOUR,
     },
+    refill:
+      e.PARALLAX_DRIP_REFILL_URL === undefined
+        ? null
+        : { faucetUrl: e.PARALLAX_DRIP_REFILL_URL, belowDrips: e.PARALLAX_DRIP_REFILL_BELOW },
   };
 }
