@@ -31,6 +31,7 @@ import type {
   Stats,
   StoredReading,
   SwapDirection,
+  Trade as TradeView,
   Wallet,
 } from "../api/types";
 import { nextOperating, operates, type Schedule } from "../game/schedule";
@@ -274,9 +275,11 @@ export class Simulation implements DataSource {
     return [...crowdTrades(w), ...own].filter((t) => t.t <= until && t.t < w).sort((a, b) => a.t - b.t);
   }
 
-  /** The pool after every trade up to `now`, each applied with pm-AMM's swap maths at its own time. */
-  private poolAt(w: number, now: number): PoolState {
+  /** Every trade up to `now`, each applied with pm-AMM's swap maths at its own time: the pool after them, and what
+   *  each trade received. */
+  private replay(w: number, now: number): { st: PoolState; fills: { trade: Trade; received: bigint }[] } {
     let st = openingPool(w, w - MARKET_LEAD);
+    const fills: { trade: Trade; received: bigint }[] = [];
     for (const tr of this.tradesOn(w, now)) {
       const q = quoteSwap(st.pool, st, BigInt(tr.t), tr.direction, tr.amountIn);
       const swapIn = tr.amountIn - q.fee;
@@ -286,8 +289,13 @@ export class Simulation implements DataSource {
         noSupply: st.noSupply + (tr.direction === "usdcToNo" ? q.output : 0n),
         vault: st.vault + swapIn,
       };
+      fills.push({ trade: tr, received: q.received });
     }
-    return st;
+    return { st, fills };
+  }
+
+  private poolAt(w: number, now: number): PoolState {
+    return this.replay(w, now).st;
   }
 
   private marketView(w: number, now: number): Market | null {
@@ -602,6 +610,23 @@ export class Simulation implements DataSource {
         (e as { error?: string }).error,
       );
     }
+  }
+
+  async trades(market: string, limit = 20): Promise<TradeView[]> {
+    const w = this.windowOfMarket(market);
+    if (w === null) throw new ApiError(404, `no market ${market}`);
+    return this.replay(w, this.now())
+      .fills.map(({ trade, received }, i) => ({
+        tx: { signature: sigOf(`trade/${w}/${i}`), slot: trade.t, at: trade.t },
+        trader: trade.wallet,
+        house: false,
+        direction: trade.direction,
+        collateral: String(-trade.amountIn),
+        yes: trade.direction === "usdcToYes" ? String(received) : "0",
+        no: trade.direction === "usdcToNo" ? String(received) : "0",
+      }))
+      .reverse()
+      .slice(0, limit);
   }
 
   async leaderboard(limit = 100): Promise<LeaderboardEntry[]> {

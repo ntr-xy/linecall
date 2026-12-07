@@ -12,6 +12,7 @@ import type {
   Quote,
   Stats,
   StoredReading,
+  Trade,
   Wallet,
 } from "./types";
 
@@ -54,6 +55,8 @@ export function httpSource(base: string): DataSource {
     market: (address) => get<Market>(`/v1/markets/${enc(address)}`),
     quote: (market, direction, amount) =>
       get<Quote>(`/v1/markets/${enc(market)}/quote`, { direction, amount: amount.toString() }),
+    trades: async (market, limit) =>
+      (await get<{ trades: Trade[] }>(`/v1/markets/${enc(market)}/trades`, { limit })).trades,
     leaderboard: async (limit) =>
       (await get<{ leaderboard: LeaderboardEntry[] }>("/v1/leaderboard", { limit })).leaderboard,
     wallet: (address) => get<Wallet>(`/v1/wallets/${enc(address)}`),

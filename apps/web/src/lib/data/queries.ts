@@ -36,6 +36,9 @@ export const q = {
       refetchInterval: LIVE_MS,
       retry: false,
     }),
+  /** The market's latest plays. */
+  trades: (d: DataSource, market: string) =>
+    queryOptions({ queryKey: ["trades", market], queryFn: () => d.trades(market, 12), refetchInterval: LIVE_MS }),
   wallet: (d: DataSource, address: string) =>
     queryOptions({ queryKey: ["wallet", address], queryFn: () => d.wallet(address), refetchInterval: LIVE_MS }),
   leaderboard: (d: DataSource) =>

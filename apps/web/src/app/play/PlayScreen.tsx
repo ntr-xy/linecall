@@ -6,6 +6,7 @@ import { Deck } from "./Deck";
 import { RoundBoard } from "./RoundBoard";
 import { Question, stageLine } from "./Question";
 import { RecentCounts } from "./RecentCounts";
+import { LivePlays } from "./LivePlays";
 import { HighScores, Tickets } from "./Tickets";
 import { usePlay } from "./usePlay";
 import { Fault, Loading } from "../shell/States";
@@ -33,6 +34,7 @@ export function PlayScreen({ feed }: { feed: string }) {
         <div className="order-3 flex flex-col gap-5 lg:order-3">
           {line !== null && <RecentCounts past={recentCounts(view.board, 12)} line={line} timeZone={cab.timeZone} />}
           <Tickets play={play} />
+          <LivePlays play={play} />
           <HighScores />
         </div>
         {/* Under the screen on a phone; across the cabinet's foot, always in reach, on a desktop. */}

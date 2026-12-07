@@ -11,6 +11,7 @@ import type {
   Stats,
   StoredReading,
   SwapDirection,
+  Trade,
   Wallet,
 } from "./types";
 
@@ -27,6 +28,8 @@ export interface DataSource {
   market(address: string): Promise<Market>;
   /** amount in base units of what is sold. */
   quote(market: string, direction: SwapDirection, amount: bigint): Promise<Quote>;
+  /** The market's swaps, newest first. */
+  trades(market: string, limit?: number): Promise<Trade[]>;
   leaderboard(limit?: number): Promise<LeaderboardEntry[]>;
   wallet(address: string): Promise<Wallet>;
   stats(): Promise<Stats>;

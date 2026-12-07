@@ -12,6 +12,7 @@ export type Commit = z.output<typeof S.CommitView>;
 export type Tx = z.output<typeof S.Tx>;
 export type Market = z.output<typeof S.Market>;
 export type Quote = z.output<typeof S.Quote>;
+export type Trade = z.output<typeof S.Trade>;
 export type SwapDirection = z.output<typeof S.SWAP_DIRECTION>;
 export type LeaderboardEntry = z.output<typeof S.LeaderboardEntry>;
 export type Wallet = z.output<typeof S.Wallet>;
