@@ -7,7 +7,7 @@ models/
 vectors/
 specs/
 # canonical spec bytes (their hash is their name)
-apps/admin/test/fixtures/
+operators/admin/test/fixtures/
 # vendored byte-for-byte from upstream (sha256 recorded in fixtures/programs.json)
 idls/
 *.md

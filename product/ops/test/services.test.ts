@@ -53,19 +53,22 @@ test("a running copy is recognised whether started with relative or absolute pat
   expect(
     runsService(
       a!,
-      "bun apps/verifier/src/main.ts run --key .keys/verifier-a.json --feed tokyo-yasukuni --data /Users/op/.parallax/v3/verifier/a",
+      "bun operators/verifier/src/main.ts run --key .keys/verifier-a.json --feed tokyo-yasukuni --data /Users/op/.parallax/v3/verifier/a",
     ),
   ).toBe(true);
   expect(
     runsService(
       a!,
-      "/opt/bun/bin/bun /x/live/apps/verifier/src/main.ts run --key /k/verifier-a.json --feed tokyo-yasukuni --data /d/a",
+      "/opt/bun/bin/bun /x/live/operators/verifier/src/main.ts run --key /k/verifier-a.json --feed tokyo-yasukuni --data /d/a",
     ),
   ).toBe(true);
   expect(
-    runsService(a!, "bun apps/verifier/src/main.ts run --key .keys/verifier-b.json --feed tokyo-yasukuni --data /d/b"),
+    runsService(
+      a!,
+      "bun operators/verifier/src/main.ts run --key .keys/verifier-b.json --feed tokyo-yasukuni --data /d/b",
+    ),
   ).toBe(false);
-  expect(runsService(a!, "vim apps/verifier/src/main.ts")).toBe(false);
+  expect(runsService(a!, "vim operators/verifier/src/main.ts")).toBe(false);
 });
 
 describe("the scripts a service runs from the checkout", () => {
@@ -76,12 +79,12 @@ describe("the scripts a service runs from the checkout", () => {
         logs: "/logs",
         services: [
           { name: "api", command: ["bun", "product/api/src/main.ts"] },
-          { name: "keeper", command: ["bun", "apps/keeper/src/main.ts", "run", "--config", "${HOME}/k.json"] },
+          { name: "keeper", command: ["bun", "operators/keeper/src/main.ts", "run", "--config", "${HOME}/k.json"] },
           { name: "tunnel", command: ["/opt/homebrew/bin/cloudflared", "tunnel", "--config", "${HOME}/t.yml", "run"] },
         ],
       },
       { home: "/home/u", repo: "/repo" },
     ).services;
-    expect(s.map(checkoutScripts)).toEqual([["product/api/src/main.ts"], ["apps/keeper/src/main.ts"], []]);
+    expect(s.map(checkoutScripts)).toEqual([["product/api/src/main.ts"], ["operators/keeper/src/main.ts"], []]);
   });
 });

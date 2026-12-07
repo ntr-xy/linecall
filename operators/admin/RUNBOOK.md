@@ -57,8 +57,8 @@ upgradeable loader.
 
 ## 2. Set up the deployment
 
-1. Write the manifest (`apps/admin/src/manifest.ts` documents it): the config's parameters; each feed (name, tag, spec
-   file `<hash>.json`, source `youtube:<id>`, source operator, hours as a string such as `"all"`, `"13-1"` or
+1. Write the manifest (`operators/admin/src/manifest.ts` documents it): the config's parameters; each feed (name, tag,
+   spec file `<hash>.json`, source `youtube:<id>`, source operator, hours as a string such as `"all"`, `"13-1"` or
    `"0x…"`, cadence, offset, quorum, tolerance, rewarded); the Verifier accounts to approve. `genesisHash` is optional
    (default devnet's); `--genesis`, if given, must agree with it.
 2. Fund the wallet's collateral (mock USDC) account with every new feed's bond: the plan says how much.

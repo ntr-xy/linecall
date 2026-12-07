@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // parallax-admin: sets up a fresh oracle deployment and runs its custody and feed operations. Every command prints the
 // RPC hosts and the genesis hash it is bound to, then its plan, and sends nothing unless given --apply; a plan with
-// refusals is never sent. apps/admin/RUNBOOK.md walks through a deployment.
+// refusals is never sent. operators/admin/RUNBOOK.md walks through a deployment.
 //
 //   parallax-admin setup <manifest.json>                    config, feeds, vetting, verifier approval (manifest.ts)
 //   parallax-admin update-config <params.json>              config authority; the manifest's `config` block alone

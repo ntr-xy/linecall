@@ -6,7 +6,7 @@
       "name": "keeper",
       "command": [
         "bun",
-        "apps/keeper/src/main.ts",
+        "operators/keeper/src/main.ts",
         "run",
         "--config",
         "${HOME}/.parallax/v3/keeper/keeper.json",
@@ -19,7 +19,7 @@
       "name": "verifier-a",
       "command": [
         "bun",
-        "apps/verifier/src/main.ts",
+        "operators/verifier/src/main.ts",
         "run",
         "--key",
         "${REPO}/.keys/verifier-a.json",

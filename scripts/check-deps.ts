@@ -16,7 +16,7 @@ const PINNED: Record<string, RegExp> = {
 
 // Only this checkout's dependency trees: the root and each workspace package. Other worktrees (.claude/worktrees)
 // and spikes/ have their own installs and are not this build's dependencies.
-const TREES = ["node_modules", "packages/*/node_modules", "apps/*/node_modules", "product/*/node_modules"];
+const TREES = ["node_modules", "packages/*/node_modules", "operators/*/node_modules", "product/*/node_modules"];
 
 let bad = false;
 for (const [name, line] of Object.entries(PINNED)) {

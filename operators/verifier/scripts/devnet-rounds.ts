@@ -1,9 +1,9 @@
 // Stand-in for the keeper's round duties, for end-to-end tests of the verifiers on devnet. Both instructions are
 // permissionless; the wallet only pays.
 //
-//   bun apps/verifier/scripts/devnet-rounds.ts open --feed tokyo-yasukuni [--count 1]
+//   bun operators/verifier/scripts/devnet-rounds.ts open --feed tokyo-yasukuni [--count 1]
 //       opens the feed's next `count` windows that start at least 60 s from now
-//   bun apps/verifier/scripts/devnet-rounds.ts finalize --feed tokyo-yasukuni --window <unix seconds>
+//   bun operators/verifier/scripts/devnet-rounds.ts finalize --feed tokyo-yasukuni --window <unix seconds>
 //       waits for the reveal phase to end, then finalizes the round with every revealed commit
 //
 // SOLANA_RPC (comma-separated endpoints) and SOLANA_WALLET (default ~/.config/solana/id.json) override the defaults.

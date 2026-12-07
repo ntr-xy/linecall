@@ -18,7 +18,7 @@
         "typescript": "^7.0.2",
       },
     },
-    "apps/admin": {
+    "operators/admin": {
       "name": "@parallax/admin",
       "version": "0.1.0",
       "bin": {
@@ -36,7 +36,7 @@
         "litesvm": "1.6.3",
       },
     },
-    "apps/keeper": {
+    "operators/keeper": {
       "name": "@parallax/keeper",
       "version": "0.1.0",
       "bin": {
@@ -55,7 +55,7 @@
         "litesvm": "1.6.3",
       },
     },
-    "apps/verifier": {
+    "operators/verifier": {
       "name": "@parallax/verifier",
       "version": "0.1.0",
       "bin": {
@@ -275,7 +275,7 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 
-    "@parallax/admin": ["@parallax/admin@workspace:apps/admin"],
+    "@parallax/admin": ["@parallax/admin@workspace:operators/admin"],
 
     "@parallax/api": ["@parallax/api@workspace:product/api"],
 
@@ -285,11 +285,11 @@
 
     "@parallax/engine": ["@parallax/engine@workspace:packages/engine"],
 
-    "@parallax/keeper": ["@parallax/keeper@workspace:apps/keeper"],
+    "@parallax/keeper": ["@parallax/keeper@workspace:operators/keeper"],
 
     "@parallax/ops": ["@parallax/ops@workspace:product/ops"],
 
-    "@parallax/verifier": ["@parallax/verifier@workspace:apps/verifier"],
+    "@parallax/verifier": ["@parallax/verifier@workspace:operators/verifier"],
 
     "@parallax/web": ["@parallax/web@workspace:product/web"],
 
