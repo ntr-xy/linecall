@@ -1,13 +1,18 @@
 // Quotes and the leaderboard against what the programs then do. A quote is pm-AMM's own maths on the reconciled
 // state: executing the quoted swap at the same chain time receives exactly the quote. A wallet's unrealized profit is
-// what exiting now returns: executing the exit (sell everything) lands its collateral exactly on that figure; a
+// what exiting now returns: executing the exit (the player's cash-out) lands its collateral exactly on that figure; a
 // liquidity position is worth what withdrawing it mints. Realized profit on a resolved market; house wallets unranked;
 // a settled market's history is read less often, and completely.
 
 import {
+  cashOutTransaction,
   COLLATERAL_MINT,
   decodeLpPosition,
+  exitOf,
+  outcomeHolding,
   outcomeTokenAccounts,
+  planExit,
+  PM_AMM_PROGRAM_ID,
   pmAmmIx,
   pmAmmPda,
   tokenBalance,
@@ -97,17 +102,29 @@ test("unrealized profit is what exiting now returns; liquidity is worth what wit
   const wallet = (await ix.request(`/v1/wallets/${a.publicKey.toBase58()}`)).body;
   const [row] = wallet.markets;
   expect(row).toMatchObject({ resolved: false, lp: null, collateral: (-5n * USDC).toString() });
-  // Exit now: redeem the pairs, sell the rest; the collateral back plus what was paid is the unrealized profit.
+  // Exit now, as a player's cash-out does (trade.ts, one transaction): redeem the pairs, sell the rest, close both
+  // accounts; the collateral back plus what was paid is the unrealized profit.
   const { userYes, userNo } = outcomeTokenAccounts(m.pmAmmMarket, a.publicKey);
   const [yes, no] = [await balance(w, userYes), await balance(w, userNo)];
   const start = await balance(w, collateral(a));
-  await w.send(
-    [
-      await pmAmmIx.redeemPair({ signer: a.publicKey, pmAmmMarket: m.pmAmmMarket, amount: no }),
-      await swapIx({ signer: a.publicKey, pmAmmMarket: m.pmAmmMarket, direction: "yesToUsdc", amountIn: yes - no }),
-    ],
-    [a],
+  const holding = await outcomeHolding(w.chain, m.pmAmmMarket, a.publicKey);
+  // Planned as the web's deck plans it: the rest quoted by this API (on the market before the redemption).
+  const exit = exitOf(yes, no);
+  const q = await ix.request(
+    `/v1/markets/${m.market.toBase58()}/quote?direction=${exit.rest!.direction}&amount=${exit.rest!.amount}`,
   );
+  const plan = planExit(exit, { received: BigInt(q.body.received) });
+  expect(plan.returns - 5n * USDC).toBe(BigInt(row.profit));
+  const ixs = await cashOutTransaction({
+    signer: a.publicKey,
+    pmAmmMarket: m.pmAmmMarket,
+    holding,
+    plan,
+    minOutput: plan.sold!.received,
+  });
+  expect(ixs.filter((i) => i.programId.equals(PM_AMM_PROGRAM_ID))).toHaveLength(2); // redeem_pair, then the swap
+  await w.chain.send(ixs, [a]);
+  expect(await w.chain.accounts([userYes, userNo])).toEqual([null, null]);
   expect((await balance(w, collateral(a))) - start - 5n * USDC).toBe(BigInt(row.profit));
   expect(wallet.unrealized).toBe(row.profit);
   // What it bought of each side stays known once its tokens are gone (the side a collected ticket was on).

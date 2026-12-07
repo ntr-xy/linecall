@@ -61,7 +61,7 @@ export function Ticket({
 }) {
   const { timeZone } = cab;
   const { collect, busy } = useCollect();
-  const { side, shares, state } = ticketOf(position, market);
+  const { side, shares, other, state } = ticketOf(position, market);
   const Side = side === null ? "SOLD" : side.toUpperCase();
   return (
     <li
@@ -101,6 +101,7 @@ export function Ticket({
           <>
             <span>PAYS IF {Side}</span>
             <Segment value={fmtUsdc(shares)} tone="ink" className="mt-1 text-lg" />
+            {other > 0n && <span className="mt-1">{fmtUsdc(other)} IF NOT</span>}
           </>
         )}
         {state.kind === "won" && (

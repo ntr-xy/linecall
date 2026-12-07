@@ -1,14 +1,14 @@
 // A player account on Solana devnet, for any wallet that can sign and send a transaction (Privy's embedded wallet
 // today). Balances come from the chain; funding from the API's drip (fee SOL and play mUSDC in one transfer);
 // trades are @parallax/chain's player transactions (trade.ts: their composition, measured compute limits, and how
-// collecting or selling out returns the outcome accounts' rent).
+// collecting or cashing out returns the outcome accounts' rent).
 import {
   buyTransaction,
+  cashOutTransaction,
   COLLATERAL_MINT,
   collectTransaction,
   connectionReader,
   outcomeHolding,
-  sellTransaction,
   tokenBalance,
 } from "@parallax/chain";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -26,6 +26,8 @@ import {
   TicketChanged,
   type AccountKind,
   type Balances,
+  type ExitPlan,
+  type Held,
   type PlayerAccount,
   type Sent,
   type Side,
@@ -99,12 +101,13 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
       );
     },
 
-    async cashOut(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent> {
+    async cashOut(market: Market, plan: ExitPlan, minOutput: bigint): Promise<Sent> {
       const pmAmmMarket = new PublicKey(market.pmAmmMarket);
       const holding = await outcomeHolding(reader, pmAmmMarket, d.owner);
-      const holds = holding[side] ?? 0n;
-      if (holds !== amount) throw new TicketChanged(holds);
-      return send(await sellTransaction({ signer: d.owner, pmAmmMarket, side, amountIn: amount, minOutput, holding }));
+      // A token account that does not exist holds none of its side.
+      const holds: Held = { yes: holding.yes ?? 0n, no: holding.no ?? 0n };
+      if (holds.yes !== plan.yes || holds.no !== plan.no) throw new TicketChanged(holds);
+      return send(await cashOutTransaction({ signer: d.owner, pmAmmMarket, holding, plan, minOutput }));
     },
 
     async collect(market: Market): Promise<Sent | null> {

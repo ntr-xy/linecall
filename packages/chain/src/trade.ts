@@ -1,11 +1,12 @@
-// A player's trades on one of our pm-AMM markets: the whole instruction list a wallet signs to buy a side, to sell it
-// back (cash out) while trading is open, and to collect after resolution, so every client (the web app, scripts,
-// tests) sends one composition whose compute limits are pinned by test/trade.test.ts (buys' and sales' accrual path, a
-// 50 mUSDC market pushed to its extremes; every collect branch).
+// A player's trades on one of our pm-AMM markets: the whole instruction list a wallet signs to buy a side, to cash
+// its whole position out while trading is open (pairs redeemed, the rest sold back), and to collect after resolution,
+// so every client (the web app, scripts, tests) sends one composition whose compute limits are pinned by
+// test/trade.test.ts (buys' and cash-outs' accrual path, a 50 mUSDC market pushed to its extremes; every collect
+// branch).
 //
 // Rent: each market has its own YES and NO mints, so a player's first buy creates two token accounts. Collecting closes
-// both (pm-AMM's claim_winnings does it after burning both sides), and so does selling everything held, so the rent
-// returns and a small amount of fee SOL keeps paying for market after market.
+// both (pm-AMM's claim_winnings does it after burning both sides), and so does cashing out, so the rent returns and a
+// small amount of fee SOL keeps paying for market after market.
 
 import {
   createAssociatedTokenAccountIdempotentInstruction,
@@ -14,10 +15,10 @@ import {
 } from "@solana/spl-token";
 import { ComputeBudgetProgram, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { AccountReader } from "./chain";
-import { outcomeTokenAccounts, pmAmmComputeLimit, pmAmmIx, type SwapDirection } from "./pm-amm";
+import { outcomeTokenAccounts, pmAmmComputeLimit, pmAmmIx } from "./pm-amm";
 import { COLLATERAL_MINT } from "./programs";
 import { tokenBalance } from "./reads";
-import { BUY_DIRECTION, SELL_DIRECTION, type Side } from "./directions";
+import { BUY_DIRECTION, exits, SELL_DIRECTION, type ExitPlan, type Side } from "./directions";
 
 export { BUY_DIRECTION, SELL_DIRECTION, type Side };
 
@@ -69,25 +70,30 @@ export async function outcomeHolding(
 }
 
 /**
- * Sells `amountIn` of `side` (base units) back to the pool for collateral while trading is open, refusing less than
- * `minOutput` (after the fee), from what `signer` holds of the market (`outcomeHolding`, read just before): pm-AMM's
- * compute limit (`PM_AMM_COMPUTE_UNITS`), any outcome account missing (pm-AMM requires both) and the signer's collateral
- * account, which receives the sale (both created idempotently), then the swap. Selling everything held (the whole of
- * `side`, nothing on the other) also closes both outcome accounts, so their rent comes back with the sale: a ticket
- * with nothing left is never collected, which is where a held ticket's rent returns. pm-AMM refuses a sale of more
- * than the account holds, and any sale once the market's trading has ended.
+ * Cashes out `signer`'s position in a market while its trading is open, as `plan` says (`planExit`: valuation.ts's
+ * rule, made for `holding`, what the signer holds as read just before by `outcomeHolding`), in one transaction:
+ * pm-AMM's compute limit (`PM_AMM_COMPUTE_UNITS`); any outcome account missing (pm-AMM requires both) and the signer's
+ * collateral account, which receives everything (all created idempotently); every pair redeemed for one collateral
+ * unit each (redeem_pair); the rest sold to the pool when pm-AMM takes it, refusing less than `minOutput` (after the
+ * fee; unused with no sale); then, with nothing kept, both outcome accounts, now empty, closed, so their rent comes back
+ * with the exit (a ticket with nothing left is never collected, which is where a held ticket's rent returns). A rest
+ * pm-AMM refuses (too little to pay anything) is kept: its accounts stay open and collecting settles it. pm-AMM refuses
+ * a sale once the market's trading has ended, and either step of a holding that changed since it was read (a
+ * redemption or sale of more than the account holds); a plan for another holding, or one that does nothing, is refused
+ * here.
  */
-export async function sellTransaction(a: {
+export async function cashOutTransaction(a: {
   signer: PublicKey;
   pmAmmMarket: PublicKey;
-  side: Side;
-  amountIn: bigint;
-  minOutput: bigint;
   holding: OutcomeHolding;
+  plan: ExitPlan;
+  minOutput: bigint;
 }): Promise<TransactionInstruction[]> {
+  const { plan } = a;
+  if (plan.yes !== (a.holding.yes ?? 0n) || plan.no !== (a.holding.no ?? 0n))
+    throw new Error("the cash-out was planned for another holding than the one read");
+  if (!exits(plan)) throw new Error("nothing to cash out now: no pairs, and no rest pm-AMM takes, or trading is over");
   const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
-  const other: Side = a.side === "yes" ? "no" : "yes";
-  const soldOut = a.amountIn === a.holding[a.side] && (a.holding[other] ?? 0n) === 0n;
   return [
     pmAmmComputeLimit(),
     ...(a.holding.yes === null
@@ -102,14 +108,21 @@ export async function sellTransaction(a: {
       a.signer,
       COLLATERAL_MINT,
     ),
-    await pmAmmIx.swap({
-      signer: a.signer,
-      pmAmmMarket: a.pmAmmMarket,
-      direction: SELL_DIRECTION[a.side],
-      amountIn: a.amountIn,
-      minOutput: a.minOutput,
-    }),
-    ...(soldOut
+    ...(plan.pairs > 0n
+      ? [await pmAmmIx.redeemPair({ signer: a.signer, pmAmmMarket: a.pmAmmMarket, amount: plan.pairs })]
+      : []),
+    ...(plan.sold !== null
+      ? [
+          await pmAmmIx.swap({
+            signer: a.signer,
+            pmAmmMarket: a.pmAmmMarket,
+            direction: plan.sold.direction,
+            amountIn: plan.sold.amount,
+            minOutput: a.minOutput,
+          }),
+        ]
+      : []),
+    ...(plan.kept === null
       ? [t.userYes, t.userNo].map((account) => createCloseAccountInstruction(account, a.signer, a.signer))
       : []),
   ];
