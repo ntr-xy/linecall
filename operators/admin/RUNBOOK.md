@@ -13,7 +13,7 @@ genesis hash it is bound to, then its plan, and sends nothing without `--apply`:
 | old (to close) | `FzYFZHm1g7LDijv1pU6ivMaopJ1o6Virw9rTjdaqbiYH` | `7tBzRLqM7uYbix54XXmGxxDYXLXYm4syV1TMUvw3qHBi` |
 
 The new ids are `declare_id!` in `programs/*/src/lib.rs`, `Anchor.toml` and the IDLs in `packages/chain/idl/`; every
-app reaches them through `@parallax/chain`. Account layouts changed between the two, so nothing is migrated: the new
+operator tool and product app reaches them through `@parallax/chain`. Account layouts changed between the two, so nothing is migrated: the new
 deployment starts empty, and the old one runs on until its feed is retired and settled.
 
 Keys stay outside every checkout and are referred to here by path only: program keypairs in `$PARALLAX_KEYS_DIR`

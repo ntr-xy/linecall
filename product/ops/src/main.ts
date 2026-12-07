@@ -39,11 +39,12 @@ function strays(s: Service): { pid: number; command: string }[] {
 }
 
 /** The live checkout at `sha`, with dependencies, the runtime toolchain, the RPC configuration and the models. */
-function checkout(cfg: Services, sha: string, chosen: readonly Service[]): void {
+function checkout(cfg: Services, sha: string): void {
   const commit = run(["git", "-C", REPO, "rev-parse", "--verify", `${sha}^{commit}`]);
-  // Before anything moves: every script a chosen service runs must exist at that commit. A services file still naming a
-  // path the commit moved would otherwise leave launchd restarting a missing script, the watchdog among them.
-  const missing = chosen.flatMap((s) =>
+  // Before anything moves: every script any service runs must exist at that commit, not only the chosen ones. Every
+  // service runs from this one checkout, so one left running on a path the commit moved would crash-loop at its next
+  // restart (the watchdog among them) once the checkout moves.
+  const missing = cfg.services.flatMap((s) =>
     checkoutScripts(s)
       .filter((path) => spawnSync("git", ["-C", REPO, "cat-file", "-e", `${commit}:${path}`]).status !== 0)
       .map((path) => `  ${s.name}: ${path}`),
@@ -133,7 +134,7 @@ const chosen = cfg.services.filter((s) => !only || only.includes(s.name));
 
 switch (verb) {
   case "deploy":
-    checkout(cfg, o.sha!, chosen);
+    checkout(cfg, o.sha!);
     start(cfg, chosen);
     status(cfg);
     break;
