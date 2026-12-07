@@ -90,7 +90,7 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
       );
     },
 
-    async collect(market: Market): Promise<Sent> {
+    async collect(market: Market): Promise<Sent | null> {
       if (market.status === "unresolved") throw new Error("this market has not paid out yet");
       const pmAmmMarket = new PublicKey(market.pmAmmMarket);
       const ixs = await collectTransaction({
@@ -98,8 +98,7 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
         pmAmmMarket,
         holding: await outcomeHolding(reader, pmAmmMarket, d.owner),
       });
-      if (ixs === null) throw new Error("nothing to collect on this market");
-      return send(ixs);
+      return ixs === null ? null : send(ixs);
     },
   };
 }

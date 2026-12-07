@@ -232,7 +232,15 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
       </ArcadeButton>
       <Summary market={market} side={side} stake={stake} quote={quote?.data} position={f.position} />
       <StartButton
-        label={busy ? (player?.funding.state === "funding" ? "COIN IN…" : "SENDING") : "START"}
+        label={
+          busy
+            ? player?.funding.state === "funding"
+              ? "COIN IN…"
+              : player?.funding.state === "reclaiming"
+                ? "CLEARING…"
+                : "SENDING"
+            : "START"
+        }
         detail={problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
         disabled={problem !== null}
         busy={busy}

@@ -839,7 +839,7 @@ export class Simulation implements DataSource {
       collect: async (market: Market) => {
         const m = await sim.market(market.address);
         if (m.status === "unresolved") throw new ApiError(400, "this market has not resolved yet");
-        if (sim.ledger.collected.has(m.address)) throw new ApiError(400, "already collected");
+        if (sim.ledger.collected.has(m.address)) return null;
         const won = sim.ledger.trades
           .filter((t) => t.market === m.address && (t.direction === "usdcToYes") === (m.status === "yes"))
           .reduce((a, t) => a + t.output, 0n);

@@ -23,8 +23,12 @@ export interface PlayerAccount {
   signMessage(message: Uint8Array): Promise<Uint8Array>;
   /** Buy `side` with `amount` mUSDC (base units); the swap fails rather than pay out less than `minOutput`. */
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
-  /** Redeem winning shares of a resolved market for mUSDC. */
-  collect(market: Market): Promise<Sent>;
+  /**
+   * Collect a resolved market's ticket: winning shares pay one mUSDC each, losing ones are burned for nothing, and the
+   * outcome accounts close (their rent comes back). Null when the wallet holds no outcome accounts for it (already
+   * collected): nothing was sent.
+   */
+  collect(market: Market): Promise<Sent | null>;
 }
 
 /** Below these an account cannot trade: one swap's fee SOL, and a minimum stake. */

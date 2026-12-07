@@ -9,30 +9,40 @@ export function CoinSlot({ funding, now, onRetry }: { funding: Funding; now: num
   if (funding.state === "idle") return null;
   const jammed = funding.state === "failed";
   const retry = jammed ? funding.error.retry : null;
+  // Out of play money with the next continue not due yet: the arcade's CONTINUE? countdown, not a fault.
+  const continuing = jammed && funding.error.code === "continueTooSoon";
+  const title = continuing
+    ? "CONTINUE?"
+    : jammed
+      ? "COIN JAMMED"
+      : funding.state === "reclaiming"
+        ? "CLEARING OLD TICKETS"
+        : "INSERTING COIN";
+  const body = jammed
+    ? funding.error.message
+    : funding.state === "reclaiming"
+      ? `Collecting ${funding.tickets} settled ticket${funding.tickets === 1 ? "" : "s"}: ${funding.tickets === 1 ? "its" : "their"} account deposits come back to pay this bet's fees.`
+      : "Play mUSDC and a little fee SOL are on their way to your wallet. Your bet goes in right after.";
   const wait = retry?.kind === "at" ? Math.max(0, retry.at - now) : 0;
   return (
     <div
-      role={jammed ? "alert" : "status"}
+      role={jammed && !continuing ? "alert" : "status"}
       className={cx(
         "col-span-full flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[14px] border-[3px] px-4 py-3",
-        jammed ? "border-led-red bg-[oklch(0.22_0.05_25)]" : "border-amber bg-deck-2",
+        jammed && !continuing ? "border-led-red bg-[oklch(0.22_0.05_25)]" : "border-amber bg-deck-2",
       )}
     >
-      <Slot dropping={!jammed} jammed={jammed} />
+      <Slot dropping={!jammed} jammed={jammed && !continuing} />
       <div className="min-w-0 flex-1 basis-[14rem]">
         <p
           className={cx(
             "font-display text-2xl font-black leading-none tracking-[0.08em]",
-            jammed ? "text-led-red" : "text-marquee",
+            jammed && !continuing ? "text-led-red" : "text-marquee",
           )}
         >
-          {jammed ? "COIN JAMMED" : "INSERTING COIN"}
+          {title}
         </p>
-        <p className="mt-1 text-[13px] font-semibold text-lit">
-          {jammed
-            ? funding.error.message
-            : "Play mUSDC and a little fee SOL are on their way to your new wallet. Your bet goes in right after."}
-        </p>
+        <p className="mt-1 text-[13px] font-semibold text-lit">{body}</p>
       </div>
       {retry && retry.kind !== "never" && (
         <button

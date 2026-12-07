@@ -17,6 +17,9 @@ describe("ticketOf", () => {
   test("a collected ticket holds nothing and was on the side the market paid", () => {
     expect(ticketOf(pos(0, 0, 3), market("no"))).toEqual({ side: "no", shares: 0n, state: { kind: "collected" } });
   });
+  test("a lost ticket cleared for its rent holds nothing and was on the other side", () => {
+    expect(ticketOf(pos(0, 0, -5), market("yes"))).toEqual({ side: "no", shares: 0n, state: { kind: "lost" } });
+  });
   test("a lost ticket still holds the losing side", () => {
     expect(ticketOf(pos(0, 7, -5), market("yes"))).toEqual({ side: "no", shares: 7n, state: { kind: "lost" } });
   });

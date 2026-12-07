@@ -2,14 +2,22 @@
 // load, so a visitor who only watches costs the drip nothing), and the trades it sends. One provider at the root;
 // screens call usePlayer() (null until the seat is ready) or, where a wallet is required, useReadyPlayer(), and never
 // see which kind of account it is.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Market } from "../api/types";
-import { canPlay, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
+import type { DataSource } from "../api/source";
+import { q } from "../data/queries";
+import { useDataSource } from "../data/source";
+import { canPlay, PLAYABLE, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
 import { FundingError } from "./funding";
 import { useSeat } from "./seat";
 
-export type Funding = { state: "idle" } | { state: "funding" } | { state: "failed"; error: FundingError };
+export type Funding =
+  | { state: "idle" }
+  /** Clearing settled tickets: their outcome accounts' rent comes back as fee SOL. */
+  | { state: "reclaiming"; tickets: number }
+  | { state: "funding" }
+  | { state: "failed"; error: FundingError };
 
 export type Player = {
   account: PlayerAccount;
@@ -20,7 +28,7 @@ export type Player = {
   /** Fund the account if it cannot trade yet; resolves when it can. */
   ensureFunded(): Promise<void>;
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
-  collect(market: Market): Promise<Sent>;
+  collect(market: Market): Promise<Sent | null>;
 };
 
 const Ctx = createContext<Player | null>(null);
@@ -30,6 +38,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const account = seat.kind === "ready" ? seat.account : null;
   const address = account?.address ?? "";
   const qc = useQueryClient();
+  const source = useDataSource();
   const balancesKey = useMemo(() => ["balances", address] as const, [address]);
   const balances = useQuery({
     queryKey: balancesKey,
@@ -50,10 +59,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const ensureFunded = useCallback(async () => {
     if (!account) throw new Error("the play wallet isn't ready yet");
-    const now = await account.balances();
-    if (canPlay(now)) return;
-    setFunding({ state: "funding" });
     try {
+      let now = await account.balances();
+      if (canPlay(now)) return;
+      // Each market's outcome accounts hold ~0.004 SOL of rent, returned only when its ticket is collected: a player
+      // whose fee SOL sits in settled tickets (lost ones included: collecting burns them for nothing) gets it back
+      // first, before the drip is asked for anything.
+      if (now.sol < PLAYABLE.sol) {
+        const settled = await settledTickets(qc, source, account.address);
+        if (settled.length > 0) {
+          setFunding({ state: "reclaiming", tickets: settled.length });
+          for (const market of settled) await account.collect(market);
+          await refresh();
+          now = await account.balances();
+          if (canPlay(now)) {
+            qc.setQueryData(balancesKey, now);
+            setFunding({ state: "idle" });
+            return;
+          }
+        }
+      }
+      // Play money but no fee SOL left after that: the rest is in open tickets' accounts, which the drip cannot help.
+      if (now.usdc >= PLAYABLE.usdc)
+        throw new FundingError(
+          "Your fee SOL is in your open tickets' accounts. It comes back as each one pays out and you collect it.",
+          { kind: "now" },
+        );
+      setFunding({ state: "funding" });
       qc.setQueryData(balancesKey, await account.fund());
       setFunding({ state: "idle" });
     } catch (e) {
@@ -63,7 +95,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setFunding({ state: "failed", error });
       throw error;
     }
-  }, [account, qc, balancesKey]);
+  }, [account, qc, source, balancesKey, refresh]);
 
   const buyM = useMutation({
     mutationFn: async (v: {
@@ -93,6 +125,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     collect: (market) => collectM.mutateAsync({ account, market }),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The player's tickets on markets that have paid out and still hold outcome tokens (won or lost), freshly read. */
+async function settledTickets(qc: QueryClient, source: DataSource, address: string): Promise<Market[]> {
+  const [wallet, markets] = await Promise.all([
+    qc.fetchQuery({ ...q.wallet(source, address), staleTime: 0 }),
+    qc.fetchQuery({ ...q.allMarkets(source), staleTime: 0 }),
+  ]);
+  return wallet.markets.flatMap((p) => {
+    const m = markets.find((x) => x.address === p.market);
+    const holds = BigInt(p.yes) > 0n || BigInt(p.no) > 0n;
+    return m && m.status !== "unresolved" && holds ? [m] : [];
+  });
 }
 
 /** The player, or null while the seat is starting (or its wallet failed: useSeat says which). */
