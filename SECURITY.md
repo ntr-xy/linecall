@@ -1,7 +1,7 @@
 # Security
 
 Linecall runs on Solana **devnet** with play-money collateral (mock USDC). Nothing here holds real value, but the
-programs, the verifier and the keeper are written to mainnet standards, and we want to hear about anything that would
+programs, the verifier and the keeper are written with mainnet in mind, and we want to hear about anything that would
 break them.
 
 ## Reporting

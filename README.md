@@ -16,7 +16,8 @@ agreed count. Anyone can rerun a reading with one command.
 | Feed | `tokyo-yasukuni` (`Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP`): vehicles crossing a line in Kabukicho, Tokyo, in 60 s windows every 15 min, 08:00–20:00 UTC (the camera's night hours) |
 | Collateral | mock USDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (play money: players get a stake from the API's drip, whose pool ops fills from the pm-AMM devnet faucet) |
 
-A market opens on every round once the feed has history for that hour of day: "Will verifiers observe more than K
+A market opens on every round (the keeper's market period on this deployment) once the feed has history for that hour
+of day: "Will verifiers observe more than K
 vehicles between hh:mm and hh:mm (or the next scheduled window if this one fails)?"
 
 ## What a count proves, and what you trust

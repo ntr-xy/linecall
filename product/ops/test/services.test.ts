@@ -2,10 +2,10 @@
 // deploying bun), refusal of duplicate names, and recognising an already-running copy of a service however it was
 // started (relative or absolute paths), without mistaking another service for it.
 
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseServices, plist, runsService } from "../src/services";
+import { checkoutScripts, parseServices, plist, runsService } from "../src/services";
 
 const VARS = { home: "/Users/op", repo: "/Users/op/code/parallax" };
 const HOST = { bun: "/opt/bun/bin/bun", path: "/opt/homebrew/bin:/usr/bin:/bin", home: "/Users/op" };
@@ -66,4 +66,22 @@ test("a running copy is recognised whether started with relative or absolute pat
     runsService(a!, "bun apps/verifier/src/main.ts run --key .keys/verifier-b.json --feed tokyo-yasukuni --data /d/b"),
   ).toBe(false);
   expect(runsService(a!, "vim apps/verifier/src/main.ts")).toBe(false);
+});
+
+describe("the scripts a service runs from the checkout", () => {
+  test("are its checkout-relative source paths, not its flags, absolute paths or programs", () => {
+    const s = parseServices(
+      {
+        live: "/live",
+        logs: "/logs",
+        services: [
+          { name: "api", command: ["bun", "product/api/src/main.ts"] },
+          { name: "keeper", command: ["bun", "apps/keeper/src/main.ts", "run", "--config", "${HOME}/k.json"] },
+          { name: "tunnel", command: ["/opt/homebrew/bin/cloudflared", "tunnel", "--config", "${HOME}/t.yml", "run"] },
+        ],
+      },
+      { home: "/home/u", repo: "/repo" },
+    ).services;
+    expect(s.map(checkoutScripts)).toEqual([["product/api/src/main.ts"], ["apps/keeper/src/main.ts"], []]);
+  });
 });

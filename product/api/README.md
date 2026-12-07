@@ -7,6 +7,7 @@ Configured from the environment only (`src/config.ts`); the design is [DESIGN.md
 Live at https://api.linecall.trade.
 
 ```sh
-bun src/main.ts
+# PARALLAX_DB (its SQLite file) and PARALLAX_SPECS_DIR (the repo's specs/) are required; the rest have defaults
+PARALLAX_DB=api.db PARALLAX_SPECS_DIR=../../specs bun src/main.ts
 bun test
 ```

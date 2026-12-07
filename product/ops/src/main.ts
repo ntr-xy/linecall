@@ -13,12 +13,13 @@
 // running outside launchd (a nohup start, a second deploy) is refused: two keepers or two copies of one verifier would
 // race.
 
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { agentState, run, UID } from "./launchd";
-import { label, loadServices, plist, runsService, type Service, type Services } from "./services";
+import { checkoutScripts, label, loadServices, plist, runsService, type Service, type Services } from "./services";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const HOME = homedir();
@@ -38,8 +39,19 @@ function strays(s: Service): { pid: number; command: string }[] {
 }
 
 /** The live checkout at `sha`, with dependencies, the runtime toolchain, the RPC configuration and the models. */
-function checkout(cfg: Services, sha: string): void {
+function checkout(cfg: Services, sha: string, chosen: readonly Service[]): void {
   const commit = run(["git", "-C", REPO, "rev-parse", "--verify", `${sha}^{commit}`]);
+  // Before anything moves: every script a chosen service runs must exist at that commit. A services file still naming a
+  // path the commit moved would otherwise leave launchd restarting a missing script, the watchdog among them.
+  const missing = chosen.flatMap((s) =>
+    checkoutScripts(s)
+      .filter((path) => spawnSync("git", ["-C", REPO, "cat-file", "-e", `${commit}:${path}`]).status !== 0)
+      .map((path) => `  ${s.name}: ${path}`),
+  );
+  if (missing.length > 0)
+    throw new Error(
+      `these services run scripts that ${commit.slice(0, 12)} does not have (fix the services file):\n${missing.join("\n")}`,
+    );
   if (!existsSync(cfg.live)) run(["git", "-C", REPO, "worktree", "add", "--detach", cfg.live, commit]);
   else {
     const dirty = run(["git", "-C", cfg.live, "status", "--porcelain", "--untracked-files=no"]);
@@ -121,7 +133,7 @@ const chosen = cfg.services.filter((s) => !only || only.includes(s.name));
 
 switch (verb) {
   case "deploy":
-    checkout(cfg, o.sha!);
+    checkout(cfg, o.sha!, chosen);
     start(cfg, chosen);
     status(cfg);
     break;

@@ -55,6 +55,13 @@ export const label = (s: Service) => `${LABEL_PREFIX}${s.name}`;
  *  relative instead of absolute paths, the same service is still recognised. */
 export const shape = (args: readonly string[]) => args.map((a) => a.slice(a.lastIndexOf("/") + 1)).join(" ");
 
+/**
+ * The scripts a service runs from the live checkout: its command's arguments that are checkout-relative paths to a
+ * source file (absolute paths and expanded ${HOME} or ${REPO} paths name files outside the checkout).
+ */
+export const checkoutScripts = (s: Service): string[] =>
+  s.command.filter((a) => !a.startsWith("/") && !a.startsWith("-") && /\.(ts|js|mjs)$/.test(a));
+
 /** Whether a process's command line (as `ps` prints it) runs this service: its arguments after the program match. */
 export function runsService(s: Service, commandLine: string): boolean {
   const tail = shape(s.command.slice(1));

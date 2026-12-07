@@ -5,6 +5,6 @@ specs, operating hours, sources. Every command prints the cluster it is bound to
 without `--apply`. [RUNBOOK.md](RUNBOOK.md) walks through a deployment.
 
 ```sh
-bun src/main.ts setup <manifest.json>            # plan
-bun src/main.ts setup <manifest.json> --apply    # send
+bun src/main.ts setup <manifest.json> --key <keypair.json>            # plan
+bun src/main.ts setup <manifest.json> --key <keypair.json> --apply    # send
 ```

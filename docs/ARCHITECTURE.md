@@ -44,9 +44,10 @@ flowchart LR
 ```
 
 1. **A round opens.** The keeper opens a round for each window of a feed (one minute every 15 min, in the feed's
-   operating hours) up to two hours ahead, and a market on it once the oracle's eligibility rules allow
-   (`odds::check_eligible`: enough history in that hour of day, a healthy failure rate). The threshold K is the feed's
-   average count at that hour.
+   operating hours), as far ahead as the oracle allows (`max_open_lead_secs`: two hours on this deployment). It opens
+   one market per period (`markets.windowEverySecs`: every 15-minute round on this deployment, 12 h by default) on an
+   eligible window, as the oracle's own rule decides (`FeedPricing::check_eligible`: enough history in that hour of
+   day, a healthy failure rate). The threshold K is the feed's average count at that hour.
 2. **Players trade** YES or NO on pm-AMM until the minute starts.
 3. **Verifiers count.** Each verifier's engine reads the same minute of the stream with the feed's pinned spec, seals
    its count in a commitment, then reveals it. A reading commits to the exact video segments it read (an evidence root)
