@@ -2,8 +2,8 @@
 // in the stage lamps' own four words so the lamps read afterwards. It steps on by itself, can be stepped or closed,
 // and keeps the round's countdown in view; it yields to the countdown when the minute is close.
 import { useEffect, useRef, useState } from "react";
-import { countdown } from "@/lib/game/time";
 import { stored } from "@/lib/stored";
+import { Countdown } from "@/ui/Countdown";
 import { Segment } from "@/ui/Segment";
 
 const seen = stored<boolean>("parallax.howto.seen", false, (raw) => raw === true);
@@ -64,7 +64,7 @@ export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; 
       </div>
       <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
         <span className="flex items-baseline gap-2 text-[10px] font-extrabold tracking-[0.16em] text-dim">
-          BETS CLOSE IN <Segment value={countdown(startsAt - now)} className="text-xl" />
+          BETS CLOSE IN <Countdown secs={startsAt - now} className="text-xl" />
         </span>
         <span className="flex gap-2">
           {!last && (

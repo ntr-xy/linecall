@@ -19,7 +19,8 @@ export function RecentCounts({ past, line, timeZone }: { past: Past[]; line: num
           <b className="text-yes-hi">{over} OVER</b> · <b className="text-no">{counted.length - over} UNDER</b>
         </span>
       </figcaption>
-      <div className="relative mt-2 h-20" role="img" aria-label={summary}>
+      {/* A labelled group, not an image: its bars are links to each round's receipt. */}
+      <div className="relative mt-2 h-20" role="group" aria-label={summary}>
         <div
           aria-hidden
           className="absolute inset-x-0 z-10 border-t-2 border-dashed border-amber"

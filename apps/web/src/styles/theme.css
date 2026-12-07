@@ -106,6 +106,7 @@
     background: var(--color-amber);
     color: var(--color-ink);
   }
+  /* The one focus ring, for every control (inputs included: no control draws its own). */
   :focus-visible {
     outline: 3px solid var(--color-amber);
     outline-offset: 3px;

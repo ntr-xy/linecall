@@ -10,7 +10,7 @@ import { cx } from "@/ui/cx";
 
 const toneClass: Record<Tone, string> = {
   open: "text-led-green",
-  live: "text-led-red animate-blink",
+  live: "text-led-red animate-blink motion-reduce:animate-none",
   busy: "text-amber",
   over: "text-yes-hi",
   under: "text-no",

@@ -15,7 +15,7 @@ export function StartButton({ label, detail, disabled, busy, onPress, className 
         "bg-[radial-gradient(ellipse_at_50%_20%,oklch(0.92_0.12_95),var(--color-amber)_70%)] shadow-[0_7px_0_oklch(0.12_0.01_50),0_0_30px_oklch(0.83_0.17_75/0.55)]",
         "enabled:active:translate-y-[5px] enabled:active:shadow-[0_2px_0_oklch(0.12_0.01_50),0_0_30px_oklch(0.83_0.17_75/0.55)]",
         "disabled:bg-none disabled:bg-deck-2 disabled:text-dim disabled:shadow-[0_7px_0_oklch(0.12_0.01_50)]",
-        busy && "animate-pulse",
+        busy && "animate-pulse motion-reduce:animate-none",
         className,
       )}
     >

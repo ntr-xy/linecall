@@ -183,7 +183,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
           autoComplete="off"
           value={stakeText}
           onChange={(e) => setStakeText(e.target.value)}
-          className="led w-[5.5ch] bg-transparent font-seg text-[38px] outline-none focus-visible:rounded-md focus-visible:outline-3 focus-visible:outline-amber"
+          className="led w-[5.5ch] bg-transparent font-seg text-[38px]"
         />
         <div className="mt-2 flex flex-wrap gap-1.5">
           {CHIPS.map((c) => (

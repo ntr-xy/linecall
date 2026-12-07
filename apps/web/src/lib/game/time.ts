@@ -32,6 +32,18 @@ export function countdown(secs: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
 
+/** A countdown as it is spoken: "4 minutes 12 seconds", "1 hour 4 minutes"; never negative. */
+export function spokenCountdown(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const unit = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  if (h > 0) return [unit(h, "hour"), m > 0 && unit(m, "minute")].filter(Boolean).join(" ");
+  if (m > 0) return [unit(m, "minute"), r > 0 && unit(r, "second")].filter(Boolean).join(" ");
+  return unit(r, "second");
+}
+
 /** "12s", "3m", "2h" ago. */
 export function ago(secs: number): string {
   const s = Math.max(0, Math.floor(secs));

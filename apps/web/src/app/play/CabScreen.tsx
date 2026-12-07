@@ -17,6 +17,7 @@ import { Crt, RailChip } from "@/ui/Crt";
 import { HOWTO_ROOM_SECS, HowTo, useHowToSeen } from "./HowTo";
 import { stageLine } from "./Question";
 import { FeedVideo } from "@/ui/FeedVideo";
+import { Countdown } from "@/ui/Countdown";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
@@ -67,7 +68,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
     return (
       <Readout
         label={`OPENS ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`}
-        value={<Segment value={countdown(view.nextWindow - now)} className="text-3xl sm:text-4xl" />}
+        value={<Countdown secs={view.nextWindow - now} className="text-3xl sm:text-4xl" />}
         side={<span className="block max-w-[30ch]">This camera plays during {cab.city || "its"} evening hours.</span>}
       />
     );
@@ -80,7 +81,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
     return (
       <Readout
         label={f.mode === "bet" ? "BETS CLOSE IN" : "NEXT MINUTE IN"}
-        value={<Segment value={countdown(start - now)} className="text-4xl sm:text-5xl" />}
+        value={<Countdown secs={start - now} className="text-4xl sm:text-5xl" />}
         side={
           f.mode === "bet" && f.position ? (
             <span>
@@ -99,12 +100,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
       return <Minute round={f.row.round.address} left={stage.endsAt - now} />;
     case "trading":
     case "upcoming":
-      return (
-        <Readout
-          label="YOUR MINUTE STARTS IN"
-          value={<Segment value={countdown(start - now)} className="text-4xl" />}
-        />
-      );
+      return <Readout label="YOUR MINUTE STARTS IN" value={<Countdown secs={start - now} className="text-4xl" />} />;
     case "reading":
       return (
         <Readout

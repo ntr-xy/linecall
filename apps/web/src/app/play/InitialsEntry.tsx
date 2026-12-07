@@ -41,7 +41,7 @@ export function InitialsEntry({ current, className }: { current: string | null; 
             spellCheck={false}
             maxLength={3}
             aria-describedby={error ? `${id}-error` : undefined}
-            className="led relative w-[3.4ch] rounded-md bg-transparent px-1.5 py-1 caret-amber outline-none focus-visible:outline-3 focus-visible:outline-amber"
+            className="led relative w-[3.4ch] rounded-md bg-transparent px-1.5 py-1 caret-amber"
           />
         </span>
         <button
