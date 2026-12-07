@@ -295,6 +295,12 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   );
 }
 
+/** What a cash-out says of the rest it keeps, by why pm-AMM refused to buy it (`keptWhy`; a closed market offers none). */
+const KEPT: Record<Exclude<KeptWhy, "closed">, (side: string) => string> = {
+  dust: (side) => `The last ${side} is too small to sell: it stays on your ticket and pays if right.`,
+  unsellable: (side) => `The pool can't take your last ${side} right now: it stays on your ticket and pays if right.`,
+};
+
 /**
  * Cashing the whole ticket out before the minute starts, both sides of it, at an exact quote (`planExit`, the rule
  * valuation.ts values a ticket by): its pairs (one YES and one NO) redeemed for 1 mUSDC each, and what the rest fetches
@@ -302,12 +308,6 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
  * would pay nothing for stays on the ticket for the payout. Offered only while the market trades (the bet deck is that
  * stage).
  */
-/** What a cash-out says of the rest it keeps, by why pm-AMM refused to buy it (`keptWhy`). */
-const KEPT: Record<KeptWhy, (side: string) => string> = {
-  dust: (side) => `The last ${side} is too small to sell: it stays on your ticket and pays if right.`,
-  unsellable: (side) => `The pool can't take your last ${side} right now: it stays on your ticket and pays if right.`,
-  closed: (side) => `Trading is over: your ${side} waits for the payout.`,
-};
 
 function CashOut({ market, position }: { market: Market; position: Position }) {
   const source = useDataSource();

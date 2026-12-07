@@ -87,5 +87,7 @@ export function planExit(exit: Exit, answer: SaleAnswer | null): ExitPlan {
  * Whether there is a cash-out to send now: pairs to redeem or a rest pm-AMM takes, on a market that still trades (a
  * rest refused because trading is over means no exit now: the ticket waits for its payout).
  */
-export const exits = (plan: ExitPlan): boolean =>
+/** A plan that exits now: a closed market's rest never is one, so what it keeps is dust or unsellable for now. */
+export type LiveExitPlan = ExitPlan & { kept: (Rest & { refusal: string; why: Exclude<KeptWhy, "closed"> }) | null };
+export const exits = (plan: ExitPlan): plan is LiveExitPlan =>
   plan.kept?.why !== "closed" && (plan.pairs > 0n || plan.sold !== null);
