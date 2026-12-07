@@ -10,8 +10,9 @@ import {
   oraclePda,
   PMAMM_PROGRAM_ID,
   type ChainHistory,
+  pmAmmComputeLimit,
 } from "@parallax/chain";
-import { ComputeBudgetProgram, Keypair, type PublicKey } from "@solana/web3.js";
+import { Keypair, type PublicKey } from "@solana/web3.js";
 import { expect, test } from "bun:test";
 import { indexed, snapshot } from "./harness";
 import { swapIx, USDC, window, world, type World } from "./world";
@@ -47,7 +48,7 @@ async function scenario(w: World, step: () => Promise<void>) {
   await w.commitAndReveal(a, 57n);
   await w.chain.send(
     [
-      ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+      pmAmmComputeLimit(),
       await w.finalizeIx(a),
       await swapIx({ signer: t.publicKey, pmAmmMarket: m1.pmAmmMarket, direction: "usdcToNo", amountIn: 500n }),
       await swapIx({ signer: t.publicKey, pmAmmMarket: m2.pmAmmMarket, direction: "usdcToYes", amountIn: 700n }),

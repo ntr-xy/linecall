@@ -13,7 +13,7 @@
 
 import { BN } from "@anchor-lang/core";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
 import { AccountDecodeError, decodeScan, type Scanned } from "./accounts";
 import { checkedMethods } from "./args";
 import type { Chain } from "./chain";
@@ -159,6 +159,16 @@ export function outcomeTokenAccounts(pmAmmMarket: PublicKey, owner: PublicKey) {
  * (`swap::PROTOCOL_DAO`, sparkfun-labs/pm-amm @ d5b407b; the program checks the account's owner).
  */
 export const PM_AMM_PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph");
+
+/**
+ * The compute-unit limit of every transaction with a pm-AMM swap, deposit or withdrawal: Solana's per-transaction
+ * ceiling. pm-AMM first accrues the market's liquidity decay when time has passed since its last accrual, and solves
+ * its curve iteratively (a longer binary search at extreme prices), so its cost has no bound a sweep can promise: buys
+ * on a 50 mUSDC market measured up to ~864k (test/trade.test.ts). Without a priority fee the limit itself costs nothing.
+ */
+export const PM_AMM_COMPUTE_UNITS = 1_400_000;
+export const pmAmmComputeLimit = (): TransactionInstruction =>
+  ComputeBudgetProgram.setComputeUnitLimit({ units: PM_AMM_COMPUTE_UNITS });
 
 /** pm-AMM `SwapDirection`, as Anchor names its variants (IDL order). */
 export const SWAP_DIRECTIONS = ["usdcToYes", "usdcToNo", "yesToUsdc", "noToUsdc", "yesToNo", "noToYes"] as const;

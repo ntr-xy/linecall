@@ -20,6 +20,7 @@ import {
   type Chain,
   type Feed,
   type SendOptions,
+  pmAmmComputeLimit,
 } from "@parallax/chain";
 import { ascii, sha256 } from "@parallax/core";
 import { hmac } from "@noble/hashes/hmac.js";
@@ -29,7 +30,7 @@ import {
   createCloseAccountInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { ComputeBudgetProgram, type Keypair, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { type Keypair, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { KeeperConfig } from "./config";
 import type { Logger } from "./log";
 import { iso, plan, type Action, type Alert } from "./plan";
@@ -44,8 +45,6 @@ import type { StatusBook } from "./status";
  * (withdraw, residuals, redemption) run the same fixed-point maths. The keeper pays no priority fee, so the limit costs
  * nothing: the base fee does not depend on it.
  */
-export const TRANSACTION_MAX_COMPUTE_UNITS = 1_400_000;
-const pmAmmComputeLimit = () => ComputeBudgetProgram.setComputeUnitLimit({ units: TRANSACTION_MAX_COMPUTE_UNITS });
 /** Distinct pm-AMM market ids tried per round before giving up (each squatted id costs a squatter a market's rent). */
 export const MARKET_ID_ATTEMPTS = 4;
 const MARKET_ID_KEY_TAG = ascii("parallax/keeper/market-id-key/v1\n");

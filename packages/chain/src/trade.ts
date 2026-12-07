@@ -1,30 +1,33 @@
 // A player's trades on one of our pm-AMM markets: the whole instruction list a wallet signs to buy a side and to collect
 // after resolution, so every client (the web app, scripts, tests) sends one composition whose compute limits are
-// measured (test/trade.test.ts) rather than guessed.
+// pinned by test/trade.test.ts (a buy's accrual path, a 50 mUSDC market pushed to its extremes; every collect branch).
 //
 // Rent: each market has its own YES and NO mints, so a player's first buy creates two token accounts. Collecting closes
 // both (pm-AMM's claim_winnings does it after burning both sides), so the rent returns and a small amount of fee SOL
 // keeps paying for market after market.
 
-import { createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction } from "@solana/spl-token";
+import {
+  createAssociatedTokenAccountIdempotentInstruction,
+  createCloseAccountInstruction,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
 import { ComputeBudgetProgram, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { AccountReader } from "./chain";
-import { outcomeTokenAccounts, pmAmmIx } from "./pm-amm";
+import { outcomeTokenAccounts, pmAmmComputeLimit, pmAmmIx } from "./pm-amm";
+import { COLLATERAL_MINT } from "./programs";
 import { tokenBalance } from "./reads";
 
 export type Side = "yes" | "no";
 
 /**
- * Compute-unit limit of `buyTransaction`: the most a buy consumed across test/trade.test.ts's sweep of sizes, sides
- * and prices (pm-AMM's swap math iterates, so its cost varies): 217 914 against the pinned binary, plus headroom.
+ * Compute-unit limit of `collectTransaction`: claim_winnings does no accrual and no curve maths, so its cost is
+ * bounded; test/trade.test.ts pins every branch (with every account to recreate) with 1.25x headroom under it.
  */
-export const BUY_COMPUTE_UNITS = 300_000;
-/** Compute-unit limit of `collectTransaction`, measured the same way (at most 33 381). */
-export const COLLECT_COMPUTE_UNITS = 60_000;
+export const COLLECT_COMPUTE_UNITS = 100_000;
 
 /**
  * Buys `side` with `amountIn` collateral (base units) from `signer`'s associated collateral account, refusing fewer than
- * `minOutput` tokens: the compute limit, the signer's YES and NO accounts (pm-AMM requires both; created idempotently,
+ * `minOutput` tokens: pm-AMM's compute limit (`PM_AMM_COMPUTE_UNITS`), the signer's YES and NO accounts (pm-AMM requires both; created idempotently,
  * so only a first buy pays their rent), then the swap. The swap's creator-fee account is the adapter authority's, which
  * the keeper creates with a deployment's first market.
  */
@@ -37,7 +40,7 @@ export async function buyTransaction(a: {
 }): Promise<TransactionInstruction[]> {
   const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
   return [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: BUY_COMPUTE_UNITS }),
+    pmAmmComputeLimit(),
     createAssociatedTokenAccountIdempotentInstruction(a.signer, t.userYes, a.signer, t.yesMint),
     createAssociatedTokenAccountIdempotentInstruction(a.signer, t.userNo, a.signer, t.noMint),
     await pmAmmIx.swap({
@@ -66,8 +69,8 @@ export async function outcomeHolding(
 /**
  * Collects on a resolved market, from what `signer` holds of it (`outcomeHolding`); null when there is nothing to
  * collect (no token accounts). Holding any tokens: pm-AMM's claim_winnings pays the winning side one collateral unit
- * per token, burns both sides and closes both accounts (rent to the signer); it needs both accounts, so a missing one
- * is created first (its rent comes straight back). Holding none (sold out): claim_winnings refuses an empty claim, so
+ * per token, burns both sides and closes both accounts (rent to the signer); it needs both accounts and the signer's
+ * collateral account, so missing ones are created first (idempotently; the outcome accounts' rent comes straight back). Holding none (sold out): claim_winnings refuses an empty claim, so
  * the empty accounts are only closed.
  */
 export async function collectTransaction(a: {
@@ -92,6 +95,12 @@ export async function collectTransaction(a: {
       ? [createAssociatedTokenAccountIdempotentInstruction(a.signer, t.userYes, a.signer, t.yesMint)]
       : []),
     ...(no === null ? [createAssociatedTokenAccountIdempotentInstruction(a.signer, t.userNo, a.signer, t.noMint)] : []),
+    createAssociatedTokenAccountIdempotentInstruction(
+      a.signer,
+      getAssociatedTokenAddressSync(COLLATERAL_MINT, a.signer),
+      a.signer,
+      COLLATERAL_MINT,
+    ),
     await pmAmmIx.claimWinnings({ signer: a.signer, pmAmmMarket: a.pmAmmMarket }),
   ];
 }

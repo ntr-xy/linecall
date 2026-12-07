@@ -17,10 +17,11 @@ import {
   pmammPda,
   PM_AMM_PROTOCOL_DAO,
   type SwapDirection,
+  pmAmmComputeLimit,
 } from "@parallax/chain";
 import { OracleEnv, T0 } from "@parallax/chain/testing";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ComputeBudgetProgram, Keypair, PublicKey, type Signer, type TransactionInstruction } from "@solana/web3.js";
+import { Keypair, PublicKey, type Signer, type TransactionInstruction } from "@solana/web3.js";
 
 export const USDC = 1_000_000n;
 export const FEED_NAME = "tokyo-yasukuni";
@@ -111,7 +112,7 @@ export async function world() {
     );
     await chain.send(
       [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        pmAmmComputeLimit(),
         await pmAmmIx.depositLiquidity({ signer: admin.publicKey, pmAmmMarket, amount: 100n * USDC }),
       ],
       [admin],
@@ -136,7 +137,7 @@ export async function world() {
   }
 
   const send = (ixs: TransactionInstruction[], signers: [Signer, ...Signer[]]) =>
-    chain.send([ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs], signers);
+    chain.send([pmAmmComputeLimit(), ...ixs], signers);
 
   const swap = async (kp: Keypair, pmAmmMarket: PublicKey, direction: SwapDirection, amountIn: bigint) =>
     send([await swapIx({ signer: kp.publicKey, pmAmmMarket, direction, amountIn })], [kp]);

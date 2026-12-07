@@ -4,7 +4,7 @@
 
 import { commitment, Reveal } from "@parallax/core";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ComputeBudgetProgram } from "@solana/web3.js";
+
 import { describe, expect, test } from "bun:test";
 import {
   allDecoded,
@@ -26,6 +26,7 @@ import {
   pmammPda,
   tokenBalance,
   transactionEvents,
+  pmAmmComputeLimit,
 } from "../src";
 import { OracleEnv, T0 } from "../src/testing";
 
@@ -74,7 +75,7 @@ describe("a market, end to end", async () => {
     // pm-AMM's deposit needs more than the default 200 000 CU; it has no measured limit, so it gets the most.
     await chain.send(
       [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        pmAmmComputeLimit(),
         await pmAmmIx.depositLiquidity({ signer: admin.publicKey, pmAmmMarket, amount: 50n * USDC }),
       ],
       [admin],

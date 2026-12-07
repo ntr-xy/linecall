@@ -11,12 +11,13 @@ import {
   pmAmmIx,
   pmAmmPda,
   tokenBalance,
+  pmAmmComputeLimit,
 } from "@parallax/chain";
 import {
   createAssociatedTokenAccountIdempotentInstruction as ata,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { ComputeBudgetProgram, type Keypair, type PublicKey } from "@solana/web3.js";
+import { type Keypair, type PublicKey } from "@solana/web3.js";
 import { expect, test } from "bun:test";
 import { indexed } from "./harness";
 import { swapIx, USDC, window, world, type World } from "./world";
@@ -122,7 +123,7 @@ test("unrealized profit is what exiting now returns; liquidity is worth what wit
     [
       ata(w.admin.publicKey, o.userYes, w.admin.publicKey, o.yesMint),
       ata(w.admin.publicKey, o.userNo, w.admin.publicKey, o.noMint),
-      ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+      pmAmmComputeLimit(),
       await pmAmmIx.withdrawLiquidity({ signer: w.admin.publicKey, pmAmmMarket: m.pmAmmMarket, shares }),
     ],
     [w.admin],

@@ -13,14 +13,7 @@ import {
   unpackAccount,
   unpackMint,
 } from "@solana/spl-token";
-import {
-  ComputeBudgetProgram,
-  Keypair,
-  PublicKey,
-  SystemProgram,
-  SYSVAR_RENT_PUBKEY,
-  type TransactionInstruction,
-} from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
 import {
   COLLATERAL_MINT,
   decodeLpPosition,
@@ -34,6 +27,7 @@ import {
   type LpPosition,
   type PmAmmMarket,
   type SwapDirection,
+  pmAmmComputeLimit,
 } from "../src";
 import { OracleEnv, T0 } from "../src/testing";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
@@ -136,7 +130,7 @@ export async function generatePmAmmVectors(): Promise<Case[]> {
     ),
     [admin],
   );
-  const cu = ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 });
+  const cu = pmAmmComputeLimit();
   const cases: Case[] = [];
 
   const MARKETS: { id: bigint; priceBps: number; depth: bigint; duration: number }[] = [

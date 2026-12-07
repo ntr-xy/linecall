@@ -30,6 +30,8 @@ import {
   TOKEN_METADATA_PROGRAM_ID,
   tokenBalance,
   type Market,
+  pmAmmComputeLimit,
+  PM_AMM_COMPUTE_UNITS,
 } from "@parallax/chain";
 import { T0, overrideChain } from "@parallax/chain/testing";
 import { BN } from "@anchor-lang/core";
@@ -53,7 +55,7 @@ import {
 import { address, lamports } from "@solana/kit";
 import type { TransactionMetadata } from "litesvm";
 import { describe, expect, test } from "bun:test";
-import { marketIds, TRANSACTION_MAX_COMPUTE_UNITS } from "../src/keeper";
+import { marketIds } from "../src/keeper";
 import { harness, liveWindows, round, verify, type Harness } from "./helpers";
 
 const USDC = 1_000_000n;
@@ -418,7 +420,7 @@ describe("market ids", () => {
     const noMint = pmAmmPda.noMint(pm);
     await env.chain.send(
       [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        pmAmmComputeLimit(),
         await pmAmmProgram.methods.initializeMarket!(new BN(first!.toString()), new BN(w), "squat", 5000)
           .accountsStrict({
             authority: squatter.publicKey,
@@ -566,7 +568,7 @@ describe("an adapter market already at the keeper's id", () => {
     const other = T0 + 3000;
     await env.chain.send(
       [
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        pmAmmComputeLimit(),
         await pmammIx.openMarket({
           payer: env.admin.publicKey,
           feed: h.feed,
@@ -610,10 +612,10 @@ describe("opening a market", () => {
         p.toBase58(),
       ),
     );
-    expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(open!.ixs[0]!).units).toBe(TRANSACTION_MAX_COMPUTE_UNITS);
+    expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(open!.ixs[0]!).units).toBe(PM_AMM_COMPUTE_UNITS);
     const consumed = (env.svm.getTransaction(open!.signature as never) as TransactionMetadata).computeUnitsConsumed();
     expect(consumed).toBeGreaterThan(BigInt(OPEN_MARKET_COMPUTE_UNITS));
-    expect(consumed).toBeLessThanOrEqual(BigInt(TRANSACTION_MAX_COMPUTE_UNITS));
+    expect(consumed).toBeLessThanOrEqual(BigInt(PM_AMM_COMPUTE_UNITS));
     // Seeded: the keeper's position holds the deposit's shares.
     const { market } = await marketOn(h, T0 + HOUR);
     const [position] = await env.chain.accounts([pmAmmPda.lpPosition(market.pmAmmMarket, h.payer.publicKey)]);

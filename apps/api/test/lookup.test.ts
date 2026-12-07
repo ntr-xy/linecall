@@ -1,9 +1,9 @@
 // A v0 transaction whose swap loads the market's accounts through an address lookup table is attributed like any
 // other: account indexes past the message's own keys resolve to the loaded addresses.
 
-import { COLLATERAL_MINT, outcomeTokenAccounts, pmAmmPda, tokenBalance } from "@parallax/chain";
+import { COLLATERAL_MINT, outcomeTokenAccounts, pmAmmPda, tokenBalance, pmAmmComputeLimit } from "@parallax/chain";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ComputeBudgetProgram } from "@solana/web3.js";
+
 import { expect, test } from "bun:test";
 import { indexed } from "./harness";
 import { swapIx, USDC, window, world } from "./world";
@@ -24,7 +24,7 @@ test("a swap loading its accounts from a lookup table", async () => {
   ]);
   const signature = await w.chain.submit(
     [
-      ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+      pmAmmComputeLimit(),
       await swapIx({ signer: t.publicKey, pmAmmMarket: m.pmAmmMarket, direction: "usdcToYes", amountIn: USDC }),
     ],
     [t],
