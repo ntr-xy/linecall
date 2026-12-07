@@ -15,3 +15,4 @@ export * from "./pm-amm-math";
 export * from "./filters";
 export * from "./constants";
 export * from "./odds";
+export * from "./trade";
