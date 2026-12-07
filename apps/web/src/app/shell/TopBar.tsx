@@ -50,13 +50,13 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
             Stats
           </Link>
         </nav>
-        <div className="order-last basis-full lg:order-none lg:min-w-[200px] lg:basis-auto lg:flex-1">
+        <div className="order-last w-full min-w-0 basis-full lg:order-none lg:w-auto lg:min-w-[200px] lg:basis-auto lg:flex-1">
           <LedTicker
             idle={DATA_SOURCE === "mock" ? "Simulation · demo rounds and players" : "Free play on Solana devnet"}
           />
         </div>
         {DATA_SOURCE === "mock" && (
-          <span className="rounded-md border-2 border-ink px-2 py-1 text-[10px] font-extrabold tracking-[0.18em]">
+          <span className="hidden whitespace-nowrap rounded-md border-2 border-ink px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] sm:inline">
             SIMULATION
           </span>
         )}

@@ -48,10 +48,13 @@ function Marquee({ play, cab }: { play: string; cab: CabState | null }) {
         <a href="#proof">Rerun the count</a>
         <a href={`${APP_URL}/scores`}>High scores</a>
       </nav>
-      <div className="ml-auto text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em]">
+      <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] sm:block">
         <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
         <span className="block">VISION ORACLE ON SOLANA</span>
       </div>
+      <span className="basis-full font-display text-lg font-black uppercase tracking-[0.04em] sm:hidden">
+        {BRAND.tagline}
+      </span>
       <a
         href={play}
         className="rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee md:hidden"
@@ -66,7 +69,7 @@ function Hero({ cab, play }: { cab: CabState | null; play: string }) {
   return (
     <main id="top" className="flex flex-col lg:min-h-[calc(100dvh-7.5rem)]">
       <section className="grid flex-1 items-center gap-8 px-5 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,760px)_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-0 lg:gap-y-8 lg:px-0">
-        <div className="order-1 lg:order-none lg:px-9">
+        <div className="order-3 lg:order-none lg:px-9">
           <h1 className="font-display text-[clamp(3.4rem,6.2vw,5.4rem)] font-black uppercase leading-[0.9]">
             Bet the street.
             <span className="block text-marquee [-webkit-text-stroke:3px_var(--color-ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--color-ink)]">
@@ -78,14 +81,14 @@ function Hero({ cab, play }: { cab: CabState | null; play: string }) {
             median pays out on-chain, and anyone can rerun the count.
           </p>
         </div>
-        <div>{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
+        <div className="order-1 lg:order-none">{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
         <aside className="order-4 flex flex-col gap-4 pb-10 lg:order-none lg:px-9 lg:pb-0">
           <HighScores />
           <LastRound cab={cab} />
         </aside>
         {/* On a phone the deck (and PRESS START) comes right after the screen; on a desktop it is the cabinet's foot,
             flush with the bottom of the viewport. */}
-        <div className="order-3 -mx-5 self-end sm:-mx-8 lg:order-none lg:col-span-3 lg:mx-0">
+        <div className="order-2 -mx-5 self-end sm:-mx-8 lg:order-none lg:col-span-3 lg:mx-0">
           <Deck cab={cab} play={play} />
         </div>
       </section>
@@ -130,7 +133,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div>
             <span className="block text-[10px] font-extrabold tracking-[0.16em] text-dim">{label}</span>
-            <Segment value={value} className="text-4xl sm:text-5xl" />
+            <Segment value={value} className="text-5xl lg:text-6xl" />
           </div>
           <span className="animate-blink font-seg14 text-lg tracking-[0.24em] text-marquee [text-shadow:0_0_14px_oklch(0.95_0.1_95)] motion-reduce:animate-none sm:text-2xl">
             INSERT COIN
@@ -188,7 +191,7 @@ function Deck({ cab, play }: { cab: CabState | null; play: string }) {
   return (
     <section
       aria-label="Start playing"
-      className="mx-3 grid items-center gap-6 rounded-[28px] border-4 border-ink lg:rounded-b-none lg:rounded-t-[40px] lg:border-b-0 bg-[linear-gradient(180deg,var(--color-deck-2),var(--color-deck)_30%)] px-6 py-7 text-lit sm:mx-8 md:grid-cols-[1fr_1fr_1.4fr] lg:mx-[60px] lg:px-12"
+      className="mx-3 grid items-center gap-6 rounded-[28px] border-4 border-ink lg:rounded-b-none lg:rounded-t-[40px] lg:border-b-0 bg-[linear-gradient(180deg,var(--color-deck-2),var(--color-deck)_30%)] grid-cols-2 px-5 py-6 text-lit sm:mx-8 sm:px-6 md:grid-cols-[1fr_1fr_1.4fr] md:py-7 lg:mx-[60px] lg:px-12"
     >
       <DeckButton
         tone="yes"
@@ -206,7 +209,7 @@ function Deck({ cab, play }: { cab: CabState | null; play: string }) {
       />
       <a
         href={play}
-        className="group flex items-center gap-4 justify-self-stretch rounded-[14px] border-[3px] border-deck-line bg-[oklch(0.2_0.01_50)] px-5 py-4 transition-colors hover:border-amber md:justify-self-end"
+        className="group col-span-2 flex items-center gap-4 justify-self-stretch rounded-[14px] md:col-span-1 border-[3px] border-deck-line bg-[oklch(0.2_0.01_50)] px-5 py-4 transition-colors hover:border-amber md:justify-self-end"
       >
         <span
           aria-hidden
@@ -239,10 +242,10 @@ function DeckButton({
   price: number | null;
 }) {
   return (
-    <a href={href} className="group flex items-center gap-4">
+    <a href={href} className="group flex items-center gap-3 md:gap-4">
       <span
         className={cx(
-          "grid size-24 shrink-0 place-items-center rounded-full border-4 border-ink font-display text-3xl font-black shadow-[0_7px_0_oklch(0.12_0.01_50)] transition-transform group-active:translate-y-1.5",
+          "grid size-16 shrink-0 place-items-center rounded-full border-4 border-ink font-display text-2xl font-black md:size-24 md:text-3xl shadow-[0_7px_0_oklch(0.12_0.01_50)] transition-transform group-active:translate-y-1.5",
           tone === "yes"
             ? "bg-[radial-gradient(circle_at_35%_30%,var(--color-yes-hi),var(--color-yes)_55%,oklch(0.38_0.17_262))] text-white"
             : "bg-[radial-gradient(circle_at_35%_30%,oklch(1_0_0),var(--color-no)_55%,oklch(0.78_0.03_80))] text-ink",

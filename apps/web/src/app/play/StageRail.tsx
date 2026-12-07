@@ -1,7 +1,6 @@
-// The round's four stages as a lit rail, for the round that matters now: the minute in progress or awaiting its
-// result, else the one taking trades.
+// The round's four steps as lamps beside the question, for the round that matters now: the minute in progress or
+// awaiting its result, else the one taking trades. Compact, because the CRT's rail already says the detail.
 import type { Stage } from "@/lib/game/stage";
-import { clock } from "@/lib/game/time";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
 
@@ -25,37 +24,24 @@ function stepOf(s: Stage): number {
   }
 }
 
-export function StageRail({ play }: { play: Play }) {
-  const { view, focusStage, cab } = play;
+export function StageLamps({ play }: { play: Play }) {
+  const { view, focusStage } = play;
   const inProgress = focusStage && ["live", "reading", "committing", "revealing", "settling"].includes(focusStage.kind);
-  const row = inProgress ? view.focus : view.trade;
   const stage = inProgress ? focusStage : view.trade?.stage;
-  if (!row || !stage) return null;
+  if (!stage) return null;
   const at = stepOf(stage);
-  const notes = [
-    `trade until ${clock(row.round.windowStart, cab.timeZone, true)}`,
-    "the minute plays",
-    "verifiers seal, then reveal",
-    "median pays, collect",
-  ];
   return (
-    <ol
-      className="grid grid-cols-4 overflow-hidden rounded-[14px] border-[3px] border-ink bg-deck"
-      aria-label="Round stages"
-    >
+    <ol className="flex overflow-hidden rounded-[10px] border-[3px] border-ink bg-deck" aria-label="Round steps">
       {STEPS.map((s, i) => (
         <li
           key={s}
           aria-current={i === at ? "step" : undefined}
           className={cx(
-            "border-l-[3px] border-ink px-3 py-2.5 first:border-l-0",
+            "whitespace-nowrap border-l-[3px] border-ink px-2 py-1 font-display text-sm font-black tracking-[0.06em] first:border-l-0",
             i === at ? "bg-led-green text-ink" : i < at ? "text-lit" : "text-dim",
           )}
         >
-          <b className="block font-display text-sm font-black tracking-[0.06em] sm:text-xl sm:tracking-[0.08em]">
-            {i + 1} · {s}
-          </b>
-          <span className="hidden text-xs font-semibold sm:block">{notes[i]}</span>
+          {i + 1} {s}
         </li>
       ))}
     </ol>

@@ -65,9 +65,10 @@
       transform: translateX(-100%);
     }
   }
+  /* An attract-mode sign dims, it never goes dark: a lamp that vanishes reads as a missing sign. */
   @keyframes blink {
     50% {
-      opacity: 0;
+      opacity: 0.35;
     }
   }
 }
