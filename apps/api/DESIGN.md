@@ -364,8 +364,9 @@ unique index). Then, by what is recorded (checked before anything is read, and a
 - **first drip** (`kind: "first"`): no send to it ever landed. Only to a wallet holding under 0.005 SOL (it cannot pay
   fees yet; else 409 `walletFunded`, the drip is for new burners): 0.01 SOL and the stake.
 - **continue** (`kind: "continue"`; user decision 7 Dec, "CONTINUE? every 6 h"): a wallet the drip funded that has
-  **lost its stake** (it holds under 1 mUSDC, `CONTINUE_BELOW_COLLATERAL`, read at confirmed with the balances; else 409
-  `stillPlaying`) may have another stake, at most once every `PARALLAX_DRIP_CONTINUE_SECS` (default 21,600 s: 6 h) after
+  **can no longer play**: it holds under 1 mUSDC (`CONTINUE_BELOW_COLLATERAL`) or under 0.005 SOL (its fee SOL can sit
+  in its open tickets' outcome accounts, whose rent comes back only as each is collected), read at confirmed with the
+  balances (else 409 `stillPlaying`), may have another stake, at most once every `PARALLAX_DRIP_CONTINUE_SECS` (default 21,600 s: 6 h) after
   its last landed send (429 `continueTooSoon`, Retry-After = the seconds until it is due; the time rule is checked from
   the record, before the balances). It also gets the 0.01 SOL only if it holds under 0.005 SOL; else the stake alone.
   So a player who lost everything is never locked out, and one wallet costs the pool at most a stake every 6 h.
@@ -378,10 +379,14 @@ continue) counts while pending or landed, not once failed or expired:
 
 - per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour, and per IPv6 /48 at
   most `PARALLAX_DRIP_PER_SITE_PER_HOUR` (default 10) across its /64s (429 `clientLimit`);
-- global budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL ≈ 41 drips at devnet's rent)
-  and any 24 hours (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL ≈ 166), counted at each send's cost (503
-  `hourlyBudget` / `dailyBudget`, Retry-After = when enough sends leave the window). A budget that is not a whole number
-  of drips is never overrun;
+- global caps on the **stakes** handed out: at most `PARALLAX_DRIP_HOURLY_STAKES` sends (default 40) over any sliding
+  hour and `PARALLAX_DRIP_DAILY_STAKES` (default 160) over any 24 hours, each send one stake (503 `hourlyBudget` /
+  `dailyBudget`, Retry-After = when the oldest counted send leaves the window). The lamport budgets below cannot be that
+  cap: a continue to a wallet that can pay fees costs the drip wallet only the fee;
+- global **lamport** budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL ≈ 41 first drips at
+  devnet's rent) and any 24 hours (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL ≈ 166), counted at each send's cost
+  (same codes, Retry-After = when enough sends leave the window). A budget that is not a whole number of drips is never
+  overrun;
 - the **reserve**: the drip wallet's balance (read at confirmed), less the cost of every pending send and of this one
   (at its own cost),
   must stay ≥ `PARALLAX_DRIP_RESERVE_LAMPORTS` (default 0.1 SOL); else 503 `reserveLow`, logged at ERROR;

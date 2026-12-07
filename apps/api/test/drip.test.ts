@@ -55,6 +55,8 @@ const COST =
 const LIMITS = {
   hourlyLamports: 100 * COST,
   dailyLamports: 1000 * COST,
+  hourlyStakes: 1000,
+  dailyStakes: 10_000,
   reserveLamports: SOL / 10,
   perClientPerHour: 100,
   perSitePerHour: 100,
@@ -616,6 +618,43 @@ describe("continues", () => {
     await lose(s, player);
     expect((await s.drip.request(w, "203.0.113.7")).kind).toBe("continue");
     expect(s.rows().map((r) => r.state)).toEqual(["landed", "landed"]);
+  });
+
+  test("a wallet out of fee SOL cannot play either: it continues though it still has play money", async () => {
+    const s = await setup();
+    const player = Keypair.generate();
+    const w = player.publicKey.toBase58();
+    await s.drip.request(w, "203.0.113.7");
+    s.clock.now += HOURS_6;
+    expect(await refusal(s.drip.request(w, "203.0.113.7"))).toMatchObject({ code: "stillPlaying" });
+    // Its SOL spent (its open tickets' account rent, say), its stake kept.
+    const sink = Keypair.generate().publicKey;
+    const left = await s.balance(player.publicKey);
+    await s.svm.send(
+      [SystemProgram.transfer({ fromPubkey: player.publicKey, toPubkey: sink, lamports: left - SOL / 1000 - 5_000 })],
+      [player],
+    );
+    expect(await s.drip.request(w, "203.0.113.7")).toMatchObject({ kind: "continue", lamports: DRIP_LAMPORTS });
+  });
+
+  test("stakes handed out are capped per hour and per day, whatever each send costs", async () => {
+    const s = await setup({ hourlyStakes: 2, dailyStakes: 3 });
+    const players = [1, 2, 3, 4].map(() => Keypair.generate());
+    await s.drip.request(players[0]!.publicKey.toBase58(), "198.51.100.1");
+    s.clock.now += 10;
+    await s.drip.request(players[1]!.publicKey.toBase58(), "198.51.100.2");
+    expect(await refusal(s.drip.request(players[2]!.publicKey.toBase58(), "198.51.100.3"))).toEqual({
+      status: 503,
+      code: "hourlyBudget",
+      // When the older of the hour's two sends leaves the window.
+      retryAfter: 3_590,
+    });
+    s.clock.now += 3_600;
+    await s.drip.request(players[2]!.publicKey.toBase58(), "198.51.100.3");
+    expect(await refusal(s.drip.request(players[3]!.publicKey.toBase58(), "198.51.100.4"))).toMatchObject({
+      status: 503,
+      code: "dailyBudget",
+    });
   });
 
   test("concurrent continues for one wallet: one is sent, the others wait for it as in flight", async () => {

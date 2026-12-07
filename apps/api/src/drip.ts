@@ -75,6 +75,12 @@ export type DripLimits = {
   hourlyLamports: number;
   /** Global budget over any 24 hours, lamports. */
   dailyLamports: number;
+  /**
+   * Sends (each one stake of collateral) over any hour and any 24 hours: the cap on play money handed out, which the
+   * lamport budgets alone are not (a continue to a wallet that can pay fees costs the drip wallet only the fee).
+   */
+  hourlyStakes: number;
+  dailyStakes: number;
   /** The drip wallet keeps at least this. */
   reserveLamports: number;
   perClientPerHour: number;
@@ -249,6 +255,8 @@ export class Drip {
     this.#limits = {
       hourlyLamports: o.hourlyLamports,
       dailyLamports: o.dailyLamports,
+      hourlyStakes: o.hourlyStakes,
+      dailyStakes: o.dailyStakes,
       reserveLamports: o.reserveLamports,
       perClientPerHour: o.perClientPerHour,
       perSitePerHour: o.perSitePerHour,
@@ -356,8 +364,23 @@ export class Drip {
         ours[ours.length - this.#limits.perSitePerHour]!.requested_at + HOUR - now,
       );
     return (
+      this.#overStakes(this.#limits.hourlyStakes, HOUR, now, "hourlyBudget") ??
+      this.#overStakes(this.#limits.dailyStakes, DAY, now, "dailyBudget") ??
       this.#overBudget(this.#limits.hourlyLamports, HOUR, now, cost, "hourlyBudget") ??
       this.#overBudget(this.#limits.dailyLamports, DAY, now, cost, "dailyBudget")
+    );
+  }
+
+  /** The refusal of one more send when `limit` sends were counted over `window` seconds, or null. */
+  #overStakes(limit: number, window: number, now: number, code: DripCode): DripRefused | null {
+    const rows = this.#counted(now - window);
+    if (rows.length < limit) return null;
+    const span = window === HOUR ? "hour" : "24 hours";
+    return new DripRefused(
+      503,
+      code,
+      `the drip has handed out its ${limit} stakes for this ${span}; try again later`,
+      rows[rows.length - limit]!.requested_at + window - now,
     );
   }
 
@@ -593,8 +616,14 @@ export class Drip {
   #send(kind: DripKind, w: { lamports: number; collateral: bigint | null }): Send {
     if (kind === "first" && w.lamports >= WALLET_BELOW_LAMPORTS)
       throw new DripRefused(409, "walletFunded", `the wallet holds ${w.lamports} lamports: it can already pay fees`);
-    if (kind === "continue" && (w.collateral ?? 0n) >= CONTINUE_BELOW_COLLATERAL)
-      throw new DripRefused(409, "stillPlaying", `the wallet still holds ${w.collateral} of play money`);
+    // A continue is for a wallet that cannot play: out of play money, or out of fee SOL (the rent of its open tickets'
+    // accounts comes back only as they are collected).
+    if (kind === "continue" && (w.collateral ?? 0n) >= CONTINUE_BELOW_COLLATERAL && w.lamports >= WALLET_BELOW_LAMPORTS)
+      throw new DripRefused(
+        409,
+        "stillPlaying",
+        `the wallet still holds ${w.collateral} of play money and its fee SOL`,
+      );
     const lamports = w.lamports < WALLET_BELOW_LAMPORTS ? DRIP_LAMPORTS : 0;
     const createsAccount = w.collateral === null;
     return {

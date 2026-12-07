@@ -27,6 +27,8 @@
 //                                  rent of the player's collateral account, the fee) (default 0.5 SOL: 41 drips)
 //   PARALLAX_DRIP_DAILY_LAMPORTS   over any 24 hours (default 2 SOL: 166 drips)
 //   PARALLAX_DRIP_RESERVE_LAMPORTS the drip wallet never drops below this (default 0.1 SOL)
+//   PARALLAX_DRIP_HOURLY_STAKES    sends (each one stake) over any hour (default 40), and over any 24 hours:
+//   PARALLAX_DRIP_DAILY_STAKES     (default 160): the cap on play money handed out
 //   PARALLAX_DRIP_PER_CLIENT_PER_HOUR  drips a client address (IPv6: its /64) may receive per hour (default 5)
 //   PARALLAX_DRIP_PER_SITE_PER_HOUR    drips an IPv6 /48 may receive per hour, across its /64s (default 10)
 //   PARALLAX_DRIP_CONTINUE_SECS    a funded wallet that lost its stake may continue this long after its last send
@@ -72,6 +74,8 @@ const Env = z.object({
   PARALLAX_DRIP_HOURLY_LAMPORTS: int(500_000_000),
   PARALLAX_DRIP_DAILY_LAMPORTS: int(2_000_000_000),
   PARALLAX_DRIP_RESERVE_LAMPORTS: int(100_000_000),
+  PARALLAX_DRIP_HOURLY_STAKES: int(40).pipe(z.number().min(1)),
+  PARALLAX_DRIP_DAILY_STAKES: int(160).pipe(z.number().min(1)),
   PARALLAX_DRIP_PER_CLIENT_PER_HOUR: int(5).pipe(z.number().min(1)),
   PARALLAX_DRIP_PER_SITE_PER_HOUR: int(10).pipe(z.number().min(1)),
   PARALLAX_DRIP_CONTINUE_SECS: int(21_600).pipe(z.number().min(1)),
@@ -105,6 +109,8 @@ export type Config = {
     collateral: bigint;
     hourlyLamports: number;
     dailyLamports: number;
+    hourlyStakes: number;
+    dailyStakes: number;
     reserveLamports: number;
     perClientPerHour: number;
     perSitePerHour: number;
@@ -151,6 +157,8 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
       collateral: e.PARALLAX_DRIP_COLLATERAL,
       hourlyLamports: e.PARALLAX_DRIP_HOURLY_LAMPORTS,
       dailyLamports: e.PARALLAX_DRIP_DAILY_LAMPORTS,
+      hourlyStakes: e.PARALLAX_DRIP_HOURLY_STAKES,
+      dailyStakes: e.PARALLAX_DRIP_DAILY_STAKES,
       reserveLamports: e.PARALLAX_DRIP_RESERVE_LAMPORTS,
       perClientPerHour: e.PARALLAX_DRIP_PER_CLIENT_PER_HOUR,
       perSitePerHour: e.PARALLAX_DRIP_PER_SITE_PER_HOUR,
