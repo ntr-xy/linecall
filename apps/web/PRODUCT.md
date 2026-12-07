@@ -27,7 +27,7 @@ reach a confirmed trade in seconds and then find the proof that no person settle
 
 ## Product Purpose
 
-Parallax turns a public live camera into a prediction market and lets anyone verify the count that settles it. The site
+Linecall turns a public live camera into a prediction market and lets anyone verify the count that settles it. The site
 is where people play: watch the feed, trade YES/NO on "more than N vehicles cross the line in this minute", watch the
 count run, get paid. Success: real players trading real (devnet) volume on pm-AMM, and a judge who understands the
 trust story within one round.
@@ -35,7 +35,7 @@ trust story within one round.
 ## Positioning
 
 Camera betting already exists (Rush Hour, BetCam), but the operator picks the camera, runs the counter and declares the
-result. Parallax's result comes from staked verifiers who each count the same window, commit, reveal, and the program
+result. Linecall's result comes from staked verifiers who each count the same window, commit, reveal, and the program
 takes the median. Anyone can rerun the pinned spec and get the same number. "Trust the house" becomes "rerun it
 yourself". No other entry watches something.
 
@@ -58,7 +58,7 @@ yourself". No other entry watches something.
 - One live feed: `tokyo-yasukuni` (YouTube `ErHJBXTmm2Q`, Kabukicho, Tokyo), counts vehicles crossing a line in 60 s
   windows every 15 min, operating 08:00-20:00 UTC. Jackson Town Square is not live and must not be shown as live.
 - Video is the owner's embedded YouTube player; never rehosted.
-- Data: Parallax API (REST + `WS /v1/live` change notifications), or chain reads through `@parallax/chain` until hosted.
+- Data: the Linecall API (REST + `WS /v1/live` change notifications), or chain reads through `@parallax/chain` until hosted.
 - Trading is pm-AMM swaps (2% fee, half to the market creator, which is our oracle program). Swap builder arrives
   from the ops session; compute ~530k.
 - Disclosures the UI must not contradict: the view check proves which camera, not when; feeds can pause and void
@@ -67,7 +67,10 @@ yourself". No other entry watches something.
 
 ## Brand Commitments
 
-- Name: **Parallax**.
+- Name: **Linecall** (chosen 7 Dec 2026, replacing Parallax; the repo, packages and programs keep `parallax`).
+  Subtitle "Prediction markets on live street cameras"; tagline "Over the line or under. Make the call."; the
+  two-lens mark; wordmark LINE·CALL two-tone caps, "Linecall" in sentences. Domain candidate: linecall.trade.
+  Usage and assets: BRAND.md.
 - Personality the user chose: arcade / game-center energy aimed at players (degen, playful, loud), with sound on by
   default and a mute toggle.
 - Anti-references the user named: generic crypto neon-on-black, online casino / Stake lobby chrome, cyberpunk Tokyo

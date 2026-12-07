@@ -1,4 +1,7 @@
-# Parallax
+# Linecall
+
+Prediction markets on live street cameras. Over the line or under: make the call. (The code's technical name is
+`parallax`: the repo, packages, programs and CLI.)
 
 A camera-count oracle and prediction markets on Solana devnet. Independent verifiers each count vehicles crossing a
 line on a public live camera over a fixed window, commit and reveal their counts on-chain, and markets settle on the
