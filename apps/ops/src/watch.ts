@@ -24,6 +24,18 @@ export type Observations = {
       }
     | { ok: false; error: string };
   api: { ok: true } | { ok: false; error: string };
+  /** The API's drip (GET /v1/drip): its pool and SOL as it last read them, in drips they still cover. */
+  drip:
+    | { ok: true; enabled: false }
+    | {
+        ok: true;
+        enabled: true;
+        /** The drip wallet's collateral account, which ops refills. */
+        pool: string;
+        wallet: string;
+        balances: { at: number; dripsLeft: { sol: number; pool: number } } | null;
+      }
+    | { ok: false; error: string };
   feeds: readonly (
     | { name: string; ok: true; rounds: readonly { windowStart: number; outcome: RoundOutcome }[] }
     | { name: string; ok: false; error: string }
@@ -38,12 +50,18 @@ export type Limits = {
   /** This many settled rounds in a row failed: the feed is failing (its stream ended or moved, the camera changed). */
   failedRoundsInARow: number;
   diskFreeMinBytes: number;
+  /** The drip's pool or SOL covers fewer drips than this: refill it before players are turned away. */
+  dripMinDrips: number;
+  /** The drip's balances last read longer ago than this: the API cannot read them (it reads them every 30 s). */
+  dripStaleSecs: number;
 };
 
 export const DEFAULT_LIMITS: Limits = {
   keeperStaleSecs: 300,
   failedRoundsInARow: 3,
   diskFreeMinBytes: 5 * 2 ** 30,
+  dripMinDrips: 20,
+  dripStaleSecs: 300,
 };
 
 /** What is wrong now. `previousRuns`: each service's launchd run count when last observed (restarts since). */
@@ -70,6 +88,36 @@ export function findings(o: Observations, limits: Limits, previousRuns: Readonly
   }
 
   if (!o.api.ok) condition("api.health", "high", "API unhealthy", o.api.error);
+
+  if (!o.drip.ok) condition("drip.unreadable", "high", "Drip status unreadable", o.drip.error);
+  else if (o.drip.enabled) {
+    const b = o.drip.balances;
+    if (b === null || o.now - b.at > limits.dripStaleSecs)
+      condition(
+        "drip.unread",
+        "high",
+        "Drip balances unread",
+        b === null
+          ? "the API has not read them since it started"
+          : `last read ${Math.round((o.now - b.at) / 60)} min ago`,
+      );
+    else {
+      if (b.dripsLeft.pool < limits.dripMinDrips)
+        condition(
+          "drip.poolLow",
+          "high",
+          "Drip pool low",
+          `its mUSDC covers ${b.dripsLeft.pool} more drip(s): refill the pool ${o.drip.pool} from the faucet`,
+        );
+      if (b.dripsLeft.sol < limits.dripMinDrips)
+        condition(
+          "drip.solLow",
+          "high",
+          "Drip SOL low",
+          `its SOL above the reserve covers ${b.dripsLeft.sol} more drip(s): fund the drip wallet ${o.drip.wallet}`,
+        );
+    }
+  }
 
   for (const f of o.feeds) {
     if (!f.ok) {
@@ -175,6 +223,15 @@ export function decide(
   let heartbeatAt = state.heartbeatAt;
   if (o.now - state.heartbeatAt >= timing.heartbeatSecs) {
     const wallet = o.keeper.ok ? `keeper ${o.keeper.wallet.sol} SOL, ${o.keeper.wallet.usdc ?? "?"} mUSDC` : "keeper ?";
+    const drip = !o.drip.ok
+      ? ["drip ?"]
+      : !o.drip.enabled
+        ? []
+        : [
+            o.drip.balances === null
+              ? "drip ?"
+              : `drip: ${o.drip.balances.dripsLeft.pool} drips of mUSDC, ${o.drip.balances.dripsLeft.sol} of SOL`,
+          ];
     const failed = o.feeds
       .filter((f) => f.ok)
       .map((f) => {
@@ -183,7 +240,7 @@ export function decide(
       });
     send.push({
       title: open === 0 ? "Parallax OK" : `Parallax: ${open} open issue(s)`,
-      message: [wallet, ...failed, `${(o.diskFreeBytes / 2 ** 30).toFixed(0)} GiB free`].join("\n"),
+      message: [wallet, ...drip, ...failed, `${(o.diskFreeBytes / 2 ** 30).toFixed(0)} GiB free`].join("\n"),
       severity: "default",
       tags: ["heartbeat"],
     });

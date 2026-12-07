@@ -9,6 +9,13 @@ const healthy = (over: Partial<Observations> = {}): Observations => ({
   now: NOW,
   keeper: { ok: true, updatedAt: NOW - 20, alerts: [], wallet: { sol: "2.0000", usdc: "1300.00" } },
   api: { ok: true },
+  drip: {
+    ok: true,
+    enabled: true,
+    pool: "Pool111",
+    wallet: "Drip111",
+    balances: { at: NOW - 20, dripsLeft: { sol: 41, pool: 300 } },
+  },
   feeds: [
     {
       name: "tokyo",
@@ -24,11 +31,15 @@ const healthy = (over: Partial<Observations> = {}): Observations => ({
   diskFreeBytes: 50 * 2 ** 30,
   ...over,
 });
-/** The same observations `secs` later, the keeper having kept its status fresh. */
+/** The same observations `secs` later, the keeper having kept its status fresh and the API its drip's balances. */
 const after = (o: Observations, secs: number): Observations => ({
   ...o,
   now: o.now + secs,
   keeper: o.keeper.ok ? { ...o.keeper, updatedAt: o.keeper.updatedAt + secs } : o.keeper,
+  drip:
+    o.drip.ok && o.drip.enabled && o.drip.balances
+      ? { ...o.drip, balances: { ...o.drip.balances, at: o.drip.balances.at + secs } }
+      : o.drip,
 });
 const ids = (o: Observations, runs: Record<string, number> = { keeper: 1 }) =>
   findings(o, DEFAULT_LIMITS, runs).map((f) => f.id);
@@ -61,6 +72,18 @@ test("each check raises its condition", () => {
   expect(ids(healthy({ keeper: { ok: false, error: "ENOENT" } }))).toEqual(["keeper.status"]);
   expect(ids(healthy({ api: { ok: false, error: "503" } }))).toEqual(["api.health"]);
   expect(ids(healthy({ diskFreeBytes: 2 ** 30 }))).toEqual(["disk.low"]);
+  const drip = (balances: { at: number; dripsLeft: { sol: number; pool: number } } | null) =>
+    healthy({ drip: { ok: true, enabled: true, pool: "Pool111", wallet: "Drip111", balances } });
+  expect(ids(drip({ at: NOW, dripsLeft: { sol: 41, pool: 19 } }))).toEqual(["drip.poolLow"]);
+  expect(findings(drip({ at: NOW, dripsLeft: { sol: 41, pool: 19 } }), DEFAULT_LIMITS, {})[0]!.message).toContain(
+    "Pool111",
+  );
+  expect(ids(drip({ at: NOW, dripsLeft: { sol: 19, pool: 0 } }))).toEqual(["drip.poolLow", "drip.solLow"]);
+  expect(ids(drip({ at: NOW, dripsLeft: { sol: 20, pool: 20 } }))).toEqual([]);
+  expect(ids(drip({ at: NOW - 301, dripsLeft: { sol: 0, pool: 0 } }))).toEqual(["drip.unread"]);
+  expect(ids(drip(null))).toEqual(["drip.unread"]);
+  expect(ids(healthy({ drip: { ok: false, error: "ECONNREFUSED" } }))).toEqual(["drip.unreadable"]);
+  expect(ids(healthy({ drip: { ok: true, enabled: false } }))).toEqual([]);
   expect(ids(healthy({ services: [{ name: "keeper", loaded: false, running: false, runs: null }] }))).toEqual([
     "service.keeper.unloaded",
   ]);
@@ -133,6 +156,7 @@ test("the heartbeat goes out on its period with the wallet and the rounds", () =
   expect(beat.send).toHaveLength(1);
   expect(beat.send[0]!.title).toBe("Parallax OK");
   expect(beat.send[0]!.message).toContain("keeper 2.0000 SOL, 1300.00 mUSDC");
+  expect(beat.send[0]!.message).toContain("drip: 300 drips of mUSDC, 41 of SOL");
   expect(beat.send[0]!.message).toContain("tokyo: 1/2 recent rounds final");
   expect(decide(beat.next, [], after(o, 3600), TIMING).send).toEqual([]);
 });

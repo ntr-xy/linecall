@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // parallax-watch: the watchdog service. Every interval it observes the live system (the keeper's status file, the
-// API's health, each feed's recent rounds through the API, launchd's view of every service, free disk), decides what
-// to tell (watch.ts) and pushes it to ntfy (https://ntfy.sh/<topic>, read on a phone with the ntfy app). What it has
+// API's health and its drip, each feed's recent rounds through the API, launchd's view of every service, free disk),
+// decides what to tell (watch.ts) and pushes it to ntfy (https://ntfy.sh/<topic>, read on a phone with the ntfy app). What it has
 // told is kept in a state file, so a restart neither repeats nor forgets an open issue.
 //
 //   bun apps/ops/src/watch-main.ts [--config ~/.parallax/v3/watch.json]
@@ -53,6 +53,15 @@ const KeeperStatus = z.object({
   wallet: z.object({ sol: z.string(), usdc: z.string().nullable() }),
   alerts: z.array(z.object({ kind: z.string(), message: z.string() })),
 });
+const Drip = z.union([
+  z.object({
+    enabled: z.literal(true),
+    wallet: z.string(),
+    pool: z.string(),
+    balances: z.object({ at: z.int(), dripsLeft: z.object({ sol: z.int(), pool: z.int() }) }).nullable(),
+  }),
+  z.object({ enabled: z.literal(false) }),
+]);
 const Rounds = z.object({
   rounds: z.array(z.object({ windowStart: z.int(), outcome: z.custom<RoundOutcome>((v) => typeof v === "object") })),
 });
@@ -86,6 +95,19 @@ async function observe(cfg: Config): Promise<Observations> {
   } catch (e) {
     api = { ok: false, error: errorText(e) };
   }
+  let drip: Observations["drip"];
+  try {
+    const { status, body } = await getJson(`${cfg.api}/v1/drip`);
+    if (status !== 200) drip = { ok: false, error: `${status}: ${JSON.stringify(body).slice(0, 300)}` };
+    else {
+      const d = Drip.parse(body);
+      drip = d.enabled
+        ? { ok: true, enabled: true, pool: d.pool, wallet: d.wallet, balances: d.balances }
+        : { ok: true, enabled: false };
+    }
+  } catch (e) {
+    drip = { ok: false, error: errorText(e) };
+  }
   const feeds = await Promise.all(
     cfg.feeds.map(async (name): Promise<Observations["feeds"][number]> => {
       try {
@@ -102,7 +124,7 @@ async function observe(cfg: Config): Promise<Observations> {
     return { name: s.name, loaded: a.loaded, running: a.state === "running", runs: a.runs };
   });
   const fs = statfsSync(HOME);
-  return { now, keeper, api, feeds, services, diskFreeBytes: Number(fs.bavail) * Number(fs.bsize) };
+  return { now, keeper, api, drip, feeds, services, diskFreeBytes: Number(fs.bavail) * Number(fs.bsize) };
 }
 
 const PRIORITY = { urgent: "5", high: "4", default: "3" } as const;
