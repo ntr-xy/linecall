@@ -11,6 +11,7 @@ import { useDataSource } from "../data/source";
 import { canPlay, PLAYABLE, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
 import { notify } from "../notice";
 import { FundingError } from "./funding";
+import { reclaimSettled } from "./reclaim";
 import { useSeat } from "./seat";
 
 export type Funding =
@@ -70,15 +71,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const settled = await settledTickets(qc, source, account.address);
         if (settled.length > 0) {
           setFunding({ state: "reclaiming", tickets: settled.length });
-          // One ticket that will not collect (the index and the chain disagree for a moment, say) must not block the
-          // rest, nor the drip: it is told, and the funding goes on.
-          const failed: string[] = [];
-          for (const market of settled)
-            await account.collect(market).catch((e: unknown) => {
-              failed.push(e instanceof Error ? e.message : String(e));
-            });
+          // A ticket that will not collect is told, and the funding goes on (reclaim.ts).
+          const failed = await reclaimSettled(account, settled);
           if (failed.length > 0)
-            notify("error", `Couldn't clear ${failed.length} old ticket${failed.length === 1 ? "" : "s"}`, failed[0]);
+            notify(
+              "error",
+              `Couldn't clear ${failed.length} old ticket${failed.length === 1 ? "" : "s"}`,
+              failed[0]!.error,
+            );
           await refresh();
           now = await account.balances();
           if (canPlay(now)) {
