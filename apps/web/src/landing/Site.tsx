@@ -147,8 +147,8 @@ export function SiteFooter({ page, play }: { page: Page; play: string }) {
         </div>
       </div>
       <p className="mx-auto mt-10 max-w-6xl border-t-2 border-dashed border-deck-line pt-6 text-[13px] font-semibold leading-relaxed text-dim">
-        <b className="text-lit">Solana devnet, play money.</b> mUSDC has no value and can't be cashed out. The video is
-        the camera owner's YouTube stream, embedded, never rehosted.{" "}
+        <b className="text-lit">Solana devnet.</b> Trades are in devnet mUSDC, which has no value and can't be cashed
+        out. The video is the camera owner's YouTube stream, embedded, never rehosted.{" "}
         <a href={docs("fine-print")} className="font-bold text-amber underline underline-offset-4">
           Fine print
         </a>
