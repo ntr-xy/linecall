@@ -89,8 +89,8 @@ export function RoundBoard({ play }: { play: Play }) {
         })}
       </ol>
       <p className="mt-auto text-[11px] leading-relaxed text-dim">
-        Times in {cab.zoneLabel}. A round counts every {play.feed.cadenceSecs / 60} minutes; a market opens on some of
-        them.
+        Times in {cab.zoneLabel}. A round counts every {play.feed.cadenceSecs / 60} minutes, and each gets a market once
+        the camera has a day of counts for that hour; until then, rounds are free calls.
       </p>
     </Panel>
   );
