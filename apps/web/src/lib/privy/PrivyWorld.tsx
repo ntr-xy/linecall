@@ -1,0 +1,120 @@
+// The player's wallet through Privy: on the first visit a guest account and its Solana embedded wallet are created
+// silently (no login, no modal), so the cabinet is playable at once. "Save progress" is Privy's login, which upgrades
+// the guest in place; the wallet and its tickets stay the same. Transactions are signed and sent with no Privy
+// confirmation screen: the deck's START is the confirmation.
+import { PrivyProvider, useGuestAccounts, usePrivy, type User } from "@privy-io/react-auth";
+import { useCreateWallet, useSignAndSendTransaction, useWallets } from "@privy-io/react-auth/solana";
+import { base58 } from "@scure/base";
+import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
+import { Connection, PublicKey } from "@solana/web3.js";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { API_URL, FAUCET_URL, PRIVY_CLIENT_ID, SOLANA_RPC_URL, SOLANA_WS_URL } from "../env";
+import { devnetAccount } from "../play/devnet";
+import { IdentityProvider, type Identity } from "../play/identity";
+import { PlayerProvider } from "../play/session";
+
+const CHAIN = "solana:devnet" as const;
+
+type Props = { appId: string; children: ReactNode; fallback: (error: Error | null) => ReactNode };
+
+export function PrivyWorld({ appId, children, fallback }: Props) {
+  return (
+    <PrivyProvider
+      appId={appId}
+      {...(PRIVY_CLIENT_ID ? { clientId: PRIVY_CLIENT_ID } : {})}
+      config={{
+        loginMethods: ["google", "twitter", "email"],
+        appearance: { theme: "light", accentColor: "#f07a2b", walletChainType: "solana-only" },
+        embeddedWallets: { showWalletUIs: false, solana: { createOnLogin: "users-without-wallets" } },
+        solana: {
+          rpcs: {
+            [CHAIN]: {
+              rpc: createSolanaRpc(SOLANA_RPC_URL),
+              rpcSubscriptions: createSolanaRpcSubscriptions(SOLANA_WS_URL),
+            },
+          },
+        },
+      }}
+    >
+      <GuestWallet fallback={fallback}>{children}</GuestWallet>
+    </PrivyProvider>
+  );
+}
+
+/** Ensures a (guest) user with a Solana embedded wallet, then provides it as the player's account. */
+function GuestWallet({ children, fallback }: { children: ReactNode; fallback: (error: Error | null) => ReactNode }) {
+  const { ready, authenticated, user, login } = usePrivy();
+  const { createGuestAccount } = useGuestAccounts();
+  const { createWallet } = useCreateWallet();
+  const { wallets, ready: walletsReady } = useWallets();
+  const { signAndSendTransaction } = useSignAndSendTransaction();
+  const [error, setError] = useState<Error | null>(null);
+  const started = useRef({ guest: false, wallet: false });
+
+  const embedded = user ? embeddedSolanaAddress(user) : null;
+  const wallet = wallets.find((w) => w.address === embedded) ?? null;
+
+  useEffect(() => {
+    if (!ready || authenticated || started.current.guest) return;
+    started.current.guest = true;
+    createGuestAccount().catch((e: unknown) => setError(asError(e, "could not start a guest session")));
+  }, [ready, authenticated, createGuestAccount]);
+
+  useEffect(() => {
+    if (!ready || !authenticated || !user || embedded || started.current.wallet) return;
+    started.current.wallet = true;
+    createWallet().catch((e: unknown) => setError(asError(e, "could not create your play wallet")));
+  }, [ready, authenticated, user, embedded, createWallet]);
+
+  const connection = useMemo(() => new Connection(SOLANA_RPC_URL, "confirmed"), []);
+  const account = useMemo(() => {
+    if (!wallet) return null;
+    return devnetAccount({
+      kind: "privy",
+      owner: new PublicKey(wallet.address),
+      connection,
+      faucetUrl: FAUCET_URL,
+      dripUrl: new URL("/v1/drip", API_URL).toString(),
+      send: async (tx) => {
+        const { signature } = await signAndSendTransaction({
+          transaction: tx.serialize(),
+          wallet,
+          chain: CHAIN,
+          options: { uiOptions: { showWalletUIs: false } },
+        });
+        return base58.encode(signature);
+      },
+    });
+  }, [wallet, connection, signAndSendTransaction]);
+
+  if (error || !account || !walletsReady || !user) return fallback(error);
+  const identity: Identity = user.isGuest
+    ? { kind: "guest", save: () => login() }
+    : { kind: "saved", ...profileOf(user) };
+  return (
+    <IdentityProvider identity={identity}>
+      <PlayerProvider account={account}>{children}</PlayerProvider>
+    </IdentityProvider>
+  );
+}
+
+/** The user's Privy-managed Solana wallet (not an external one they linked). */
+function embeddedSolanaAddress(user: User): string | null {
+  for (const a of user.linkedAccounts)
+    if (a.type === "wallet" && a.chainType === "solana" && a.walletClientType === "privy") return a.address;
+  return null;
+}
+
+/** A saved player's name and picture, from the login they used. */
+function profileOf(user: User): { name: string | null; avatar: string | null } {
+  if (user.twitter)
+    return {
+      name: user.twitter.username ? `@${user.twitter.username}` : user.twitter.name,
+      avatar: user.twitter.profilePictureUrl ?? null,
+    };
+  if (user.google) return { name: user.google.name ?? user.google.email.split("@")[0]!, avatar: null };
+  if (user.email) return { name: user.email.address.split("@")[0]!, avatar: null };
+  return { name: null, avatar: null };
+}
+
+const asError = (e: unknown, what: string) => new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`);
