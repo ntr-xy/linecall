@@ -40,3 +40,14 @@ test("three of A-Z and 0-9; the denylist is of such initials and refuses them", 
   }
   expect(initialsDenied("ACE")).toBe(false);
 });
+
+test("a small-order public key cannot be named by a forged signature (strict verification)", () => {
+  // The identity point as the "wallet", and R = identity, S = 0: valid for any message under ZIP-215's rules.
+  const identity = new Uint8Array(32);
+  identity[0] = 1;
+  const forged = new Uint8Array(64);
+  forged[0] = 1;
+  const claim = { wallet: base58.encode(identity), initials: "ACE", at: 1_800_000_000 };
+  expect(ed25519.verify(forged, new TextEncoder().encode(initialsMessage(claim)), identity)).toBe(true);
+  expect(initialsSigned({ ...claim, signature: base58.encode(forged) })).toBe(false);
+});

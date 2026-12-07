@@ -48,7 +48,9 @@ export function initialsSigned(c: InitialsClaim): boolean {
   }
   if (key.length !== 32 || signature.length !== 64) return false;
   try {
-    return ed25519.verify(signature, new TextEncoder().encode(initialsMessage(c)), key);
+    // Strict (RFC 8032) verification, as Solana's runtime checks signatures: ZIP-215's lenient rules accept a forged
+    // signature for the small-order "public keys", which would let anyone name those addresses.
+    return ed25519.verify(signature, new TextEncoder().encode(initialsMessage(c)), key, { zip215: false });
   } catch {
     return false;
   }
