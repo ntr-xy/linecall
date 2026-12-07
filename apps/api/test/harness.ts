@@ -3,7 +3,7 @@
 // history the indexer uses count their calls, so tests can show that requests never reach them.
 
 import type { Database } from "bun:sqlite";
-import type { ChainHistory } from "@parallax/chain";
+import type { Chain, ChainHistory } from "@parallax/chain";
 import { overrideChain } from "@parallax/chain/testing";
 import { expect } from "bun:test";
 import { createApp, routes } from "../src/app";
@@ -57,10 +57,11 @@ function routeOf(method: string, path: string): RouteDef {
 }
 
 /**
- * Tables that record what the reconciles saw when they ran (commits kept after their accounts close), not a function
- * of the chain's state: two indexes that reconciled at different times differ there by design.
+ * Tables that record what the reconciles saw when they ran (commits kept after their accounts close) and when the
+ * programs were read, not a function of the chain's state: two indexes that ran at different times differ there by
+ * design.
  */
-const SIGHTINGS = new Set(["commits_seen", "commit_sets"]);
+const SIGHTINGS = new Set(["commits_seen", "commit_sets", "program_reads"]);
 
 /** Every row of every table but the sightings, for comparing two indexes. */
 export function snapshot(db: Database): Record<string, string[]> {
@@ -91,13 +92,17 @@ export function indexed(
     specsDir?: string;
     readingsPerMinute?: number;
     namesPerMinute?: number;
+    /** The chain's methods replaced (fault injection), after the call counting. */
+    chain?: Partial<Chain>;
   } = {},
 ) {
   const calls = { chain: 0, history: 0 };
   const chain = overrideChain(w.chain, {
     accounts: (a) => (calls.chain++, w.chain.accounts(a)),
+    accountHeads: (a, n) => (calls.chain++, w.chain.accountHeads(a, n)),
     programAccounts: (p, f) => (calls.chain++, w.chain.programAccounts(p, f)),
     now: () => (calls.chain++, w.chain.now()),
+    ...o.chain,
   });
   const base = o.history ?? w.chain;
   const history: ChainHistory = {
@@ -198,7 +203,7 @@ export function bareApp(
       ...(o.clock ? { clock: o.clock } : {}),
     }),
     specs,
-    indexer: { lastReconcile: null, lastHistory: null, halts: () => [] },
+    indexer: { lastReconcile: null, lastHistory: null, lastPrograms: null, halts: () => [] },
     log: o.log ?? quiet,
     corsOrigins: ["https://parallax.example"],
     pollSecs: 15,

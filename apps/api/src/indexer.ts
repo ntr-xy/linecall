@@ -8,6 +8,8 @@
 //              oldest first, at most `perAddressPerPass` per pass; each transaction's rows (readTransaction) and the
 //              cursor move in one SQLite transaction. Rows are insert-or-ignore and a pure function of the transaction
 //              and the set of our markets, so order, overlap and restarts change nothing (backfill == live).
+//   programs   our programs' deployments (@parallax/chain readDeployments), at most every `programsSecs`: a job of its
+//              own, so a failure there never holds up the index; a failed read keeps the last one and records why.
 //
 // Each signature is fetched at most once whichever addresses list it: a transaction already read is not fetched again
 // (its row is the marker), and a successful one that executed pm-AMM keeps its recorded form, from which it is
@@ -34,6 +36,7 @@ import {
   PM_AMM_PROGRAM_ID,
   pmAmmPda,
   PMAMM_PROGRAM_ID,
+  readDeployments,
   recordedTransactionFromJson,
   recordedTransactionToJson,
   transactionAccountKeys,
@@ -42,6 +45,7 @@ import {
   type ChainHistory,
   type Commit,
   type OracleAccountName,
+  type ProgramDeployment,
   type ProgramEvent,
   type RecordedTransaction,
   type Round,
@@ -144,6 +148,8 @@ export type IndexerOptions = {
   maxQueued?: number;
   /** The reconcile runs at most this often (default 0: every sync). */
   reconcileSecs?: number;
+  /** Our programs' deployments are read at most this often (default 0: every sync). */
+  programsSecs?: number;
   /** A live market's liquidity positions are read at most this often (default 0: every reconcile). */
   lpPollSecs?: number;
   /**
@@ -173,6 +179,7 @@ export class Indexer {
   readonly #perAddress: number;
   readonly #maxQueued: number;
   readonly #reconcileSecs: number;
+  readonly #programsSecs: number;
   readonly #lpPollSecs: number;
   readonly #clock: () => number;
   readonly #listings = new Map<string, Listing>();
@@ -191,6 +198,8 @@ export class Indexer {
   /** The last reconcile and history pass (local clock), for health. */
   lastReconcile: PassState | null = null;
   lastHistory: PassState | null = null;
+  /** The last read of our programs' deployments (local clock), for health. */
+  lastPrograms: PassState | null = null;
   /** When each per-market read last ran (local clock): `history <market>`, `lp <market>`. */
   readonly #polled = new Map<string, number>();
   readonly #settledPollSecs: number;
@@ -209,6 +218,7 @@ export class Indexer {
     this.#perAddress = o.perAddressPerPass ?? 100;
     this.#maxQueued = o.maxQueued ?? 5000;
     this.#reconcileSecs = o.reconcileSecs ?? 0;
+    this.#programsSecs = o.programsSecs ?? 0;
     this.#lpPollSecs = o.lpPollSecs ?? 0;
     this.#settledPollSecs = o.settledPollSecs ?? 600;
     this.#clock = o.clock ?? (() => Math.floor(Date.now() / 1000));
@@ -320,6 +330,10 @@ export class Indexer {
             if (this.#due("reconcile", this.#reconcileSecs))
               await this.reconcile().catch((e) => errors.push(`reconcile: ${message(e)}`));
             await this.ingestHistory().catch((e) => errors.push(`history: ${message(e)}`));
+            if (this.#due("programs", this.#programsSecs))
+              await this.readPrograms()
+                .then(() => this.#polled.set("programs", this.#clock()))
+                .catch((e) => errors.push(`programs: ${message(e)}`));
           } finally {
             const touched = this.#passTouched;
             this.#passTouched = null;
@@ -461,6 +475,93 @@ export class Indexer {
     } catch (e) {
       this.lastReconcile = { at: this.#clock(), ok: false, error: message(e) };
       throw e;
+    }
+  }
+
+  /**
+   * Reads our programs' deployments and replaces the last read with it; a failed read keeps the last one, records why
+   * (`program_reads`, served with it) and rejects. Logs each program as first read, then what changed (its loader or
+   * upgrade authority, its IDL's status), once.
+   */
+  async readPrograms(): Promise<void> {
+    const db = this.#db;
+    const at = this.#clock();
+    let deployments: ProgramDeployment[];
+    try {
+      deployments = await readDeployments(this.#chain);
+    } catch (e) {
+      this.lastPrograms = { at, ok: false, error: message(e) };
+      db.query(
+        `INSERT INTO program_reads (id, attempted_at, ok, error) VALUES (1, ?, 0, ?)
+         ON CONFLICT (id) DO UPDATE SET attempted_at = excluded.attempted_at, ok = 0, error = excluded.error`,
+      ).run(at, message(e));
+      throw e;
+    }
+    const rows = deployments.map((d) => {
+      const s = d.state;
+      return {
+        name: d.name,
+        id: d.id.toBase58(),
+        loader: s.loader,
+        programData: "programData" in s ? s.programData.toBase58() : null,
+        upgradeAuthority: s.loader === "upgradeable" ? (s.upgradeAuthority?.toBase58() ?? null) : null,
+        deploySlot: s.loader === "upgradeable" ? s.deploySlot : null,
+        idlStatus: d.idl.status,
+        idlMetadata: d.idl.metadataAddress.toBase58(),
+        idlReason: d.idl.status === "unreadable" ? d.idl.reason : null,
+      };
+    });
+    const before = new Map(
+      (
+        db.query("SELECT name, loader, upgrade_authority, idl_status FROM program_deployments").all() as {
+          name: string;
+          loader: string;
+          upgrade_authority: string | null;
+          idl_status: string;
+        }[]
+      ).map((r) => [r.name, r]),
+    );
+    db.transaction(() => {
+      db.exec("DELETE FROM program_deployments");
+      const insert = db.query(
+        `INSERT INTO program_deployments
+           (name, id, loader, program_data, upgrade_authority, deploy_slot, idl_status, idl_metadata, idl_reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rows)
+        insert.run(
+          r.name,
+          r.id,
+          r.loader,
+          r.programData,
+          r.upgradeAuthority,
+          r.deploySlot,
+          r.idlStatus,
+          r.idlMetadata,
+          r.idlReason,
+        );
+      db.query(
+        `INSERT INTO program_reads (id, attempted_at, ok, error, read_at) VALUES (1, ?1, 1, NULL, ?1)
+         ON CONFLICT (id) DO UPDATE SET attempted_at = ?1, ok = 1, error = NULL, read_at = ?1`,
+      ).run(at);
+    })();
+    this.lastPrograms = { at, ok: true };
+    for (const r of rows) {
+      const deployed =
+        r.loader === "upgradeable"
+          ? `upgrade authority ${r.upgradeAuthority ?? "none (immutable)"}`
+          : `loader ${r.loader}`;
+      const idl = `IDL at ${r.idlMetadata} ${r.idlStatus}` + (r.idlReason === null ? "" : ` (${r.idlReason})`);
+      const was = before.get(r.name);
+      if (!was) this.#log.info(`program ${r.name}: ${deployed}, ${idl}`);
+      else {
+        if (was.loader !== r.loader || was.upgrade_authority !== r.upgradeAuthority)
+          this.#log.warn(
+            `program ${r.name}: ${deployed} (was loader ${was.loader}, upgrade authority ${was.upgrade_authority ?? "none"})`,
+          );
+        if (was.idl_status !== r.idlStatus)
+          this.#log[r.idlStatus === "matches" ? "info" : "warn"](`program ${r.name}: ${idl}`);
+      }
     }
   }
 

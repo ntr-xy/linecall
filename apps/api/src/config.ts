@@ -8,6 +8,7 @@
 //   PARALLAX_PORT            listen port (default 8787)
 //   PARALLAX_POLL_SECS       indexer poll interval: history of the programs and live markets (default 15)
 //   PARALLAX_RECONCILE_SECS  how often current state (accounts) is reconciled (default 60)
+//   PARALLAX_PROGRAMS_SECS   how often our programs' deployments are read (default 300)
 //   PARALLAX_LP_POLL_SECS    how often a live market's liquidity positions are read (default 600)
 //   PARALLAX_SETTLED_POLL_SECS  how often a resolved market's history and positions are read (default 21600)
 //   PARALLAX_HISTORY_PER_ADDRESS  transactions ingested per followed address per poll, at most (default 100)
@@ -54,6 +55,7 @@ const Env = z.object({
   PARALLAX_PORT: int(8787),
   PARALLAX_POLL_SECS: int(15).pipe(z.number().min(1)),
   PARALLAX_RECONCILE_SECS: int(60).pipe(z.number().min(1)),
+  PARALLAX_PROGRAMS_SECS: int(300).pipe(z.number().min(1)),
   PARALLAX_LP_POLL_SECS: int(600),
   PARALLAX_SETTLED_POLL_SECS: int(21_600),
   PARALLAX_HISTORY_PER_ADDRESS: int(100).pipe(z.number().min(1)),
@@ -93,6 +95,7 @@ export type Config = {
   port: number;
   pollSecs: number;
   reconcileSecs: number;
+  programsSecs: number;
   lpPollSecs: number;
   settledPollSecs: number;
   historyPerAddress: number;
@@ -143,6 +146,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     port: e.PARALLAX_PORT,
     pollSecs: e.PARALLAX_POLL_SECS,
     reconcileSecs: e.PARALLAX_RECONCILE_SECS,
+    programsSecs: e.PARALLAX_PROGRAMS_SECS,
     lpPollSecs: e.PARALLAX_LP_POLL_SECS,
     settledPollSecs: e.PARALLAX_SETTLED_POLL_SECS,
     historyPerAddress: e.PARALLAX_HISTORY_PER_ADDRESS,

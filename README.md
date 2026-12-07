@@ -48,7 +48,53 @@ oversight.
   only in its night hours, where its view check passes.
 - **Verifiers run on a residential connection.** YouTube refuses datacenter IPs, so verifiers cannot run on cloud
   hosts; this deployment's verifiers, keeper and API run on one machine.
-- **The programs are upgradeable** by a single devnet key, which is also the config authority.
+- **The programs are upgradeable** by a single devnet key, which is also the config authority. It moves to a Squads
+  multisig before mainnet. Check it yourself: "Verify it on devnet" below, or the Proof page (`/proof#trust`).
+
+## Verify it on devnet
+
+What is deployed, who can change it, and whether it is this repository's code, read-only with the Solana CLI and
+anchor-cli 1.2.2 (`scripts/install-toolchain.sh` installs both):
+
+```sh
+solana program show 2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ -u devnet   # oracle
+solana program show 83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2 -u devnet   # pm-AMM adapter
+```
+
+Both name `9NRZnmKzqRgwMdMFL3Gd3oKhgWSzdeH7Jna1ZXDAoo4U` as `Authority`: the one key that can upgrade them (and the
+oracle's config authority). `Last Deployed In Slot` changes with every upgrade.
+
+Each program's IDL, published to the Program Metadata Program (what Solana Explorer decodes their transactions with),
+is byte for byte the committed one:
+
+```sh
+anchor idl fetch 2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ --provider.cluster devnet -o oracle.json
+anchor idl fetch 83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2 --provider.cluster devnet -o pmamm.json
+cmp oracle.json packages/chain/idl/oracle.json && cmp pmamm.json packages/chain/idl/pmamm.json
+```
+
+anchor-cli 1.2.2 fetches with the Program Metadata Program's client, @solana-program/program-metadata 0.5.1, which
+does the same without Anchor (this is the form checked against the committed IDLs):
+`npx --yes --package=@solana-program/program-metadata@0.5.1 -- program-metadata --rpc https://api.devnet.solana.com
+fetch idl <program id> -o <file>`.
+
+The deployed binaries:
+
+```sh
+solana program dump 2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ oracle.so -u devnet && shasum -a 256 oracle.so
+# 6675367701c75cdf3a5aa588253f62929fece0f102ab578885fb8dbdccb16692
+solana program dump 83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2 pmamm.so -u devnet && shasum -a 256 pmamm.so
+# 349ce0bbc06603c10fdfeb0d81d524ea0a2c2dffb659335dfdfb3012516b8357
+```
+
+These are the bytes `scripts/build-sbf.sh oracle` and `scripts/build-sbf.sh pmamm` built from `programs/` for the
+deployment (`target/deploy/*.so`). Whether a build on another machine reproduces them byte for byte has not been
+checked.
+
+Every 5 minutes the API reads each program's account, its ProgramData header (upgrade authority and deploy slot) and
+its published IDL, which it compares with the IDL it was built with, and serves the result in `GET /v1/stats`
+(`programs`, with when it was read and whether the last read failed); the Proof page shows it. It never reads the
+binaries: their sha256 is for you to check as above.
 
 ## Check a round yourself
 

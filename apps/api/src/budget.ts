@@ -105,6 +105,11 @@ export function budgetedChain(chain: Chain, budget: RpcBudget): Chain {
       await budget.take(requests * CREDITS.other, requests, "state");
       return chain.accounts(addresses);
     },
+    async accountHeads(addresses, length) {
+      const requests = Math.ceil(addresses.length / 100);
+      await budget.take(requests * CREDITS.other, requests, "state");
+      return chain.accountHeads(addresses, length);
+    },
     async programAccounts(programId, filters) {
       await budget.take(CREDITS.getProgramAccounts, 1, "state");
       return chain.programAccounts(programId, filters);

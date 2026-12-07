@@ -59,6 +59,12 @@ export const connectionReader = (connection: Connection, commitment: Commitment 
 export interface Chain {
   /** Accounts at `addresses`, in order; null where none exists. */
   accounts(addresses: readonly PublicKey[]): Promise<(AccountData | null)[]>;
+  /**
+   * The first `length` bytes of the data of each account at `addresses` (fewer where an account is shorter; the rest
+   * is never transferred), in order; null where none exists. For a header of a large account, such as a program's
+   * ProgramData (the program's whole binary).
+   */
+  accountHeads(addresses: readonly PublicKey[], length: number): Promise<(AccountData | null)[]>;
   /** Accounts of `programId` matching every filter. */
   programAccounts(
     programId: PublicKey,
@@ -248,6 +254,19 @@ export class RpcChain implements Chain, ChainHistory, PreparedSends {
     for (let i = 0; i < addresses.length; i += 100) {
       const chunk = addresses.slice(i, i + 100);
       out.push(...(await this.call("getMultipleAccountsInfo", (c) => c.getMultipleAccountsInfo([...chunk]))));
+    }
+    return out;
+  }
+
+  async accountHeads(addresses: readonly PublicKey[], length: number): Promise<(AccountData | null)[]> {
+    const out: (AccountData | null)[] = [];
+    for (let i = 0; i < addresses.length; i += 100) {
+      const chunk = addresses.slice(i, i + 100);
+      out.push(
+        ...(await this.call("getMultipleAccountsInfo(dataSlice)", (c) =>
+          c.getMultipleAccountsInfo([...chunk], { dataSlice: { offset: 0, length } }),
+        )),
+      );
     }
     return out;
   }

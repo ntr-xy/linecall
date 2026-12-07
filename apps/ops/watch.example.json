@@ -1,0 +1,13 @@
+{
+  "ntfy": "https://ntfy.sh/<topic>",
+  "api": "http://localhost:8787",
+  "keeperStatus": "<the keeper's status file>",
+  "feeds": ["tokyo-yasukuni"],
+  "programs": {
+    "oracle": "9NRZnmKzqRgwMdMFL3Gd3oKhgWSzdeH7Jna1ZXDAoo4U",
+    "pmamm": "9NRZnmKzqRgwMdMFL3Gd3oKhgWSzdeH7Jna1ZXDAoo4U"
+  },
+  "services": "${HOME}/.parallax/v3/services.json",
+  "state": "${HOME}/.parallax/v3/watch-state.json",
+  "intervalSecs": 60
+}

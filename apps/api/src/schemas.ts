@@ -294,6 +294,11 @@ export const Health = z
     now: unix,
     reconcile: z.strictObject({ at: unix.nullable(), ok: z.boolean(), error: z.string().nullable() }),
     history: z.strictObject({ at: unix.nullable(), ok: z.boolean(), error: z.string().nullable() }),
+    programs: z.strictObject({ at: unix.nullable(), ok: z.boolean(), error: z.string().nullable() }).openapi({
+      description:
+        "the read of our programs' deployments (GET /v1/stats `programs`): reported, not part of `ok` (the index " +
+        "stays fresh without it)",
+    }),
     halts: z.array(z.strictObject({ address: pubkey, signature, error: z.string() })),
   })
   .openapi("Health");
@@ -426,5 +431,45 @@ export const Stats = z
         slashed: u64,
       }),
     ),
+    programs: z
+      .strictObject({
+        readAt: unix.nullable().openapi({
+          description: "local time of the read the programs below are from (null: none yet); re-read every few minutes",
+        }),
+        ok: z.boolean().openapi({ description: "whether the last read attempted succeeded (false before the first)" }),
+        error: z.string().nullable().openapi({ description: "why the last read failed (null if it did not)" }),
+        programs: z.array(
+          z.strictObject({
+            name: z.string().openapi({ description: "its IDL's name: oracle, or pmamm (the pm-AMM adapter)" }),
+            id: pubkey,
+            loader: z.enum(["upgradeable", "closed", "missing", "v1", "v2", "v4", "notProgram"]).openapi({
+              description:
+                "how it is deployed: by the upgradeable loader (ours are), an upgradeable program since closed, no " +
+                "account at its id, another loader's program (v1 and v2 are immutable; a v4 program's authority " +
+                "is not read), or an account that is not a program",
+            }),
+            upgradeAuthority: pubkey.nullable().openapi({
+              description:
+                "upgradeable only: the key that may replace the program's code; null: nobody (immutable), or not " +
+                "upgradeable-loader",
+            }),
+            deploySlot: z
+              .int()
+              .nullable()
+              .openapi({ description: "upgradeable only: the slot it was last deployed or upgraded at" }),
+            idl: z.strictObject({
+              status: z.enum(["matches", "differs", "missing", "unreadable"]).openapi({
+                description:
+                  "the IDL it published to the Program Metadata Program (what explorers decode its transactions " +
+                  "with), against the IDL this API was built with: the same JSON document, a different one, none " +
+                  "published, or not JSON held in the account",
+              }),
+              metadataAddress: pubkey.openapi({ description: 'its canonical IDL account (seed "idl")' }),
+              reason: z.string().nullable().openapi({ description: "why it is unreadable (null otherwise)" }),
+            }),
+          }),
+        ),
+      })
+      .openapi({ description: "our programs' deployments, as the last successful read found them" }),
   })
   .openapi("Stats");

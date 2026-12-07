@@ -1,7 +1,11 @@
 // GET /v1/stats over an indexed world: markets and trading from events and flows, rounds finalized and failed (by
-// reason) per feed, a feed without rounds listed with zeros, verifier participation; cached, and never the chain.
+// reason) per feed, a feed without rounds listed with zeros, verifier participation, our programs' deployments;
+// cached, and never the chain.
 
+import { canonicalMetadataAddress, ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID } from "@parallax/chain";
+import { address, lamports } from "@solana/kit";
 import { expect, test } from "bun:test";
+import devnet from "../../../packages/chain/test/deployment-devnet.json";
 import { indexed } from "./harness";
 import { FEED_NAME, SPEC_HASH, USDC, window, world } from "./world";
 
@@ -21,6 +25,19 @@ test("volume, markets, rounds per feed and verifier participation, from the inde
   await w.settle(b, 57n);
   await w.settle(c, 40n);
   await w.resolve(m);
+
+  // The oracle's IDL as published on devnet (the adapter has none here).
+  const metadata = canonicalMetadataAddress(ORACLE_PROGRAM_ID).toBase58();
+  const published = devnet.accounts.find((a) => a.address === metadata)!;
+  const data = Buffer.from(published.data, "base64");
+  w.env.svm.setAccount({
+    address: address(metadata),
+    data,
+    executable: false,
+    lamports: lamports(w.env.svm.minimumBalanceForRentExemption(BigInt(data.length))),
+    programAddress: address(published.owner),
+    space: BigInt(data.length),
+  });
 
   const clock = { now: 1_000 };
   const ix = indexed(w, { clock: () => clock.now });
@@ -61,5 +78,72 @@ test("volume, markets, rounds per feed and verifier participation, from the inde
   expect(new Set(stats.verifiers.map((v: { address: string }) => v.address))).toEqual(
     new Set(w.verifiers.map((v) => v.verifier.toBase58())),
   );
+  // LiteSVM deploys both programs at one slot; the oracle is upgradeable by the deployer, the adapter by nobody.
+  expect(stats.programs).toEqual({
+    readAt: 1_000,
+    ok: true,
+    error: null,
+    programs: [
+      {
+        name: "oracle",
+        id: ORACLE_PROGRAM_ID.toBase58(),
+        loader: "upgradeable",
+        upgradeAuthority: w.env.admin.publicKey.toBase58(),
+        deploySlot: expect.any(Number),
+        idl: { status: "matches", metadataAddress: metadata, reason: null },
+      },
+      {
+        name: "pmamm",
+        id: PMAMM_PROGRAM_ID.toBase58(),
+        loader: "upgradeable",
+        upgradeAuthority: null,
+        deploySlot: expect.any(Number),
+        idl: {
+          status: "missing",
+          metadataAddress: canonicalMetadataAddress(PMAMM_PROGRAM_ID).toBase58(),
+          reason: null,
+        },
+      },
+    ],
+  });
   expect(ix.calls).toEqual(calls);
+}, 120_000);
+
+test("the programs read is a job of its own: its failure keeps the last read, is reported, and stops nothing else", async () => {
+  const w = await world();
+  const m = await w.market(await w.round(window(3)), 11n, 45n);
+  // Near the wall clock, which the app's health is computed against.
+  const T = Math.floor(Date.now() / 1000) - 60;
+  const clock = { now: T };
+  const fault = { on: false };
+  const ix = indexed(w, {
+    clock: () => clock.now,
+    chain: {
+      accountHeads: (a, n) => (fault.on ? Promise.reject(new Error("dataSlice refused")) : w.chain.accountHeads(a, n)),
+    },
+  });
+  await ix.indexer.sync();
+  fault.on = true;
+  clock.now += 60;
+  await expect(ix.indexer.sync()).rejects.toThrow("programs: dataSlice refused");
+  // The index is whole: markets reconciled, history read.
+  expect(ix.db.query("SELECT address FROM market_accounts").all()).toEqual([{ address: m.market.toBase58() }]);
+  expect(ix.indexer.lastReconcile).toMatchObject({ ok: true });
+  expect(ix.indexer.lastHistory).toMatchObject({ ok: true });
+  // Health stays ready and reports the read; stats keep the last read and say why the next failed.
+  const health = await ix.request("/v1/health");
+  expect(health.status).toBe(200);
+  expect(health.body.programs).toEqual({ at: T + 60, ok: false, error: "dataSlice refused" });
+  const { programs } = (await ix.request("/v1/stats")).body;
+  expect(programs).toMatchObject({ readAt: T, ok: false, error: "dataSlice refused" });
+  expect(programs.programs.map((p: { name: string; loader: string }) => [p.name, p.loader])).toEqual([
+    ["oracle", "upgradeable"],
+    ["pmamm", "upgradeable"],
+  ]);
+  // The next read that succeeds replaces it.
+  fault.on = false;
+  clock.now += 60;
+  await ix.indexer.sync();
+  clock.now += 15;
+  expect((await ix.request("/v1/stats")).body.programs).toMatchObject({ readAt: T + 120, ok: true, error: null });
 }, 120_000);

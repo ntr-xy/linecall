@@ -17,6 +17,9 @@
 //   drips        the drip's sends (SOL and collateral): recorded before broadcast, settled by their fate (not chain data
 //                either)
 //   initials     each wallet's arcade initials, as it last signed them (not chain data)
+//   program_deployments  each of our programs' deployment as the last successful read found it (@parallax/chain
+//                readDeployments: its loader, upgrade authority, deploy slot, its published IDL against the build),
+//                replaced wholesale; program_reads: the last read attempted, and when the rows were read
 //
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
@@ -217,6 +220,32 @@ export const MIGRATIONS: readonly string[] = [
   DROP INDEX drips_wallet_once;
   CREATE UNIQUE INDEX drips_wallet_pending ON drips (wallet) WHERE state = 'pending';
   CREATE INDEX drips_wallet ON drips (wallet, state, requested_at);
+  `,
+  // 9: our programs' deployments (GET /v1/stats `programs`), as the last successful read found them: how each is
+  // deployed (its loader; for the upgradeable loader, who may upgrade it), and whether the IDL it published is the one
+  // this API was built with (so it is re-decided by every read, after a restart on new code too). `program_reads`: the
+  // last read attempted, and when the rows were read.
+  `
+  CREATE TABLE program_deployments (
+    name TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    loader TEXT NOT NULL CHECK (loader IN ('upgradeable', 'closed', 'missing', 'v1', 'v2', 'v4', 'notProgram')),
+    program_data TEXT,
+    -- Upgradeable only; NULL there: nobody (the program is immutable).
+    upgrade_authority TEXT,
+    deploy_slot INTEGER,
+    idl_status TEXT NOT NULL CHECK (idl_status IN ('matches', 'differs', 'missing', 'unreadable')),
+    idl_metadata TEXT NOT NULL,
+    -- Why it is unreadable (NULL otherwise).
+    idl_reason TEXT
+  );
+  CREATE TABLE program_reads (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    attempted_at INTEGER NOT NULL,
+    ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+    error TEXT,
+    read_at INTEGER
+  );
   `,
 ];
 

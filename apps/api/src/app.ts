@@ -45,13 +45,20 @@ export type AppDeps = {
   /** The drip (once open; OpeningDrip refuses until then); null when it is off (no keypair configured). */
   drip: DripService | null;
   /** The indexer's state, for health. */
-  indexer: { lastReconcile: PassState | null; lastHistory: PassState | null; halts(): Halt[] };
+  indexer: {
+    lastReconcile: PassState | null;
+    lastHistory: PassState | null;
+    lastPrograms: PassState | null;
+    halts(): Halt[];
+  };
   log: Logger;
   corsOrigins: string[];
   /** The indexer's poll interval: a history pass older than three of them (plus a minute) is stale. */
   pollSecs: number;
   /** The reconcile's interval (default pollSecs): a reconcile older than three of them (plus a minute) is stale. */
   reconcileSecs?: number;
+  /** How often the programs are read (default pollSecs): a read older than three of them (plus a minute) is stale. */
+  programsSecs?: number;
   /** Local time, unix seconds (tests). */
   clock?: () => number;
   /** Default REQUEST_TIMEOUT_MS (tests). */
@@ -591,7 +598,8 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
     const halts = d.indexer.halts();
     const reconcile = pass(d.indexer.lastReconcile, Math.max(d.pollSecs, d.reconcileSecs ?? d.pollSecs));
     const history = pass(d.indexer.lastHistory, d.pollSecs);
-    const body = { ok: reconcile.ok && history.ok && halts.length === 0, now, reconcile, history, halts };
+    const programs = pass(d.indexer.lastPrograms, Math.max(d.pollSecs, d.programsSecs ?? d.pollSecs));
+    const body = { ok: reconcile.ok && history.ok && halts.length === 0, now, reconcile, history, programs, halts };
     return body.ok ? c.json(body, 200) : c.json(body, 503);
   });
 

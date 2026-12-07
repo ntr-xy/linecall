@@ -6,6 +6,7 @@ import type { Chain } from "../chain";
 export function overrideChain(base: Chain, overrides: Partial<Chain>): Chain {
   const delegate: Chain = {
     accounts: (addresses) => base.accounts(addresses),
+    accountHeads: (addresses, length) => base.accountHeads(addresses, length),
     programAccounts: (programId, filters) => base.programAccounts(programId, filters),
     now: () => base.now(),
     send: (ixs, signers, options) => base.send(ixs, signers, options),
