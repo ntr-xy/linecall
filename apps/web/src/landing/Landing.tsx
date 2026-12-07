@@ -1,7 +1,7 @@
 // The landing page: the cabinet in attract mode. First viewport: lit marquee, the live camera on the CRT, the pitch
 // on the bezel, high scores, and the control deck whose YES and NO open the app with that side chosen and whose PRESS
-// START opens it plain. Then how a round plays, the proof (a real round's receipt), tonight's numbers, and the fine
-// print.
+// START opens it plain. Then how a round plays, the proof (a real round's receipt), tonight's numbers, the service
+// panel for developers and judges, and the fine print.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { BRAND } from "@/lib/brand";
@@ -12,6 +12,8 @@ import { clock, countdown } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
+import type { BoardRow } from "@/lib/game/cab";
+import type { Stage } from "@/lib/game/stage";
 import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { Price } from "@/ui/Price";
@@ -20,12 +22,18 @@ import { Wordmark } from "@/ui/Wordmark";
 import { cx } from "@/ui/cx";
 import { Receipt } from "@/app/proof/Receipt";
 import { initials } from "@/app/play/Tickets";
+import { ServiceMode } from "./ServiceMode";
 
 type Side = "yes" | "no";
 
 /** The app's cab for a feed, with the side chosen here when there is one (the cab route reads `side`: yes | no). */
 const cabLink = (feed: string, side?: Side): string =>
   `${APP_URL}/cab/${encodeURIComponent(feed)}${side ? `?side=${side}` : ""}`;
+
+/** A round the verifiers counted and the program settled. */
+type Counted = BoardRow & { stage: Extract<Stage, { kind: "final" }> };
+const lastCounted = (cab: CabState | null): Counted | null =>
+  cab?.view.board.find((r): r is Counted => r.stage.kind === "final") ?? null;
 
 export function Landing() {
   const source = useDataSource();
@@ -35,13 +43,18 @@ export function Landing() {
   const play = live ? cabLink(live.name) : APP_URL;
   // With no live feed there is no cab to choose a side on: YES and NO open the app like PRESS START.
   const pick = (side: Side) => (live ? cabLink(live.name, side) : APP_URL);
+  const last = lastCounted(cab);
   return (
     <div className="min-h-dvh">
       <Marquee play={play} cab={cab} />
-      <Hero cab={cab} play={play} pick={pick} />
+      <Hero cab={cab} play={play} pick={pick} last={last} />
       <HowToPlay />
-      <Proof cab={cab} />
-      <Numbers />
+      <Proof cab={cab} last={last} />
+      {/* One shell band: tonight's numbers, then the service panel. */}
+      <div className="shell-bg px-5 py-16 sm:px-8">
+        <Numbers />
+        <ServiceMode feed={cab?.feed ?? null} round={last?.round ?? null} />
+      </div>
       <FinePrint play={play} />
     </div>
   );
@@ -75,7 +88,17 @@ function Marquee({ play, cab }: { play: string; cab: CabState | null }) {
   );
 }
 
-function Hero({ cab, play, pick }: { cab: CabState | null; play: string; pick: (side: Side) => string }) {
+function Hero({
+  cab,
+  play,
+  pick,
+  last,
+}: {
+  cab: CabState | null;
+  play: string;
+  pick: (side: Side) => string;
+  last: Counted | null;
+}) {
   return (
     <main id="top" className="flex flex-col lg:min-h-[calc(100dvh-7.5rem)]">
       <section className="grid flex-1 items-center gap-8 px-5 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,760px)_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-0 lg:gap-y-8 lg:px-0">
@@ -94,7 +117,7 @@ function Hero({ cab, play, pick }: { cab: CabState | null; play: string; pick: (
         <div className="order-1 lg:order-none">{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
         <aside className="order-4 flex flex-col gap-4 pb-10 lg:order-none lg:px-9 lg:pb-0">
           <HighScores />
-          <LastRound cab={cab} />
+          {cab && last && <LastRound cab={cab} last={last} />}
         </aside>
         {/* On a phone the deck (and PRESS START) comes right after the screen; on a desktop it is the cabinet's foot,
             flush with the bottom of the viewport. */}
@@ -181,9 +204,7 @@ function HighScores() {
   );
 }
 
-function LastRound({ cab }: { cab: CabState | null }) {
-  const last = cab?.view.board.find((r) => r.stage.kind === "final");
-  if (!cab || !last || last.stage.kind !== "final") return null;
+function LastRound({ cab, last }: { cab: CabState; last: Counted }) {
   return (
     <div className="text-sm font-extrabold leading-snug">
       <b className="block font-display text-[22px] font-black tracking-[0.03em]">NO HOUSE. NO REF.</b>
@@ -313,10 +334,9 @@ function HowToPlay() {
   );
 }
 
-function Proof({ cab }: { cab: CabState | null }) {
-  const last = cab?.view.board.find((r) => r.stage.kind === "final");
+function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
   const source = useDataSource();
-  const detail = useQuery({ ...q.round(source, last?.round.address ?? ""), enabled: last !== undefined });
+  const detail = useQuery({ ...q.round(source, last?.round.address ?? ""), enabled: last !== null });
   return (
     <section id="proof" className="bg-ink px-5 py-20 text-lit sm:px-8">
       <div className="mx-auto grid max-w-6xl items-start gap-12 lg:grid-cols-[minmax(0,1fr)_480px] [&>*]:min-w-0">
@@ -338,6 +358,13 @@ function Proof({ cab }: { cab: CabState | null }) {
           >
             BACK TO THE CAB
           </a>
+          <p className="mt-6 max-w-[52ch] text-[15px] font-semibold leading-relaxed text-dim">
+            Building on it, or judging it?{" "}
+            <a href="#service" className="font-bold text-amber underline underline-offset-4">
+              Service mode
+            </a>{" "}
+            has the API, the pinned spec and how to run a verifier.
+          </p>
         </div>
         {cab && detail.data ? <Receipt round={detail.data} feed={cab.feed} markets={cab.markets} /> : null}
       </div>
@@ -359,7 +386,7 @@ function Numbers() {
     ["mUSDC TRADED", fmtUsdc(s.markets.volume).replace(/\.\d+$/, "")],
   ];
   return (
-    <section aria-label="Numbers" className="shell-bg px-5 py-16 sm:px-8">
+    <section aria-label="Numbers">
       <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-px overflow-hidden rounded-[18px] border-4 border-ink bg-ink sm:grid-cols-3 lg:grid-cols-5">
         {cells.map(([k, v]) => (
           <div key={k} className="bg-glass px-5 py-6">
