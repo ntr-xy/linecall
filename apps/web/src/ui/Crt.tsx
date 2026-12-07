@@ -82,13 +82,17 @@ export function RailChip({
   return (
     <span
       className={cx(
-        "rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-[0.12em] sm:text-xs",
+        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-[0.12em] sm:text-xs",
         tone === "live" && "bg-deck-2 text-led-red",
         tone === "open" && "bg-led-green text-ink",
         tone === "busy" && "bg-amber text-ink",
         tone === "plain" && "bg-deck-2 text-lit",
       )}
     >
+      {/* The live lamp is drawn, like the marquee's, not a text glyph. */}
+      {tone === "live" && (
+        <span aria-hidden className="size-2 rounded-full bg-led-red shadow-[0_0_8px_var(--color-led-red)]" />
+      )}
       {children}
     </span>
   );

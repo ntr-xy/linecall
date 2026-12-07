@@ -21,7 +21,7 @@ export function CabScreen({ play }: { play: Play }) {
       line={play.line}
       top={
         <>
-          {view.open ? <RailChip tone="live">● LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
+          {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
           {live ? (
             <RailChip tone="busy">THE MINUTE IS PLAYING</RailChip>
           ) : view.trade ? (

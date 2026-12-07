@@ -2,6 +2,7 @@
 // on the bezel, high scores, and the control deck whose PRESS START opens the app. Then how a round plays, the proof
 // (a real round's receipt), tonight's numbers, and the fine print.
 import { useQuery } from "@tanstack/react-query";
+import { ArrowRight } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import { cabTitle } from "@/lib/cabs";
 import { APP_URL, DATA_SOURCE } from "@/lib/env";
@@ -121,7 +122,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
       line={cab.line}
       top={
         <>
-          {view.open ? <RailChip tone="live">● LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
+          {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
           {DATA_SOURCE === "mock" && (
             <span className="ml-auto rounded-md bg-amber px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] text-ink">
               SIMULATION · DEMO DATA
@@ -385,7 +386,7 @@ function FinePrint({ play }: { play: string }) {
         <div className="flex flex-col items-start gap-3 md:items-end">
           <Wordmark className="text-4xl" />
           <a href={play} className="font-display text-xl font-black tracking-[0.08em] text-amber">
-            PRESS START →
+            PRESS START <ArrowRight aria-hidden className="inline size-5 align-[-3px]" strokeWidth={3} />
           </a>
         </div>
       </div>
