@@ -9,7 +9,7 @@ import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { faultCopy } from "@/lib/fault";
 import { cx } from "@/ui/cx";
-import { CabChipFace, cabChipClass, cabChipLabel, cabPlace } from "./CabChip";
+import { CabChipFace, cabChipClass, cabChipName, cabPlace } from "./CabChip";
 
 export function CabSwitcher({ feed }: { feed: string }) {
   const source = useDataSource();
@@ -17,7 +17,7 @@ export function CabSwitcher({ feed }: { feed: string }) {
   return (
     <Menu.Root>
       <Menu.Trigger
-        aria-label={cabChipLabel(feed)}
+        aria-label={`${cabChipName(feed)}: switch cab`}
         className={cx(cabChipClass, "hover:bg-ink/10 data-[popup-open]:bg-ink data-[popup-open]:text-marquee")}
       >
         <CabChipFace feed={feed} />

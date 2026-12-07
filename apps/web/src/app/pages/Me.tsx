@@ -149,7 +149,7 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
         </div>
         <div className="grid gap-1.5 border-t-2 border-dashed border-deck-line pt-3">
           <dt>
-            <Cap>PnL · open at exit value</Cap>
+            <Cap>PnL · settled + open at exit value</Cap>
           </dt>
           <dd>
             <Segment

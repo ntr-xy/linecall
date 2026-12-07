@@ -8,9 +8,10 @@ export const cabChipClass =
 
 export const cabPlace = (c: { place: string; city: string }) => `${c.place}${c.city ? `, ${c.city}` : ""}`;
 
-export function cabChipLabel(feed: string): string {
+/** The cab's spoken name: "Cab 01, Kabukicho, Tokyo". */
+export function cabChipName(feed: string): string {
   const cab = cabOf({ name: feed });
-  return `Cab ${cab.number}, ${cabPlace(cab)}: switch cab`;
+  return `Cab ${cab.number}, ${cabPlace(cab)}`;
 }
 
 export function CabChipFace({ feed }: { feed: string }) {
