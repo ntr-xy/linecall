@@ -226,7 +226,10 @@ server cannot drift. Accepted iff, in this order: the client is within its limit
 `PARALLAX_NAMES_PER_MIN`, and 4 times that per IPv6 /48, §8; checked before anything is verified; 429
 `tooManyAttempts`, Retry-After 60); `wallet` is a canonical base58 public key (400 `invalidWallet`); the initials are
 three of A–Z and 0–9 (400 `invalidInitials`) and not denied (422 `deniedInitials`); `at` is within 300 s of the API's
-clock either way (422 `clockSkew`); the signature verifies (401 `badSignature`); and `at` is **after the stored claim's**
+clock either way (422 `clockSkew`); the wallet has **played** (a pm-AMM flow by it is indexed) or the drip funded it (a
+pending or landed send), so throwaway keys cannot grow the table (403 `unknownWallet`); the signature verifies, strictly
+(RFC 8032, as Solana's runtime does: ZIP-215's lenient rules would accept a forged signature for the eight small-order
+"public keys") (401 `badSignature`); and `at` is **after the stored claim's**
 (409 `replayed`), so a captured claim can never be replayed over a newer one. The same claim as the stored one again
 is 200 and changes nothing. One row per wallet (`initials`), replaced by the newer claim in one statement (an upsert
 conditional on `at`). Error bodies are `{error, code}`.
@@ -334,9 +337,11 @@ transfer the SOL. One transaction, so a player never gets fee SOL without the st
 cannot play) nor the reverse: if any part fails, nothing moves but the fee.
 
 **Cost.** What a drip costs the drip wallet is the SOL sent, the rent of the player's collateral account (a 165-byte
-token account; read from the cluster's Rent sysvar once at start, not hardcoded) and the fee (5000 lamports: one
+token account; read from the cluster's Rent sysvar once, when the drip opens, not hardcoded) and the fee (5000 lamports: one
 signature, no priority fee). That **cost** is what every send is recorded at and what the budgets and the reserve count,
-the rent included even when the player's account already existed (it is then not spent: the figures only err high).
+the rent included even when the player's account already existed (it is then not spent: the figures only err high). The
+drip opens once that read succeeds (`drip-opening.ts`): with the RPC down at boot the API starts and serves everything
+else, and the drip answers 503 `chainUnavailable` (Retry-After 30) and tries to open again every 30 s.
 0.01 SOL stays the amount sent because claims close the trader's emptied token accounts, returning their rent to the
 trader: that is the client's claim transaction (the web app builds it), not the API's; the API neither builds nor
 checks it.

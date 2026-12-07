@@ -2,7 +2,8 @@
 // signs. The message, the character rules and the signature check are @parallax/core's (initials.ts), shared with the
 // web app that asks the wallet to sign. Accepted only when the claim's `at` is within INITIALS_MAX_SKEW_SECS of now
 // and newer than the claim stored for the wallet, so a claim cannot be replayed over a newer one; the same claim again
-// changes nothing. Requests are limited per client key (and per IPv6 /48) before anything is verified.
+// changes nothing. Requests are limited per client key (and per IPv6 /48) before anything is verified. Only a wallet the
+// index has seen play (a pm-AMM flow) or that the drip funded may claim, so throwaway keys cannot grow the table.
 
 import type { Database } from "bun:sqlite";
 import {
@@ -18,6 +19,7 @@ import { RateLimit, siteKey } from "./limits";
 export type NameCode =
   | "tooManyAttempts"
   | "invalidWallet"
+  | "unknownWallet"
   | "invalidInitials"
   | "deniedInitials"
   | "clockSkew"
@@ -27,7 +29,7 @@ export type NameCode =
 export class NameRefused extends Error {
   override name = "NameRefused";
   constructor(
-    readonly status: 400 | 401 | 409 | 422 | 429,
+    readonly status: 400 | 401 | 403 | 409 | 422 | 429,
     readonly code: NameCode,
     message: string,
     /** Seconds after which asking again can succeed, when known. */
@@ -84,6 +86,18 @@ export class Names {
         422,
         "clockSkew",
         `at is more than ${INITIALS_MAX_SKEW_SECS} s from the API's clock (${now}); sign again with the time now`,
+      );
+    const known = this.#db
+      .query(
+        `SELECT 1 FROM pm_flows WHERE trader = ?1
+         UNION ALL SELECT 1 FROM drips WHERE wallet = ?1 AND state IN ('pending', 'landed') LIMIT 1`,
+      )
+      .get(claim.wallet);
+    if (!known)
+      throw new NameRefused(
+        403,
+        "unknownWallet",
+        "only a wallet that has played (or been funded by the drip) can enter initials",
       );
     if (!initialsSigned(claim))
       throw new NameRefused(401, "badSignature", "the signature is not the wallet's over the initials message");

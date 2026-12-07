@@ -25,6 +25,14 @@ function claim(kp: Keypair, initials: string, at = NOW) {
   return { wallet, initials, at, signature };
 }
 
+/** Marks `wallet` as one the drip funded: only a wallet that played or was funded may claim initials. */
+const funded = (db: ReturnType<typeof bareApp>["db"], kp: Keypair) =>
+  db
+    .query(
+      "INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state) VALUES (?, ?, 'test', 1, 0, 0, 'landed')",
+    )
+    .run(`sig-${kp.publicKey.toBase58()}`, kp.publicKey.toBase58());
+
 const post = (request: ReturnType<typeof bareApp>["request"], body: unknown, ip = "203.0.113.7") =>
   request("/v1/names", {
     method: "POST",
@@ -38,6 +46,7 @@ describe("POST /v1/names", () => {
     const clock = { now: NOW };
     const { request, db } = bareApp({ clock: () => clock.now });
     const kp = Keypair.generate();
+    funded(db, kp);
     const first = claim(kp, "ACE");
     const ok = await post(request, first);
     expect([ok.status, ok.body]).toEqual([200, { wallet: first.wallet, initials: "ACE", at: NOW }]);
@@ -56,6 +65,7 @@ describe("POST /v1/names", () => {
   test("refusals, each with its code, store nothing", async () => {
     const { request, db } = bareApp({ clock: () => NOW });
     const kp = Keypair.generate();
+    funded(db, kp);
     const good = claim(kp, "ACE");
     const cases: [unknown, number, string][] = [
       // Not the wallet's signature: another key's, or over other initials or another time.
@@ -72,6 +82,8 @@ describe("POST /v1/names", () => {
       [claim(kp, "FUK"), 422, "deniedInitials"],
       [{ ...good, wallet: "1" + good.wallet }, 400, "invalidWallet"],
       [{ ...good, wallet: "nope" }, 400, "invalidWallet"],
+      // A well-signed claim by a wallet that never played nor was funded.
+      [claim(Keypair.generate(), "ACE"), 403, "unknownWallet"],
     ];
     for (const [body, status, code] of cases) {
       const res = await post(request, body);
@@ -87,6 +99,7 @@ describe("POST /v1/names", () => {
     const clock = { now: NOW };
     const { request, db } = bareApp({ clock: () => clock.now });
     const kp = Keypair.generate();
+    funded(db, kp);
     const older = claim(kp, "OLD", NOW - 10);
     const newer = claim(kp, "NEW", NOW);
     expect((await post(request, newer)).status).toBe(200);
@@ -99,8 +112,11 @@ describe("POST /v1/names", () => {
   });
 
   test("limited per client key before anything is verified, with Retry-After", async () => {
-    const { request } = bareApp({ clock: () => NOW, namesPerMinute: 2 });
+    const { request, db } = bareApp({ clock: () => NOW, namesPerMinute: 2 });
     const kp = Keypair.generate();
+    const other = Keypair.generate();
+    funded(db, kp);
+    funded(db, other);
     expect((await post(request, claim(kp, "ACE"))).status).toBe(200);
     expect((await post(request, { ...claim(kp, "ACE"), signature: "x" })).status).toBe(401);
     const limited = await post(request, claim(Keypair.generate(), "ACE"));
@@ -110,7 +126,7 @@ describe("POST /v1/names", () => {
       "60",
     ]);
     // Another client is not limited by it.
-    expect((await post(request, claim(Keypair.generate(), "ACE"), "198.51.100.1")).status).toBe(200);
+    expect((await post(request, claim(other, "ACE"), "198.51.100.1")).status).toBe(200);
   });
 });
 

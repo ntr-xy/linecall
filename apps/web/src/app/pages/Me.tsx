@@ -67,7 +67,11 @@ export function Me() {
               </dd>
             </div>
           </dl>
-          <InitialsEntry current={wallet.data.initials} />
+          {held.length > 0 ? (
+            <InitialsEntry current={wallet.data.initials} />
+          ) : (
+            <p className="text-[13px] font-semibold text-dim">Play a round to put your initials on the board.</p>
+          )}
           <SaveProgress />
           <p className="break-all font-mono text-[11px] text-dim">{player.account.address}</p>
           <p className="text-xs text-dim">
