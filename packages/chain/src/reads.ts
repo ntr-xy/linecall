@@ -15,7 +15,7 @@ import {
   type PmammAccounts,
   type Scanned,
 } from "./accounts";
-import type { Chain } from "./chain";
+import type { AccountReader, Chain } from "./chain";
 import { oraclePda } from "./pda";
 import { ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID } from "./programs";
 
@@ -96,7 +96,7 @@ export async function commitsOfRound(chain: Chain, round: PublicKey): Promise<Sc
 }
 
 /** An SPL token account's balance in base units, or null if there is no such account. */
-export async function tokenBalance(chain: Chain, address: PublicKey): Promise<bigint | null> {
+export async function tokenBalance(chain: AccountReader, address: PublicKey): Promise<bigint | null> {
   const [info] = await chain.accounts([address]);
   return info ? unpackAccount(address, { ...info, data: Buffer.from(info.data) }).amount : null;
 }

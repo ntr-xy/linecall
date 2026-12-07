@@ -44,6 +44,18 @@ export type SendOptions = {
   deadline?: number;
 };
 
+/**
+ * What reading accounts needs, and nothing else: a Chain is one, and so is a browser's web3 Connection through
+ * `connectionReader`, so balance reads (`tokenBalance`, `outcomeHolding`) are shared with clients that send through a
+ * wallet instead of a Chain.
+ */
+export type AccountReader = Pick<Chain, "accounts">;
+
+/** An AccountReader over a web3 Connection, at `commitment`: one request, so at most 100 addresses (the RPC's limit). */
+export const connectionReader = (connection: Connection, commitment: Commitment = "confirmed"): AccountReader => ({
+  accounts: (addresses) => connection.getMultipleAccountsInfo([...addresses], commitment),
+});
+
 export interface Chain {
   /** Accounts at `addresses`, in order; null where none exists. */
   accounts(addresses: readonly PublicKey[]): Promise<(AccountData | null)[]>;
