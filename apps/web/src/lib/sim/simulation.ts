@@ -644,9 +644,13 @@ export class Simulation implements DataSource {
   }
 
   async quote(market: string, direction: SwapDirection, amount: bigint): Promise<Quote> {
+    return this.quoteAt(market, direction, amount, this.now());
+  }
+
+  /** A quote at chain time `now` (the player's trades are quoted and recorded at one instant, so they fill as quoted). */
+  private quoteAt(market: string, direction: SwapDirection, amount: bigint, now: number): Quote {
     const w = this.windowOfMarket(market);
     if (w === null) throw new ApiError(404, `no market ${market}`);
-    const now = this.now();
     const st = this.poolAt(w, now);
     try {
       const q = quoteSwap(st.pool, st, BigInt(now), direction, amount);
@@ -670,12 +674,11 @@ export class Simulation implements DataSource {
     }
   }
 
-  /** pm-AMM's quote of a cash-out's sale on the market as it stands now, after the exit's pair redemption (valuation.ts
-   *  `quoteExitSale`). */
-  private exitSale(market: string, exit: Exit): SwapQuote {
+  /** pm-AMM's quote of a cash-out's sale on the market as it stands at chain time `now`, after the exit's pair
+   *  redemption (valuation.ts `quoteExitSale`). */
+  private exitSale(market: string, exit: Exit, now: number): SwapQuote {
     const w = this.windowOfMarket(market);
     if (w === null) throw new ApiError(404, `no market ${market}`);
-    const now = this.now();
     const st = this.poolAt(w, now);
     try {
       return quoteExitSale(st.pool, st, BigInt(now), exit);
@@ -920,12 +923,14 @@ export class Simulation implements DataSource {
       buy: async (market: Market, side: Side, amount: bigint, minOutput: bigint) => {
         if (amount > balances.usdc) throw new ApiError(400, "not enough mUSDC for that stake");
         const direction = BUY_DIRECTION[side];
-        const q = await sim.quote(market.address, direction, amount);
+        // Quoted and recorded at one instant: the fill is the quote's.
+        const t = sim.now();
+        const q = sim.quoteAt(market.address, direction, amount, t);
         if (BigInt(q.received) < minOutput)
           throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
         await delay(700);
         sim.ledger.ops.push({
-          t: sim.now(),
+          t,
           direction,
           amountIn: amount,
           wallet: SIM_PLAYER,
@@ -945,11 +950,12 @@ export class Simulation implements DataSource {
         const holds: Held = { yes: h?.yes ?? 0n, no: h?.no ?? 0n };
         if (holds.yes !== plan.yes || holds.no !== plan.no) throw new TicketChanged(holds);
         if (!exits(plan)) throw new ApiError(400, "nothing to cash out");
-        const sale = plan.sold && sim.exitSale(market.address, plan);
+        // Filled and recorded at one instant: the credit is the fill's.
+        const t = sim.now();
+        const sale = plan.sold && sim.exitSale(market.address, plan, t);
         if (sale && sale.received < minOutput)
           throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
         await delay(700);
-        const t = sim.now();
         const own = { t, wallet: SIM_PLAYER, market: market.address };
         if (plan.pairs > 0n) sim.ledger.ops.push({ ...own, redeemPair: plan.pairs });
         if (plan.sold && sale)
