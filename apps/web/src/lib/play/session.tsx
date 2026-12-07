@@ -8,7 +8,7 @@ import type { Market } from "../api/types";
 import type { DataSource } from "../api/source";
 import { q } from "../data/queries";
 import { useDataSource } from "../data/source";
-import { canPlay, PLAYABLE, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
+import { canPlay, PLAYABLE, type Balances, type Held, type PlayerAccount, type Sent, type Side } from "./account";
 import { notify } from "../notice";
 import { FundingError } from "./funding";
 import { reclaimSettled } from "./reclaim";
@@ -31,7 +31,7 @@ export type Player = {
   ensureFunded(): Promise<void>;
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
   /** Cash a ticket out (PlayerAccount.cashOut). Sent as is, with no funding step (see cashOutM). */
-  cashOut(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
+  cashOut(market: Market, held: Held, minOutput: bigint): Promise<Sent>;
   collect(market: Market): Promise<Sent | null>;
 };
 
@@ -116,12 +116,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     onSettled: refresh,
   });
   // No funding step: canPlay gates a stake (play mUSDC and the SOL a first buy's accounts take), and a seller may hold no
-  // mUSDC at all, so it would ask the drip for money the sale does not need. The sale needs only its signature fee
+  // mUSDC at all, so it would ask the drip for money the cash-out does not need. It needs only its signature fee
   // (and, for a wallet that closed it elsewhere, the collateral account's rent), from the SOL that paid for the buy;
-  // selling out returns the ticket's rent besides. A wallet short of the fee is refused by the chain, which says so.
+  // and it returns the ticket's rent besides. A wallet short of the fee is refused by the chain, which says so.
   const cashOutM = useMutation({
-    mutationFn: (v: { account: PlayerAccount; market: Market; side: Side; amount: bigint; minOutput: bigint }) =>
-      v.account.cashOut(v.market, v.side, v.amount, v.minOutput),
+    mutationFn: (v: { account: PlayerAccount; market: Market; held: Held; minOutput: bigint }) =>
+      v.account.cashOut(v.market, v.held, v.minOutput),
     onSettled: refresh,
   });
   const collectM = useMutation({
@@ -136,7 +136,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     funding,
     ensureFunded,
     buy: (market, side, amount, minOutput) => buyM.mutateAsync({ account, market, side, amount, minOutput }),
-    cashOut: (market, side, amount, minOutput) => cashOutM.mutateAsync({ account, market, side, amount, minOutput }),
+    cashOut: (market, held, minOutput) => cashOutM.mutateAsync({ account, market, held, minOutput }),
     collect: (market) => collectM.mutateAsync({ account, market }),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

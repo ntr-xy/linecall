@@ -15,14 +15,19 @@
 // - max attempts: pm-AMM adapter `max_attempts(900)` = ceil(3 h / 900 s) = 12.
 import {
   BUY_DIRECTION,
+  exitOf,
+  exitReturn,
   marketPrice,
   openProfit,
   q48ToBps,
+  quoteExitSale,
   quoteSwap,
   resolvedProfit,
   SELL_DIRECTION,
+  type Exit,
   type Holding,
   type PmAmmMarket,
+  type SwapQuote,
 } from "@parallax/chain";
 import {
   ascii,
@@ -59,7 +64,7 @@ import type {
   Wallet,
 } from "../api/types";
 import { nextOperating, operates, type Schedule } from "../game/schedule";
-import { TicketChanged, type Balances, type PlayerAccount, type Sent, type Side } from "../play/account";
+import { TicketChanged, type Balances, type Held, type PlayerAccount, type Sent, type Side } from "../play/account";
 import specJson from "./spec.json";
 
 export const SIM_SPEC_HASH = "4937f0ccf0fb78d8cc43fe972d838558bf1e9d8fee9bb90e1d8e08f29c5ccd85";
@@ -190,7 +195,18 @@ const OPENING_POOL = {
 /** The swaps the simulation's players make: buying a side with collateral, and selling it back. */
 type Direction = (typeof BUY_DIRECTION)[Side] | (typeof SELL_DIRECTION)[Side];
 type Trade = { t: number; direction: Direction; amountIn: bigint; wallet: string };
+/** A pair redemption (pm-AMM's redeem_pair, a cash-out's first step): `pairs` of each side burned for as much
+ *  collateral, out of the vault; the reserves untouched. Not a trade: the API's trades and volume count swaps. */
+type Redemption = { t: number; redeemPair: bigint; wallet: string };
 type PoolState = { pool: PmAmmMarket; yesSupply: bigint; noSupply: bigint; vault: bigint };
+const isTrade = (op: Trade | Redemption): op is Trade => "direction" in op;
+
+/** A swap pm-AMM would refuse, as the API answers its quote: 422, naming pm-AMM's error. */
+const swapRefused = (e: unknown): ApiError =>
+  new ApiError(422, `pm-AMM would refuse this swap: ${(e as Error).message}`, (e as { error?: string }).error);
+
+/** A redemption's change to its redeemer's collateral and tokens. */
+const redeemed = (pairs: bigint): Holding => ({ collateral: pairs, yes: -pairs, no: -pairs });
 
 /** A fill's change to its trader's collateral and tokens: `amountIn` paid in, `received` out (after the fee). */
 function flows(direction: Direction, amountIn: bigint, received: bigint): Holding {
@@ -262,9 +278,10 @@ export class Simulation implements DataSource {
   private readonly schedule: Schedule;
   private readonly roundCache = new Map<number, SimRound>();
   private readonly readingsCache = new Map<string, StoredReading[]>();
-  /** The player's own trades (with what each received) and collections, by market address. */
+  /** The player's own trades (with what each received) and pair redemptions, in order, and collections, by market
+   *  address. */
   readonly ledger = {
-    trades: [] as (Trade & { market: string; received: bigint; fee: bigint })[],
+    ops: [] as ((Trade & { market: string; received: bigint; fee: bigint }) | (Redemption & { market: string }))[],
     collected: new Set<string>(),
   };
 
@@ -312,20 +329,29 @@ export class Simulation implements DataSource {
     return null;
   }
 
-  private tradesOn(w: number, until: number): Trade[] {
-    const own = this.ledger.trades.filter((t) => t.market === this.marketAddress(w));
-    return [...crowdTrades(w), ...own].filter((t) => t.t <= until && t.t < w).sort((a, b) => a.t - b.t);
+  /** The market's trades and the player's redemptions up to `until`, in order (a cash-out's redemption before its sale:
+   *  the sort is stable). Trades end at the window's start; pm-AMM redeems pairs at any time. */
+  private opsOn(w: number, until: number): (Trade | Redemption)[] {
+    const own = this.ledger.ops.filter((t) => t.market === this.marketAddress(w));
+    return [...crowdTrades(w), ...own]
+      .filter((t) => t.t <= until && (!isTrade(t) || t.t < w))
+      .sort((a, b) => a.t - b.t);
   }
 
-  /** Every trade up to `now`, each applied with pm-AMM's swap maths at its own time: the pool after them, and what
-   *  each trade received. */
+  /** Every trade and redemption up to `now`, each applied with pm-AMM's maths at its own time: the pool after them,
+   *  and what each trade received. */
   private replay(w: number, now: number): { st: PoolState; fills: { trade: Trade; received: bigint }[] } {
     let st = openingPool(w, w - MARKET_LEAD);
     const fills: { trade: Trade; received: bigint }[] = [];
-    for (const tr of this.tradesOn(w, now)) {
-      const q = quoteSwap(st.pool, st, BigInt(tr.t), tr.direction, tr.amountIn);
+    for (const op of this.opsOn(w, now)) {
+      if (!isTrade(op)) {
+        const p = op.redeemPair;
+        st = { ...st, yesSupply: st.yesSupply - p, noSupply: st.noSupply - p, vault: st.vault - p };
+        continue;
+      }
+      const q = quoteSwap(st.pool, st, BigInt(op.t), op.direction, op.amountIn);
       st = { pool: q.market, ...q.supplies };
-      fills.push({ trade: tr, received: q.received });
+      fills.push({ trade: op, received: q.received });
     }
     return { st, fills };
   }
@@ -348,7 +374,7 @@ export class Simulation implements DataSource {
           : "no"
         : null;
     const st = this.poolAt(w, now);
-    const trades = this.tradesOn(w, now);
+    const trades = this.opsOn(w, now).filter(isTrade);
     const priceBps = outcome === null && now < w ? q48ToBps(marketPrice(st.pool, BigInt(now))) : null;
     const volume = trades.reduce((a, t) => a + t.amountIn, 0n);
     return {
@@ -639,11 +665,21 @@ export class Simulation implements DataSource {
         chainTime: now,
       };
     } catch (e) {
-      throw new ApiError(
-        422,
-        `pm-AMM would refuse this swap: ${(e as Error).message}`,
-        (e as { error?: string }).error,
-      );
+      throw swapRefused(e);
+    }
+  }
+
+  /** pm-AMM's quote of a cash-out's sale on the market as it stands now, after the exit's pair redemption (valuation.ts
+   *  `quoteExitSale`). */
+  private exitSale(market: string, exit: Exit): SwapQuote {
+    const w = this.windowOfMarket(market);
+    if (w === null) throw new ApiError(404, `no market ${market}`);
+    const now = this.now();
+    const st = this.poolAt(w, now);
+    try {
+      return quoteExitSale(st.pool, st, BigInt(now), exit);
+    } catch (e) {
+      throw swapRefused(e);
     }
   }
 
@@ -684,7 +720,7 @@ export class Simulation implements DataSource {
   }
 
   async leaderboard(limit = 100): Promise<LeaderboardEntry[]> {
-    const players = [...CROWD, ...(this.ledger.trades.length ? [SIM_PLAYER] : [])];
+    const players = [...CROWD, ...(this.ledger.ops.length ? [SIM_PLAYER] : [])];
     const rows = players.map((wallet) => {
       const own = wallet === SIM_PLAYER ? this.walletProfit() : null;
       const r = rng(seedOf(`profit/${wallet}`));
@@ -730,14 +766,14 @@ export class Simulation implements DataSource {
     return this.positions().reduce((a, p) => a + BigInt(p.profit), 0n);
   }
 
-  /** The player's trades on each market it traded, before collecting: net flows, and what it bought and sold of each
-   *  side (as the API's ledger keeps them). */
+  /** The player's trades and redemptions on each market it traded, before collecting: net flows, and what it bought
+   *  and sold of each side (as the API's ledger keeps them: a redemption sells both). */
   private trading(): Map<string, Holding & { bought: { yes: bigint; no: bigint }; sold: { yes: bigint; no: bigint } }> {
     const byMarket = new Map<
       string,
       Holding & { bought: { yes: bigint; no: bigint }; sold: { yes: bigint; no: bigint } }
     >();
-    for (const t of this.ledger.trades) {
+    for (const t of this.ledger.ops) {
       const p = byMarket.get(t.market) ?? {
         collateral: 0n,
         yes: 0n,
@@ -745,7 +781,7 @@ export class Simulation implements DataSource {
         bought: { yes: 0n, no: 0n },
         sold: { yes: 0n, no: 0n },
       };
-      const f = flows(t.direction, t.amountIn, t.received);
+      const f = isTrade(t) ? flows(t.direction, t.amountIn, t.received) : redeemed(t.redeemPair);
       p.collateral += f.collateral;
       p.yes += f.yes;
       p.no += f.no;
@@ -820,7 +856,7 @@ export class Simulation implements DataSource {
         resolvedYes: markets.filter((m) => m.status === "yes").length,
         resolvedNo: markets.filter((m) => m.status === "no").length,
         trades,
-        traders: CROWD.length + (this.ledger.trades.length ? 1 : 0),
+        traders: CROWD.length + (this.ledger.ops.length ? 1 : 0),
         volume: String(volume),
       },
       feeds: [
@@ -869,7 +905,7 @@ export class Simulation implements DataSource {
   account(): PlayerAccount {
     const sim = this;
     const balances: Balances = { usdc: 0n, sol: 0n };
-    const sent = (tag: string): Sent => ({ signature: sigOf(`${tag}/${sim.now()}/${sim.ledger.trades.length}`) });
+    const sent = (tag: string): Sent => ({ signature: sigOf(`${tag}/${sim.now()}/${sim.ledger.ops.length}`) });
     return {
       kind: "simulated",
       address: SIM_PLAYER,
@@ -887,7 +923,7 @@ export class Simulation implements DataSource {
         if (BigInt(q.received) < minOutput)
           throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
         await delay(700);
-        sim.ledger.trades.push({
+        sim.ledger.ops.push({
           t: sim.now(),
           direction,
           amountIn: amount,
@@ -900,27 +936,33 @@ export class Simulation implements DataSource {
         balances.sol -= 5_000n;
         return sent("buy");
       },
-      // A sale: the quote refuses one once trading has closed (marketExpired), as pm-AMM does.
-      cashOut: async (market: Market, side: Side, amount: bigint, minOutput: bigint) => {
-        const held = sim.trading().get(market.address)?.[side] ?? 0n;
-        if (held !== amount) throw new TicketChanged(held);
-        const direction = SELL_DIRECTION[side];
-        const q = await sim.quote(market.address, direction, amount);
-        if (BigInt(q.received) < minOutput)
+      // The whole position, as trade.ts's cashOutTransaction exits it: the pairs redeemed, the excess sold at the
+      // exit's quote (valuation.ts), which pm-AMM's maths refuses once trading has closed (marketExpired).
+      cashOut: async (market: Market, held: Held, minOutput: bigint) => {
+        const h = sim.trading().get(market.address);
+        // Never traded: holds none of either side.
+        const holds: Held = { yes: h?.yes ?? 0n, no: h?.no ?? 0n };
+        if (holds.yes !== held.yes || holds.no !== held.no) throw new TicketChanged(holds);
+        const exit = exitOf(held.yes, held.no);
+        if (exit.pairs === 0n && exit.sale === null) throw new ApiError(400, "nothing to cash out");
+        const sale = exit.sale && sim.exitSale(market.address, exit);
+        if (sale && sale.received < minOutput)
           throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
         await delay(700);
-        sim.ledger.trades.push({
-          t: sim.now(),
-          direction,
-          amountIn: amount,
-          wallet: SIM_PLAYER,
-          market: market.address,
-          received: BigInt(q.received),
-          fee: BigInt(q.fee),
-        });
-        balances.usdc += BigInt(q.received);
+        const t = sim.now();
+        const own = { t, wallet: SIM_PLAYER, market: market.address };
+        if (exit.pairs > 0n) sim.ledger.ops.push({ ...own, redeemPair: exit.pairs });
+        if (exit.sale && sale)
+          sim.ledger.ops.push({
+            ...own,
+            direction: exit.sale.direction,
+            amountIn: exit.sale.amount,
+            received: sale.received,
+            fee: sale.fee,
+          });
+        balances.usdc += exitReturn(exit, sale?.received ?? 0n);
         balances.sol -= 5_000n;
-        return sent("sell");
+        return sent("cashOut");
       },
       signMessage: async (message: Uint8Array) => ed25519.sign(message, PLAYER_SECRET),
       collect: async (market: Market) => {

@@ -18,7 +18,7 @@ import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 import { cashOutOf, sideLine, ticketOf } from "@/lib/game/ticket";
-import { SELL_DIRECTION } from "@parallax/chain/directions";
+import { exitOf, exitReturn } from "@parallax/chain/directions";
 import { outlookOf } from "@/lib/game/outlook";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
@@ -33,8 +33,10 @@ import { ThumbBar, useOnScreen } from "./ThumbBar";
 import { InitialsEntry } from "./InitialsEntry";
 import type { Play } from "./usePlay";
 
-/** A buy fails rather than fill more than 1% worse than the quote it was sent on. */
+/** A swap (a buy, a cash-out's sale) fails rather than fill more than 1% worse than the quote it was sent on. */
 const SLIPPAGE_BPS = 100n;
+/** The least a swap quoted to receive `received` may (its minOutput). */
+const leastOf = (received: bigint): bigint => (received * (10_000n - SLIPPAGE_BPS)) / 10_000n;
 const CHIPS = [1, 5, 10, 25] as const;
 
 export function Deck({ play }: { play: Play }) {
@@ -151,7 +153,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
     if (problem || !player || side === null || stake === null || !quote?.data || busy) return;
     setBusy(true);
     try {
-      const minOutput = (BigInt(quote.data.received) * (10_000n - SLIPPAGE_BPS)) / 10_000n;
+      const minOutput = leastOf(BigInt(quote.data.received));
       await player.buy(market, side, stake, minOutput);
       sound("coin");
       notify("ok", `${side} · ${fmtUsdc(stake)} in`, `wins ${fmtUsdc(quote.data.received)} if right`);
@@ -293,26 +295,35 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
 }
 
 /**
- * Selling the ticket back to pm-AMM before the minute starts, at an exact quote: what the shares fetch now, fee and
- * price impact included, refused rather than filled more than 1% worse. Offered only while the market trades (the
- * bet deck is that stage).
+ * Cashing the whole ticket out before the minute starts, both sides of it, at an exact quote: its pairs (one YES and
+ * one NO) redeemed for 1 mUSDC each, and what the rest fetches sold back now, fee and price impact included, the sale
+ * refused rather than filled more than 1% worse. Offered only while the market trades (the bet deck is that stage).
  */
 function CashOut({ market, position }: { market: Market; position: Position }) {
   const source = useDataSource();
   const player = usePlayer();
-  const sale = cashOutOf(ticketOf(position, market));
+  const held = cashOutOf(ticketOf(position, market));
+  const exit = held && exitOf(held.yes, held.no);
+  const sale = exit?.sale ?? null;
   const quote = useQuery({
-    ...q.quote(source, market, SELL_DIRECTION[sale?.side ?? "yes"], sale?.amount ?? 0n),
-    enabled: sale !== null && sale.amount > 0n,
+    ...q.quote(source, market, sale?.direction ?? "yesToUsdc", sale?.amount ?? 0n),
+    enabled: sale !== null,
   });
   const [busy, setBusy] = useState(false);
-  if (!sale || !player) return null;
-  const received = quote.data ? BigInt(quote.data.received) : null;
-  const sell = async () => {
-    if (received === null || busy) return;
+  if (!held || !exit || !player) return null;
+  // What the sale receives (none without one), and the least it may: the pairs redeem exactly.
+  const sold =
+    sale === null
+      ? { received: 0n, least: 0n }
+      : quote.data
+        ? { received: BigInt(quote.data.received), least: leastOf(BigInt(quote.data.received)) }
+        : null;
+  const received = sold && exitReturn(exit, sold.received);
+  const cashOut = async () => {
+    if (sold === null || received === null || busy) return;
     setBusy(true);
     try {
-      await player.cashOut(market, sale.side, sale.amount, (received * (10_000n - SLIPPAGE_BPS)) / 10_000n);
+      await player.cashOut(market, held, sold.least);
       sound("coin");
       notify("ok", "Cashed out", `${fmtUsdc(received)} mUSDC back`);
     } catch (e) {
@@ -331,7 +342,7 @@ function CashOut({ market, position }: { market: Market; position: Position }) {
     <button
       type="button"
       disabled={received === null || busy}
-      onClick={() => void sell()}
+      onClick={() => void cashOut()}
       className="mt-1 justify-self-start rounded-[10px] border-[3px] border-deck-line px-3 py-1.5 font-display text-base font-black tracking-[0.06em] text-lit hover:border-amber disabled:text-dim"
     >
       {busy ? "CASHING OUT…" : received === null ? "CASH OUT · QUOTING…" : `CASH OUT · ${fmtUsdc(received)}`}
@@ -383,7 +394,8 @@ function Summary({
           YOU'RE IN · {held.side.toUpperCase()} · {sideLine(held.side, market.threshold)}
         </p>
         <p className="text-[13px] font-semibold text-lit">
-          Pays {fmtUsdc(held.shares)} mUSDC if right. Pick a side to add to it until the minute starts.
+          Pays {fmtUsdc(held.shares)} mUSDC if right{held.other > 0n && `, ${fmtUsdc(held.other)} if not`}. Pick a side
+          to add to it until the minute starts.
         </p>
         {position && <CashOut market={market} position={position} />}
       </div>
@@ -426,7 +438,7 @@ function Summary({
 
 /** On the player's own round: the ticket, and the way to the next bet while it plays out. */
 function JourneyDeck({ play, position, market }: { play: Play; position: Position; market: Market }) {
-  const { side, shares, state } = ticketOf(position, market);
+  const { side, shares, other, state } = ticketOf(position, market);
   const initials = play.wallet?.initials ?? null;
   const won = (state.kind === "won" || state.kind === "collected") && BigInt(position.profit) > 0n;
   return (
@@ -443,7 +455,12 @@ function JourneyDeck({ play, position, market }: { play: Play; position: Positio
       <div>
         <Cap>{state.kind === "waiting" ? "Pays if right" : state.kind === "won" ? "To collect" : "Result"}</Cap>
         {state.kind === "waiting" || state.kind === "won" ? (
-          <Segment value={fmtUsdc(shares)} className="mt-1 block text-4xl" label={`${fmtUsdc(shares)} mUSDC`} />
+          <>
+            <Segment value={fmtUsdc(shares)} className="mt-1 block text-4xl" label={`${fmtUsdc(shares)} mUSDC`} />
+            {state.kind === "waiting" && other > 0n && (
+              <p className="mt-1 text-[13px] font-semibold text-dim">{fmtUsdc(other)} mUSDC if not</p>
+            )}
+          </>
         ) : (
           <Segment
             value={fmtUsdc(position.profit, { sign: true })}
