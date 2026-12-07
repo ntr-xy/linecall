@@ -13,7 +13,7 @@ export type HealthLine = { tone: "error" | "info"; text: string };
  * failure (a previous answer may still be cached: the failure wins). Ages are measured on the API's own clock.
  */
 export function healthLine(health: Health | undefined, error: Error | null): HealthLine | null {
-  if (error) return { tone: "error", text: "Can't reach the Parallax API · retrying" };
+  if (error) return { tone: "error", text: "Can't reach the Linecall API · retrying" };
   if (!health || health.ok) return null;
   if (health.halts.length > 0) return { tone: "error", text: "Indexer halted · round data is not updating" };
   const passes = [health.reconcile, health.history];

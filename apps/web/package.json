@@ -12,7 +12,8 @@
     "preview:app": "vite preview --mode app",
     "typecheck": "tsc -p .",
     "test": "bun test src",
-    "smoke": "bun e2e/smoke.ts"
+    "smoke": "bun e2e/smoke.ts",
+    "brand": "bun scripts/brand.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

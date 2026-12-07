@@ -49,7 +49,7 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
       <Kv
         k="SPEC"
         v={
-          <Out href={`${API_URL}/v1/specs/${round.specHash}`} where="the Parallax API">
+          <Out href={`${API_URL}/v1/specs/${round.specHash}`} where="the Linecall API">
             {shortKey(round.specHash, 6)}
           </Out>
         }

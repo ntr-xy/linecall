@@ -11,12 +11,12 @@ export function faultCopy(error: unknown): FaultCopy {
   if (typeof error === "string") return { plain: error, detail: null };
   const detail = error instanceof Error ? error.message : String(error);
   if (error instanceof ApiUnreachable)
-    return { plain: "Can't reach the Parallax API. Check your connection, then try again.", detail };
+    return { plain: "Can't reach the Linecall API. Check your connection, then try again.", detail };
   if (error instanceof ApiError) {
     if (error.status === 404) return { plain: "Not found: the link may be wrong or out of date.", detail };
     if (error.status >= 500)
-      return { plain: "The Parallax API is having trouble. It usually recovers within a minute.", detail };
-    return { plain: "The Parallax API refused this request.", detail };
+      return { plain: "The Linecall API is having trouble. It usually recovers within a minute.", detail };
+    return { plain: "The Linecall API refused this request.", detail };
   }
   if (error instanceof BuildNotConfigured)
     return { plain: "This build of the app is missing a setting, so it can't start.", detail };

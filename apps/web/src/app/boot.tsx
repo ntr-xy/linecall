@@ -1,5 +1,5 @@
 // Chooses what the app reads and plays with, then renders it. VITE_DATA=mock runs the in-browser simulation of the
-// live deployment (its own chunk); VITE_DATA=api reads the Parallax API and plays with a Privy guest wallet on devnet.
+// live deployment (its own chunk); VITE_DATA=api reads the Linecall API and plays with a Privy guest wallet on devnet.
 // The cabinet renders at once: the wallet (its seat, seat.ts) arrives beside it, so a visitor watches the live round
 // while Privy loads, and nothing remounts when the wallet is ready.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

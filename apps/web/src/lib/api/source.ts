@@ -1,4 +1,4 @@
-// What the web app reads, as one interface: the Parallax API (http.ts) or the in-browser simulation (mock.ts).
+// What the web app reads, as one interface: the Linecall API (http.ts) or the in-browser simulation (mock.ts).
 import type { InitialsClaim, Spec } from "@parallax/core";
 import type { LiveChannel } from "./live";
 import type {

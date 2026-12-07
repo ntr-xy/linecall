@@ -16,13 +16,13 @@ describe("faultCopy", () => {
       plain: "Not found: the link may be wrong or out of date.",
       detail: "no round 9x",
     });
-    expect(faultCopy(new ApiError(503, "indexer cold")).plain).toStartWith("The Parallax API is having trouble");
-    expect(faultCopy(new ApiError(400, "bad wallet")).plain).toBe("The Parallax API refused this request.");
+    expect(faultCopy(new ApiError(503, "indexer cold")).plain).toStartWith("The Linecall API is having trouble");
+    expect(faultCopy(new ApiError(400, "bad wallet")).plain).toBe("The Linecall API refused this request.");
   });
 
   test("a request that got no response is a connection failure; any other TypeError is not", () => {
     expect(faultCopy(new ApiUnreachable("http://api", new TypeError("Failed to fetch")))).toEqual({
-      plain: "Can't reach the Parallax API. Check your connection, then try again.",
+      plain: "Can't reach the Linecall API. Check your connection, then try again.",
       detail: "http://api: Failed to fetch",
     });
     expect(faultCopy(new TypeError("x is undefined")).plain).toBe("Something on this screen failed.");

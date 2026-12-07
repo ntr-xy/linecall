@@ -27,6 +27,8 @@ export function PrivySeat({ appId }: { appId: string }) {
         appearance: {
           theme: "#f9f5ea",
           accentColor: "#c33c00",
+          // The lockup scripts/brand.ts draws (its lettering travels inside the SVG).
+          logo: "/brand/lockup.svg",
           walletChainType: "solana-only",
           landingHeader: "Save your progress",
           loginMessage: "Same wallet, same tickets, on any device.",

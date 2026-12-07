@@ -2,6 +2,7 @@
 // on a canvas in the cabinet's own lettering and colours, read from the theme so the card and the screens never
 // drift. Only play money and verified facts go on it: the minute, the verified count, the side, the profit.
 import { BRAND } from "../brand";
+import { MARK, WEIGHTS } from "../brand-mark";
 import type { Side } from "../game/ticket";
 import { sideLine } from "../game/ticket";
 import { fmtUsdc } from "../game/money";
@@ -102,10 +103,12 @@ function draw(ctx: CanvasRenderingContext2D, card: WinCard, c: Palette): void {
 
   const left = P.x + 48;
   const right = P.x + P.w - 48;
-  // Marquee lettering: the wordmark, skewed like the marquee's.
+  // The lockup: the mark, then the marquee lettering, skewed like the marquee's.
+  const markH = 52;
+  drawMark(ctx, left, P.y + 92 - 46 - (markH - 46) / 2, markH, c);
   const [a, b] = BRAND.wordmark;
   ctx.save();
-  ctx.translate(left, P.y + 92);
+  ctx.translate(left + (markH * MARK.view.w) / MARK.view.h + 14, P.y + 92);
   ctx.transform(1, 0, -0.1, 1, 0, 0);
   ctx.font = 'italic 900 64px "Big Shoulders Display"';
   ctx.fillStyle = c.marquee;
@@ -178,4 +181,22 @@ function track(ctx: CanvasRenderingContext2D, em: number): void {
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
+}
+
+/** The mark (lib/brand-mark.ts) on the card's ink: lit rings, the shared lens amber; its visible box at (x, y), h tall. */
+function drawMark(ctx: CanvasRenderingContext2D, x: number, y: number, h: number, c: Palette) {
+  const s = h / MARK.view.h;
+  ctx.save();
+  ctx.translate(x - MARK.view.x * s, y - MARK.view.y * s);
+  ctx.scale(s, s);
+  ctx.fillStyle = c.amber;
+  ctx.fill(new Path2D(MARK.lens));
+  ctx.strokeStyle = c.lit;
+  ctx.lineWidth = WEIGHTS.bold.stroke;
+  for (const cx of MARK.rings) {
+    ctx.beginPath();
+    ctx.arc(cx, MARK.cy, MARK.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
