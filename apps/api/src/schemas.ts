@@ -315,7 +315,12 @@ export const DripRequest = z
 export const DripResult = z
   .strictObject({
     signature,
-    lamports: z.int().openapi({ description: "the SOL sent (fee money)" }),
+    kind: z.enum(["first", "continue"]).openapi({
+      description: "first: a new wallet's first drip; continue: another stake for a funded wallet that lost its stake",
+    }),
+    lamports: z
+      .int()
+      .openapi({ description: "the SOL sent (fee money; 0 on a continue to a wallet that can still pay fees)" }),
     collateral: u64.openapi({ description: "the collateral sent (mUSDC base units, 6 decimals: the play stake)" }),
     status: z.enum(["confirmed", "pending"]).openapi({
       description:
@@ -340,8 +345,10 @@ export const DripStatus = z
       cost: z.int().openapi({
         description:
           "lamports one drip costs the drip wallet at most (the SOL sent, the rent of the player's collateral " +
-          "account, the fee): what the budgets and the reserve count",
+          "account, the fee); each send is recorded, and counted by the budgets and the reserve, at what it costs",
       }),
+      continueSecs: z.int().openapi({ description: "a funded wallet may continue this long after its last send" }),
+      continueBelow: u64.openapi({ description: "a funded wallet holding less collateral than this may continue" }),
       perClientPerHour: z.int(),
       hourly: budget,
       daily: budget,

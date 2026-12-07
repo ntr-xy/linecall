@@ -209,6 +209,14 @@ export const MIGRATIONS: readonly string[] = [
     received_at INTEGER NOT NULL
   );
   `,
+  // 8: continues. A wallet the drip funded may be funded again once it has lost its stake (drip.ts), so a wallet is no
+  // longer dripped once ever: it has at most one send in flight, and the time between its sends is checked where a
+  // send is recorded. Its sends are looked up by wallet.
+  `
+  DROP INDEX drips_wallet_once;
+  CREATE UNIQUE INDEX drips_wallet_pending ON drips (wallet) WHERE state = 'pending';
+  CREATE INDEX drips_wallet ON drips (wallet, state, requested_at);
+  `,
 ];
 
 export class DatabaseTooNew extends Error {

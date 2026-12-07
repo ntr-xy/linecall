@@ -21,3 +21,22 @@ test("6: a SOL-only drip's recorded cost gains its fee, and it sent no collatera
   migrate(db);
   expect(db.query("SELECT lamports, collateral FROM drips").get()).toEqual({ lamports: 10_005_000, collateral: "0" });
 });
+
+test("8: a wallet may have several landed sends, never two pending", () => {
+  const db = at(7);
+  const insert = (signature: string, state: string) =>
+    db
+      .query(
+        `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
+         VALUES (?, 'W1', '203.0.113.7', 1, 1, 1, ?)`,
+      )
+      .run(signature, state);
+  insert("S1", "landed");
+  expect(() => insert("S2", "landed")).toThrow();
+  migrate(db);
+  insert("S2", "landed");
+  insert("S3", "pending");
+  expect(() => insert("S4", "pending")).toThrow("UNIQUE");
+  insert("S5", "failed");
+  expect(db.query("SELECT COUNT(*) AS n FROM drips WHERE wallet = 'W1'").get()).toEqual({ n: 4 });
+});

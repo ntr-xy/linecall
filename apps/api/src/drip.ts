@@ -1,13 +1,16 @@
 // The drip: what a new burner wallet needs to play, fee SOL and a play stake of collateral (mUSDC), in one transaction
 // from a wallet of its own and that wallet's collateral account, its pool (architecture §12 "Drip"; DESIGN.md §7).
 //
-//   - 0.01 SOL and `collateral` mUSDC, once per wallet ever, only to a keypair's address (on the ed25519 curve) holding
-//     under 0.005 SOL;
+//   - a first drip: 0.01 SOL and `collateral` mUSDC, only to a keypair's address (on the ed25519 curve) holding under
+//     0.005 SOL that the drip never funded;
+//   - a continue: a wallet the drip funded that has lost its stake (holds under 1 mUSDC) may ask again, at most once
+//     every `continueSecs` (6 h) after its last send: another stake, and the 0.01 SOL only if it holds under 0.005 SOL;
 //   - at most `perClientPerHour` per client key (limits.ts: the peer, through trusted proxies only; IPv6 per /64), and
 //     `perSitePerHour` per IPv6 /48 across its /64s;
 //   - global budgets over any hour and any 24 hours, counted from the recorded sends, so a restart forgets nothing;
 //   - never below the reserve: the wallet's balance, less every send still pending and this one (at their cost: the SOL
-//     sent, the rent of the recipient's collateral account and the fee), must stay at or above it;
+//     sent, the rent of the recipient's collateral account when the send creates it, and the fee), must stay at or
+//     above it;
 //   - never past the pool: the pool's balance, less the collateral of every send still pending and this one, must not
 //     go below zero. SOL and collateral move in one transaction, so a wallet never gets one without the other.
 //
@@ -21,7 +24,8 @@
 // and it is nowhere: it never will land). The reconciler asks the fate of every
 // pending send at start and periodically, so a send broadcast just before a crash is found landed (or expired) after
 // the restart. Pending and landed sends count against the wallet, the client and the budgets; failed and expired ones
-// do not, and only they let a wallet ask again: a send whose fate is unknown is never repeated.
+// do not. A wallet has at most one send pending (a partial unique index): a send whose fate is unknown is never
+// repeated, and its continue waits for it.
 //
 // The pool is ours to refill (from pm-AMM's devnet faucet, whose mint authority is not ours): the faucet's per-IP daily
 // limit, met by a room of players on one network, is why the stake comes from here and not from the faucet.
@@ -58,6 +62,10 @@ export const DRIP_WAIT_MS = 20_000;
 export const DRIP_FEE_LAMPORTS = 5_000;
 /** The collateral one drip sends by default (base units: 100 mUSDC). */
 export const DRIP_COLLATERAL = 100_000_000n;
+/** A funded wallet holding less collateral than this (1 mUSDC, the least stake) has lost its stake: it may continue. */
+export const CONTINUE_BELOW_COLLATERAL = 1_000_000n;
+/** How long a funded wallet waits after its last send before it may continue, by default (6 h). */
+export const DRIP_CONTINUE_SECS = 21_600;
 
 const HOUR = 3_600;
 const DAY = 86_400;
@@ -77,6 +85,8 @@ export type DripLimits = {
 export type DripOptions = DripLimits & {
   /** Collateral (COLLATERAL_MINT base units) each drip sends from the pool. */
   collateral: bigint;
+  /** A funded wallet may continue this long after its last send, at the soonest (default 6 h). */
+  continueSecs?: number;
   /** Requests a client may make per minute, refused before anything is read (default 10; an IPv6 /48, 4 times that). */
   attemptsPerClientPerMinute?: number;
   /** How long a request waits for its send to settle before answering `pending` (default 20 s). */
@@ -94,7 +104,8 @@ export type DripCode =
   | "tooManyAttempts"
   | "busy"
   | "dripInProgress"
-  | "alreadyDripped"
+  | "continueTooSoon"
+  | "stillPlaying"
   | "clientLimit"
   | "hourlyBudget"
   | "dailyBudget"
@@ -145,15 +156,25 @@ export function lockDrip(dbPath: string): Database | null {
 
 export type DripResult = {
   signature: string;
-  /** The SOL sent. */
+  /** A wallet's first drip, or a continue after it lost its stake. */
+  kind: DripKind;
+  /** The SOL sent (none on a continue to a wallet that still holds fee SOL). */
   lamports: number;
   /** The collateral sent (base units, decimal). */
   collateral: string;
   status: "confirmed" | "pending";
 };
 
+export type DripKind = "first" | "continue";
+
 /** The drip wallet's SOL and its pool's collateral, read together at local time `at` (unix s). */
 type Balances = { at: number; lamports: number; collateral: bigint };
+
+/**
+ * One send, as the balances read decide it: its kind, the SOL it sends, whether it creates the player's collateral
+ * account (only when the read found none), and what it costs the drip wallet (that SOL, that account's rent, the fee).
+ */
+type Send = { kind: DripKind; lamports: number; createsAccount: boolean; cost: number };
 
 /** A solana-keygen keypair file (a JSON array of the 64 secret key bytes). Errors never quote the file. */
 export function loadKeypair(path: string): Keypair {
@@ -184,11 +205,11 @@ export class Drip {
   readonly #limits: DripLimits;
   /** Collateral each drip sends. */
   readonly #collateral: bigint;
-  /**
-   * Lamports each drip costs the drip wallet, at most: the SOL sent, the rent of the recipient's collateral account
-   * (counted whether or not it exists already) and the fee. What the budgets and the reserve count.
-   */
+  /** The rent of a token account (the player's collateral account, when a send creates it). */
+  readonly #accountRent: number;
+  /** Lamports a drip costs the drip wallet at most: the SOL, the player's collateral account's rent, the fee. */
   readonly #cost: number;
+  readonly #continueSecs: number;
   /** The drip wallet's collateral account, which every drip's collateral comes from. */
   readonly #pool: PublicKey;
   /** The balances last read (by a request or the reconciler); null until the first read. */
@@ -233,7 +254,9 @@ export class Drip {
       perSitePerHour: o.perSitePerHour,
     };
     this.#collateral = o.collateral;
+    this.#accountRent = accountRent;
     this.#cost = DRIP_LAMPORTS + accountRent + DRIP_FEE_LAMPORTS;
+    this.#continueSecs = o.continueSecs ?? DRIP_CONTINUE_SECS;
     this.#pool = getAssociatedTokenAddressSync(COLLATERAL_MINT, o.keypair.publicKey);
     this.#waitMs = o.waitMs ?? DRIP_WAIT_MS;
     this.#maxQueued = o.maxQueued ?? 16;
@@ -246,7 +269,7 @@ export class Drip {
     return this.#keypair.publicKey;
   }
 
-  /** Lamports each drip costs the drip wallet, at most (what the budgets and the reserve count). */
+  /** Lamports a drip costs the drip wallet, at most (a send is recorded, and counted, at what it costs). */
   get cost(): number {
     return this.#cost;
   }
@@ -272,18 +295,18 @@ export class Drip {
   }
 
   /**
-   * The refusal of a budget of `budget` lamports over `window` seconds for one more drip, or null. Retry-After: when
-   * enough of the counted sends will have left the window.
+   * The refusal of a budget of `budget` lamports over `window` seconds for one more send costing `cost`, or null.
+   * Retry-After: when enough of the counted sends will have left the window.
    */
-  #overBudget(budget: number, window: number, now: number, code: DripCode): DripRefused | null {
+  #overBudget(budget: number, window: number, now: number, cost: number, code: DripCode): DripRefused | null {
     const rows = this.#counted(now - window);
     const spent = rows.reduce((s, r) => s + r.lamports, 0);
-    if (spent + this.#cost <= budget) return null;
+    if (spent + cost <= budget) return null;
     let freed = 0;
     let retryAfter: number | undefined;
     for (const r of rows) {
       freed += r.lamports;
-      if (spent - freed + this.#cost <= budget) {
+      if (spent - freed + cost <= budget) {
         retryAfter = r.requested_at + window - now;
         break;
       }
@@ -292,14 +315,29 @@ export class Drip {
     return new DripRefused(503, code, `the drip has spent its budget for this ${span}; try again later`, retryAfter);
   }
 
-  /** Why a drip to `wallet` for `client` would be refused now by what is recorded, or null. */
-  #refusal(wallet: string, client: string, now: number): DripRefused | null {
-    const prior = this.#db.query(`SELECT state FROM drips WHERE wallet = ? AND ${LIVE}`).get(wallet) as {
-      state: string;
-    } | null;
-    if (prior?.state === "pending")
+  /**
+   * What `wallet` may have now by what is recorded: a first drip (no send to it ever landed), a continue (its last
+   * landed send is `continueSecs` old), or a refusal (one is in flight; too soon).
+   */
+  #walletRule(wallet: string, now: number): DripRefused | DripKind {
+    if (this.#db.query("SELECT 1 FROM drips WHERE wallet = ? AND state = 'pending'").get(wallet))
       return new DripRefused(409, "dripInProgress", "a drip to this wallet is in flight; it may still land");
-    if (prior) return new DripRefused(409, "alreadyDripped", "this wallet was already dripped");
+    const { last } = this.#db
+      .query("SELECT MAX(requested_at) AS last FROM drips WHERE wallet = ? AND state = 'landed'")
+      .get(wallet) as { last: number | null };
+    if (last === null) return "first";
+    const wait = last + this.#continueSecs - now;
+    if (wait > 0) return new DripRefused(429, "continueTooSoon", `this wallet's next continue is in ${wait} s`, wait);
+    return "continue";
+  }
+
+  /** The least a send of `kind` can cost: its fee, and a first drip's SOL (its collateral account may exist). */
+  #leastCost(kind: DripKind): number {
+    return DRIP_FEE_LAMPORTS + (kind === "first" ? DRIP_LAMPORTS : 0);
+  }
+
+  /** Why one more send costing `cost` for `client` would be refused now by what is recorded, or null. */
+  #refusal(client: string, now: number, cost: number): DripRefused | null {
     const mine = this.#counted(now - HOUR, { client });
     if (mine.length >= this.#limits.perClientPerHour)
       return new DripRefused(
@@ -318,40 +356,47 @@ export class Drip {
         ours[ours.length - this.#limits.perSitePerHour]!.requested_at + HOUR - now,
       );
     return (
-      this.#overBudget(this.#limits.hourlyLamports, HOUR, now, "hourlyBudget") ??
-      this.#overBudget(this.#limits.dailyLamports, DAY, now, "dailyBudget")
+      this.#overBudget(this.#limits.hourlyLamports, HOUR, now, cost, "hourlyBudget") ??
+      this.#overBudget(this.#limits.dailyLamports, DAY, now, cost, "dailyBudget")
     );
   }
 
   /**
-   * How many more drips the balances `b` cover: `sol`, the drip wallet's lamports above the reserve, and `pool`, the
-   * pool's collateral, each less every send that may not show in them (pending ones, and those settled landed or failed
-   * since the read; a send already in the balances is subtracted twice, and a failed one's collateral too, which only
-   * refuses sooner), at each drip's cost.
+   * What the balances `b` leave for more sends: `lamports`, the drip wallet's above the reserve, and `collateral`, the
+   * pool's, each less every send that may not show in them (pending ones, and those settled landed or failed since the
+   * read; a send already in the balances is subtracted twice, and a failed one's collateral too, which only refuses
+   * sooner).
    */
-  #left(b: Balances): { sol: number; pool: number } {
+  #room(b: Balances): { lamports: number; collateral: bigint } {
     const sends = this.#db
       .query(
         `SELECT lamports, collateral FROM drips
          WHERE state = 'pending' OR (state IN ('landed', 'failed') AND settled_at >= ?)`,
       )
       .all(b.at) as { lamports: number; collateral: string }[];
-    const lamports = b.lamports - this.#limits.reserveLamports - sends.reduce((n, d) => n + d.lamports, 0);
-    const collateral = b.collateral - sends.reduce((n, d) => n + BigInt(d.collateral), 0n);
     return {
-      sol: lamports <= 0 ? 0 : Math.floor(lamports / this.#cost),
-      pool: collateral <= 0n ? 0 : Number(collateral / this.#collateral),
+      lamports: b.lamports - this.#limits.reserveLamports - sends.reduce((n, d) => n + d.lamports, 0),
+      collateral: b.collateral - sends.reduce((n, d) => n + BigInt(d.collateral), 0n),
     };
   }
 
-  /** The refusal of one more drip by the reserve or the pool, given the balances `b`, or null. */
-  #balanceRefusal(b: Balances): DripRefused | null {
-    const left = this.#left(b);
-    if (left.sol < 1) {
+  /** How many more drips (at their most) the balances `b` cover: `sol` above the reserve, and `pool`. */
+  #left(b: Balances): { sol: number; pool: number } {
+    const room = this.#room(b);
+    return {
+      sol: room.lamports <= 0 ? 0 : Math.floor(room.lamports / this.#cost),
+      pool: room.collateral <= 0n ? 0 : Number(room.collateral / this.#collateral),
+    };
+  }
+
+  /** The refusal of one more send costing `cost` by the reserve or the pool, given the balances `b`, or null. */
+  #balanceRefusal(b: Balances, cost: number): DripRefused | null {
+    const room = this.#room(b);
+    if (room.lamports < cost) {
       this.#log.error(`drip wallet ${this.wallet.toBase58()} is at its reserve: ${b.lamports} lamports`);
       return new DripRefused(503, "reserveLow", "the drip is empty for now; try again later");
     }
-    if (left.pool < 1) {
+    if (room.collateral < this.#collateral) {
       this.#log.error(`drip pool ${this.#pool.toBase58()} is low: ${b.collateral} of ${this.#collateral} a drip`);
       return new DripRefused(503, "poolLow", "the drip's play money is used up for now; try again later");
     }
@@ -359,15 +404,18 @@ export class Drip {
   }
 
   /**
-   * Reads the drip wallet's SOL and its pool's collateral (and `wallet`'s SOL, when given) in one request, and keeps
-   * the balances for the status. A missing account holds nothing. Throws DripRefused `chainUnavailable` when the chain
-   * cannot be read.
+   * Reads the drip wallet's SOL and its pool's collateral (and `wallet`'s SOL and collateral, null where it has no
+   * collateral account, when given) in one request, and keeps the drip wallet's for the status. A missing account
+   * holds nothing. Throws DripRefused `chainUnavailable` when the chain cannot be read.
    */
-  async #readBalances(wallet?: PublicKey): Promise<{ own: Balances; wallet: number }> {
+  async #readBalances(
+    wallet?: PublicKey,
+  ): Promise<{ own: Balances; wallet: { lamports: number; collateral: bigint | null } }> {
     const at = this.#clock();
+    const account = wallet && getAssociatedTokenAddressSync(COLLATERAL_MINT, wallet);
     let accounts: Awaited<ReturnType<DripChain["accounts"]>>;
     try {
-      accounts = await this.#chain.accounts([this.wallet, this.#pool, ...(wallet ? [wallet] : [])]);
+      accounts = await this.#chain.accounts([this.wallet, this.#pool, ...(wallet && account ? [wallet, account] : [])]);
     } catch (e) {
       this.#log.warn(`drip: balances unreadable: ${message(e)}`);
       throw new DripRefused(503, "chainUnavailable", "the chain cannot be read now; try again later", 10);
@@ -378,7 +426,13 @@ export class Drip {
       collateral: tokenAmount(this.#pool, accounts[1] ?? null) ?? 0n,
     };
     if (this.#read === null || this.#read.at <= at) this.#read = own;
-    return { own, wallet: accounts[2]?.lamports ?? 0 };
+    return {
+      own,
+      wallet: {
+        lamports: accounts[2]?.lamports ?? 0,
+        collateral: account ? tokenAmount(account, accounts[3] ?? null) : null,
+      },
+    };
   }
 
   /** Runs `fn` when every earlier request has prepared and recorded its send; refuses when too many wait. */
@@ -409,6 +463,8 @@ export class Drip {
       mint: COLLATERAL_MINT.toBase58(),
       pool: this.#pool.toBase58(),
       cost: this.#cost,
+      continueSecs: this.#continueSecs,
+      continueBelow: CONTINUE_BELOW_COLLATERAL.toString(),
       perClientPerHour: this.#limits.perClientPerHour,
       hourly: { budget: this.#limits.hourlyLamports, spent: spent(HOUR) },
       daily: { budget: this.#limits.dailyLamports, spent: spent(DAY) },
@@ -443,7 +499,7 @@ export class Drip {
     if (!this.#attempts.take(client) || (site !== null && !this.#siteAttempts.take(site)))
       throw new DripRefused(429, "tooManyAttempts", "too many drip requests from this address; retry in a minute", 60);
 
-    const tx = await this.#inTurn(() => this.#prepareAndRecord(wallet, client));
+    const { tx, send } = await this.#inTurn(() => this.#prepareAndRecord(wallet, client));
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = await Promise.race([
@@ -454,7 +510,12 @@ export class Drip {
       new Promise<boolean>((r) => (timer = setTimeout(() => r(false), this.#waitMs))),
     ]);
     clearTimeout(timer);
-    const result = { signature: tx.signature, lamports: DRIP_LAMPORTS, collateral: this.#collateral.toString() };
+    const result = {
+      signature: tx.signature,
+      kind: send.kind,
+      lamports: send.lamports,
+      collateral: this.#collateral.toString(),
+    };
     if (!settled) return { ...result, status: "pending" };
     const state = await this.#settle(tx.signature, tx.lastValidBlockHeight).catch((e) => {
       this.#log.warn(`drip ${tx.signature}: fate unknown for now: ${message(e)}`);
@@ -471,22 +532,23 @@ export class Drip {
     );
   }
 
-  async #prepareAndRecord(wallet: PublicKey, client: string): Promise<PreparedTransaction> {
+  async #prepareAndRecord(wallet: PublicKey, client: string): Promise<{ tx: PreparedTransaction; send: Send }> {
     const key = wallet.toBase58();
     const now = this.#clock();
-    const refused = this.#refusal(key, client, now);
+    const kind = this.#walletRule(key, now);
+    if (kind instanceof DripRefused) throw kind;
+    const refused = this.#refusal(client, now, this.#leastCost(kind));
     if (refused) throw refused;
 
     const read = await this.#readBalances(wallet);
-    if (read.wallet >= WALLET_BELOW_LAMPORTS)
-      throw new DripRefused(409, "walletFunded", `the wallet holds ${read.wallet} lamports: it can already pay fees`);
+    const send = this.#send(kind, read.wallet);
     const own = read.own;
-    const low = this.#balanceRefusal(own);
+    const low = this.#balanceRefusal(own, send.cost);
     if (low) throw low;
 
     let tx: PreparedTransaction;
     try {
-      tx = await this.#chain.prepare(this.#transfer(wallet), [this.#keypair]);
+      tx = await this.#chain.prepare(this.#transfer(wallet, send), [this.#keypair]);
     } catch (e) {
       this.#log.warn(`drip to ${key}: not prepared: ${message(e)}`);
       if (e instanceof RpcUnavailable)
@@ -498,7 +560,11 @@ export class Drip {
     // balance read above (sends recorded or settled since that read count). It runs synchronously on this process's
     // one connection, and the drip lock keeps every other process out.
     this.#db.transaction(() => {
-      const again = this.#refusal(key, client, now) ?? this.#balanceRefusal(own);
+      const rule = this.#walletRule(key, now);
+      if (rule instanceof DripRefused) throw rule;
+      // A send of another kind than the one prepared (a send to it landed meanwhile): ask again.
+      if (rule !== send.kind) throw new DripRefused(503, "busy", "the drip is busy; try again shortly", 2);
+      const again = this.#refusal(client, now, send.cost) ?? this.#balanceRefusal(own, send.cost);
       if (again) throw again;
       // The same transfer signed with the same blockhash is the same transaction: one recorded already (it failed or
       // expired) cannot be recorded again. A fresh blockhash comes within a slot.
@@ -510,22 +576,46 @@ export class Drip {
              (signature, wallet, client, lamports, collateral, last_valid_block_height, requested_at, state)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
         )
-        .run(tx.signature, key, client, this.#cost, this.#collateral.toString(), tx.lastValidBlockHeight, now);
+        .run(tx.signature, key, client, send.cost, this.#collateral.toString(), tx.lastValidBlockHeight, now);
     })();
     this.#log.info(
-      `drip ${tx.signature}: ${DRIP_LAMPORTS} lamports and ${this.#collateral} collateral to ${key}, recorded`,
+      `drip ${tx.signature}: ${send.kind}, ${send.lamports} lamports and ${this.#collateral} collateral to ${key}, ` +
+        `costing ${send.cost}, recorded`,
     );
-    return tx;
+    return { tx, send };
   }
 
   /**
-   * One drip to `wallet`, all paid and signed by the drip wallet: its collateral account (created if it does not exist:
-   * its rent is part of the cost), the collateral from the pool, then the SOL.
+   * The send `kind` makes to a wallet holding `w` (its SOL, and its collateral: null without a collateral account), or
+   * its refusal: a first drip only to a wallet that cannot pay fees yet; a continue only to one that lost its stake,
+   * with the SOL only if it cannot pay fees.
    */
-  #transfer(wallet: PublicKey) {
+  #send(kind: DripKind, w: { lamports: number; collateral: bigint | null }): Send {
+    if (kind === "first" && w.lamports >= WALLET_BELOW_LAMPORTS)
+      throw new DripRefused(409, "walletFunded", `the wallet holds ${w.lamports} lamports: it can already pay fees`);
+    if (kind === "continue" && (w.collateral ?? 0n) >= CONTINUE_BELOW_COLLATERAL)
+      throw new DripRefused(409, "stillPlaying", `the wallet still holds ${w.collateral} of play money`);
+    const lamports = w.lamports < WALLET_BELOW_LAMPORTS ? DRIP_LAMPORTS : 0;
+    const createsAccount = w.collateral === null;
+    return {
+      kind,
+      lamports,
+      createsAccount,
+      cost: DRIP_FEE_LAMPORTS + lamports + (createsAccount ? this.#accountRent : 0),
+    };
+  }
+
+  /**
+   * One send to `wallet`, all paid and signed by the drip wallet: its collateral account if the read found none (if
+   * one was closed since, the transfer fails and only the fee is spent: never more than the send's cost), the
+   * collateral from the pool, then the SOL if any.
+   */
+  #transfer(wallet: PublicKey, send: Send) {
     const account = getAssociatedTokenAddressSync(COLLATERAL_MINT, wallet);
     return [
-      createAssociatedTokenAccountIdempotentInstruction(this.wallet, account, wallet, COLLATERAL_MINT),
+      ...(send.createsAccount
+        ? [createAssociatedTokenAccountIdempotentInstruction(this.wallet, account, wallet, COLLATERAL_MINT)]
+        : []),
       createTransferCheckedInstruction(
         this.#pool,
         COLLATERAL_MINT,
@@ -534,7 +624,9 @@ export class Drip {
         this.#collateral,
         COLLATERAL_DECIMALS,
       ),
-      SystemProgram.transfer({ fromPubkey: this.wallet, toPubkey: wallet, lamports: DRIP_LAMPORTS }),
+      ...(send.lamports > 0
+        ? [SystemProgram.transfer({ fromPubkey: this.wallet, toPubkey: wallet, lamports: send.lamports })]
+        : []),
     ];
   }
 

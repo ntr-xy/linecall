@@ -318,16 +318,23 @@ export const routes = {
     method: "post",
     path: "/v1/drip",
     summary:
-      "What a new burner wallet needs to play, in one transaction: 0.01 SOL of fee money and a stake of mUSDC; once " +
-      "per wallet, limited per client and globally",
+      "What a wallet needs to play, in one transaction: for a new burner wallet 0.01 SOL of fee money and a stake of " +
+      "mUSDC; for a funded wallet that lost its stake, a continue every 6 h (the SOL only if it has none left); " +
+      "limited per client and globally",
     request: { body: { content: { "application/json": { schema: S.DripRequest } }, required: true } },
     responses: {
       200: json(S.DripResult, "Sent and confirmed"),
       202: json(S.DripResult, "Sent, not yet settled: watch the signature"),
       400: error("Not a keypair's canonical address, or the client is unknown"),
-      409: error("The wallet was dripped, has a drip in flight, or can already pay fees"),
+      409: error(
+        "The wallet has a drip in flight (dripInProgress), was never funded and can already pay fees (walletFunded), " +
+          "or was funded and still holds 1 mUSDC or more (stillPlaying)",
+      ),
       413: error("Body too large"),
-      429: error("Too many requests or drips from this client address (see Retry-After)"),
+      429: error(
+        "Too many requests or drips from this client address, or the wallet's next continue is not due yet " +
+          "(continueTooSoon); see Retry-After",
+      ),
       502: error("The transfer would fail, failed or did not land (the wallet may ask again)"),
       503: error(
         "The drip is off, busy, out of budget, at its SOL reserve or out of play money (poolLow), or the chain is " +
