@@ -9,11 +9,21 @@
 //
 // The cash-out a player sends (trade.ts `cashOutTransaction`) is that same exit, so what it returns is what the
 // player's ticket is worth now.
-import { exitOf, exits, planExit, type Exit, type ExitPlan, type Rest, type SaleAnswer } from "./directions";
+import {
+  exitOf,
+  exits,
+  keptWhy,
+  planExit,
+  type Exit,
+  type ExitPlan,
+  type KeptWhy,
+  type Rest,
+  type SaleAnswer,
+} from "./directions";
 import { PmAmmMathError, quoteSwap, type PmAmmSupplies, type SwapQuote } from "./pm-amm-math";
 import type { PmAmmMarket } from "./pm-amm";
 
-export { exitOf, exits, planExit, type Exit, type ExitPlan, type Rest, type SaleAnswer };
+export { exitOf, exits, keptWhy, planExit, type Exit, type ExitPlan, type KeptWhy, type Rest, type SaleAnswer };
 
 /** A wallet's net flows on one market, base units. */
 export type Holding = { collateral: bigint; yes: bigint; no: bigint };

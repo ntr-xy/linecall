@@ -12,14 +12,14 @@ import { cents, fmtUsdc, parseUsdc, usdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
-import { ApiError } from "@/lib/api/source";
 import { notify } from "@/lib/notice";
 import { TicketChanged, type Side } from "@/lib/play/account";
 import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 import { cashOutOf, sideLine, ticketOf } from "@/lib/game/ticket";
-import { exitOf, exits, planExit, type SaleAnswer } from "@parallax/chain/directions";
+import { exitOf, exits, type KeptWhy } from "@parallax/chain/directions";
+import { planFromQuote } from "@/lib/play/exit";
 import { outlookOf } from "@/lib/game/outlook";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
@@ -302,6 +302,13 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
  * would pay nothing for stays on the ticket for the payout. Offered only while the market trades (the bet deck is that
  * stage).
  */
+/** What a cash-out says of the rest it keeps, by why pm-AMM refused to buy it (`keptWhy`). */
+const KEPT: Record<KeptWhy, (side: string) => string> = {
+  dust: (side) => `The last ${side} is too small to sell: it stays on your ticket and pays if right.`,
+  unsellable: (side) => `The pool can't take your last ${side} right now: it stays on your ticket and pays if right.`,
+  closed: (side) => `Trading is over: your ${side} waits for the payout.`,
+};
+
 function CashOut({ market, position }: { market: Market; position: Position }) {
   const source = useDataSource();
   const player = usePlayer();
@@ -314,19 +321,8 @@ function CashOut({ market, position }: { market: Market; position: Position }) {
   });
   const [busy, setBusy] = useState(false);
   if (!exit || !player) return null;
-  // pm-AMM's answer for the rest, as the API quotes it: on the market before the pairs are redeemed, where valuation.ts
-  // quotes it after. They agree: a sale's `received` does not read the supplies, only pm-AMM's vault guards do, and the
-  // redemption lowers the vault and both supplies by the pairs alike, so the vault still covers the rest's side and so
-  // the rest's output. Undefined while quoting, or when the quote failed for another reason than pm-AMM's refusal.
-  const answer: SaleAnswer | null | undefined =
-    rest === null
-      ? null
-      : quote.data
-        ? { received: BigInt(quote.data.received) }
-        : quote.error instanceof ApiError && quote.error.status === 422 && quote.error.code !== undefined
-          ? { refused: quote.error.code }
-          : undefined;
-  const plan = answer === undefined ? null : planExit(exit, answer);
+  // Null while the rest's latest quote is not in (lib/play/exit.ts: why the API's quote is valuation.ts's).
+  const plan = planFromQuote(exit, quote);
   if (plan !== null && !exits(plan)) return null;
   const cashOut = async () => {
     if (plan === null || busy) return;
@@ -359,8 +355,7 @@ function CashOut({ market, position }: { market: Market; position: Position }) {
       </button>
       {plan?.kept && (
         <p className="text-[12px] font-semibold text-dim">
-          Cashes out {fmtUsdc(plan.pairs)} pairs. The last {plan.kept.side.toUpperCase()} is too small to sell: it stays
-          on your ticket and pays if right.
+          Cashes out {fmtUsdc(plan.pairs)} pairs. {KEPT[plan.kept.why](plan.kept.side.toUpperCase())}
         </p>
       )}
     </>

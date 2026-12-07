@@ -393,7 +393,7 @@ describe("a player's trades", async () => {
     expect([q.plan.pairs, q.plan.sold, q.plan.kept, q.plan.returns]).toEqual([
       smaller,
       null,
-      { side: larger, direction: SELL_DIRECTION[larger], amount: 1n },
+      { side: larger, direction: SELL_DIRECTION[larger], amount: 1n, refusal: "insufficientOutput", why: "dust" },
       smaller,
     ]);
     const before = (await collateral(dust.publicKey))!;
@@ -547,6 +547,16 @@ describe("a player's trades", async () => {
       PM_AMM_PROGRAM_ID.toBase58(),
       "marketExpired",
     ]);
+    // Planned once trading is over, the rest is kept as closed: there is no cash-out to send.
+    const closed = await planOf(late);
+    expect([closed.plan.kept?.refusal, closed.plan.kept?.why, exits(closed.plan)]).toEqual([
+      "marketExpired",
+      "closed",
+      false,
+    ]);
+    expect(cashOutTransaction({ signer: late.publicKey, pmAmmMarket, ...closed, minOutput: 0n })).rejects.toThrow(
+      "nothing to cash out",
+    );
   });
 
   test("the market resolves YES on its round's value", async () => {

@@ -92,7 +92,7 @@ export async function cashOutTransaction(a: {
   const { plan } = a;
   if (plan.yes !== (a.holding.yes ?? 0n) || plan.no !== (a.holding.no ?? 0n))
     throw new Error("the cash-out was planned for another holding than the one read");
-  if (!exits(plan)) throw new Error("nothing to cash out: no pairs, and no rest pm-AMM takes");
+  if (!exits(plan)) throw new Error("nothing to cash out now: no pairs, and no rest pm-AMM takes, or trading is over");
   const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
   return [
     pmAmmComputeLimit(),
