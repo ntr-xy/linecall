@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Market } from "../api/types";
 import type { Position } from "./feature";
-import { ticketOf } from "./ticket";
+import { cashOutOf, ticketOf } from "./ticket";
 
 const pos = (yes: number, no: number, profit = 0, bought = { yes: yes, no: no }): Position =>
   ({
@@ -38,7 +38,16 @@ describe("ticketOf", () => {
   test("a lost ticket still holds the losing side", () => {
     expect(ticketOf(pos(0, 7, -5), market("yes"))).toEqual({ side: "no", shares: 7n, state: { kind: "lost" } });
   });
-  test("an open market with nothing held is closed, with no side", () => {
-    expect(ticketOf(pos(0, 0, 1), market("unresolved"))).toEqual({ side: null, shares: 0n, state: { kind: "closed" } });
+  test("a ticket sold back before the market paid out is cashed out: on no side, still saying the one it played", () => {
+    expect(ticketOf(pos(0, 0, 1, { yes: 0, no: 7 }), market("unresolved"))).toEqual({
+      side: null,
+      shares: 0n,
+      state: { kind: "cashedOut", played: "no" },
+    });
+  });
+  test("cashing out sells every share of the side a waiting ticket is on, and nothing else", () => {
+    expect(cashOutOf(ticketOf(pos(0, 7), market("unresolved")))).toEqual({ side: "no", amount: 7n });
+    expect(cashOutOf(ticketOf(pos(0, 0, 1, { yes: 0, no: 7 }), market("unresolved")))).toBeNull();
+    expect(cashOutOf(ticketOf(pos(0, 7), market("no")))).toBeNull();
   });
 });
