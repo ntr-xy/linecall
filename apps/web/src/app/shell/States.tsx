@@ -1,5 +1,6 @@
 // Whole-screen states: loading the cabinet, a fault that says what failed, and the wait for the player's wallet.
 import type { ReactNode } from "react";
+import { faultCopy } from "@/lib/fault";
 import { useSeat } from "@/lib/play/seat";
 import { usePlayer, type Player } from "@/lib/play/session";
 import { Segment } from "@/ui/Segment";
@@ -13,14 +14,20 @@ export function Loading({ what = "Warming up the cabinet" }: { what?: string }) 
   );
 }
 
-/** Anything thrown, said plainly. */
+/** Anything thrown, said plainly (lib/fault.ts), with the raw error one tap away for a bug report. */
 export function Fault({ title, error }: { title: string; error: unknown }) {
-  const message = error instanceof Error ? error.message : String(error);
+  const { plain, detail } = faultCopy(error);
   return (
     <div className="grid min-h-dvh place-content-center p-6" role="alert">
       <div className="deck-panel max-w-lg p-6">
         <h1 className="font-display text-3xl font-black tracking-[0.06em] text-led-red">{title}</h1>
-        <p className="mt-2 text-sm font-semibold text-lit">{message}</p>
+        <p className="mt-2 text-sm font-semibold text-lit">{plain}</p>
+        {detail !== null && (
+          <details className="mt-3 text-xs text-dim">
+            <summary className="cursor-pointer font-extrabold tracking-[0.12em]">WHAT FAILED</summary>
+            <p className="mt-1.5 break-words font-mono">{detail}</p>
+          </details>
+        )}
         <button
           type="button"
           onClick={() => location.reload()}

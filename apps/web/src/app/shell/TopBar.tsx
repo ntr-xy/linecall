@@ -110,7 +110,8 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
 
 /** Below the desktop layout, the product's pages live on a tab bar at the thumb. */
 function MobileTabs({ feed }: { feed: string | null }) {
-  const tab = "flex flex-col items-center gap-1 py-2.5 text-[10px] font-extrabold tracking-[0.14em] text-dim";
+  const tab =
+    "flex flex-col items-center gap-1 py-2.5 text-[11px] font-extrabold tracking-[0.06em] text-dim sm:tracking-[0.1em]";
   const on = { className: "!text-amber shadow-[inset_0_3px_0_var(--color-amber)]" };
   return (
     <nav
