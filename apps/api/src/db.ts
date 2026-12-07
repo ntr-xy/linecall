@@ -223,14 +223,36 @@ export class DatabaseTooNew extends Error {
   override name = "DatabaseTooNew";
 }
 
-/** Opens (creating if needed) and migrates the database. `:memory:` works for tests. */
-export function openDatabase(path: string): Database {
+/**
+ * Opens (creating if needed) and migrates the database. `:memory:` works for tests. A file database that already holds
+ * data and has migrations pending is first copied as it stands (`snapshotBeforeMigrating`), so a deploy whose migration
+ * goes wrong, or that is rolled back to code this database is now too new for, is undone by restoring the copy.
+ */
+export function openDatabase(path: string, now: () => Date = () => new Date()): Database {
   const db = new Database(path, { create: true, strict: true });
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
+  if (path !== ":memory:") snapshotBeforeMigrating(db, path, now());
   migrate(db);
   return db;
+}
+
+/**
+ * When `db` (the file at `path`) is past migration 0 and behind this code, copies it to
+ * `<path>.pre-migration-<version>-<UTC time>` with VACUUM INTO (a consistent copy under WAL) and returns the copy's
+ * path; otherwise null (a new database has nothing to keep; an up-to-date one changes nothing). A failed copy fails the
+ * open: migrating without it is what this prevents.
+ */
+export function snapshotBeforeMigrating(db: Database, path: string, at: Date): string | null {
+  const { user_version: current } = db.query("PRAGMA user_version").get() as { user_version: number };
+  if (current === 0 || current >= MIGRATIONS.length) return null;
+  const copy = `${path}.pre-migration-${current}-${at
+    .toISOString()
+    .replaceAll(":", "")
+    .replace(/\.\d+Z$/, "Z")}`;
+  db.query("VACUUM INTO ?").run(copy);
+  return copy;
 }
 
 export function migrate(db: Database): void {
