@@ -14,11 +14,15 @@ import {
 } from "@solana/spl-token";
 import { ComputeBudgetProgram, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { AccountReader } from "./chain";
-import { outcomeTokenAccounts, pmAmmComputeLimit, pmAmmIx } from "./pm-amm";
+import { outcomeTokenAccounts, pmAmmComputeLimit, pmAmmIx, type SwapDirection } from "./pm-amm";
 import { COLLATERAL_MINT } from "./programs";
 import { tokenBalance } from "./reads";
 
 export type Side = "yes" | "no";
+
+/** The swap that buys a side with collateral, and the one that sells it back. */
+export const BUY_DIRECTION = { yes: "usdcToYes", no: "usdcToNo" } as const satisfies Record<Side, SwapDirection>;
+export const SELL_DIRECTION = { yes: "yesToUsdc", no: "noToUsdc" } as const satisfies Record<Side, SwapDirection>;
 
 /**
  * Compute-unit limit of `collectTransaction`: claim_winnings does no accrual and no curve maths, so its cost is
@@ -47,7 +51,7 @@ export async function buyTransaction(a: {
     await pmAmmIx.swap({
       signer: a.signer,
       pmAmmMarket: a.pmAmmMarket,
-      direction: a.side === "yes" ? "usdcToYes" : "usdcToNo",
+      direction: BUY_DIRECTION[a.side],
       amountIn: a.amountIn,
       minOutput: a.minOutput,
     }),
@@ -104,7 +108,7 @@ export async function sellTransaction(a: {
     await pmAmmIx.swap({
       signer: a.signer,
       pmAmmMarket: a.pmAmmMarket,
-      direction: a.side === "yes" ? "yesToUsdc" : "noToUsdc",
+      direction: SELL_DIRECTION[a.side],
       amountIn: a.amountIn,
       minOutput: a.minOutput,
     }),
