@@ -552,8 +552,9 @@ export class Simulation implements DataSource {
       engine: { version: "0.4.0", ort: "1.31.1", ffmpeg: "7.1.0", modelSha256: hex32("model") },
       status: "ok",
       value,
+      // The view check as a verifier reports it: the spec's own thresholds and tolerances, a camera that matches.
       view: {
-        identity: { kind: "sobel_orientation_v1", score: 910, threshold: 600 },
+        identity: { kind: "sobel_orientation_v1", score: 910, threshold: SPEC.view.identity.threshold },
         aim: {
           kind: "edge_alignment_v1",
           measured: true,
@@ -561,9 +562,9 @@ export class Simulation implements DataSource {
           ty: 1,
           scale: 2,
           roll: -1,
-          maxShift: 8,
-          maxScale: 20,
-          maxRoll: 20,
+          maxShift: SPEC.view.aim.maxShift,
+          maxScale: SPEC.view.aim.maxScale,
+          maxRoll: SPEC.view.aim.maxRoll,
         },
       },
       metric: {
