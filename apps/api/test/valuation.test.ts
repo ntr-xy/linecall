@@ -115,6 +115,8 @@ test("unrealized profit is what exiting now returns; liquidity is worth what wit
   await ix.indexer.sync();
   const [exited] = (await ix.request(`/v1/wallets/${a.publicKey.toBase58()}`)).body.markets;
   expect([exited.yes, exited.no, exited.bought]).toEqual(["0", "0", row.bought]);
+  // Its exit (a pair redemption, then a sale) is what it sold: every token it bought, none claimed.
+  expect(exited.sold).toEqual(row.bought);
 
   // The admin's liquidity: what withdrawing all of it mints now, at the state the index read.
   const ix2 = indexed(w, { clock: () => 0, houseWallets: [w.admin.publicKey.toBase58()] });

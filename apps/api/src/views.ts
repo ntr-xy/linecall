@@ -427,6 +427,7 @@ export class Views {
         yes: r.yes.toString(),
         no: r.no.toString(),
         bought: { yes: r.bought.yes.toString(), no: r.bought.no.toString() },
+        sold: { yes: r.sold.yes.toString(), no: r.sold.no.toString() },
         lp: r.lp && { yes: r.lp.yes.toString(), no: r.lp.no.toString() },
         resolved: r.resolved,
         profit: r.profit.toString(),

@@ -241,6 +241,11 @@ export const Wallet = z
             "outcome tokens acquired on each side (the sum of its flows that added tokens): the side it played, still " +
             "known once collecting has burned both sides",
         }),
+        sold: z.strictObject({ yes: u64, no: u64 }).openapi({
+          description:
+            "outcome tokens disposed of before any payout on each side (swaps out and pair redemptions, never the " +
+            "payout claim): a ticket cashed out, still known once the market has paid",
+        }),
         lp: z
           .strictObject({ yes: u64, no: u64 })
           .nullable()

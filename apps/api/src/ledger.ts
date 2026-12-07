@@ -32,15 +32,20 @@ export type Ledger = {
   no: bigint;
   /** Outcome tokens the wallet acquired, each side summed over its flows that added tokens: the side it played. */
   bought: { yes: bigint; no: bigint };
+  /**
+   * Outcome tokens it disposed of before any payout (swaps out and pair redemptions, never the payout claim): a ticket
+   * cashed out, still known once the market has paid.
+   */
+  sold: { yes: bigint; no: bigint };
 };
 
 /** Every (wallet, market) ledger, summed as bigint from the stored decimal flows. */
 export function ledgers(db: Database, wallet?: string): Ledger[] {
   const rows = (
     wallet === undefined
-      ? db.query("SELECT trader, pm_amm_market, collateral, yes, no FROM pm_flows").all()
-      : db.query("SELECT trader, pm_amm_market, collateral, yes, no FROM pm_flows WHERE trader = ?").all(wallet)
-  ) as { trader: string; pm_amm_market: string; collateral: string; yes: string; no: string }[];
+      ? db.query("SELECT trader, pm_amm_market, kind, collateral, yes, no FROM pm_flows").all()
+      : db.query("SELECT trader, pm_amm_market, kind, collateral, yes, no FROM pm_flows WHERE trader = ?").all(wallet)
+  ) as { trader: string; pm_amm_market: string; kind: string; collateral: string; yes: string; no: string }[];
   const out = new Map<string, Ledger>();
   for (const r of rows) {
     const key = `${r.trader} ${r.pm_amm_market}`;
@@ -53,6 +58,7 @@ export function ledgers(db: Database, wallet?: string): Ledger[] {
         yes: 0n,
         no: 0n,
         bought: { yes: 0n, no: 0n },
+        sold: { yes: 0n, no: 0n },
       };
       out.set(key, l);
     }
@@ -63,6 +69,10 @@ export function ledgers(db: Database, wallet?: string): Ledger[] {
     l.no += no;
     if (yes > 0n) l.bought.yes += yes;
     if (no > 0n) l.bought.no += no;
+    if (r.kind === "swap" || r.kind === "redeemPair") {
+      if (yes < 0n) l.sold.yes -= yes;
+      if (no < 0n) l.sold.no -= no;
+    }
   }
   return [...out.values()].sort((a, b) =>
     a.wallet === b.wallet ? a.pmAmmMarket.localeCompare(b.pmAmmMarket) : a.wallet.localeCompare(b.wallet),
