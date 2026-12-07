@@ -72,6 +72,20 @@ function checkout(cfg: Services, sha: string): void {
   console.log(`live checkout ${cfg.live} at ${commit.slice(0, 12)}`);
 }
 
+/**
+ * Unloads the agent (SIGTERM, then SIGKILL after its stopSecs) and waits until launchd has let go of it: bootout returns
+ * before the unload completes, and a bootstrap meanwhile fails ("Bootstrap failed: 5").
+ */
+function unload(s: Service): void {
+  if (!agent(s).loaded) return;
+  run(["launchctl", "bootout", `gui/${UID}/${label(s)}`], { allowFail: true });
+  const deadline = Date.now() + (s.stopSecs + 15) * 1000;
+  while (agent(s).loaded) {
+    if (Date.now() > deadline) throw new Error(`${label(s)} did not unload within ${s.stopSecs + 15} s`);
+    Bun.sleepSync(500);
+  }
+}
+
 function start(cfg: Services, chosen: Service[]): void {
   mkdirSync(cfg.logs, { recursive: true });
   mkdirSync(AGENTS, { recursive: true });
@@ -84,7 +98,7 @@ function start(cfg: Services, chosen: Service[]): void {
       plist(s, cfg, { bun: process.execPath, path: process.env.PATH ?? "/usr/bin:/bin", home: HOME }),
     );
     // Unload first (SIGTERM, then launchd waits stopSecs), so the new plist and the new checkout are what runs.
-    if (agent(s).loaded) run(["launchctl", "bootout", `gui/${UID}/${label(s)}`]);
+    unload(s);
     run(["launchctl", "bootstrap", `gui/${UID}`, plistPath(s)]);
     console.log(`started ${label(s)}`);
   }
@@ -135,7 +149,7 @@ switch (verb) {
   case "stop":
     if (!only) throw new Error("stop needs --only (which services)");
     for (const s of chosen) {
-      if (agent(s).loaded) run(["launchctl", "bootout", `gui/${UID}/${label(s)}`]);
+      unload(s);
       console.log(`stopped ${label(s)}`);
     }
     break;
