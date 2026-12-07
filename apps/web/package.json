@@ -1,0 +1,47 @@
+{
+  "name": "@parallax/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax website: the landing page (root domain) and the play app (app subdomain), one Vite project with two entries",
+  "scripts": {
+    "dev": "bun run --parallel dev:app dev:landing",
+    "dev:app": "vite --mode app",
+    "dev:landing": "vite --mode landing",
+    "build": "vite build --mode app && vite build --mode landing",
+    "preview:app": "vite preview --mode app",
+    "typecheck": "tsc -p .",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/big-shoulders-display": "^5.3.1",
+    "@noble/curves": "^2.4.0",
+    "@number-flow/react": "^0.6.2",
+    "@parallax/chain": "workspace:*",
+    "@parallax/core": "workspace:*",
+    "@scure/base": "^2.4.0",
+    "@solana/spl-token": "^0.4.13",
+    "@solana/web3.js": "^1.98.4",
+    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-router": "^1.171.0",
+    "buffer": "^6.0.3",
+    "lucide-react": "^1.88.0",
+    "motion": "^15.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sonner": "^2.0.8"
+  },
+  "devDependencies": {
+    "@parallax/api": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-plugin": "^1.170.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.1",
+    "zod": "^4.6.7"
+  }
+}

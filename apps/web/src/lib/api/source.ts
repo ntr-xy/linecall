@@ -1,0 +1,43 @@
+// What the web app reads, as one interface: the Parallax API (http.ts) or the in-browser simulation (mock.ts).
+import type {
+  Feed,
+  Health,
+  LeaderboardEntry,
+  Market,
+  Quote,
+  RoundDetail,
+  RoundSummary,
+  Stats,
+  StoredReading,
+  SwapDirection,
+  Wallet,
+} from "./types";
+
+export interface DataSource {
+  feeds(): Promise<Feed[]>;
+  feed(name: string): Promise<Feed>;
+  /** Newest first. */
+  rounds(feed: string, opts?: { before?: number; limit?: number }): Promise<RoundSummary[]>;
+  round(address: string): Promise<RoundDetail>;
+  readings(round: string): Promise<StoredReading[]>;
+  markets(opts?: { feed?: string; status?: Market["status"] }): Promise<Market[]>;
+  market(address: string): Promise<Market>;
+  /** amount in base units of what is sold. */
+  quote(market: string, direction: SwapDirection, amount: bigint): Promise<Quote>;
+  leaderboard(limit?: number): Promise<LeaderboardEntry[]>;
+  wallet(address: string): Promise<Wallet>;
+  stats(): Promise<Stats>;
+  health(): Promise<Health>;
+}
+
+/** A refusal or failure from the data source, with the API's stable code when it gave one. */
+export class ApiError extends Error {
+  override name = "ApiError";
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
