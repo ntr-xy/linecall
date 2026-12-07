@@ -25,7 +25,8 @@ import { Segment } from "@/ui/Segment";
 import { StartButton } from "@/ui/StartButton";
 import { cx } from "@/ui/cx";
 import { FundingError } from "@/lib/play/funding";
-import { CoinSlot } from "./CoinSlot";
+import { useSeat } from "@/lib/play/seat";
+import { CoinSlot, WalletDown } from "./CoinSlot";
 import { InitialsEntry } from "./InitialsEntry";
 import type { Play } from "./usePlay";
 
@@ -100,6 +101,7 @@ const multiple = (q: Quote | undefined): string | null =>
 
 function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }> }) {
   const player = usePlayer();
+  const seat = useSeat();
   const market = f.row.market;
   // A choice belongs to its market: the next round starts with a fresh one. The first may come from the link.
   const arrived = useSearch({ from: "/cab/$feed" }).side;
@@ -112,7 +114,8 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const stake = parseUsdc(stakeText);
   const quotes = useQuotes(market, stake);
   const quote = side === "yes" ? quotes.yes : side === "no" ? quotes.no : null;
-  const balance = player.balances?.usdc;
+  const balance = player?.balances?.usdc;
+  const playable = player?.playable ?? false;
 
   const pick = (s: Side) => {
     setChoice({ market: market.address, side: s });
@@ -122,7 +125,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const problem =
     stake === null || stake <= 0n
       ? "Enter a stake"
-      : player.playable && balance !== undefined && stake > balance
+      : playable && balance !== undefined && stake > balance
         ? "Not enough mUSDC"
         : side === null
           ? "Pick YES or NO"
@@ -130,10 +133,14 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
             ? quote.error.message
             : !quote?.data || quotes.amount !== stake
               ? "Quoting…"
-              : null;
+              : !player
+                ? seat.kind === "failed"
+                  ? "Wallet offline"
+                  : "Starting your wallet…"
+                : null;
 
   const start = async () => {
-    if (problem || side === null || stake === null || !quote?.data || busy) return;
+    if (problem || !player || side === null || stake === null || !quote?.data || busy) return;
     setBusy(true);
     try {
       const minOutput = (BigInt(quote.data.received) * (10_000n - SLIPPAGE_BPS)) / 10_000n;
@@ -155,7 +162,8 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const yesBps = f.row.stage.priceBps;
   return (
     <div className="grid items-center gap-6 lg:grid-cols-[1.25fr_1fr_1fr_1.35fr_1.1fr] lg:gap-7">
-      <CoinSlot funding={player.funding} now={play.now} onRetry={() => void start()} />
+      {seat.kind === "failed" && <WalletDown error={seat.error} />}
+      {player && <CoinSlot funding={player.funding} now={play.now} onRetry={() => void start()} />}
       <div>
         {play.preferBet && (
           <button
@@ -191,7 +199,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
               {c}
             </button>
           ))}
-          {player.playable && balance !== undefined && (
+          {playable && balance !== undefined && (
             <button
               type="button"
               onClick={() => setStakeText(fmtUsdc(balance).replace(/,/g, ""))}
@@ -224,7 +232,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
       </ArcadeButton>
       <Summary market={market} side={side} stake={stake} quote={quote?.data} position={f.position} />
       <StartButton
-        label={busy ? (player.funding.state === "funding" ? "COIN IN…" : "SENDING") : "START"}
+        label={busy ? (player?.funding.state === "funding" ? "COIN IN…" : "SENDING") : "START"}
         detail={problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
         disabled={problem !== null}
         busy={busy}

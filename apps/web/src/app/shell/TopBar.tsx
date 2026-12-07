@@ -76,18 +76,18 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
             className="flex items-center gap-3 whitespace-nowrap rounded-[10px] bg-ink py-1.5 pl-3.5 pr-3.5 text-lit"
             aria-label="Your tickets and balance"
           >
-            {identity.kind === "saved" && identity.avatar ? (
+            {identity?.kind === "saved" && identity.avatar ? (
               <img src={identity.avatar} alt="" className="size-6 rounded-full border-2 border-amber" />
             ) : null}
             <span className="max-w-[12ch] truncate font-display text-lg font-black tracking-[0.06em] text-amber">
               {name}
             </span>
             <span className="text-sm font-extrabold">
-              {player.balances ? fmtUsdc(player.balances.usdc) : "0.00"}{" "}
+              {player?.balances ? fmtUsdc(player.balances.usdc) : "–"}{" "}
               <span className="font-semibold text-dim">mUSDC</span>
             </span>
           </Link>
-          {identity.kind === "guest" && (
+          {identity?.kind === "guest" && (
             <button
               type="button"
               onClick={identity.save}

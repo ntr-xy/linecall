@@ -6,12 +6,12 @@ import type { Market } from "../api/types";
 import { fmtUsdc } from "../game/money";
 import { notify } from "../notice";
 import { play as sound } from "../sound";
-import { usePlayer } from "./session";
+import { useReadyPlayer } from "./session";
 
 export type Winning = { market: Market; pays: bigint };
 
 export function useCollect(): { collect(winnings: readonly Winning[]): Promise<void>; busy: boolean } {
-  const player = usePlayer();
+  const player = useReadyPlayer();
   const [busy, setBusy] = useState(false);
   return {
     busy,

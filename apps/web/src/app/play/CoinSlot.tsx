@@ -48,6 +48,31 @@ export function CoinSlot({ funding, now, onRetry }: { funding: Funding; now: num
   );
 }
 
+/** The play wallet couldn't start (Privy unreachable, say): said on the deck; a reload starts it again. */
+export function WalletDown({ error }: { error: Error }) {
+  return (
+    <div
+      role="alert"
+      className="col-span-full flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[14px] border-[3px] border-led-red bg-[oklch(0.22_0.05_25)] px-4 py-3"
+    >
+      <Slot dropping={false} jammed />
+      <div className="min-w-0 flex-1 basis-[14rem]">
+        <p className="font-display text-2xl font-black leading-none tracking-[0.08em] text-led-red">WALLET OFFLINE</p>
+        <p className="mt-1 text-[13px] font-semibold text-lit">
+          Your play wallet didn't start ({error.message}). You can still watch the round.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => location.reload()}
+        className="rounded-[10px] border-[3px] border-ink bg-amber px-4 py-2 font-display text-lg font-black tracking-[0.06em] text-ink shadow-[0_4px_0_var(--color-ink)] active:translate-y-1 active:shadow-none"
+      >
+        TRY AGAIN
+      </button>
+    </div>
+  );
+}
+
 /** A coin slot, drawn: a lit lip with a coin dropping through while funding; a red lamp when jammed. */
 function Slot({ dropping, jammed }: { dropping: boolean; jammed: boolean }) {
   return (

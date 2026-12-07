@@ -1,11 +1,13 @@
-// The player's session: the account the app plays with, funded on the first press (not on page load, so a visitor
-// who only watches costs the drip nothing), and the trades it sends. One provider at the root; screens call
-// usePlayer() and never see which kind of account it is.
+// The player's session: the account the app plays with (its seat, seat.ts), funded on the first press (not on page
+// load, so a visitor who only watches costs the drip nothing), and the trades it sends. One provider at the root;
+// screens call usePlayer() (null until the seat is ready) or, where a wallet is required, useReadyPlayer(), and never
+// see which kind of account it is.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Market } from "../api/types";
 import { canPlay, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
 import { FundingError } from "./funding";
+import { useSeat } from "./seat";
 
 export type Funding = { state: "idle" } | { state: "funding" } | { state: "failed"; error: FundingError };
 
@@ -23,22 +25,31 @@ export type Player = {
 
 const Ctx = createContext<Player | null>(null);
 
-export function PlayerProvider({ account, children }: { account: PlayerAccount; children: ReactNode }) {
+export function PlayerProvider({ children }: { children: ReactNode }) {
+  const seat = useSeat();
+  const account = seat.kind === "ready" ? seat.account : null;
+  const address = account?.address ?? "";
   const qc = useQueryClient();
-  const balancesKey = useMemo(() => ["balances", account.address] as const, [account.address]);
-  const balances = useQuery({ queryKey: balancesKey, queryFn: () => account.balances(), refetchInterval: 8_000 });
+  const balancesKey = useMemo(() => ["balances", address] as const, [address]);
+  const balances = useQuery({
+    queryKey: balancesKey,
+    queryFn: () => account!.balances(),
+    refetchInterval: 8_000,
+    enabled: account !== null,
+  });
   const [funding, setFunding] = useState<Funding>({ state: "idle" });
 
   const refresh = useCallback(async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: balancesKey }),
-      qc.invalidateQueries({ queryKey: ["wallet", account.address] }),
+      qc.invalidateQueries({ queryKey: ["wallet", address] }),
       qc.invalidateQueries({ queryKey: ["markets"] }),
       qc.invalidateQueries({ queryKey: ["quote"] }),
     ]);
-  }, [qc, balancesKey, account.address]);
+  }, [qc, balancesKey, address]);
 
   const ensureFunded = useCallback(async () => {
+    if (!account) throw new Error("the play wallet isn't ready yet");
     const now = await account.balances();
     if (canPlay(now)) return;
     setFunding({ state: "funding" });
@@ -55,28 +66,41 @@ export function PlayerProvider({ account, children }: { account: PlayerAccount; 
   }, [account, qc, balancesKey]);
 
   const buyM = useMutation({
-    mutationFn: async (v: { market: Market; side: Side; amount: bigint; minOutput: bigint }) => {
+    mutationFn: async (v: {
+      account: PlayerAccount;
+      market: Market;
+      side: Side;
+      amount: bigint;
+      minOutput: bigint;
+    }) => {
       await ensureFunded();
-      return account.buy(v.market, v.side, v.amount, v.minOutput);
+      return v.account.buy(v.market, v.side, v.amount, v.minOutput);
     },
     onSettled: refresh,
   });
-  const collectM = useMutation({ mutationFn: (m: Market) => account.collect(m), onSettled: refresh });
+  const collectM = useMutation({
+    mutationFn: (v: { account: PlayerAccount; market: Market }) => v.account.collect(v.market),
+    onSettled: refresh,
+  });
 
-  const value: Player = {
+  const value: Player | null = account && {
     account,
     balances: balances.data,
     playable: balances.data !== undefined && canPlay(balances.data),
     funding,
     ensureFunded,
-    buy: (market, side, amount, minOutput) => buyM.mutateAsync({ market, side, amount, minOutput }),
-    collect: (market) => collectM.mutateAsync(market),
+    buy: (market, side, amount, minOutput) => buyM.mutateAsync({ account, market, side, amount, minOutput }),
+    collect: (market) => collectM.mutateAsync({ account, market }),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-export function usePlayer(): Player {
+/** The player, or null while the seat is starting (or its wallet failed: useSeat says which). */
+export const usePlayer = (): Player | null => useContext(Ctx);
+
+/** The player, where a ready wallet is a precondition (a component only mounted for a player with tickets, say). */
+export function useReadyPlayer(): Player {
   const p = useContext(Ctx);
-  if (!p) throw new Error("usePlayer outside PlayerProvider");
+  if (!p) throw new Error("this needs the play wallet, which isn't ready yet");
   return p;
 }

@@ -23,7 +23,8 @@ export function usePlay(feedName: string): { play: Play | null; error: Error | n
   const source = useDataSource();
   const player = usePlayer();
   const { cab, error } = useCab(feedName);
-  const wallet = useQuery(q.wallet(source, player.account.address));
+  // Until the wallet is seated the round plays with no tickets of the player's.
+  const wallet = useQuery({ ...q.wallet(source, player?.account.address ?? ""), enabled: player !== null });
   const calls = useMyRounds();
   const [preferBet, setPreferBet] = useState(false);
   const f: Featured | null = cab

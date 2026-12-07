@@ -1,11 +1,14 @@
-// Whole-screen states: loading the cabinet, and a fault that says what failed.
+// Whole-screen states: loading the cabinet, a fault that says what failed, and the wait for the player's wallet.
+import type { ReactNode } from "react";
+import { useSeat } from "@/lib/play/seat";
+import { usePlayer, type Player } from "@/lib/play/session";
 import { Segment } from "@/ui/Segment";
 
-export function Loading() {
+export function Loading({ what = "Warming up the cabinet" }: { what?: string }) {
   return (
     <div className="grid min-h-dvh place-content-center gap-3 text-center" role="status">
       <Segment value="LOADING" kind={14} className="text-3xl" />
-      <span className="text-sm font-bold">Warming up the cabinet</span>
+      <span className="text-sm font-bold">{what}</span>
     </div>
   );
 }
@@ -28,4 +31,13 @@ export function Fault({ title, error }: { title: string; error: unknown }) {
       </div>
     </div>
   );
+}
+
+/** A screen that is about the player's wallet: shown once it is seated; until then, its start or its failure. */
+export function WithPlayer({ children }: { children: (player: Player) => ReactNode }) {
+  const seat = useSeat();
+  const player = usePlayer();
+  if (player) return children(player);
+  if (seat.kind === "failed") return <Fault title="WALLET OFFLINE" error={seat.error} />;
+  return <Loading what="Starting your play wallet" />;
 }

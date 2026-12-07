@@ -1,23 +1,21 @@
 // The player's wallet through Privy: on the first visit a guest account and its Solana embedded wallet are created
-// silently (no login, no modal), so the cabinet is playable at once. "Save progress" is Privy's login, which upgrades
-// the guest in place; the wallet and its tickets stay the same. Transactions are signed and sent with no Privy
-// confirmation screen: the deck's START is the confirmation.
+// silently (no login, no modal). "Save progress" is Privy's login, which upgrades the guest in place; the wallet and
+// its tickets stay the same. Transactions are signed and sent with no Privy confirmation screen: the deck's START is
+// the confirmation. It renders nothing of the cabinet: it is a leaf beside the app, loaded after the first paint, that
+// publishes the seat (seat.ts) once the wallet exists; Privy's own modals (the login) render from here.
 import { PrivyProvider, useGuestAccounts, usePrivy, type User } from "@privy-io/react-auth";
 import { useCreateWallet, useSignAndSendTransaction, useSignMessage, useWallets } from "@privy-io/react-auth/solana";
 import { base58 } from "@scure/base";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { Connection, PublicKey } from "@solana/web3.js";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { API_URL, PRIVY_CLIENT_ID, SOLANA_RPC_URL, SOLANA_WS_URL } from "../env";
 import { devnetAccount } from "../play/devnet";
-import { IdentityProvider, type Identity } from "../play/identity";
-import { PlayerProvider } from "../play/session";
+import { takeSeat } from "../play/seat";
 
 const CHAIN = "solana:devnet" as const;
 
-type Props = { appId: string; children: ReactNode; fallback: (error: Error | null) => ReactNode };
-
-export function PrivyWorld({ appId, children, fallback }: Props) {
+export function PrivySeat({ appId }: { appId: string }) {
   return (
     <PrivyProvider
       appId={appId}
@@ -37,13 +35,13 @@ export function PrivyWorld({ appId, children, fallback }: Props) {
         },
       }}
     >
-      <GuestWallet fallback={fallback}>{children}</GuestWallet>
+      <GuestWallet />
     </PrivyProvider>
   );
 }
 
-/** Ensures a (guest) user with a Solana embedded wallet, then provides it as the player's account. */
-function GuestWallet({ children, fallback }: { children: ReactNode; fallback: (error: Error | null) => ReactNode }) {
+/** Ensures a (guest) user with a Solana embedded wallet, then publishes it as the player's seat. */
+function GuestWallet() {
   const { ready, authenticated, user, login } = usePrivy();
   const { createGuestAccount } = useGuestAccounts();
   const { createWallet } = useCreateWallet();
@@ -90,15 +88,22 @@ function GuestWallet({ children, fallback }: { children: ReactNode; fallback: (e
     });
   }, [wallet, connection, signAndSendTransaction, signMessage]);
 
-  if (error || !account || !walletsReady || !user) return fallback(error);
-  const identity: Identity = user.isGuest
-    ? { kind: "guest", save: () => login() }
-    : { kind: "saved", ...profileOf(user) };
-  return (
-    <IdentityProvider identity={identity}>
-      <PlayerProvider account={account}>{children}</PlayerProvider>
-    </IdentityProvider>
-  );
+  const seated = !error && account !== null && walletsReady && user !== null;
+  const guest = user?.isGuest ?? true;
+  // A saved player's name and picture, compared by value: a new object each render is not a new identity.
+  const profile = user && !user.isGuest ? profileOf(user) : null;
+  const name = profile?.name ?? null;
+  const avatar = profile?.avatar ?? null;
+  useEffect(() => {
+    if (error) return takeSeat({ kind: "failed", error });
+    if (!seated || !account) return takeSeat({ kind: "starting" });
+    takeSeat({
+      kind: "ready",
+      account,
+      identity: guest ? { kind: "guest", save: () => login() } : { kind: "saved", name, avatar },
+    });
+  }, [error, seated, account, guest, name, avatar, login]);
+  return null;
 }
 
 /** The user's Privy-managed Solana wallet (not an external one they linked). */

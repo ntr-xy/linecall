@@ -130,7 +130,7 @@ export function HighScores() {
               className={cx("text-right font-extrabold", BigInt(r.profit) >= 0n ? "text-led-green" : "text-led-red")}
             >
               {fmtUsdc(r.profit, { sign: true })}
-              {r.wallet === player.account.address && <span className="ml-1.5 text-amber">YOU</span>}
+              {r.wallet === player?.account.address && <span className="ml-1.5 text-amber">YOU</span>}
             </span>
           </li>
         ))}

@@ -11,15 +11,18 @@ import { APP_URL } from "@/lib/env";
 import { ticketOf } from "@/lib/game/ticket";
 import { clock } from "@/lib/game/time";
 import { usePlayerName } from "@/lib/play/identity";
-import { usePlayer } from "@/lib/play/session";
+import type { Player } from "@/lib/play/session";
 import { renderWinCard, winText, CARD, type WinCard } from "@/lib/share/winCard";
 import { TopBar } from "../shell/TopBar";
-import { Fault, Loading } from "../shell/States";
+import { Fault, Loading, WithPlayer } from "../shell/States";
 
 export function WinPage() {
+  return <WithPlayer>{(player) => <WinFor player={player} />}</WithPlayer>;
+}
+
+function WinFor({ player }: { player: Player }) {
   const { market: address } = useParams({ from: "/win/$market" });
   const source = useDataSource();
-  const player = usePlayer();
   const name = usePlayerName();
   const wallet = useQuery(q.wallet(source, player.account.address));
   const markets = useQuery(q.allMarkets(source));

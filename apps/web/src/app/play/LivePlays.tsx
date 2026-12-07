@@ -29,7 +29,7 @@ export function LivePlays({ play }: { play: Play }) {
             return (
               <li key={`${t.tx.signature}`} className="grid grid-cols-[48px_1fr_auto] items-baseline gap-2">
                 <span className="font-display text-base font-black tracking-[0.08em] text-amber">
-                  {t.trader === player.account.address
+                  {t.trader === player?.account.address
                     ? "YOU"
                     : boardName({ wallet: t.trader, initials: t.initials }).text}
                 </span>

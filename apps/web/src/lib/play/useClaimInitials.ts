@@ -8,11 +8,11 @@ import { useDataSource } from "../data/source";
 import { nowSecs } from "../game/time";
 import { notify } from "../notice";
 import { play as sound } from "../sound";
-import { usePlayer } from "./session";
+import { useReadyPlayer } from "./session";
 
 export function useClaimInitials(): { claim(initials: string): Promise<boolean>; busy: boolean; error: string | null } {
   const source = useDataSource();
-  const player = usePlayer();
+  const player = useReadyPlayer();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

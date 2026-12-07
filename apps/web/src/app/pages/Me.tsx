@@ -5,7 +5,7 @@ import { clock } from "@/lib/game/time";
 import { useMyRounds } from "@/lib/play/calls";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
-import { usePlayer } from "@/lib/play/session";
+import type { Player } from "@/lib/play/session";
 import { Cap, Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { useIdentity } from "@/lib/play/identity";
@@ -14,12 +14,15 @@ import { ticketOf } from "@/lib/game/ticket";
 import { InitialsEntry } from "../play/InitialsEntry";
 import { Ticket } from "../play/Tickets";
 import { TopBar } from "../shell/TopBar";
-import { Fault, Loading } from "../shell/States";
+import { Fault, Loading, WithPlayer } from "../shell/States";
 import { cabOf } from "@/lib/cabs";
 
 export function Me() {
+  return <WithPlayer>{(player) => <MePage player={player} />}</WithPlayer>;
+}
+
+function MePage({ player }: { player: Player }) {
   const source = useDataSource();
-  const player = usePlayer();
   const wallet = useQuery(q.wallet(source, player.account.address));
   const markets = useQuery(q.allMarkets(source));
   const record = callRecord(useMyRounds());
@@ -182,7 +185,7 @@ const resultTone = (call: Call) =>
 /** A guest keeps this browser's wallet on any device by logging in; a saved player sees who they are saved as. */
 function SaveProgress() {
   const identity = useIdentity();
-  if (identity.kind === "simulated") return null;
+  if (identity === null || identity.kind === "simulated") return null;
   if (identity.kind === "saved")
     return (
       <p className="text-[13px] font-semibold text-lit">

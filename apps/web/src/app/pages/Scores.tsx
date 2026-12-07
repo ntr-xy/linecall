@@ -27,7 +27,7 @@ export function Scores() {
           <ol className="mt-8 grid gap-2">
             {board.data.length === 0 && <li className="text-center text-lit">No scores yet. Be the first.</li>}
             {board.data.map((r) => {
-              const you = r.wallet === player.account.address;
+              const you = r.wallet === player?.account.address;
               return (
                 <li
                   key={r.wallet}
