@@ -8,13 +8,19 @@ import { Question, stageLine } from "./Question";
 import { RecentCounts } from "./RecentCounts";
 import { LivePlays } from "./LivePlays";
 import { HighScores, Tickets } from "./Tickets";
-import { usePlay } from "./usePlay";
+import { usePlay, type Play } from "./usePlay";
+import { useStageCues } from "./useStageCues";
 import { Fault, Loading } from "../shell/States";
 
 export function PlayScreen({ feed }: { feed: string }) {
   const { play, error } = usePlay(feed);
   if (error) return <Fault title="CAB OUT OF ORDER" error={error} />;
   if (!play) return <Loading />;
+  return <Playing play={play} />;
+}
+
+function Playing({ play }: { play: Play }) {
+  useStageCues(play);
   const { view, cab } = play;
   const line = stageLine(play);
   return (

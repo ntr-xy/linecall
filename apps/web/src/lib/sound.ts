@@ -1,9 +1,11 @@
 // The cabinet's sounds, synthesised with WebAudio (square and triangle voices, like the boards they recall): no files
-// to load or license. On by default with a remembered mute; silent until the first user gesture (browsers require it).
+// to load or license. On by default with a remembered mute. Browsers start audio only from a user gesture, so the
+// context is created and resumed on the first press or key anywhere: a cue the timer plays later (bets closing, the
+// minute starting) is then heard.
 // Sound is never the only signal: every cue has a visible counterpart.
 import { useSyncExternalStore } from "react";
 
-export type Cue = "coin" | "press" | "tick" | "lock" | "reveal" | "win" | "lose" | "error";
+export type Cue = "coin" | "press" | "tick" | "lock" | "go" | "reveal" | "win" | "lose" | "error";
 
 const KEY = "parallax.muted";
 const listeners = new Set<() => void>();
@@ -15,6 +17,16 @@ function audio(): AudioContext | null {
   ctx ??= new AudioContext();
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
+}
+
+if (typeof window !== "undefined") {
+  const unlock = () => {
+    audio();
+    window.removeEventListener("pointerdown", unlock, true);
+    window.removeEventListener("keydown", unlock, true);
+  };
+  window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("keydown", unlock, true);
 }
 
 /** One note: frequency (Hz), start offset and length (s), voice, peak gain. */
@@ -31,6 +43,11 @@ const CUES: Record<Cue, Note[]> = {
     [523, 0, 0.09, "square", 0.07],
     [392, 0.1, 0.09, "square", 0.07],
     [262, 0.2, 0.22, "square", 0.07],
+  ],
+  go: [
+    [784, 0, 0.07, "square", 0.08],
+    [784, 0.12, 0.07, "square", 0.08],
+    [1568, 0.24, 0.3, "square", 0.09],
   ],
   reveal: [
     [659, 0, 0.07, "triangle", 0.12],
