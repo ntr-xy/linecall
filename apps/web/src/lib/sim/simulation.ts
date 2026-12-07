@@ -16,10 +16,12 @@
 import {
   BUY_DIRECTION,
   marketPrice,
-  PmAmmMathError,
+  openProfit,
   q48ToBps,
   quoteSwap,
+  resolvedProfit,
   SELL_DIRECTION,
+  type Holding,
   type PmAmmMarket,
 } from "@parallax/chain";
 import {
@@ -57,7 +59,7 @@ import type {
   Wallet,
 } from "../api/types";
 import { nextOperating, operates, type Schedule } from "../game/schedule";
-import type { Balances, PlayerAccount, Sent, Side } from "../play/account";
+import { TicketChanged, type Balances, type PlayerAccount, type Sent, type Side } from "../play/account";
 import specJson from "./spec.json";
 
 export const SIM_SPEC_HASH = "4937f0ccf0fb78d8cc43fe972d838558bf1e9d8fee9bb90e1d8e08f29c5ccd85";
@@ -189,7 +191,6 @@ const OPENING_POOL = {
 type Direction = (typeof BUY_DIRECTION)[Side] | (typeof SELL_DIRECTION)[Side];
 type Trade = { t: number; direction: Direction; amountIn: bigint; wallet: string };
 type PoolState = { pool: PmAmmMarket; yesSupply: bigint; noSupply: bigint; vault: bigint };
-type Holding = { collateral: bigint; yes: bigint; no: bigint };
 
 /** A fill's change to its trader's collateral and tokens: `amountIn` paid in, `received` out (after the fee). */
 function flows(direction: Direction, amountIn: bigint, received: bigint): Holding {
@@ -757,25 +758,10 @@ export class Simulation implements DataSource {
     return byMarket;
   }
 
-  /**
-   * An unresolved market's holding valued as the API values it (apps/api DESIGN.md §4, Leaderboard): while trading is
-   * open, what exiting now returns (pairs redeemed one for one, the rest sold in one swap, 0 if pm-AMM would refuse it);
-   * past the market's end, its worse outcome. A holding with nothing left is its net collateral either way.
-   */
-  private unrealized(h: Holding, w: number, now: number): bigint {
-    const worse = h.collateral + (h.yes < h.no ? h.yes : h.no);
-    if (now >= w) return worse;
-    const pairs = h.yes < h.no ? h.yes : h.no;
-    const [side, rest]: [Side, bigint] = h.yes > h.no ? ["yes", h.yes - pairs] : ["no", h.no - pairs];
-    if (rest === 0n) return h.collateral + pairs;
+  /** An unresolved market's holding at `now`, on the simulated pool as it stands then. */
+  private openValue(h: Holding, w: number, now: number): bigint {
     const st = this.poolAt(w, now);
-    const afterRedeem = { yesSupply: st.yesSupply - pairs, noSupply: st.noSupply - pairs, vault: st.vault - pairs };
-    try {
-      return h.collateral + pairs + quoteSwap(st.pool, afterRedeem, BigInt(now), SELL_DIRECTION[side], rest).received;
-    } catch (e) {
-      if (e instanceof PmAmmMathError) return h.collateral + pairs;
-      throw e;
-    }
+    return openProfit(h, st.pool, st, BigInt(now));
   }
 
   private positions(): Wallet["markets"] {
@@ -797,7 +783,8 @@ export class Simulation implements DataSource {
         sold: { yes: String(p.sold.yes), no: String(p.sold.no) },
         lp: null,
         resolved,
-        profit: String(resolved ? p.collateral + won : this.unrealized(p, w, now)),
+        // Valued as the API values it: @parallax/chain's valuation (resolved, or exit-now while trading).
+        profit: String(m.status !== "unresolved" ? resolvedProfit(p, m.status) : this.openValue(p, w, now)),
       };
     });
   }
@@ -914,9 +901,9 @@ export class Simulation implements DataSource {
         return sent("buy");
       },
       // A sale: the quote refuses one once trading has closed (marketExpired), as pm-AMM does.
-      sell: async (market: Market, side: Side, amount: bigint, minOutput: bigint) => {
+      cashOut: async (market: Market, side: Side, amount: bigint, minOutput: bigint) => {
         const held = sim.trading().get(market.address)?.[side] ?? 0n;
-        if (amount > held) throw new ApiError(400, "not that many shares to sell");
+        if (held !== amount) throw new TicketChanged(held);
         const direction = SELL_DIRECTION[side];
         const q = await sim.quote(market.address, direction, amount);
         if (BigInt(q.received) < minOutput)

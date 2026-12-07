@@ -16,8 +16,11 @@ import {
   lpResiduals,
   lpWithdrawal,
   PM_AMM_PROGRAM_ID,
+  openProfit,
   PmAmmMathError,
-  quoteSwap,
+  resolvedProfit,
+  worseValue,
+  type Holding,
   type LpPosition,
   type PmAmmMarket,
   type PmAmmSupplies,
@@ -79,21 +82,6 @@ export function ledgers(db: Database, wallet?: string): Ledger[] {
   );
 }
 
-type Holding = { collateral: bigint; yes: bigint; no: bigint };
-
-/** The holding's value if the market resolves `side`: collateral plus that side's tokens, one unit each. */
-const valueIf = (h: Holding, side: "yes" | "no") => h.collateral + (side === "yes" ? h.yes : h.no);
-const worse = (h: Holding) => (valueIf(h, "yes") < valueIf(h, "no") ? valueIf(h, "yes") : valueIf(h, "no"));
-
-/**
- * Profit of a holding on a market resolved `winner`. A negative token net means the wallet disposed of tokens its
- * ledger never saw it acquire (a transfer in, say): then it is valued at its worse outcome, so gifted tokens can never
- * show a gain.
- */
-export function resolvedProfit(h: Holding, winner: "yes" | "no"): bigint {
-  return h.yes >= 0n && h.no >= 0n ? valueIf(h, winner) : worse(h);
-}
-
 /** A market of ours as the valuation reads it. */
 export type MarketState = { market: PmAmmMarket; supplies: PmAmmSupplies };
 
@@ -135,22 +123,13 @@ export function valueLedger(l: Ledger, state: MarketState, position: LpPosition 
     }
   }
   const h: Holding = { collateral: l.collateral, yes: l.yes + (lp?.yes ?? 0n), no: l.no + (lp?.no ?? 0n) };
+  // The holding's profit itself is @parallax/chain's rule (valuation.ts), shared with the web's simulation.
   if (market.resolved) {
     const winner = market.winningSide === 1 ? "yes" : market.winningSide === 2 ? "no" : null;
     // A resolved market without a winning side is not one pm-AMM leaves: value it at the worse outcome.
-    return { resolved: true, lp, profit: winner === null ? worse(h) : resolvedProfit(h, winner) };
+    return { resolved: true, lp, profit: winner === null ? worseValue(h) : resolvedProfit(h, winner) };
   }
-  if (h.yes < 0n || h.no < 0n || now >= market.endTs) return { resolved: false, lp, profit: worse(h) };
-  // Exit now: redeem pairs one for one, sell the rest.
-  const pairs = h.yes < h.no ? h.yes : h.no;
-  const [side, rest] = h.yes > h.no ? (["yesToUsdc", h.yes - pairs] as const) : (["noToUsdc", h.no - pairs] as const);
-  const afterRedeem: PmAmmSupplies = {
-    yesSupply: supplies.yesSupply - pairs,
-    noSupply: supplies.noSupply - pairs,
-    vault: supplies.vault - pairs,
-  };
-  const sold = rest > 0n ? (orNull(() => quoteSwap(market, afterRedeem, now, side, rest).received) ?? 0n) : 0n;
-  return { resolved: false, lp, profit: h.collateral + pairs + sold };
+  return { resolved: false, lp, profit: openProfit(h, market, supplies, now) };
 }
 
 /** Our markets' pm-AMM state as stored by the last reconcile. */
