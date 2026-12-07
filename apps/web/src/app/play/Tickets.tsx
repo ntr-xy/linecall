@@ -1,15 +1,13 @@
 // The player's tickets: each market they hold shares in, what it pays, and COLLECT once it has paid out.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 import type { Market, Wallet } from "@/lib/api/types";
 import { fmtUsdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { usePlayer } from "@/lib/play/session";
-import { notify } from "@/lib/notice";
-import { play as sound } from "@/lib/sound";
+import { useCollect } from "@/lib/play/useCollect";
 import { Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
@@ -62,26 +60,12 @@ export function Tickets({ play }: { play: Play }) {
 }
 
 export function Ticket({ position, market, timeZone }: { position: Position; market: Market; timeZone: string }) {
-  const player = usePlayer();
-  const [busy, setBusy] = useState(false);
+  const { collect, busy } = useCollect();
   const yes = BigInt(position.yes);
   const no = BigInt(position.no);
   const side = yes >= no ? "YES" : "NO";
   const shares = yes >= no ? yes : no;
   const state = ticketState(position, market);
-  const collect = async () => {
-    setBusy(true);
-    try {
-      await player.collect(market);
-      sound("win");
-      notify("ok", "Collected", state.kind === "won" ? `${fmtUsdc(state.pays)} mUSDC added` : undefined);
-    } catch (e) {
-      sound("error");
-      notify("error", "Couldn't collect", e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <li
       className={cx(
@@ -113,7 +97,7 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
           <button
             type="button"
             disabled={busy}
-            onClick={() => void collect()}
+            onClick={() => state.kind === "won" && void collect(market, state.pays)}
             className="rounded-lg border-[3px] border-ink bg-amber px-2.5 py-1.5 font-display text-base font-black tracking-[0.06em] shadow-[0_4px_0_var(--color-ink)] active:translate-y-1 active:shadow-none disabled:opacity-60"
           >
             {busy ? "…" : `COLLECT ${fmtUsdc(state.pays)}`}

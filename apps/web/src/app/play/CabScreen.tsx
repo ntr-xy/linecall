@@ -1,9 +1,14 @@
-// The play screen's CRT: the live feed alone on the glass, the round's status on the top rail, and the cabinet's
-// segment display on the bottom rail following the round in focus: the minute playing (seconds left, your own tap
-// count), the verifiers sealing and opening their counts, the verified result, or the hours until the cab wakes.
+// The play screen's CRT, all about the one round on stage: the live feed alone on the glass, the round's state on
+// the top rail, and the cabinet's segment display on the bottom rail: when bets close, the minute playing (seconds
+// left, your own tap count), the verifiers sealing and opening their counts, and the payout moment.
 import { useEffect, useRef, type ReactNode } from "react";
-import { tap, useMyRound } from "@/lib/play/calls";
+import type { Market } from "@/lib/api/types";
+import type { Position } from "@/lib/game/feature";
+import { fmtUsdc } from "@/lib/game/money";
+import type { Stage } from "@/lib/game/stage";
 import { clock, countdown } from "@/lib/game/time";
+import { markSeen, tap, useMyRound } from "@/lib/play/calls";
+import { useCollect } from "@/lib/play/useCollect";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
@@ -12,35 +17,220 @@ import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
 
 export function CabScreen({ play }: { play: Play }) {
-  const { view, cab, focusStage, feed } = play;
+  const { view, cab, feed, windowSecs } = play;
+  const { featured: f, stage } = play.stage;
   const youtube = feed.source.platform === "youtube" ? feed.source.id : null;
-  const live = focusStage?.kind === "live";
-  const asleep = !view.open && !live;
+  const row = f.mode === "closed" ? null : f.row;
   return (
     <Crt
       line={play.line}
       top={
         <>
           {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
-          {live ? (
-            <RailChip tone="busy">THE MINUTE IS PLAYING</RailChip>
-          ) : view.trade ? (
-            <RailChip tone="open">MARKET OPEN</RailChip>
-          ) : null}
-          {view.trade && !live && (
+          {f.mode === "bet" &&
+            (f.position ? <RailChip tone="busy">YOU'RE IN</RailChip> : <RailChip tone="open">BETS OPEN</RailChip>)}
+          {f.mode === "journey" && <RailChip tone="busy">YOUR ROUND</RailChip>}
+          {f.mode === "call" && <RailChip>FREE CALL</RailChip>}
+          {row && (
             <span className="ml-auto flex items-baseline gap-2">
               <span className="hidden text-[10px] font-extrabold tracking-[0.16em] text-dim sm:inline">
-                WINDOW · {cab.zoneLabel}
+                THE MINUTE · {cab.zoneLabel}
               </span>
-              <Segment value={clock(view.trade.stage.startsAt, cab.timeZone, true)} className="text-lg sm:text-xl" />
+              <Segment
+                value={clock(row.round.windowStart, cab.timeZone, true)}
+                className="text-lg sm:text-xl"
+                label={`${clock(row.round.windowStart, cab.timeZone, true)} to ${clock(row.round.windowStart + windowSecs, cab.timeZone, true)}`}
+              />
             </span>
           )}
         </>
       }
-      bottom={asleep ? <Asleep play={play} /> : live ? <Minute play={play} /> : <Verdict play={play} />}
+      bottom={<Display play={play} stage={stage} />}
     >
       {youtube && <FeedVideo youtubeId={youtube} title={`${cab.place} live camera`} />}
     </Crt>
+  );
+}
+
+function Display({ play, stage }: { play: Play; stage: Stage | null }) {
+  const { now, view, cab, windowSecs } = play;
+  const f = play.stage.featured;
+  if (f.mode === "closed" || !stage) {
+    if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
+    return (
+      <Readout
+        label={`OPENS ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`}
+        value={<Segment value={countdown(view.nextWindow - now)} className="text-3xl sm:text-4xl" />}
+        side={<span className="block max-w-[30ch]">This camera plays during {cab.city || "its"} evening hours.</span>}
+      />
+    );
+  }
+  const start = f.row.round.windowStart;
+  const span = `${clock(start, cab.timeZone, true)}–${clock(start + windowSecs, cab.timeZone, true)}`;
+  if (f.mode === "bet" || f.mode === "call")
+    return (
+      <Readout
+        label={f.mode === "bet" ? "BETS CLOSE IN" : "NEXT MINUTE IN"}
+        value={<Segment value={countdown(start - now)} className="text-4xl sm:text-5xl" />}
+        side={
+          f.mode === "bet" && f.position ? (
+            <span>
+              you're in · <b className="text-amber">{heldSide(f.position)}</b> · the minute plays {span}
+            </span>
+          ) : (
+            <span>then the minute plays {span}</span>
+          )
+        }
+      />
+    );
+  // The player's own round.
+  switch (stage.kind) {
+    case "live":
+      return <Minute round={f.row.round.address} left={stage.endsAt - now} />;
+    case "trading":
+    case "upcoming":
+      return (
+        <Readout
+          label="YOUR MINUTE STARTS IN"
+          value={<Segment value={countdown(start - now)} className="text-4xl" />}
+        />
+      );
+    case "reading":
+      return (
+        <Readout
+          label="VERIFYING YOUR MINUTE"
+          value={<Status>VERIFIERS READING THE VIDEO</Status>}
+          side={`seal in ${countdown(stage.commitsFrom - now)}`}
+        />
+      );
+    case "committing":
+      return (
+        <Readout
+          label="VERIFYING YOUR MINUTE"
+          value={<Seals n={stage.commits} of={Math.max(stage.quorum, stage.commits)} what="SEALED" />}
+          side={`counts open in ${countdown(stage.revealsFrom - now)}`}
+        />
+      );
+    case "revealing":
+      return (
+        <Readout
+          label="VERIFYING YOUR MINUTE"
+          value={<Seals n={stage.reveals} of={stage.commits} what="OPENED" />}
+          side={`result by ${clock(stage.until, cab.timeZone)}`}
+        />
+      );
+    case "settling":
+      return <Readout label="VERIFYING YOUR MINUTE" value={<Status>PAYING OUT ON CHAIN</Status>} side="any second" />;
+    case "final":
+      return f.mode === "journey" ? (
+        <Payout round={f.row.round.address} stage={stage} market={f.market} position={f.position} />
+      ) : null;
+    case "void":
+      return (
+        <Readout
+          tone="red"
+          label="YOUR MINUTE · ROUND VOID"
+          value={<Status>NO COUNT</Status>}
+          side={
+            stage.roll && "to" in stage.roll
+              ? `your bet rolls to ${clock(stage.roll.to, cab.timeZone)}`
+              : "the market paid NO"
+          }
+        />
+      );
+  }
+}
+
+const heldSide = (p: Position) => (BigInt(p.yes) >= BigInt(p.no) ? "YES" : "NO");
+
+/** The payout moment: a jackpot for a win (with COLLECT right there), a quiet miss otherwise. Its sound plays once. */
+function Payout({
+  round,
+  stage,
+  market,
+  position,
+}: {
+  round: string;
+  stage: Extract<Stage, { kind: "final" }>;
+  market: Market;
+  position: Position;
+}) {
+  const mine = useMyRound(round);
+  const { collect, busy } = useCollect();
+  const winning = market.status === "yes" ? BigInt(position.yes) : market.status === "no" ? BigInt(position.no) : 0n;
+  const profit = BigInt(position.profit);
+  const won = winning > 0n || profit > 0n;
+  useEffect(() => {
+    const moment = won ? "win" : "miss";
+    if (mine.seen === moment) return;
+    sound(won ? "win" : "lose");
+    markSeen(round, moment);
+  }, [won, mine.seen, round]);
+  const result = stage.result
+    ? `${stage.value} · ${stage.result.outcome === "yes" ? "OVER" : "UNDER"} ${stage.result.threshold}`
+    : String(stage.value);
+  if (!won)
+    return (
+      <Readout
+        label={`VERIFIED COUNT ${result}`}
+        value={<Status>NOT THIS TIME</Status>}
+        side={
+          <span>
+            you held {heldSide(position)} · {fmtUsdc(profit, { sign: true })}
+          </span>
+        }
+      />
+    );
+  return (
+    <div className="-m-1 animate-[jackpot_1.2s_var(--ease-out-quart)_3] rounded-lg p-1 motion-reduce:animate-none">
+      <Readout
+        label={`YOU WIN · VERIFIED COUNT ${result}`}
+        value={<Segment value={fmtUsdc(profit, { sign: true })} tone="green" className="text-5xl" />}
+        side={
+          winning > 0n ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void collect(market, winning)}
+              className="rounded-xl border-[3px] border-ink bg-amber px-4 py-2 font-display text-xl font-black tracking-[0.06em] text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none disabled:opacity-60"
+            >
+              {busy ? "COLLECTING…" : `COLLECT ${fmtUsdc(winning)}`}
+            </button>
+          ) : (
+            "collected"
+          )
+        }
+      />
+    </div>
+  );
+}
+
+/** The counted minute: seconds left, and a tap counter for the player's own count. */
+function Minute({ round, left }: { round: string; left: number }) {
+  const mine = useMyRound(round);
+  const last = useRef(left);
+  useEffect(() => {
+    if (left !== last.current && left <= 10 && left > 0) sound("tick");
+    last.current = left;
+  }, [left]);
+  return (
+    <Readout
+      label="YOUR MINUTE IS PLAYING · SECONDS LEFT"
+      value={<Segment value={`:${String(Math.max(0, left)).padStart(2, "0")}`} className="text-4xl sm:text-5xl" />}
+      side={
+        <button
+          type="button"
+          onClick={() => {
+            tap(round);
+            sound("press");
+          }}
+          className="rounded-xl border-[3px] border-ink bg-marquee px-4 py-1.5 text-center text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none"
+        >
+          <span className="block text-[10px] font-extrabold tracking-[0.16em]">YOUR COUNT · TAP EACH CAR</span>
+          <Segment value={String(mine.taps ?? 0)} width={3} tone="ink" className="text-3xl" />
+        </button>
+      }
+    />
   );
 }
 
@@ -64,122 +254,6 @@ function Readout({ label, value, side, tone }: { label: string; value: ReactNode
       )}
     </div>
   );
-}
-
-/** Off hours: the cabinet sleeps until its next operating window. */
-function Asleep({ play }: { play: Play }) {
-  const { view, now, cab } = play;
-  if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
-  return (
-    <Readout
-      label={`OPENS ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`}
-      value={<Segment value={countdown(view.nextWindow - now)} className="text-3xl sm:text-4xl" />}
-      side={<span className="block max-w-[30ch]">This camera plays during {cab.city || "its"} evening hours.</span>}
-    />
-  );
-}
-
-/** The counted minute: seconds left, and a tap counter for the player's own count. */
-function Minute({ play }: { play: Play }) {
-  const { focusStage, now, view } = play;
-  const round = view.focus!.round.address;
-  const mine = useMyRound(round);
-  const left = focusStage?.kind === "live" ? focusStage.endsAt - now : 0;
-  const last = useRef(left);
-  useEffect(() => {
-    if (left !== last.current && left <= 10 && left > 0) sound("tick");
-    last.current = left;
-  }, [left]);
-  return (
-    <Readout
-      label="SECONDS LEFT"
-      value={<Segment value={`:${String(Math.max(0, left)).padStart(2, "0")}`} className="text-4xl sm:text-5xl" />}
-      side={
-        <button
-          type="button"
-          onClick={() => {
-            tap(round);
-            sound("press");
-          }}
-          className="rounded-xl border-[3px] border-ink bg-marquee px-4 py-1.5 text-center text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none"
-        >
-          <span className="block text-[10px] font-extrabold tracking-[0.16em]">YOUR COUNT · TAP EACH CAR</span>
-          <Segment value={String(mine.taps ?? 0)} width={3} tone="ink" className="text-3xl" />
-        </button>
-      }
-    />
-  );
-}
-
-/** After the minute: the verifiers' progress, then the verified count. */
-function Verdict({ play }: { play: Play }) {
-  const { focusStage, now, view, cab, focusDetail } = play;
-  const focus = view.focus;
-  const mine = useMyRound(focus?.round.address);
-  if (!focus || !focusStage) return null;
-  const minute = `${clock(focus.round.windowStart, cab.timeZone)} MINUTE`;
-  const finalizedAt = focusDetail?.address === focus.round.address ? focusDetail.transactions.finalized?.at : undefined;
-  const fresh = finalizedAt !== undefined && finalizedAt !== null && now - finalizedAt < 180;
-  switch (focusStage.kind) {
-    case "reading":
-      return (
-        <Readout
-          label={minute}
-          value={<Status>VERIFIERS READING THE VIDEO</Status>}
-          side={`seal in ${countdown(focusStage.commitsFrom - now)}`}
-        />
-      );
-    case "committing":
-      return (
-        <Readout
-          label={minute}
-          value={<Seals n={focusStage.commits} of={Math.max(focusStage.quorum, focusStage.commits)} what="SEALED" />}
-          side={`reveal in ${countdown(focusStage.revealsFrom - now)}`}
-        />
-      );
-    case "revealing":
-      return (
-        <Readout
-          label={minute}
-          value={<Seals n={focusStage.reveals} of={focusStage.commits} what="OPENED" />}
-          side={`result by ${clock(focusStage.until, cab.timeZone)}`}
-        />
-      );
-    case "settling":
-      return <Readout label={minute} value={<Status>SETTLING ON CHAIN</Status>} side="any second" />;
-    case "final":
-      return (
-        <Readout
-          label={`${minute} · VERIFIED COUNT`}
-          value={
-            <span className="flex items-baseline gap-3">
-              <Segment value={String(focusStage.value)} className={fresh ? "text-5xl" : "text-3xl"} />
-              {focusStage.result && (
-                <span className="font-display text-2xl font-black tracking-[0.06em] text-marquee">
-                  {focusStage.result.outcome === "yes" ? "OVER" : "UNDER"} {focusStage.result.threshold}
-                </span>
-              )}
-            </span>
-          }
-          side={mine.taps !== undefined ? `you counted ${mine.taps}` : "verified on chain"}
-        />
-      );
-    case "void":
-      return (
-        <Readout
-          tone="red"
-          label={`${minute} · ROUND VOID`}
-          value={<Status>NO COUNT</Status>}
-          side={
-            focusStage.roll && "to" in focusStage.roll
-              ? `market rolls to ${clock(focusStage.roll.to, cab.timeZone)}`
-              : "no market on it"
-          }
-        />
-      );
-    default:
-      return null;
-  }
 }
 
 const Status = ({ children }: { children: ReactNode }) => (

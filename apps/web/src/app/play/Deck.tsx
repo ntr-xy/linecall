@@ -1,21 +1,24 @@
-// The control deck: choose a side, set the stake, read the exact quote, press START. With no market taking trades
-// the same deck takes a free call on the next round instead (kept in this browser, scored against the verified count).
+// The control deck, for the round on stage. Betting: choose a side, set the stake, read exactly what it pays, press
+// START. On your own round: your ticket, and the step to the next bet. With no market taking trades: a free call on
+// the next counted round (kept in this browser).
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Market, RoundSummary } from "@/lib/api/types";
+import type { Market, Quote } from "@/lib/api/types";
+import type { Featured, Position } from "@/lib/game/feature";
+import { usualCount } from "@/lib/game/history";
 import { cents, fmtUsdc, parseUsdc, usdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
+import { notify } from "@/lib/notice";
 import type { Side } from "@/lib/play/account";
 import { call, useMyRound } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
-import { notify } from "@/lib/notice";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
 import { Cap } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
-import { Price } from "@/ui/Price";
 import { StartButton } from "@/ui/StartButton";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
@@ -25,12 +28,25 @@ const SLIPPAGE_BPS = 100n;
 const CHIPS = [1, 5, 10, 25] as const;
 
 export function Deck({ play }: { play: Play }) {
+  const f = play.stage.featured;
   return (
     <section
       aria-label="Control deck"
-      className="relative mx-3 rounded-[28px] border-4 border-ink lg:rounded-b-none lg:border-b-0 lg:rounded-t-[34px] bg-[linear-gradient(180deg,var(--color-deck-2),var(--color-deck)_30%)] px-5 py-5 text-lit sm:mx-6 sm:px-10"
+      className="relative mx-3 rounded-[28px] border-4 border-ink bg-[linear-gradient(180deg,var(--color-deck-2),var(--color-deck)_30%)] px-5 py-5 text-lit sm:mx-6 sm:px-10 lg:rounded-b-none lg:rounded-t-[34px] lg:border-b-0"
     >
-      {play.view.trade ? <MarketDeck play={play} trade={play.view.trade} /> : <CallDeck play={play} />}
+      {f.mode === "bet" ? (
+        <BetDeck play={play} f={f} />
+      ) : f.mode === "journey" ? (
+        <JourneyDeck play={play} position={f.position} market={f.market} />
+      ) : f.mode === "call" ? (
+        <CallDeck play={play} round={f.row.round} />
+      ) : (
+        <p className="py-6 text-center font-display text-2xl font-black tracking-[0.08em] text-marquee">
+          {play.view.nextWindow !== null
+            ? `CAB ASLEEP · OPENS ${clock(play.view.nextWindow, play.cab.timeZone)} ${play.cab.zoneLabel}`
+            : "CAB CLOSED"}
+        </p>
+      )}
     </section>
   );
 }
@@ -60,22 +76,30 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view"]["trade"]> }) {
+/** What a stake returns on each side, quoted exactly (pm-AMM's fee and price impact included). */
+function useQuotes(market: Market, stake: bigint | null) {
   const source = useDataSource();
+  const amount = useDebounced(stake, 250);
+  const on = amount !== null && amount > 0n;
+  const yes = useQuery({ ...q.quote(source, market, "usdcToYes", amount ?? 0n), enabled: on });
+  const no = useQuery({ ...q.quote(source, market, "usdcToNo", amount ?? 0n), enabled: on });
+  return { yes, no, amount };
+}
+
+/** "1.87": what a stake multiplies into if its side wins. */
+const multiple = (q: Quote | undefined): string | null =>
+  q && BigInt(q.amountIn) > 0n ? (Number((BigInt(q.received) * 100n) / BigInt(q.amountIn)) / 100).toFixed(2) : null;
+
+function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }> }) {
   const player = usePlayer();
-  const market = trade.market;
+  const market = f.row.market;
   const [side, setSide] = useState<Side | null>(null);
   const [stakeText, setStakeText] = useState("10");
   const [busy, setBusy] = useState(false);
   const stake = parseUsdc(stakeText);
-  const quoted = useDebounced(stake, 250);
-  const direction = side === "no" ? "usdcToNo" : "usdcToYes";
-  const quote = useQuery({
-    ...q.quote(source, market, direction, quoted ?? 0n),
-    enabled: side !== null && quoted !== null && quoted > 0n,
-  });
+  const quotes = useQuotes(market, stake);
+  const quote = side === "yes" ? quotes.yes : side === "no" ? quotes.no : null;
   const balance = player.balances?.usdc;
-  const yesBps = trade.stage.priceBps;
 
   // A new market (the next round) starts with a fresh choice.
   useEffect(() => setSide(null), [market.address]);
@@ -92,23 +116,22 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
         ? "Not enough mUSDC"
         : side === null
           ? "Pick YES or NO"
-          : quote.error
+          : quote?.error
             ? quote.error.message
-            : null;
+            : !quote?.data || quotes.amount !== stake
+              ? "Quoting…"
+              : null;
 
   const start = async () => {
-    if (problem || side === null || stake === null || !quote.data || busy) return;
+    if (problem || side === null || stake === null || !quote?.data || busy) return;
     setBusy(true);
     try {
       const minOutput = (BigInt(quote.data.received) * (10_000n - SLIPPAGE_BPS)) / 10_000n;
       if (!player.playable) notify("info", "Inserting coin", "funding your play wallet with mUSDC and fee SOL");
       await player.buy(market, side, stake, minOutput);
       sound("coin");
-      notify(
-        "ok",
-        `${side} · ${fmtUsdc(stake)} in`,
-        `${fmtUsdc(quote.data.received)} shares on the ${clock(trade.round.windowStart, play.cab.timeZone)} minute`,
-      );
+      notify("ok", `${side} · ${fmtUsdc(stake)} in`, `wins ${fmtUsdc(quote.data.received)} if right`);
+      play.setPreferBet(false);
     } catch (e) {
       sound("error");
       notify("error", "No sale", e instanceof Error ? e.message : String(e));
@@ -119,22 +142,30 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
 
   useKeys({ y: () => pick("yes"), n: () => pick("no"), enter: () => void start() });
 
+  const yesBps = f.row.stage.priceBps;
   return (
-    <div className="grid items-center gap-6 lg:grid-cols-[1.35fr_1fr_1fr_1.3fr_1.1fr] lg:gap-7">
+    <div className="grid items-center gap-6 lg:grid-cols-[1.25fr_1fr_1fr_1.35fr_1.1fr] lg:gap-7">
       <div>
+        {play.preferBet && (
+          <button
+            type="button"
+            onClick={() => play.setPreferBet(false)}
+            className="mb-3 inline-flex items-center gap-1.5 text-xs font-extrabold tracking-[0.12em] text-amber"
+          >
+            <ArrowLeft size={14} strokeWidth={3} aria-hidden /> BACK TO YOUR ROUND
+          </button>
+        )}
         <label htmlFor="stake" className="block">
           <Cap>Stake · mUSDC</Cap>
         </label>
-        <div className="flex items-center gap-3">
-          <input
-            id="stake"
-            inputMode="decimal"
-            autoComplete="off"
-            value={stakeText}
-            onChange={(e) => setStakeText(e.target.value)}
-            className="led w-[5.5ch] bg-transparent font-seg text-[38px] outline-none focus-visible:rounded-md focus-visible:outline-3 focus-visible:outline-amber"
-          />
-        </div>
+        <input
+          id="stake"
+          inputMode="decimal"
+          autoComplete="off"
+          value={stakeText}
+          onChange={(e) => setStakeText(e.target.value)}
+          className="led w-[5.5ch] bg-transparent font-seg text-[38px] outline-none focus-visible:rounded-md focus-visible:outline-3 focus-visible:outline-amber"
+        />
         <div className="mt-2 flex flex-wrap gap-1.5">
           {CHIPS.map((c) => (
             <button
@@ -168,7 +199,7 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
         keyHint="Y"
       >
         Over {market.threshold}
-        <Price bps={yesBps} className="text-[28px]" />
+        <Pays x={multiple(quotes.yes.data)} bps={yesBps} />
       </ArcadeButton>
       <ArcadeButton
         tone="no"
@@ -178,12 +209,12 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
         keyHint="N"
       >
         {market.threshold} or less
-        <Price bps={10_000 - yesBps} className="text-[28px]" />
+        <Pays x={multiple(quotes.no.data)} bps={10_000 - yesBps} />
       </ArcadeButton>
-      <QuoteLines market={market} side={side} quote={quote.data} loading={quote.isFetching && !quote.data} />
+      <Summary market={market} side={side} stake={stake} quote={quote?.data} position={f.position} />
       <StartButton
         label={busy ? (player.funding.state === "funding" ? "COIN…" : "SENDING") : "START"}
-        detail={problem ?? `buy ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
+        detail={problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
         disabled={problem !== null}
         busy={busy}
         onPress={() => void start()}
@@ -192,67 +223,124 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
   );
 }
 
-function QuoteLines({
+/** A side's payout multiple on its button, with the share price beneath. */
+function Pays({ x, bps }: { x: string | null; bps: number }) {
+  return (
+    <span className="mt-1 block">
+      <span className="flex items-baseline gap-1">
+        <span className="text-[11px] font-extrabold tracking-[0.1em] text-dim">PAYS</span>
+        <Segment value={x ?? "-.--"} className="text-[26px]" label={x ? `pays ${x} times the stake` : "quoting"} />
+        <span aria-hidden className="font-sans text-sm font-extrabold text-amber">
+          ×
+        </span>
+      </span>
+      <span className="block text-[11px] font-bold text-dim">{cents(bps)}¢ a share</span>
+    </span>
+  );
+}
+
+function Summary({
   market,
   side,
+  stake,
   quote,
-  loading,
+  position,
 }: {
   market: Market;
   side: Side | null;
-  quote: { received: string; fee: string; priceBeforeBps: number; priceAfterBps: number } | undefined;
-  loading: boolean;
+  stake: bigint | null;
+  quote: Quote | undefined;
+  position: Position | null;
 }) {
-  if (side === null)
+  const held = position ? (BigInt(position.yes) >= BigInt(position.no) ? "yes" : "no") : null;
+  if (side === null || stake === null)
     return (
       <p className="text-[13px] font-semibold leading-relaxed text-dim">
-        A share pays 1 mUSDC if you're right. Trading closes when the minute starts. Fee 2%, half to the verifiers.
+        {held
+          ? `You hold ${held.toUpperCase()} on this minute; you can add to it until it starts.`
+          : "The right side pays out, the other pays nothing. Fee 2%, half to the verifiers who count."}
       </p>
     );
-  const sideWord = side === "yes" ? `over ${market.threshold}` : `${market.threshold} or less`;
+  const cond = side === "yes" ? `over ${market.threshold}` : `${market.threshold} or less`;
   return (
-    <dl className={cx("grid gap-1 text-[13px]", loading && "opacity-50")} aria-live="polite">
-      <Row k="You get" v={quote ? `${fmtUsdc(quote.received)} ${side.toUpperCase()} shares` : "…"} />
-      <Row k="Fee 2% (half to verifiers)" v={quote ? fmtUsdc(quote.fee) : "…"} />
-      <Row k={`Pays if ${sideWord}`} v={quote ? `${fmtUsdc(quote.received)} mUSDC` : "…"} strong />
-      <Row
-        k="Price after"
-        v={
-          quote
+    <dl className="grid gap-1 text-[13px]" aria-live="polite">
+      <div className="flex items-baseline justify-between gap-3 text-[15px] text-amber">
+        <dt>
+          Bet {fmtUsdc(stake)}, win if {cond}
+        </dt>
+        <dd className="font-extrabold">{quote ? fmtUsdc(quote.received) : "…"}</dd>
+      </div>
+      <div className="flex justify-between gap-3">
+        <dt>Fee 2% (half to verifiers)</dt>
+        <dd className="font-extrabold">{quote ? fmtUsdc(quote.fee) : "…"}</dd>
+      </div>
+      <div className="flex justify-between gap-3">
+        <dt>Price moves</dt>
+        <dd className="font-extrabold">
+          {quote
             ? `${cents(side === "yes" ? quote.priceBeforeBps : 10_000 - quote.priceBeforeBps)}¢ → ${cents(side === "yes" ? quote.priceAfterBps : 10_000 - quote.priceAfterBps)}¢`
-            : "…"
-        }
-      />
+            : "…"}
+        </dd>
+      </div>
     </dl>
   );
 }
 
-function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
+/** On the player's own round: the ticket, and the way to the next bet while it plays out. */
+function JourneyDeck({ play, position, market }: { play: Play; position: Position; market: Market }) {
+  const yes = BigInt(position.yes);
+  const no = BigInt(position.no);
+  const side = yes >= no ? "YES" : "NO";
+  const shares = yes >= no ? yes : no;
+  const next = play.view.trade;
   return (
-    <div className={cx("flex justify-between gap-3", strong && "text-[15px] text-amber")}>
-      <dt>{k}</dt>
-      <dd className="font-extrabold">{v}</dd>
+    <div className="grid items-center gap-5 lg:grid-cols-[1.4fr_1fr_1.1fr] lg:gap-8">
+      <div>
+        <Cap>Your ticket</Cap>
+        <p className="mt-1 font-display text-3xl font-black tracking-[0.04em] text-marquee">
+          {side} · {side === "YES" ? `OVER ${market.threshold}` : `${market.threshold} OR LESS`}
+        </p>
+      </div>
+      <div>
+        <Cap>{market.status === "unresolved" ? "Pays if right" : "Shares held"}</Cap>
+        <Segment value={fmtUsdc(shares)} className="mt-1 block text-4xl" label={`${fmtUsdc(shares)} mUSDC`} />
+      </div>
+      <button
+        type="button"
+        disabled={!next}
+        onClick={() => {
+          play.setPreferBet(true);
+          sound("press");
+        }}
+        className="flex items-center justify-between gap-3 rounded-2xl border-4 border-ink bg-[radial-gradient(ellipse_at_50%_20%,oklch(0.92_0.12_95),var(--color-amber)_70%)] px-5 py-4 text-left text-ink shadow-[0_7px_0_oklch(0.12_0.01_50)] enabled:active:translate-y-[5px] disabled:bg-none disabled:bg-deck-2 disabled:text-dim"
+      >
+        <span>
+          <span className="block font-display text-2xl font-black leading-none tracking-[0.06em]">NEXT ROUND</span>
+          <span className="mt-1 block text-[11px] font-extrabold tracking-[0.14em]">
+            {next ? `BET THE ${clock(next.round.windowStart, play.cab.timeZone)} MINUTE` : "OPENS SHORTLY"}
+          </span>
+        </span>
+        <ArrowRight size={26} strokeWidth={3} aria-hidden />
+      </button>
     </div>
   );
 }
 
 /** No market taking trades: call the next counted round for free. */
-function CallDeck({ play }: { play: Play }) {
-  const { view, now, cab, feed } = play;
-  const next = view.board.filter((r) => r.round.windowStart > now).at(-1)?.round;
-  const line = next ? typicalCount(feed, next) : null;
-  const mine = useMyRound(next?.address);
+function CallDeck({ play, round }: { play: Play; round: { address: string; windowStart: number } }) {
+  const { cab, feed } = play;
+  const line = usualCount(feed, round.windowStart);
+  const mine = useMyRound(round.address);
   const choose = (side: "over" | "under") => {
-    if (!next || line === null) return;
-    call(next.address, { side, line });
+    if (line === null) return;
+    call(round.address, { side, line });
     sound("press");
   };
   useKeys({ y: () => choose("over"), n: () => choose("under") });
-  if (!next || line === null)
+  if (line === null)
     return (
       <p className="py-6 text-center font-display text-2xl font-black tracking-[0.08em] text-marquee">
-        NO ROUNDS SCHEDULED ·{" "}
-        {view.nextWindow !== null ? `NEXT AT ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}` : "CAB CLOSED"}
+        NO MARKET ON THE {clock(round.windowStart, cab.timeZone)} MINUTE
       </p>
     );
   const chosen = mine.call?.side ?? null;
@@ -263,7 +351,7 @@ function CallDeck({ play }: { play: Play }) {
           FREE PLAY · NO MARKET ON THIS ROUND
         </p>
         <p className="mt-1 text-[13px] font-semibold text-dim">
-          Call the {clock(next.windowStart, cab.timeZone)} minute against its usual count. No money moves; your streak
+          Call the {clock(round.windowStart, cab.timeZone)} minute against its usual count. No money moves; your streak
           lives in this browser.
         </p>
       </div>
@@ -294,11 +382,4 @@ function CallDeck({ play }: { play: Play }) {
       </p>
     </div>
   );
-}
-
-/** The feed's mean count for the round's UTC hour, from its on-chain histogram (what a market's line would follow). */
-function typicalCount(feed: Play["feed"], round: RoundSummary): number | null {
-  const hour = new Date(round.windowStart * 1000).getUTCHours();
-  const mean = feed.histogram.find((h) => h.hour === hour)?.mean;
-  return mean === null || mean === undefined ? null : Number(mean);
 }

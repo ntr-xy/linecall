@@ -55,6 +55,18 @@
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
 
   --animate-blink: blink 1.1s steps(1, end) infinite;
+  /* A win flashes the display like a cabinet's jackpot lamp, three times, then rests lit. */
+  @keyframes jackpot {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 oklch(0.83 0.17 75 / 0);
+    }
+    40% {
+      box-shadow:
+        0 0 0 4px oklch(0.83 0.17 75 / 0.8),
+        0 0 42px oklch(0.83 0.17 75 / 0.9);
+    }
+  }
   @keyframes ticker {
     from {
       transform: translateX(60%);
@@ -95,6 +107,19 @@
   }
   a {
     text-underline-offset: 0.2em;
+  }
+  /* Tailwind v4's preflight resets buttons to the default cursor; everything pressable shows it is pressable. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  label[for],
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
   }
   h1,
   h2,

@@ -1,10 +1,11 @@
 import { cabTitle } from "@/lib/cabs";
-import { clock } from "@/lib/game/time";
+import { recentCounts } from "@/lib/game/history";
 import { TopBar } from "../shell/TopBar";
 import { CabScreen } from "./CabScreen";
 import { Deck } from "./Deck";
 import { RoundBoard } from "./RoundBoard";
-import { StageLamps } from "./StageRail";
+import { Question, stageLine } from "./Question";
+import { RecentCounts } from "./RecentCounts";
 import { HighScores, Tickets } from "./Tickets";
 import { usePlay } from "./usePlay";
 import { Fault, Loading } from "../shell/States";
@@ -14,7 +15,7 @@ export function PlayScreen({ feed }: { feed: string }) {
   if (error) return <Fault title="CAB OUT OF ORDER" error={error} />;
   if (!play) return <Loading />;
   const { view, cab } = play;
-  const trade = view.trade;
+  const line = stageLine(play);
   return (
     <div className="flex min-h-dvh flex-col">
       <TopBar feed={play.feed.name} cab={cabTitle(cab)} />
@@ -23,25 +24,14 @@ export function PlayScreen({ feed }: { feed: string }) {
           <RoundBoard play={play} />
         </div>
         <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-2">
-          {/* Sized to the viewport's height on a desktop, so the question and stage rail stay above the deck. */}
+          {/* Sized to the viewport's height on a desktop, so the question stays above the deck. */}
           <div className="mx-auto w-full lg:max-w-[calc((100dvh-560px)*16/9+60px)]">
             <CabScreen play={play} />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1.5">
-            <h1 className="min-w-0 basis-full font-display sm:basis-auto sm:flex-1 lg:basis-0 text-[clamp(1.5rem,2.1vw,1.9rem)] font-black uppercase leading-none">
-              {trade
-                ? `Over ${trade.market.threshold} cars in the ${clock(trade.round.windowStart, cab.timeZone)} minute?`
-                : view.open || view.nextWindow === null
-                  ? `${cab.place}${cab.city ? `, ${cab.city}` : ""}`
-                  : `Opens ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`}
-            </h1>
-            <div className="flex shrink-0 items-center gap-3">
-              {trade && <span className="whitespace-nowrap text-sm font-bold">{trade.market.trades} plays</span>}
-              <StageLamps play={play} />
-            </div>
-          </div>
+          <Question play={play} />
         </div>
         <div className="order-3 flex flex-col gap-5 lg:order-3">
+          {line !== null && <RecentCounts past={recentCounts(view.board, 12)} line={line} timeZone={cab.timeZone} />}
           <Tickets play={play} />
           <HighScores />
         </div>

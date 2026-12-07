@@ -3,7 +3,9 @@
 import { useSyncExternalStore } from "react";
 
 export type Call = { side: "over" | "under"; line: number };
-export type MyRound = { taps?: number; call?: Call };
+/** Which payout moment the player has already been shown for a round, so its sound and splash play once. */
+export type Moment = "win" | "miss";
+export type MyRound = { taps?: number; call?: Call; seen?: Moment };
 
 const KEY = "parallax.rounds.v1";
 const listeners = new Set<() => void>();
@@ -30,6 +32,7 @@ function update(round: string, patch: (r: MyRound) => MyRound): void {
 
 export const tap = (round: string): void => update(round, (r) => ({ ...r, taps: (r.taps ?? 0) + 1 }));
 export const call = (round: string, c: Call): void => update(round, (r) => ({ ...r, call: c }));
+export const markSeen = (round: string, m: Moment): void => update(round, (r) => ({ ...r, seen: m }));
 
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));
 export const useMyRound = (round: string | undefined): MyRound =>

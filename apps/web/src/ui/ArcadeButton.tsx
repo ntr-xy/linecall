@@ -24,7 +24,7 @@ export function ArcadeButton({ tone, chosen, disabled, onPress, cap, children, s
       aria-pressed={lit}
       disabled={disabled}
       onClick={onPress}
-      className="group flex items-center gap-3.5 text-left disabled:cursor-not-allowed"
+      className="group flex items-center gap-3.5 text-left"
     >
       <span
         className={cx(

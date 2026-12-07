@@ -10,6 +10,7 @@ import { useNow } from "@/lib/data/now";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { Segment } from "@/ui/Segment";
+import { CrossingReplay } from "./CrossingReplay";
 import { cx } from "@/ui/cx";
 
 const short = (s: string, n = 4) => `${s.slice(0, n)}…${s.slice(-n)}`;
@@ -117,10 +118,7 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
       {median && (
         <>
           <Hr />
-          <div className="flex justify-between font-bold tracking-[0.04em]">
-            <span>{median.length} CROSSINGS, SECOND BY SECOND</span>
-          </div>
-          <Crossings tMs={median} windowMs={windowSecs * 1000} />
+          <CrossingReplay tMs={median} windowMs={windowSecs * 1000} />
         </>
       )}
       <Hr />
@@ -181,24 +179,6 @@ function medianCrossings(checked: Checked[]): number[] | null {
   const sorted = [...ok].sort((a, b) => a.value - b.value);
   const mid = sorted[Math.floor((sorted.length - 1) / 2)]!;
   return mid.metric.events.map((e) => e.tMs);
-}
-
-function Crossings({ tMs, windowMs }: { tMs: number[]; windowMs: number }) {
-  return (
-    <div
-      className="relative mt-2 h-9 bg-[repeating-linear-gradient(90deg,oklch(0.75_0.02_70)_0_1px,transparent_1px_calc(100%/60))]"
-      role="img"
-      aria-label={`${tMs.length} crossings across the minute`}
-    >
-      {tMs.map((t, i) => (
-        <i
-          key={i}
-          className="absolute bottom-1 h-[22px] w-1 rounded-sm bg-ink"
-          style={{ left: `${(t / windowMs) * 100}%` }}
-        />
-      ))}
-    </div>
-  );
 }
 
 const Hr = () => <hr className="my-3 border-0 border-t-2 border-dashed border-paper-line" />;

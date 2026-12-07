@@ -1,5 +1,4 @@
-// The round's four steps as lamps beside the question, for the round that matters now: the minute in progress or
-// awaiting its result, else the one taking trades. Compact, because the CRT's rail already says the detail.
+// The round on stage's four steps as lamps beside its question. Compact: the CRT's display says the detail.
 import type { Stage } from "@/lib/game/stage";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
@@ -25,10 +24,8 @@ function stepOf(s: Stage): number {
 }
 
 export function StageLamps({ play }: { play: Play }) {
-  const { view, focusStage } = play;
-  const inProgress = focusStage && ["live", "reading", "committing", "revealing", "settling"].includes(focusStage.kind);
-  const stage = inProgress ? focusStage : view.trade?.stage;
-  if (!stage) return null;
+  const { featured, stage } = play.stage;
+  if (!stage || featured.mode === "call") return null;
   const at = stepOf(stage);
   return (
     <ol className="flex overflow-hidden rounded-[10px] border-[3px] border-ink bg-deck" aria-label="Round steps">
