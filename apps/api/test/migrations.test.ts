@@ -3,10 +3,10 @@
 
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { migrate, MIGRATIONS, openDatabase } from "../src/db";
+import { migrate, MIGRATIONS, openDatabase, snapshotBeforeMigrating } from "../src/db";
 
 /** A database migrated up to (not including) migration `n`. */
 function at(n: number): Database {
@@ -57,25 +57,44 @@ function fileAt(n: number): string {
   return path;
 }
 
-const AT = new Date("2026-12-07T19:30:05.123Z");
-
 test("opening a database with migrations pending first keeps a copy of it as it stood", () => {
   const behind = MIGRATIONS.length - 1;
   const path = fileAt(behind);
-  openDatabase(path, () => AT).close();
-  const copy = `${path}.pre-migration-${behind}-2026-12-07T193005Z`;
-  expect(existsSync(copy)).toBe(true);
-  const kept = new Database(copy, { readonly: true, strict: true });
+  openDatabase(path).close();
+  const kept = new Database(`${path}.pre-migration-${behind}`, { readonly: true, strict: true });
   expect(kept.query("PRAGMA user_version").get()).toEqual({ user_version: behind });
   expect(kept.query("SELECT signature FROM drips").all()).toEqual([{ signature: "S1" }]);
   const migrated = new Database(path, { readonly: true, strict: true });
   expect(migrated.query("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length });
 });
 
+test("one copy per version: a restart at the same version replaces it with the newer state", () => {
+  const behind = MIGRATIONS.length - 1;
+  const path = fileAt(behind);
+  const dir = path.slice(0, path.lastIndexOf("/"));
+  const db = new Database(path, { strict: true });
+  expect(snapshotBeforeMigrating(db, path)).toBe(`${path}.pre-migration-${behind}`);
+  db.query(
+    "INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state) VALUES ('S2', 'W2', '203.0.113.8', 1, 1, 1, 'landed')",
+  ).run();
+  snapshotBeforeMigrating(db, path);
+  db.close();
+  expect(
+    readdirSync(dir)
+      .filter((f) => f.includes("pre-migration"))
+      .sort(),
+  ).toEqual([`api.db.pre-migration-${behind}`]);
+  const kept = new Database(`${path}.pre-migration-${behind}`, { readonly: true, strict: true });
+  expect(kept.query("SELECT signature FROM drips ORDER BY signature").all()).toEqual([
+    { signature: "S1" },
+    { signature: "S2" },
+  ]);
+});
+
 test("a new database, or one already up to date, is opened without a copy", () => {
   const dir = mkdtempSync(join(tmpdir(), "parallax-db-"));
   const path = join(dir, "api.db");
-  openDatabase(path, () => AT).close();
-  openDatabase(path, () => AT).close();
+  openDatabase(path).close();
+  openDatabase(path).close();
   expect(readdirSync(dir).filter((f) => f.includes("pre-migration"))).toEqual([]);
 });

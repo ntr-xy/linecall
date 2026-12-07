@@ -243,7 +243,7 @@ enter its figures.
 
 SQLite (`bun:sqlite`, WAL), kept from the old API: one process is the only writer, the data is small (hundreds of
 rounds per day), and there is nothing to operate. Migrations are versioned in code; a newer database is refused, and a
-database with data and migrations pending is first copied to `<db>.pre-migration-<version>-<UTC time>` (restore it to
+database with data and migrations pending is first copied to `<db>.pre-migration-<version>`, one per version (restore it to
 undo a deploy).
 Amounts are stored as decimal TEXT and summed as `bigint` in TypeScript (no `Number` rounding, no refusal of large
 values, which an attacker could trigger). Stored: account bytes (current state), events (JSON of the decoded event),

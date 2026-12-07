@@ -21,6 +21,7 @@
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
 import { Database } from "bun:sqlite";
+import { renameSync, rmSync } from "node:fs";
 
 export const MIGRATIONS: readonly string[] = [
   `
@@ -228,30 +229,32 @@ export class DatabaseTooNew extends Error {
  * data and has migrations pending is first copied as it stands (`snapshotBeforeMigrating`), so a deploy whose migration
  * goes wrong, or that is rolled back to code this database is now too new for, is undone by restoring the copy.
  */
-export function openDatabase(path: string, now: () => Date = () => new Date()): Database {
+export function openDatabase(path: string): Database {
   const db = new Database(path, { create: true, strict: true });
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
-  if (path !== ":memory:") snapshotBeforeMigrating(db, path, now());
+  if (path !== ":memory:") snapshotBeforeMigrating(db, path);
   migrate(db);
   return db;
 }
 
 /**
- * When `db` (the file at `path`) is past migration 0 and behind this code, copies it to
- * `<path>.pre-migration-<version>-<UTC time>` with VACUUM INTO (a consistent copy under WAL) and returns the copy's
- * path; otherwise null (a new database has nothing to keep; an up-to-date one changes nothing). A failed copy fails the
- * open: migrating without it is what this prevents.
+ * When `db` (the file at `path`) is past migration 0 and behind this code, copies it to `<path>.pre-migration-<version>`
+ * and returns that path; otherwise null (a new database has nothing to keep; an up-to-date one changes nothing). One
+ * copy per version: a start that fails its migration and is restarted (launchd) replaces it with the newest state the
+ * database had at that version, which is the one to restore, and copies never pile up. The copy is made with VACUUM INTO
+ * (consistent under WAL) beside it and renamed over the old one, so a failed copy leaves the previous one whole; a failed
+ * copy fails the open, since migrating without it is what this prevents.
  */
-export function snapshotBeforeMigrating(db: Database, path: string, at: Date): string | null {
+export function snapshotBeforeMigrating(db: Database, path: string): string | null {
   const { user_version: current } = db.query("PRAGMA user_version").get() as { user_version: number };
   if (current === 0 || current >= MIGRATIONS.length) return null;
-  const copy = `${path}.pre-migration-${current}-${at
-    .toISOString()
-    .replaceAll(":", "")
-    .replace(/\.\d+Z$/, "Z")}`;
-  db.query("VACUUM INTO ?").run(copy);
+  const copy = `${path}.pre-migration-${current}`;
+  const partial = `${copy}.partial`;
+  rmSync(partial, { force: true });
+  db.query("VACUUM INTO ?").run(partial);
+  renameSync(partial, copy);
   return copy;
 }
 
