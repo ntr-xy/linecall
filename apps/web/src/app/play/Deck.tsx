@@ -13,7 +13,7 @@ import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { notify } from "@/lib/notice";
-import type { Side } from "@/lib/play/account";
+import { TicketChanged, type Side } from "@/lib/play/account";
 import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
@@ -312,12 +312,17 @@ function CashOut({ market, position }: { market: Market; position: Position }) {
     if (received === null || busy) return;
     setBusy(true);
     try {
-      await player.sell(market, sale.side, sale.amount, (received * (10_000n - SLIPPAGE_BPS)) / 10_000n);
+      await player.cashOut(market, sale.side, sale.amount, (received * (10_000n - SLIPPAGE_BPS)) / 10_000n);
       sound("coin");
       notify("ok", "Cashed out", `${fmtUsdc(received)} mUSDC back`);
     } catch (e) {
       sound("error");
-      notify("error", "Couldn't cash out", e instanceof Error ? e.message : String(e));
+      // A ticket that changed since the quote is re-read (the session refreshes the wallet): the next quote is for it.
+      notify(
+        e instanceof TicketChanged ? "info" : "error",
+        "Couldn't cash out",
+        e instanceof Error ? e.message : String(e),
+      );
     } finally {
       setBusy(false);
     }

@@ -21,7 +21,15 @@ import {
 } from "@solana/web3.js";
 import type { Market } from "../api/types";
 import { dripAnswer, FundingError, type DripAnswer } from "./funding";
-import { canPlay, type AccountKind, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
+import {
+  canPlay,
+  TicketChanged,
+  type AccountKind,
+  type Balances,
+  type PlayerAccount,
+  type Sent,
+  type Side,
+} from "./account";
 
 /** Signs and sends one transaction, resolving with its signature once it is confirmed. */
 export type SendTransaction = (tx: VersionedTransaction) => Promise<string>;
@@ -91,18 +99,12 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
       );
     },
 
-    async sell(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent> {
+    async cashOut(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent> {
       const pmAmmMarket = new PublicKey(market.pmAmmMarket);
-      return send(
-        await sellTransaction({
-          signer: d.owner,
-          pmAmmMarket,
-          side,
-          amountIn: amount,
-          minOutput,
-          holding: await outcomeHolding(reader, pmAmmMarket, d.owner),
-        }),
-      );
+      const holding = await outcomeHolding(reader, pmAmmMarket, d.owner);
+      const holds = holding[side] ?? 0n;
+      if (holds !== amount) throw new TicketChanged(holds);
+      return send(await sellTransaction({ signer: d.owner, pmAmmMarket, side, amountIn: amount, minOutput, holding }));
     },
 
     async collect(market: Market): Promise<Sent | null> {

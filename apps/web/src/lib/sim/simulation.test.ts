@@ -3,6 +3,7 @@ import { verifySignedReading } from "@parallax/core";
 import { stageOf, marketOn } from "../game/stage";
 import { cashOutOf, ticketOf } from "../game/ticket";
 import { Simulation, SIM_PLAYER } from "./simulation";
+import { TicketChanged } from "../play/account";
 
 // A fixed clock inside the live operating hours, so the simulation is deterministic.
 const W = Date.parse("2026-12-07T10:00:00Z") / 1000;
@@ -82,9 +83,11 @@ describe("simulation", () => {
     const position = () => sim.wallet(SIM_PLAYER).then((w) => w.markets[0]!);
     const sale = cashOutOf(ticketOf(await position(), await sim.market(market.address)))!;
     const q = await sim.quote(market.address, "yesToUsdc", sale.amount);
-    await expect(me.sell(market, "yes", sale.amount, BigInt(q.received) + 1n)).rejects.toThrow("price moved");
-    await expect(me.sell(market, "yes", sale.amount + 1n, 0n)).rejects.toThrow("not that many");
-    await me.sell(market, "yes", sale.amount, BigInt(q.received));
+    await expect(me.cashOut(market, "yes", sale.amount, BigInt(q.received) + 1n)).rejects.toThrow("price moved");
+    // Quoted for another amount than the wallet holds (a trade the index had not seen): nothing is sold.
+    await expect(me.cashOut(market, "yes", sale.amount - 1n, 0n)).rejects.toBeInstanceOf(TicketChanged);
+    await expect(me.cashOut(market, "yes", sale.amount + 1n, 0n)).rejects.toBeInstanceOf(TicketChanged);
+    await me.cashOut(market, "yes", sale.amount, BigInt(q.received));
     expect((await me.balances()).usdc).toBe(240_000_000n + BigInt(q.received));
     const p = await position();
     expect([p.yes, p.no, p.bought.yes, p.collateral, p.profit]).toEqual([
@@ -106,6 +109,6 @@ describe("simulation", () => {
     await me.buy(market, "no", 5_000_000n, 0n);
     set(W);
     const no = BigInt((await position()).no);
-    await expect(me.sell(market, "no", no, 0n)).rejects.toThrow("marketExpired");
+    await expect(me.cashOut(market, "no", no, 0n)).rejects.toThrow("marketExpired");
   });
 });

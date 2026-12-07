@@ -30,8 +30,8 @@ export type Player = {
   /** Fund the account if it cannot trade yet; resolves when it can. */
   ensureFunded(): Promise<void>;
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
-  /** Cash out (PlayerAccount.sell). Sent as is, with no funding step (see sellM). */
-  sell(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
+  /** Cash a ticket out (PlayerAccount.cashOut). Sent as is, with no funding step (see cashOutM). */
+  cashOut(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
   collect(market: Market): Promise<Sent | null>;
 };
 
@@ -119,9 +119,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // mUSDC at all, so it would ask the drip for money the sale does not need. The sale needs only its signature fee
   // (and, for a wallet that closed it elsewhere, the collateral account's rent), from the SOL that paid for the buy;
   // selling out returns the ticket's rent besides. A wallet short of the fee is refused by the chain, which says so.
-  const sellM = useMutation({
+  const cashOutM = useMutation({
     mutationFn: (v: { account: PlayerAccount; market: Market; side: Side; amount: bigint; minOutput: bigint }) =>
-      v.account.sell(v.market, v.side, v.amount, v.minOutput),
+      v.account.cashOut(v.market, v.side, v.amount, v.minOutput),
     onSettled: refresh,
   });
   const collectM = useMutation({
@@ -136,7 +136,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     funding,
     ensureFunded,
     buy: (market, side, amount, minOutput) => buyM.mutateAsync({ account, market, side, amount, minOutput }),
-    sell: (market, side, amount, minOutput) => sellM.mutateAsync({ account, market, side, amount, minOutput }),
+    cashOut: (market, side, amount, minOutput) => cashOutM.mutateAsync({ account, market, side, amount, minOutput }),
     collect: (market) => collectM.mutateAsync({ account, market }),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
