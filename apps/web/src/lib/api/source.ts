@@ -2,6 +2,7 @@
 import type { InitialsClaim, Spec } from "@parallax/core";
 import type { LiveChannel } from "./live";
 import type {
+  Eligibility,
   Feed,
   Health,
   LeaderboardEntry,
@@ -31,6 +32,8 @@ export interface DataSource {
   market(address: string): Promise<Market>;
   /** amount in base units of what is sold. */
   quote(market: string, direction: SwapDirection, amount: bigint): Promise<Quote>;
+  /** Whether the oracle would take a market on the feed's window at `threshold` now (and why not). */
+  eligibility(feed: string, windowStart: number, threshold: number): Promise<Eligibility>;
   /** The market's swaps, newest first. */
   trades(market: string, limit?: number): Promise<Trade[]>;
   leaderboard(limit?: number): Promise<LeaderboardEntry[]>;

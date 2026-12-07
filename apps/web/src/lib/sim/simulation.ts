@@ -33,6 +33,7 @@ import { base58 } from "@scure/base";
 import { PublicKey } from "@solana/web3.js";
 import { ApiError, type DataSource } from "../api/source";
 import type {
+  Eligibility,
   Commit,
   Feed,
   Health,
@@ -626,6 +627,21 @@ export class Simulation implements DataSource {
         (e as { error?: string }).error,
       );
     }
+  }
+
+  /** The simulated feed has a day of history in every hour: the oracle takes a market on any operating window. */
+  async eligibility(feed: string, windowStart: number, threshold: number): Promise<Eligibility> {
+    if (feed !== FEED_NAME) throw new ApiError(404, `no feed ${feed}`);
+    const eligible = operates(this.schedule, windowStart);
+    return {
+      feed,
+      windowStart,
+      threshold: String(threshold),
+      eligible,
+      refusal: eligible ? null : "windowNotOperating",
+      probabilityBps: eligible ? 5000 : null,
+      openingPriceBps: 5000,
+    };
   }
 
   async trades(market: string, limit = 20): Promise<TradeView[]> {

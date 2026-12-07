@@ -18,6 +18,7 @@ import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 import { sideLine, ticketOf } from "@/lib/game/ticket";
+import { outlookOf } from "@/lib/game/outlook";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
 import { Cap } from "@/ui/Panel";
@@ -104,6 +105,7 @@ const multiple = (q: Quote | undefined): string | null =>
 function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }> }) {
   const player = usePlayer();
   const seat = useSeat();
+  const myRound = useMyRound(f.row.round.address);
   const market = f.row.market;
   // A choice belongs to its market: the next round starts with a fresh one. The first may come from the link.
   const arrived = useSearch({ from: "/cab/$feed" }).side;
@@ -242,6 +244,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
         quote={quote?.data}
         position={f.position}
         unfunded={player !== null && player.balances !== undefined && !player.playable}
+        call={myRound.call ?? null}
       />
       <StartButton
         label={
@@ -285,6 +288,7 @@ function Summary({
   quote,
   position,
   unfunded,
+  call,
 }: {
   market: Market;
   side: Side | null;
@@ -293,6 +297,8 @@ function Summary({
   position: Position | null;
   /** A wallet that has no play money yet: its first START drops some in. */
   unfunded: boolean;
+  /** The player's free call on this minute, made before its market opened: it still counts. */
+  call: Call | null;
 }) {
   const held = position ? ticketOf(position, market) : null;
   if (side === null || stake === null)
@@ -309,6 +315,12 @@ function Summary({
     ) : (
       <p className="text-[13px] font-semibold leading-relaxed text-dim">
         The right side pays out, the other pays nothing. Fee 2%, half to the verifiers who count.
+        {call && (
+          <b className="mt-1 block text-lit">
+            Your free call on this minute, {call.side === "over" ? `over ${call.line}` : `${call.line} or fewer`}, still
+            counts for your streak.
+          </b>
+        )}
         {unfunded && <b className="mt-1 block text-lit">Your first START drops free play money into your wallet.</b>}
       </p>
     );
@@ -430,6 +442,11 @@ function CalledDeck({ play, call }: { play: Play; call: Call }) {
 function CallDeck({ play, round }: { play: Play; round: { address: string; windowStart: number } }) {
   const { cab, feed } = play;
   const line = usualCount(feed, round.windowStart);
+  const source = useDataSource();
+  const eligibility = useQuery({
+    ...q.eligibility(source, feed.name, round.windowStart, line ?? 0),
+    enabled: line !== null,
+  });
   const mine = useMyRound(round.address);
   const record = callRecord(useMyRounds());
   const choose = (side: "over" | "under") => {
@@ -451,13 +468,15 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
       </div>
     );
   const chosen = mine.call?.side ?? null;
+  const outlook = eligibility.data ? outlookOf(eligibility.data) : null;
   return (
     <div className="grid items-center gap-6 lg:grid-cols-[1.6fr_1fr_1fr_1.4fr] lg:gap-8">
       <div>
         <p className="font-display text-2xl font-black leading-tight tracking-[0.04em] text-marquee">
-          FREE PLAY · NO MARKET ON THIS ROUND
+          {outlook?.coming ? "FREE CALL · MARKET COMING" : "FREE PLAY · NO MARKET YET"}
         </p>
         <p className="mt-1 text-[13px] font-semibold text-dim">
+          {outlook && <span className="block text-lit">{outlook.why}</span>}
           Call the {clock(round.windowStart, cab.timeZone)} minute against its usual count. No money moves; your streak
           lives in this browser
           {record.won + record.lost > 0

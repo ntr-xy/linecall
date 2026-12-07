@@ -10,7 +10,7 @@ export function boardLabel(stage: Stage, market: Market | undefined): { what: st
     case "trading":
       return { what: `${line} · market`, status: "OPEN", tone: "open" };
     case "upcoming":
-      return { what: line ? `${line} · trading closed` : "count only", status: "—", tone: "idle" };
+      return { what: line ? `${line} · bets closed` : "free call", status: "—", tone: "idle" };
     case "live":
       return { what: "playing now", status: "LIVE", tone: "live" };
     case "reading":

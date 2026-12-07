@@ -19,6 +19,7 @@ export type Wallet = z.output<typeof S.Wallet>;
 export type Stats = z.output<typeof S.Stats>;
 export type StoredReading = z.output<typeof S.StoredReading>;
 export type Health = z.output<typeof S.Health>;
+export type Eligibility = z.output<typeof S.Eligibility>;
 export type DripStatus = z.output<typeof S.DripStatus>;
 export type DripResult = z.output<typeof S.DripResult>;
 export type ErrorBody = z.output<typeof S.ErrorBody>;

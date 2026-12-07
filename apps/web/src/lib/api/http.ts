@@ -3,6 +3,7 @@ import type { Spec } from "@parallax/core";
 import { liveChannel, liveUrl } from "./live";
 import { ApiError, type DataSource } from "./source";
 import type {
+  Eligibility,
   ErrorBody,
   Feed,
   Health,
@@ -57,6 +58,8 @@ export function httpSource(base: string): DataSource {
     market: (address) => get<Market>(`/v1/markets/${enc(address)}`),
     quote: (market, direction, amount) =>
       get<Quote>(`/v1/markets/${enc(market)}/quote`, { direction, amount: amount.toString() }),
+    eligibility: (feed, windowStart, threshold) =>
+      get<Eligibility>(`/v1/feeds/${enc(feed)}/eligibility`, { windowStart, threshold }),
     trades: async (market, limit) =>
       (await get<{ trades: Trade[] }>(`/v1/markets/${enc(market)}/trades`, { limit })).trades,
     leaderboard: async (limit) =>

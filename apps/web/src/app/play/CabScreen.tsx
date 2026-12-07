@@ -15,7 +15,7 @@ import { notify } from "@/lib/notice";
 import { ticketOf, type Side } from "@/lib/game/ticket";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
-import { HOWTO_ROOM_SECS, HowTo, useHowToSeen } from "./HowTo";
+import { askHowTo, HowTo, useHowToShown } from "./HowTo";
 import { stageLine } from "./Question";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { Countdown } from "@/ui/Countdown";
@@ -39,6 +39,15 @@ export function CabScreen({ play }: { play: Play }) {
           {f.mode === "journey" && <RailChip tone="busy">YOUR ROUND</RailChip>}
           {f.mode === "called" && <RailChip tone="busy">YOUR CALL</RailChip>}
           {f.mode === "call" && <RailChip>FREE CALL</RailChip>}
+          {(f.mode === "bet" || f.mode === "call") && (
+            <button
+              type="button"
+              onClick={askHowTo}
+              className="rounded-lg border-2 border-deck-line px-2.5 py-0.5 text-[11px] font-extrabold tracking-[0.12em] text-lit hover:border-amber sm:text-xs"
+            >
+              HOW TO PLAY
+            </button>
+          )}
           {row && (
             <span className="ml-auto flex items-baseline gap-2">
               <span className="hidden text-[10px] font-extrabold tracking-[0.16em] text-dim sm:inline">
@@ -63,7 +72,8 @@ export function CabScreen({ play }: { play: Play }) {
 function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   const { now, view, cab, windowSecs } = play;
   const f = play.stage.featured;
-  const howToSeen = useHowToSeen();
+  const row = f.mode === "closed" ? null : f.row;
+  const howTo = useHowToShown(row ? row.round.windowStart - now : 0);
   if (f.mode === "closed" || !stage) {
     if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
     return (
@@ -76,7 +86,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   }
   const start = f.row.round.windowStart;
   const span = `${clock(start, cab.timeZone, true)}–${clock(start + windowSecs, cab.timeZone, true)}`;
-  if ((f.mode === "bet" || f.mode === "call") && !howToSeen && start - now > HOWTO_ROOM_SECS)
+  if ((f.mode === "bet" || f.mode === "call") && howTo)
     return <HowTo now={now} startsAt={start} line={stageLine(play)} />;
   if (f.mode === "bet" || f.mode === "call")
     return (
@@ -114,7 +124,13 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
       return (
         <Readout
           label="VERIFYING YOUR MINUTE"
-          value={<Seals n={stage.commits} of={Math.max(stage.quorum, stage.commits)} what="SEALED" />}
+          value={
+            <Seals
+              n={stage.commits}
+              of={Math.max(stage.quorum, stage.commits)}
+              text={`${stage.commits} SEALED · ${stage.quorum} NEEDED`}
+            />
+          }
           side={`counts open in ${countdown(stage.revealsFrom - now)}`}
         />
       );
@@ -122,7 +138,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
       return (
         <Readout
           label="VERIFYING YOUR MINUTE"
-          value={<Seals n={stage.reveals} of={stage.commits} what="OPENED" />}
+          value={<Seals n={stage.reveals} of={stage.commits} text={`${stage.reveals} OF ${stage.commits} OPENED`} />}
           side={`result by ${clock(stage.until, cab.timeZone)}`}
         />
       );
@@ -355,8 +371,11 @@ const Status = ({ children }: { children: ReactNode }) => (
   <span className="font-display text-xl font-black tracking-[0.08em] text-marquee sm:text-2xl">{children}</span>
 );
 
-/** Sealed (or opened) counts as lamps: lit for each verifier that has acted. */
-function Seals({ n, of, what }: { n: number; of: number; what: string }) {
+/**
+ * Sealed (or opened) counts as lamps, lit for each verifier that has acted, and said in words: sealing counts toward
+ * the quorum the round needs; opening counts toward the seals made.
+ */
+function Seals({ n, of, text }: { n: number; of: number; text: string }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       {Array.from({ length: of }, (_, i) => (
@@ -369,9 +388,7 @@ function Seals({ n, of, what }: { n: number; of: number; what: string }) {
           )}
         />
       ))}
-      <Status>
-        {n}/{of} {what}
-      </Status>
+      <Status>{text}</Status>
     </span>
   );
 }

@@ -52,6 +52,13 @@ export const q = {
       refetchInterval: LIVE_MS,
       retry: false,
     }),
+  /** Whether a market can open on a window (a free-call round's "market opens soon", or why it won't). */
+  eligibility: (d: DataSource, feed: string, windowStart: number, threshold: number) =>
+    queryOptions({
+      queryKey: ["eligibility", feed, windowStart, threshold],
+      queryFn: () => d.eligibility(feed, windowStart, threshold),
+      refetchInterval: SLOW_MS,
+    }),
   /** The market's latest plays. */
   trades: (d: DataSource, market: string) =>
     queryOptions({ queryKey: ["trades", market], queryFn: () => d.trades(market, 12), refetchInterval: live(d) }),

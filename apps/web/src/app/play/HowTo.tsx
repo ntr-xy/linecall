@@ -7,7 +7,21 @@ import { Countdown } from "@/ui/Countdown";
 import { Segment } from "@/ui/Segment";
 
 const seen = stored<boolean>("parallax.howto.seen", false, (raw) => raw === true);
-export const useHowToSeen = (): boolean => seen.use();
+/** Asked for again (the rail's HOW TO PLAY key): shown whatever the countdown, until GOT IT. */
+const asked = stored<boolean>("parallax.howto.asked", false, (raw) => raw === true);
+
+/** Whether the tour belongs on the display now: unseen with room before the minute, or asked for. */
+export function useHowToShown(secsToMinute: number): boolean {
+  const s = seen.use();
+  const a = asked.use();
+  return a || (!s && secsToMinute > HOWTO_ROOM_SECS);
+}
+
+export const askHowTo = (): void => asked.set(true);
+const done = (): void => {
+  seen.set(true);
+  asked.set(false);
+};
 
 /** The tour runs only while the minute is further off than this, so it never hides a closing countdown. */
 export const HOWTO_ROOM_SECS = 45;
@@ -72,7 +86,7 @@ export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; 
           )}
           <button
             type="button"
-            onClick={() => seen.set(true)}
+            onClick={done}
             className="rounded-lg border-2 border-ink bg-amber px-3 py-1 text-xs font-extrabold tracking-[0.12em] text-ink"
           >
             GOT IT
