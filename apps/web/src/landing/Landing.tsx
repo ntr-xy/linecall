@@ -1,90 +1,38 @@
-// The landing page: the cabinet in attract mode. First viewport: lit marquee, the live camera on the CRT, the pitch
-// on the bezel, the leaderboard, and the control deck whose YES and NO open the app with that side chosen and whose PRESS
-// START opens it plain. Then how a round plays, the proof (a real round's receipt), tonight's numbers, the service
-// panel for developers and judges, and the fine print.
+// The landing page: the cabinet in attract mode, play first. First viewport: lit marquee, the live camera on the CRT,
+// the call to play on the bezel, the leaderboard and the last round, and the control deck whose YES and NO open the app
+// with that side chosen and whose PRESS START opens it plain. Then how a round plays, and the proof: a real round's
+// receipt. Everything technical (the API, the pinned spec, verifiers, what you trust) is on the docs page.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
 import { BRAND } from "@/lib/brand";
-import { cabTitle } from "@/lib/cabs";
-import { APP_URL, DATA_SOURCE } from "@/lib/env";
 import { cents, fmtUsdc } from "@/lib/game/money";
 import { clock, countdown } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
-import type { BoardRow } from "@/lib/game/cab";
-import type { Stage } from "@/lib/game/stage";
+import { DATA_SOURCE } from "@/lib/env";
 import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { Price } from "@/ui/Price";
 import { Segment } from "@/ui/Segment";
-import { Wordmark } from "@/ui/Wordmark";
 import { cx } from "@/ui/cx";
 import { Receipt } from "@/app/proof/Receipt";
 import { boardName } from "@/lib/game/names";
-import { ServiceMode } from "./ServiceMode";
-
-type Side = "yes" | "no";
-
-/** The app's cab for a feed, with the side chosen here when there is one (the cab route reads `side`: yes | no). */
-const cabLink = (feed: string, side?: Side): string =>
-  `${APP_URL}/cab/${encodeURIComponent(feed)}${side ? `?side=${side}` : ""}`;
-
-/** A round the verifiers counted and the program settled. */
-type Counted = BoardRow & { stage: Extract<Stage, { kind: "final" }> };
-const lastCounted = (cab: CabState | null): Counted | null =>
-  cab?.view.board.find((r): r is Counted => r.stage.kind === "final") ?? null;
+import { cabLink, lastCounted, SiteFooter, SiteMarquee, useLiveFeed, type Counted, type Side } from "./Site";
 
 export function Landing() {
-  const source = useDataSource();
-  const feeds = useQuery(q.feeds(source));
-  const live = feeds.data?.find((f) => f.status === "active");
+  const { live, play } = useLiveFeed();
   const { cab } = useCab(live?.name);
-  const play = live ? cabLink(live.name) : APP_URL;
   // With no live feed there is no cab to choose a side on: YES and NO open the app like PRESS START.
-  const pick = (side: Side) => (live ? cabLink(live.name, side) : APP_URL);
+  const pick = (side: Side) => (live ? cabLink(live.name, side) : play);
   const last = lastCounted(cab);
   return (
     <div className="min-h-dvh">
-      <Marquee play={play} cab={cab} />
+      <SiteMarquee page="landing" play={play} cab={cab} />
       <Hero cab={cab} play={play} pick={pick} last={last} />
       <HowToPlay />
       <Proof cab={cab} last={last} />
-      {/* One shell band: tonight's numbers, then the service panel. */}
-      <div className="shell-bg px-5 py-16 sm:px-8">
-        <Numbers />
-        <ServiceMode feed={cab?.feed ?? null} round={last?.round ?? null} />
-      </div>
-      <FinePrint play={play} />
+      <SiteFooter page="landing" play={play} />
     </div>
-  );
-}
-
-function Marquee({ play, cab }: { play: string; cab: CabState | null }) {
-  return (
-    <header className="marquee-lit mx-3 mt-3 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-[14px] border-4 border-ink px-5 py-3 shadow-[0_0_0_6px_oklch(0.25_0.02_50),0_0_60px_oklch(0.95_0.1_95/0.8)] sm:mx-8 lg:mx-[120px] lg:px-7">
-      <a href="#top" className="text-5xl sm:text-[64px]" aria-label={`${BRAND.name} home`}>
-        <Wordmark />
-      </a>
-      <nav aria-label="Sections" className="hidden gap-6 text-sm font-extrabold uppercase tracking-[0.08em] md:flex">
-        <a href="#how">How it plays</a>
-        <a href="#proof">Rerun the count</a>
-        <a href={`${APP_URL}/leaderboard`}>Leaderboard</a>
-      </nav>
-      <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] sm:block">
-        <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
-        <span className="block">VISION ORACLE ON SOLANA</span>
-      </div>
-      <span className="basis-full font-display text-lg font-black uppercase tracking-[0.04em] sm:hidden">
-        {BRAND.tagline}
-      </span>
-      <a
-        href={play}
-        className="rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee md:hidden"
-      >
-        PLAY
-      </a>
-    </header>
   );
 }
 
@@ -101,17 +49,19 @@ function Hero({
 }) {
   return (
     <main id="top" className="flex flex-col lg:min-h-[calc(100dvh-7.5rem)]">
-      <section className="grid flex-1 items-center gap-8 px-5 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,760px)_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-0 lg:gap-y-8 lg:px-0">
-        <div className="order-3 lg:order-none lg:px-9">
-          <h1 className="font-display text-[clamp(3.4rem,6.2vw,5.4rem)] font-black uppercase leading-[0.9]">
-            Bet the street.
-            <span className="block text-marquee [-webkit-text-stroke:3px_var(--color-ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--color-ink)]">
-              Live.
+      <section className="grid flex-1 items-center gap-8 px-5 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,min(720px,48vw))_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-0 lg:gap-y-8 lg:px-0">
+        <div className="@container order-3 lg:order-none lg:px-8">
+          {/* Sized to its column (container units) so the call always sets as three lines: the widest,
+              "MAKE THE CALL.", fills the column. */}
+          <h1 className="font-display text-[min(16.5cqi,5.4rem)] font-black uppercase leading-[0.9]">
+            {BRAND.tagline[0]}
+            <span className="mt-1 block whitespace-nowrap text-marquee [-webkit-text-stroke:3px_var(--color-ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--color-ink)]">
+              {BRAND.tagline[1]}
             </span>
           </h1>
           <p className="mt-5 max-w-[34ch] text-base font-bold leading-relaxed">
-            A real street camera in Tokyo. Over or under the line in the next minute? Staked verifiers count it, the
-            median pays out on-chain, and anyone can rerun the count.
+            A real street camera in Tokyo and a number for the next minute. Pick over or under; staked verifiers count
+            the cars and the program pays out on-chain.
           </p>
         </div>
         <div className="order-1 lg:order-none">{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
@@ -213,13 +163,14 @@ function Leaderboard() {
 }
 
 function LastRound({ cab, last }: { cab: CabState; last: Counted }) {
+  const minute = clock(last.round.windowStart, cab.cab.timeZone);
   return (
-    <div className="text-sm font-extrabold leading-snug">
-      <b className="block font-display text-[22px] font-black tracking-[0.03em]">NO BOOKIE. THE PROGRAM SETTLES.</b>
-      The {clock(last.round.windowStart, cab.cab.timeZone)} minute: verifiers counted {last.stage.value}
-      {last.stage.result ? `, ${last.stage.result.outcome === "yes" ? "over" : "under"} won` : ""}, settled by the
-      program.
-    </div>
+    <a href="#proof" className="group block text-sm font-bold leading-snug">
+      <b className="block font-display text-[22px] font-black tracking-[0.04em]">LAST ROUND · {minute}</b>
+      Verifiers counted {last.stage.value}
+      {last.stage.result ? `: ${last.stage.result.outcome === "yes" ? "over" : "under"} won` : ""}.{" "}
+      <span className="underline decoration-2 underline-offset-4 group-hover:decoration-ink">See its receipt</span>
+    </a>
   );
 }
 
@@ -345,6 +296,8 @@ function HowToPlay() {
 function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
   const source = useDataSource();
   const detail = useQuery({ ...q.round(source, last?.round.address ?? ""), enabled: last !== null });
+  const docsLink =
+    "font-display text-2xl font-black tracking-[0.06em] text-amber underline decoration-amber/45 decoration-[3px] underline-offset-[6px] hover:decoration-amber";
   return (
     <section id="proof" className="bg-ink px-5 py-20 text-lit sm:px-8">
       <div className="mx-auto grid max-w-6xl items-start gap-12 lg:grid-cols-[minmax(0,1fr)_480px] [&>*]:min-w-0">
@@ -352,96 +305,25 @@ function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
           <h2 className="font-display text-[clamp(3rem,6vw,5rem)] font-black uppercase leading-[0.9] text-marquee">
             No bookie. The program settles.
           </h2>
-          <p className="mt-6 max-w-[52ch] text-lg font-semibold leading-relaxed">
-            Camera betting sites pick the camera, run their own counter and declare the result. Here the recipe is
-            public: which stream, which minute, which model, which line. Every count is signed, the median is taken by a
-            program, and the market pays without anyone signing off.
+          <p className="mt-6 max-w-[48ch] text-lg font-semibold leading-relaxed">
+            Camera betting sites run their own counter and declare the result. Here staked verifiers each count the same
+            minute, the program takes the median, and anyone can rerun the count and get the same number.
           </p>
-          <p className="mt-4 max-w-[52ch] text-lg font-semibold leading-relaxed">
-            Don't believe the receipt? Run the same command on your own machine and get the same number.
-          </p>
-          <p className="mt-4 max-w-[52ch] text-[15px] font-semibold leading-relaxed text-dim">
-            Some of it still rests on us: one devnet key can upgrade the programs, our keeper seeds every market, and
-            one machine runs all three verifiers.{" "}
-            <a href={`${APP_URL}/proof#trust`} className="font-bold text-amber underline underline-offset-4">
-              What you trust
-            </a>
-          </p>
-          <a
-            href={`#top`}
-            className="mt-8 inline-block rounded-xl border-4 border-amber px-5 py-3 font-display text-2xl font-black tracking-[0.06em] text-amber"
-          >
-            BACK TO THE CAB
-          </a>
-          <p className="mt-6 max-w-[52ch] text-[15px] font-semibold leading-relaxed text-dim">
-            Building on it, or judging it?{" "}
-            <a href="#service" className="font-bold text-amber underline underline-offset-4">
-              Service mode
-            </a>{" "}
-            has the API, the pinned spec and how to run a verifier.
-          </p>
+          <ul className="mt-8 grid gap-3">
+            <li>
+              <a href="/docs/#check" className={docsLink}>
+                CHECK A ROUND YOURSELF
+              </a>
+            </li>
+            <li>
+              <a href="/docs/#trust" className={docsLink}>
+                WHAT YOU STILL TRUST US FOR
+              </a>
+            </li>
+          </ul>
         </div>
         {cab && detail.data ? <Receipt round={detail.data} feed={cab.feed} markets={cab.markets} /> : null}
       </div>
     </section>
-  );
-}
-
-function Numbers() {
-  const source = useDataSource();
-  const stats = useQuery(q.stats(source));
-  if (!stats.data) return null;
-  const s = stats.data;
-  const rounds = s.feeds.reduce((a, f) => a + f.rounds.opened, 0);
-  const cells: [string, string][] = [
-    ["ROUNDS PLAYED", String(rounds)],
-    ["MARKETS", String(s.markets.opened)],
-    ["PLAYS", String(s.markets.trades)],
-    ["PLAYERS", String(s.markets.traders)],
-    ["mUSDC TRADED", fmtUsdc(s.markets.volume).replace(/\.\d+$/, "")],
-  ];
-  return (
-    <section aria-label="Numbers">
-      <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-px overflow-hidden rounded-[18px] border-4 border-ink bg-ink sm:grid-cols-3 lg:grid-cols-5">
-        {cells.map(([k, v]) => (
-          <div key={k} className="bg-glass px-5 py-6">
-            <dt className="text-[11px] font-extrabold tracking-[0.2em] text-lit">{k}</dt>
-            <dd className="mt-2">
-              <Segment value={v} className="text-4xl" />
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
-function FinePrint({ play }: { play: string }) {
-  return (
-    <footer className="bg-deck px-5 py-14 text-dim sm:px-8">
-      <div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-[1fr_auto]">
-        <div className="max-w-[70ch] space-y-3 text-sm leading-relaxed">
-          <p>
-            <b className="text-lit">Devnet only.</b> {BRAND.name} runs on Solana devnet with mock USDC. It has no value
-            and can't be cashed out.
-          </p>
-          <p>
-            <b className="text-lit">Feeds pause.</b> A stream glitch or a blocked lens voids a round; its market rolls
-            to the next round, 15 minutes later, and resolves NO only if the feed stays down for hours.
-          </p>
-          <p>
-            <b className="text-lit">What's proven.</b> The view check proves which camera was read, not when. No
-            accuracy figure is published yet; it will come only from the held-out score. The video is the owner's
-            embedded player, never rehosted.
-          </p>
-        </div>
-        <div className="flex flex-col items-start gap-3 md:items-end">
-          <Wordmark className="text-4xl" />
-          <a href={play} className="font-display text-xl font-black tracking-[0.08em] text-amber">
-            PRESS START <ArrowRight aria-hidden className="inline size-5 align-[-3px]" strokeWidth={3} />
-          </a>
-        </div>
-      </div>
-    </footer>
   );
 }

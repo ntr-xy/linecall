@@ -97,6 +97,9 @@
   html {
     color-scheme: light;
     -webkit-tap-highlight-color: transparent;
+    /* Past the page's top and bottom edges (overscroll, rubber-banding) the browser shows the root's colour: the shell,
+       never the default white. */
+    background-color: var(--color-shell);
   }
   body {
     @apply bg-shell font-sans text-ink antialiased;

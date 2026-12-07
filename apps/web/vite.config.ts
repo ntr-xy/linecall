@@ -6,6 +6,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
 const SITES = { app: { port: 5174 }, landing: { port: 5173 } } as const;
+/** Each site's pages (its Vite root's HTML files): the landing site also serves the docs at /docs/. */
+const PAGES: Record<keyof typeof SITES, string[]> = { app: ["index.html"], landing: ["index.html", "docs/index.html"] };
 type Site = keyof typeof SITES;
 
 export default defineConfig(({ mode }) => {
@@ -14,16 +16,29 @@ export default defineConfig(({ mode }) => {
   const src = fileURLToPath(new URL("./src", import.meta.url));
   const envDir = fileURLToPath(new URL(".", import.meta.url));
   // The simulation is a build-time choice: an API build compiles it out entirely (no chunk, no simulated keys).
-  const simulation = loadEnv(mode, envDir, "VITE_").VITE_DATA !== "api";
+  const env = loadEnv(mode, envDir, "VITE_");
+  const simulation = env.VITE_DATA !== "api";
+  const root = fileURLToPath(new URL(`./${site}`, import.meta.url));
+  // Social cards need an absolute image URL: the pages' heads say %SITE_URL% (the same default as src/lib/env.ts).
+  const siteUrl = env.VITE_SITE_URL ?? "http://localhost:5173";
   return {
-    root: fileURLToPath(new URL(`./${site}`, import.meta.url)),
+    root,
     envDir,
     define: { __SIMULATION__: JSON.stringify(simulation) },
     publicDir: fileURLToPath(new URL("./public", import.meta.url)),
     resolve: { alias: { "@": src } },
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      { name: "site-url", transformIndexHtml: (html: string) => html.replaceAll("%SITE_URL%", siteUrl) },
+    ],
     server: { port: SITES[site].port, strictPort: true },
     preview: { port: SITES[site].port + 100, strictPort: true },
-    build: { outDir: fileURLToPath(new URL(`./dist/${site}`, import.meta.url)), emptyOutDir: true, target: "es2022" },
+    build: {
+      outDir: fileURLToPath(new URL(`./dist/${site}`, import.meta.url)),
+      emptyOutDir: true,
+      target: "es2022",
+      rollupOptions: { input: PAGES[site].map((p) => `${root}/${p}`) },
+    },
   };
 });

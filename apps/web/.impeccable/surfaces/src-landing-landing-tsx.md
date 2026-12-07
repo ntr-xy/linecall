@@ -1,0 +1,34 @@
+---
+version: 1
+slug: "src-landing-landing-tsx"
+primary_target: "src/landing/Landing.tsx"
+related_targets: ["src/landing/Docs.tsx"]
+---
+
+# Landing and docs (linecall.trade)
+
+Scope: the landing page (root domain, Persuade) and the docs page (/docs, Read). The play app is its own surface.
+
+Audience and job: players first (walk up, see the street live, press START within seconds); judges second (find how a
+count is checked, and what is still trusted, in one click). The landing persuades and gets out of the way; every
+technical detail (API, pinned spec, rerun command, verifiers, trust list, deployment, fine print) lives on /docs.
+
+Decided 7 Dec 2026 (user): name Linecall, wordmark LINE·CALL two-tone, subtitle "Prediction markets on live street
+cameras", tagline "Over the line or under. Make the call.", the two-lens mark; landing keeps the cab, how to play and
+one proof band with the real receipt; numbers and service mode move to /docs; a real footer; overscroll shows the shell.
+
+## Direction contract
+
+THESIS: Linecall is a 90s Japanese game-center cabinet in attract mode: the live street camera is the CRT, a trade is
+the control deck (side, stake, START), the leaderboard is the high-score table, the proof is the printed receipt, and
+the docs are the cabinet's service manual. It refuses the category default of a dark prediction-market dashboard.
+OWN-WORLD: drenched tangerine moulded shell with diagonal mould lines; a backlit cream marquee; black CRT bezel; charcoal
+control deck; amber DSEG segment LEDs with their unlit digits; Sanwa-style caps (cobalt YES, cream NO); thermal-paper
+receipts and a paper service manual; Big Shoulders Display + Archivo; the two-lens mark.
+STORY: a player sees a real Tokyo street live, understands "over or under the line in the next minute", presses START
+and is trading within seconds; a judge follows one link to the manual and finds the rerun command and the trust list.
+FIRST VIEWPORT: landing: marquee (lockup, nav, PLAY) across the top; headline left; CRT centre; leaderboard and the last
+round right; the deck at the foot with YES/NO prices and PRESS START (primary action). Docs: marquee; the manual's title
+plate on the shell with its section index; the paper manual beside it.
+FORM: Attract Mode, position 1 on the ordered list (the user chose it over the roll and the canon); seed 0b5a3f68.
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

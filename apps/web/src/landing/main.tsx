@@ -3,4 +3,6 @@
 import "@/app/polyfills";
 import "@/styles/theme.css";
 
-void import("./boot").then((m) => m.boot(document.getElementById("root")!));
+void Promise.all([import("./boot"), import("./Landing")]).then(([b, l]) =>
+  b.boot(document.getElementById("root")!, <l.Landing />),
+);
