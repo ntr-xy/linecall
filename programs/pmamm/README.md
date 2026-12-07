@@ -8,5 +8,9 @@ Devnet: `83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2`.
 
 ```sh
 scripts/build-sbf.sh pmamm
-cargo test -p pmamm-tests       # LiteSVM, against the pinned pm-AMM binary (../../tests/pmamm)
+cargo test -p pmamm-tests       # LiteSVM, against the pinned pm-AMM binary (../pmamm-tests)
 ```
+
+pm-AMM's vendored IDL is in [idls/](idls/). Comments in `src/` that name `idls/pm_amm.json`, `fixtures/programs.json`
+and `tests/pmamm` are historical (now `idls/pm_amm.json` here, `../pmamm-tests/pins.json` and `../pmamm-tests`): the
+source is not edited for them, since any edit, even to a comment, can move panic locations and change the deployed bytes.

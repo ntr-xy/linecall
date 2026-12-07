@@ -1,7 +1,7 @@
-// Materialize fixtures/programs.json into fixtures/programs/<name>.so for the LiteSVM tests. Bytes come from the
-// content-addressed cache (scripts/lib/programs.ts: CACHE_DIR/<sha256>); only a program never cached on this machine is
-// dumped from its cluster, and only bytes matching the pin are admitted. Once cached, this never touches the network.
-// Dumps are gitignored; their hashes, and the hashes of the IDLs vendored next to them, are not.
+// Materialize programs/pmamm-tests/pins.json into programs/pmamm-tests/bin/<name>.so for the LiteSVM tests. Bytes come
+// from the content-addressed cache (scripts/lib/programs.ts: CACHE_DIR/<sha256>); only a program never cached on this
+// machine is dumped from its cluster, and only bytes matching the pin are admitted. Once cached, this never touches the
+// network. Dumps are gitignored; their hashes, and the hashes of the vendored IDLs, are not.
 //
 //   bun scripts/fetch-programs.ts
 
@@ -9,7 +9,7 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { admitToCache, cachePath, dumpLive, loadManifest, ROOT, sha256File } from "./lib/programs";
 
-const OUT = join(ROOT, "fixtures/programs");
+const OUT = join(ROOT, "programs/pmamm-tests/bin");
 await mkdir(OUT, { recursive: true });
 
 for (const [name, entry] of Object.entries(await loadManifest())) {

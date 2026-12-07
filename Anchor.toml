@@ -4,6 +4,10 @@
 [toolchain]
 package_manager = "bun"
 
+# The programs, for anchor-cli: its default (programs/*) would take in programs/pmamm-tests, which is not one.
+[workspace]
+members = ["programs/oracle", "programs/pmamm"]
+
 [features]
 resolution = true
 skip-lint = false

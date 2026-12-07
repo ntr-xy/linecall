@@ -1,6 +1,6 @@
 //! LiteSVM harness for the pmamm adapter: the adapter's and the oracle's SBF builds, plus the pm-AMM and Metaplex
-//! Token Metadata binaries dumped from devnet (`fixtures/programs.json`, fetched by `bun scripts/fetch-programs.ts`).
-//! The tests are in `tests/`.
+//! Token Metadata binaries dumped from devnet (pinned in `pins.json`, fetched into `bin/` by
+//! `bun scripts/fetch-programs.ts`). The tests are in `tests/`.
 //!
 //! The oracle runs for real: its config, a feed and rounds are created by its instructions. Two things are written
 //! directly as fixtures, because producing them through the oracle would mean running hundreds of verified rounds:
@@ -97,18 +97,19 @@ pub fn load(rel: &str, hint: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} ({hint})", path.display()))
 }
 
-/// A program binary pinned in `fixtures/programs.json`, checked against its pinned id and sha256 before use.
+/// A program binary pinned in `programs/pmamm-tests/pins.json`, checked against its pinned id and sha256 before use.
 pub fn pinned_program(name: &str, id: &Pubkey) -> Vec<u8> {
     let manifest: serde_json::Value =
-        serde_json::from_slice(&load("fixtures/programs.json", "the pin manifest")).unwrap();
+        serde_json::from_slice(&load("programs/pmamm-tests/pins.json", "the pin manifest")).unwrap();
     let pin = &manifest[name];
-    assert_eq!(pin["programId"].as_str(), Some(id.to_string().as_str()), "fixtures/programs.json: {name} id");
-    let bytes = load(&format!("fixtures/programs/{name}.so"), "materialize it with bun scripts/fetch-programs.ts");
+    assert_eq!(pin["programId"].as_str(), Some(id.to_string().as_str()), "programs/pmamm-tests/pins.json: {name} id");
+    let bytes =
+        load(&format!("programs/pmamm-tests/bin/{name}.so"), "materialize it with bun scripts/fetch-programs.ts");
     let sha256: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(
         Some(sha256.as_str()),
         pin["sha256"].as_str(),
-        "fixtures/programs/{name}.so is not the pinned binary (rerun bun scripts/fetch-programs.ts)"
+        "programs/pmamm-tests/bin/{name}.so is not the pinned binary (rerun bun scripts/fetch-programs.ts)"
     );
     bytes
 }

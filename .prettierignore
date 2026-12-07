@@ -8,8 +8,8 @@ vectors/
 specs/
 # canonical spec bytes (their hash is their name)
 operators/admin/test/fixtures/
-# vendored byte-for-byte from upstream (sha256 recorded in fixtures/programs.json)
-idls/
+# vendored byte-for-byte from upstream (sha256 recorded in programs/pmamm-tests/pins.json)
+programs/pmamm/idls/pm_amm.json
 *.md
 bun.lock
 # byte-for-byte copies of build output (scripts/check.sh compares them) and generated vectors

@@ -1,6 +1,6 @@
-// Pre-deploy check: does every program pinned in fixtures/programs.json still run the pinned bytes on its cluster?
-// Compares the live programdata's sha256 and lastDeploySlot with the pins and fails on any drift (an upgrade of pm-AMM
-// or Metaplex means the LiteSVM tests no longer describe what our deployment would call).
+// Pre-deploy check: does every program pinned in programs/pmamm-tests/pins.json still run the pinned bytes on its
+// cluster? Compares the live programdata's sha256 and lastDeploySlot with the pins and fails on any drift (an upgrade
+// of pm-AMM or Metaplex means the LiteSVM tests no longer describe what our deployment would call).
 //
 //   bun run verify-programs
 

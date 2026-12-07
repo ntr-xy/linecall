@@ -3,7 +3,7 @@
 // instruction builders and Chain, so the tests that use it also exercise them.
 //
 // With `markets: true` it also loads the pm-AMM adapter's build and the pinned pm-AMM and Metaplex binaries
-// (fixtures/programs.json, materialized by scripts/fetch-programs.ts), and the config's mint is the adapter's
+// (programs/pmamm-tests/pins.json, materialized by scripts/fetch-programs.ts), and the config's mint is the adapter's
 // collateral (COLLATERAL_MINT, written in place with the admin as its mint authority), as on devnet.
 
 import {
@@ -66,8 +66,8 @@ export function setCollateralMint(svm: LiteSVM, authority: PublicKey): void {
 /** The SBF build scripts/build-sbf.sh writes (scripts/check.sh builds every program before the TS tests). */
 export const ORACLE_SO = join(import.meta.dir, "../../../../target/deploy/oracle.so");
 export const PMAMM_SO = join(import.meta.dir, "../../../../target/deploy/pmamm.so");
-/** Pinned third-party binaries (fixtures/programs.json), materialized by scripts/fetch-programs.ts. */
-const fixture = (name: string) => join(import.meta.dir, "../../../../fixtures/programs", `${name}.so`);
+/** Pinned third-party binaries (programs/pmamm-tests/pins.json), materialized by scripts/fetch-programs.ts. */
+const fixture = (name: string) => join(import.meta.dir, "../../../../programs/pmamm-tests/bin", `${name}.so`);
 
 /** Short phases so tests move through a round in a few clock steps. */
 export const TEST_PARAMS: ConfigParams = {

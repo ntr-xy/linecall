@@ -9,8 +9,8 @@ publish = false
 # A separate crate so `anchor idl build` (which compiles pmamm's test targets) never compiles these, and so the
 # idl-build feature of pmamm never decides what they see.
 [dependencies]
-pmamm = { path = "../../programs/pmamm" }
-oracle = { path = "../../programs/oracle", features = ["no-entrypoint"] }
+pmamm = { path = "../pmamm" }
+oracle = { path = "../oracle", features = ["no-entrypoint"] }
 anchor-lang.workspace = true
 anchor-spl.workspace = true
 parallax-core.workspace = true

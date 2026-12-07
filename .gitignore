@@ -35,5 +35,8 @@ out/
 .DS_Store
 __pycache__/
 
+# pinned program binaries, materialized by scripts/fetch-programs.ts
+programs/pmamm-tests/bin/
+
 # engine golden fixtures, materialized by packages/engine/scripts/fixtures.ts
 packages/engine/test/.segments/

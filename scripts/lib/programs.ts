@@ -1,5 +1,5 @@
-// Pinned on-chain program binaries (fixtures/programs.json): the manifest, a content-addressed local cache, and dumps
-// from the cluster. Used by fetch-programs.ts (tests) and verify-programs.ts (pre-deploy drift check).
+// Pinned on-chain program binaries (programs/pmamm-tests/pins.json): the manifest, a content-addressed local cache, and
+// dumps from the cluster. Used by fetch-programs.ts (tests) and verify-programs.ts (pre-deploy drift check).
 
 import { mkdir, rename } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -21,7 +21,7 @@ export type PinnedProgram = {
 };
 
 export async function loadManifest(): Promise<Record<string, PinnedProgram>> {
-  return Bun.file(join(ROOT, "fixtures/programs.json")).json();
+  return Bun.file(join(ROOT, "programs/pmamm-tests/pins.json")).json();
 }
 
 export async function sha256File(path: string): Promise<string | null> {
