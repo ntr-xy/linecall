@@ -82,7 +82,8 @@ export interface Chain {
   signatureLanded(signature: string): Promise<boolean>;
 }
 
-const SYSVAR_OWNER = new PublicKey("Sysvar1111111111111111111111111111111111111");
+/** The owner of every sysvar account. */
+export const SYSVAR_OWNER = new PublicKey("Sysvar1111111111111111111111111111111111111");
 
 /**
  * The Clock sysvar's `unix_timestamp`: the chain time of the slot the account was read at (Clock: slot u64,

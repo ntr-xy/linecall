@@ -27,6 +27,7 @@ import { oracleIx } from "../instructions";
 import { oraclePda } from "../pda";
 import {
   BPF_LOADER_UPGRADEABLE,
+  COLLATERAL_DECIMALS,
   COLLATERAL_MINT,
   ORACLE_PROGRAM_ID,
   oracleProgram,
@@ -36,6 +37,31 @@ import {
 } from "../programs";
 import { ALL_HOURS } from "../schedule";
 import { LiteSvmChain } from "./litesvm";
+
+/** Writes the collateral mint (COLLATERAL_MINT, devnet's mUSDC) in place, empty, with `authority` minting it. */
+export function setCollateralMint(svm: LiteSVM, authority: PublicKey): void {
+  const data = Buffer.alloc(MINT_SIZE);
+  MintLayout.encode(
+    {
+      mintAuthorityOption: 1,
+      mintAuthority: authority,
+      supply: 0n,
+      decimals: COLLATERAL_DECIMALS,
+      isInitialized: true,
+      freezeAuthorityOption: 0,
+      freezeAuthority: PublicKey.default,
+    },
+    data,
+  );
+  svm.setAccount({
+    address: address(COLLATERAL_MINT.toBase58()),
+    data,
+    executable: false,
+    lamports: lamports(svm.minimumBalanceForRentExemption(BigInt(MINT_SIZE))),
+    programAddress: address(TOKEN_PROGRAM_ID.toBase58()),
+    space: BigInt(MINT_SIZE),
+  });
+}
 
 /** The SBF build scripts/build-sbf.sh writes (scripts/check.sh builds every program before the TS tests). */
 export const ORACLE_SO = join(import.meta.dir, "../../../../target/deploy/oracle.so");
@@ -91,27 +117,7 @@ export class OracleEnv {
       svm.addProgramFromFile(address(PM_AMM_PROGRAM_ID.toBase58()), fixture("pm_amm"));
       svm.addProgramFromFile(address(TOKEN_METADATA_PROGRAM_ID.toBase58()), fixture("mpl_token_metadata"));
       mint = COLLATERAL_MINT;
-      const data = Buffer.alloc(MINT_SIZE);
-      MintLayout.encode(
-        {
-          mintAuthorityOption: 1,
-          mintAuthority: admin.publicKey,
-          supply: 0n,
-          decimals: 6,
-          isInitialized: true,
-          freezeAuthorityOption: 0,
-          freezeAuthority: PublicKey.default,
-        },
-        data,
-      );
-      svm.setAccount({
-        address: address(mint.toBase58()),
-        data,
-        executable: false,
-        lamports: lamports(svm.minimumBalanceForRentExemption(BigInt(MINT_SIZE))),
-        programAddress: address(TOKEN_PROGRAM_ID.toBase58()),
-        space: BigInt(MINT_SIZE),
-      });
+      setCollateralMint(svm, admin.publicKey);
     } else {
       const keypair = Keypair.generate();
       mint = keypair.publicKey;
