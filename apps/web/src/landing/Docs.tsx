@@ -18,7 +18,7 @@ import { fmtUsdc } from "@/lib/game/money";
 import { rerunCommand } from "@/lib/rerun";
 import { Segment } from "@/ui/Segment";
 import { TrustList } from "@/ui/TrustList";
-import { lastCounted, SiteFooter, SiteMarquee, useLiveFeed } from "./Site";
+import { lastCounted, SimTag, SiteFooter, SiteMarquee, useLiveFeed } from "./Site";
 
 const SECTIONS = [
   ["round", "How a round works"],
@@ -115,6 +115,7 @@ export function Docs() {
             </p>
             {last ? (
               <>
+                <SimTag className="justify-self-start" />
                 <Code label="Rerun the last counted minute">{rerunCommand(last.round)}</Code>
                 <p className="text-[15px] text-ink/75">
                   Run it from a checkout of the repo (<Link href={`${BRAND.repo}#setup`}>setup</Link>) while YouTube
@@ -345,6 +346,7 @@ function Deployment({ feed }: { feed: Feed | null }) {
   const s = stats.data;
   return (
     <>
+      <SimTag className="justify-self-start" />
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[180px_minmax(0,1fr)]">
         {s?.programs.programs.map((p) => (
           <Row key={p.id} term={PROGRAM_NAMES[p.name] ?? p.name}>

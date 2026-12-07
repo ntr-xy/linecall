@@ -196,11 +196,11 @@ The palette is a lit plastic cabinet: one drenched warm hue for the body, near-b
 
 ### Primary
 - **Cabinet Tangerine** (`shell`): the page background everywhere (body and `.shell-bg`). It is lit by `shell-hi` at the centre and shaded by `shell-lo` at the edges, with 6px diagonal mould lines every 52px at 115°.
-- **Moulded Shadow Orange** (`shell-lo`): the solid drop under every object that sits on the shell, and the second half of the wordmark ("LAX").
+- **Moulded Shadow Orange** (`shell-lo`): the solid drop under every object that sits on the shell, and the second half of the wordmark ("CALL").
 - **Shell Highlight** (`shell-hi`): the centre of the shell's horizontal light falloff only.
 
 ### Secondary
-- **Sanwa Cobalt** (`yes`, with `yes-hi` as the cap's specular highlight): the YES cap, the SAVE PROGRESS button, and YES text on tickets. It is the only cool colour on the cabinet.
+- **Sanwa Cobalt** (`yes`, with `yes-hi` as the cap's specular highlight): the YES cap, YES text on tickets, and YES bars on charts. Nothing else is cobalt. It is the only cool colour on the cabinet.
 - **Cream Cap** (`no`): the NO cap. NO is cream plastic and is never red.
 
 ### Tertiary
@@ -324,7 +324,7 @@ The stake is typed straight into a 38px amber DSEG7 field, with no box. Quick-st
 Thermal paper. The receipt is at most 480px wide on `paper`, with dashed `paper-line` rules, label/value rows (bold label, mono value), verifier medallions (V1–V3), the ink result bar (MEDIAN · OVER WINS with a segment value), a crossings strip with one tick per second, the rerun command in a tinted mono block, and a torn bottom edge. A ticket is a small paper slip with the side in marquee lettering (YES in cobalt, NO in ink), a dashed stub on the right, and its state in words (PAYS IF YES, COLLECT, PAID, MISSED).
 
 ### Wordmark
-"PARALLAX" in Big Shoulders Display 900 italic, skewed −6°, with "LAX" upright in `shell-lo`.
+The mark, then "LINECALL" in Big Shoulders Display 900 slanted 12° (a skew: the face has no italic), "LINE" in the ground's ink and "CALL" in `shell-lo` (`lit` and `shell` on dark). See "Mark and wordmark" above and BRAND.md.
 
 ## Do's and Don'ts
 

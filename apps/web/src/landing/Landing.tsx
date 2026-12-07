@@ -9,7 +9,6 @@ import { clock, countdown } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
-import { DATA_SOURCE } from "@/lib/env";
 import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { Price } from "@/ui/Price";
@@ -17,7 +16,7 @@ import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 import { Receipt } from "@/app/proof/Receipt";
 import { boardName } from "@/lib/game/names";
-import { cabLink, lastCounted, SiteFooter, SiteMarquee, useLiveFeed, type Counted, type Side } from "./Site";
+import { cabLink, lastCounted, SimTag, SiteFooter, SiteMarquee, useLiveFeed, type Counted, type Side } from "./Site";
 
 export function Landing() {
   const { live, play } = useLiveFeed();
@@ -105,11 +104,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
       top={
         <>
           {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
-          {DATA_SOURCE === "mock" && (
-            <span className="ml-auto rounded-md bg-amber px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] text-ink">
-              SIMULATION · DEMO DATA
-            </span>
-          )}
+          <SimTag className="ml-auto" />
         </>
       }
       bottom={
@@ -167,6 +162,7 @@ function LastRound({ cab, last }: { cab: CabState; last: Counted }) {
   return (
     <a href="#proof" className="group block text-sm font-bold leading-snug">
       <b className="block font-display text-[22px] font-black tracking-[0.04em]">LAST ROUND · {minute}</b>
+      <SimTag className="mb-1.5" />
       Verifiers counted {last.stage.value}
       {last.stage.result ? `: ${last.stage.result.outcome === "yes" ? "over" : "under"} won` : ""}.{" "}
       <span className="underline decoration-2 underline-offset-4 group-hover:decoration-ink">See its receipt</span>
@@ -301,7 +297,8 @@ function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
   return (
     <section id="proof" className="bg-ink px-5 py-20 text-lit sm:px-8">
       <div className="mx-auto grid max-w-6xl items-start gap-12 lg:grid-cols-[minmax(0,1fr)_480px] [&>*]:min-w-0">
-        <div>
+        {/* The receipt runs long: the case for it stays beside it as it scrolls. */}
+        <div className="lg:sticky lg:top-8">
           <h2 className="font-display text-[clamp(3rem,6vw,5rem)] font-black uppercase leading-[0.9] text-marquee">
             No bookie. The program settles.
           </h2>
@@ -322,7 +319,12 @@ function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
             </li>
           </ul>
         </div>
-        {cab && detail.data ? <Receipt round={detail.data} feed={cab.feed} markets={cab.markets} /> : null}
+        {cab && detail.data ? (
+          <div className="grid justify-items-start gap-3">
+            <SimTag />
+            <Receipt round={detail.data} feed={cab.feed} markets={cab.markets} />
+          </div>
+        ) : null}
       </div>
     </section>
   );

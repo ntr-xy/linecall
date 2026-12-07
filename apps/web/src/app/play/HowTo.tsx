@@ -62,11 +62,9 @@ export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; 
   return (
     <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-5" aria-live="polite">
       <div className="min-w-0">
-        <span className="block text-[10px] font-extrabold tracking-[0.16em] text-dim">
-          HOW A ROUND WORKS · <span className="text-amber">{step.lamp}</span>
-        </span>
-        <span className="mt-0.5 block font-display text-xl font-black tracking-[0.08em] text-marquee sm:text-2xl">
+        <span className="flex flex-wrap items-baseline gap-x-3 font-display text-xl font-black tracking-[0.08em] text-marquee sm:text-2xl">
           {step.title}
+          <span className="font-sans text-[11px] font-extrabold tracking-[0.16em] text-amber">{step.lamp}</span>
         </span>
         <p className="mt-0.5 max-w-[52ch] text-xs font-semibold text-lit sm:text-[13px]">{step.body}</p>
       </div>

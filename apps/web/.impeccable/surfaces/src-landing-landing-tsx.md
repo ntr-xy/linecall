@@ -27,8 +27,8 @@ control deck; amber DSEG segment LEDs with their unlit digits; Sanwa-style caps 
 receipts and a paper service manual; Big Shoulders Display + Archivo; the two-lens mark.
 STORY: a player sees a real Tokyo street live, understands "over or under the line in the next minute", presses START
 and is trading within seconds; a judge follows one link to the manual and finds the rerun command and the trust list.
-FIRST VIEWPORT: landing: marquee (lockup, nav, PLAY) across the top; headline left; CRT centre; leaderboard and the last
-round right; the deck at the foot with YES/NO prices and PRESS START (primary action). Docs: marquee; the manual's title
+FIRST VIEWPORT: landing: marquee (lockup, nav, the cab plate and subtitle on wide screens; PLAY and the tagline on phones, where the deck sits below) across the top; headline left; CRT centre; leaderboard and the last
+round right; the deck at the foot with YES/NO prices and PRESS START (primary action). Docs: marquee with PLAY; the manual's title
 plate on the shell with its section index; the paper manual beside it.
-FORM: Attract Mode, position 1 on the ordered list (the user chose it over the roll and the canon); seed 0b5a3f68.
+FORM: Attract Mode, position 1 on the ordered list (the user chose it over the roll and the canon); seed: none (unavailable): the original roll's reference was recorded truncated and cannot be recovered.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

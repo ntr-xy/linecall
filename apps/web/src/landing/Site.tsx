@@ -10,7 +10,8 @@ import { useDataSource } from "@/lib/data/source";
 import type { CabState } from "@/lib/data/useCab";
 import type { BoardRow } from "@/lib/game/cab";
 import type { Stage } from "@/lib/game/stage";
-import { API_URL, APP_URL } from "@/lib/env";
+import { API_URL, APP_URL, DATA_SOURCE } from "@/lib/env";
+import { cx } from "@/ui/cx";
 import { Wordmark } from "@/ui/Wordmark";
 
 export type Side = "yes" | "no";
@@ -26,6 +27,21 @@ export function useLiveFeed() {
   const feeds = useQuery(q.feeds(source));
   const live = feeds.data?.find((f) => f.status === "active") ?? null;
   return { live, play: live ? cabLink(live.name) : APP_URL };
+}
+
+/** Marks simulated figures as such wherever the site shows them (the build's default data is the simulation). */
+export function SimTag({ className }: { className?: string }) {
+  if (DATA_SOURCE !== "mock") return null;
+  return (
+    <span
+      className={cx(
+        "inline-block rounded-md bg-amber px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] text-ink",
+        className,
+      )}
+    >
+      SIMULATION · DEMO DATA
+    </span>
+  );
 }
 
 /** A round the verifiers counted and the program settled. */
@@ -62,12 +78,19 @@ export function SiteMarquee({ page, play, cab }: { page: Page; play: string; cab
         <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
         <span className="block uppercase">{BRAND.subtitle}</span>
       </div>
+      {/* The landing's deck carries PRESS START on a desktop; the docs have no deck, so PLAY stays. */}
       <a
         href={play}
-        className="ml-auto rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee md:ml-0 lg:hidden"
+        className={cx(
+          "ml-auto rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee md:ml-0",
+          page === "landing" && "lg:hidden",
+        )}
       >
         PLAY
       </a>
+      <span className="basis-full font-display text-lg font-black uppercase leading-tight tracking-[0.03em] md:hidden">
+        {BRAND.tagline.join(" ")}
+      </span>
     </header>
   );
 }

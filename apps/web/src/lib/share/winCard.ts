@@ -109,8 +109,9 @@ function draw(ctx: CanvasRenderingContext2D, card: WinCard, c: Palette): void {
   const [a, b] = BRAND.wordmark;
   ctx.save();
   ctx.translate(left + (markH * MARK.view.w) / MARK.view.h + 14, P.y + 92);
-  ctx.transform(1, 0, -0.1, 1, 0, 0);
-  ctx.font = 'italic 900 64px "Big Shoulders Display"';
+  // 12°, as <Wordmark> and the lockup files slant it (the face has no italic).
+  ctx.transform(1, 0, -Math.tan((12 * Math.PI) / 180), 1, 0, 0);
+  ctx.font = '900 64px "Big Shoulders Display"';
   ctx.fillStyle = c.marquee;
   ctx.fillText(a, 0, 0);
   ctx.fillStyle = c.shell;

@@ -169,7 +169,16 @@ async function main() {
       1200,
       630,
       `<div style="position:relative;width:1200px;height:630px;background:${shell};display:flex;flex-direction:column;justify-content:center;gap:44px;padding:0 90px;color:${hex.ink}">
-        <svg viewBox="${MARK_VIEWBOX}" style="position:absolute;right:70px;bottom:56px;width:300px">${mark("ink", "full")}</svg>
+        ${(["YES", "NO"] as const)
+          .map((cap, i) => {
+            const face =
+              cap === "YES"
+                ? `radial-gradient(circle at 35% 30%,${hex["yes-hi"]},${hex.yes} 55%,#1d47b0);color:#fff`
+                : `radial-gradient(circle at 35% 30%,#fff,${hex.no} 55%,#cbbfa5);color:${hex.ink}`;
+            // The deck's two caps stacked in the right-hand column, YES over NO: the call, in the cabinet's own buttons.
+            return `<div style="position:absolute;right:96px;top:${i ? 336 : 112}px;width:172px;height:172px;border-radius:50%;border:8px solid ${hex.ink};box-shadow:0 12px 0 ${hex.ink};background:${face};display:grid;place-items:center;font:900 68px 'Big Shoulders Display'">${cap}</div>`;
+          })
+          .join("")}
         <div style="align-self:flex-start;background:${hex.marquee};border:8px solid ${hex.ink};border-radius:24px;padding:34px 46px 30px;box-shadow:0 0 0 8px ${hex.deck},0 0 70px ${hex.marquee}cc">
           <img src="data:image/svg+xml;base64,${Buffer.from(lockup("ink")).toString("base64")}" style="display:block;height:150px">
           <p style="font:600 34px 'Archivo Variable';margin-top:16px">${BRAND.subtitle}</p>
