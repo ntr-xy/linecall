@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-07T01:48:07+00:00",
-  "title": "Design System: Parallax",
+  "generatedAt": "2026-12-07T17:33:02+00:00",
+  "title": "Design System: Linecall",
   "extensions": {
     "colorMeta": {
       "shell": {
@@ -308,7 +308,7 @@
     "typographyMeta": {
       "display": {
         "displayName": "Marquee Display",
-        "purpose": "Landing headline only; uppercase Big Shoulders Display 900."
+        "purpose": "Landing headline only; uppercase Big Shoulders Display 900, sized to its column in container units (min(16.5cqi, 5.4rem))."
       },
       "headline": {
         "displayName": "Round Question",
@@ -336,7 +336,7 @@
       },
       "mono": {
         "displayName": "Receipt Mono",
-        "purpose": "Hashes, signatures and the rerun command on the receipt."
+        "purpose": "Hashes, signatures, addresses and rerun commands (receipt, docs code block)."
       }
     },
     "shadows": [
@@ -379,6 +379,16 @@
         "name": "marquee-halo",
         "value": "0 0 0 4px oklch(0.25 0.02 50), 0 0 40px oklch(0.95 0.1 95 / 0.6)",
         "purpose": "The backlit marquee strip."
+      },
+      {
+        "name": "manual-sheet",
+        "value": "0 10px 0 var(--color-shell-lo), 0 24px 40px -12px oklch(0.3 0.12 40 / 0.5)",
+        "purpose": "Paper sheets on the shell: the docs manual and the landing's How to Play board."
+      },
+      {
+        "name": "coin-slot-lamp",
+        "value": "inset 0 0 0 3px var(--color-led-red), 0 0 14px var(--color-led-red)",
+        "purpose": "The PRESS START slot lamp at rest; amber (0 0 18px) on hover."
       }
     ],
     "motion": [
@@ -401,6 +411,11 @@
         "name": "reduced-motion",
         "value": "animation/transition-duration 0.001ms, iteration-count 1",
         "purpose": "Global prefers-reduced-motion override; loops also opt out with motion-reduce:animate-none."
+      },
+      {
+        "name": "coin-drop",
+        "value": "translateY(-120%) to translateY(110%) by 55%",
+        "purpose": "A coin drops into the deck's slot and is swallowed."
       }
     ],
     "breakpoints": [
@@ -419,6 +434,10 @@
       {
         "name": "2xl",
         "value": "1536px"
+      },
+      {
+        "name": "landing-cab-plate",
+        "value": "1400px"
       }
     ]
   },
@@ -494,11 +513,67 @@
       "description": "Thermal-paper proof with dashed rules and an ink result bar.",
       "html": "<article class=\"ds-receipt\"><h3>CAB 01 · ROUND RECEIPT</h3><hr><div class=\"ds-kv\"><b>WINDOW</b><code>19:00:00–19:01:00 JST</code></div><hr><div class=\"ds-result\"><b>MEDIAN · OVER WINS</b><span>48</span></div></article>",
       "css": ".ds-receipt{width:340px;background:var(--color-paper);color:var(--color-ink);padding:28px 28px 40px;font-size:13px;box-shadow:0 10px 0 var(--color-shell-lo),0 24px 40px -10px oklch(0.3 0.12 40/0.55)}.ds-receipt h3{margin:0;text-align:center;font-family:var(--font-display);font-weight:900;font-size:26px;letter-spacing:0.06em}.ds-receipt hr{border:0;border-top:2px dashed var(--color-paper-line);margin:12px 0}.ds-kv{display:flex;justify-content:space-between}.ds-kv code{font-family:var(--font-mono);font-size:12px}.ds-result{display:flex;justify-content:space-between;align-items:center;background:var(--color-ink);color:var(--color-marquee);border-radius:6px;padding:10px 12px;font-family:var(--font-display);font-weight:900;font-size:22px;letter-spacing:0.06em}.ds-result span{font-family:var(--font-seg);color:var(--color-amber)}"
+    },
+    {
+      "name": "Wordmark",
+      "kind": "custom",
+      "refersTo": "wordmark-line",
+      "description": "The mark then LINECALL, skewed 12° (no italic): LINE in the ground's ink, CALL in shell-lo; lit and shell on dark.",
+      "html": "<span class=\"ds-wm\"><svg class=\"ds-wm-mark\" viewBox=\"4 16 92 68\" aria-hidden=\"true\"><path d=\"M50 26.93A26 26 0 0 1 50 73.07A26 26 0 0 1 50 26.93Z\" fill=\"var(--color-amber)\"/><circle cx=\"38\" cy=\"50\" r=\"26\" fill=\"none\" stroke=\"var(--color-ink)\" stroke-width=\"9\"/><circle cx=\"62\" cy=\"50\" r=\"26\" fill=\"none\" stroke=\"var(--color-ink)\" stroke-width=\"9\"/></svg><span class=\"ds-wm-t\"><span class=\"ds-wm-a\">LINE</span><span class=\"ds-wm-b\">CALL</span></span></span>",
+      "css": ".ds-wm{display:inline-flex;align-items:center;gap:0.18em;line-height:1;font-size:52px}.ds-wm-mark{height:0.8em;width:auto;aspect-ratio:92/68}.ds-wm-t{display:inline-block;transform:skewX(-12deg);font-family:var(--font-display);font-weight:900;letter-spacing:-0.025em}.ds-wm-a{color:var(--color-ink)}.ds-wm-b{color:var(--color-shell-lo)}"
+    },
+    {
+      "name": "SAVE PROGRESS (marquee)",
+      "kind": "button",
+      "refersTo": "button-save-progress-marquee",
+      "description": "Guest save on the marquee: outlined ink, fills ink on hover. Never cobalt.",
+      "html": "<button class=\"ds-save-m\">SAVE PROGRESS</button>",
+      "css": ".ds-save-m{border:2px solid var(--color-ink);border-radius:10px;padding:8px 12px;background:transparent;color:var(--color-ink);font-family:var(--font-sans);font-size:12px;font-weight:800;letter-spacing:0.1em;transition:background-color 150ms,color 150ms;cursor:pointer}.ds-save-m:hover{background:var(--color-ink);color:var(--color-marquee)}.ds-save-m:focus-visible{outline:3px solid var(--color-amber);outline-offset:3px}"
+    },
+    {
+      "name": "SAVE PROGRESS (deck)",
+      "kind": "button",
+      "refersTo": "button-save-progress-deck",
+      "description": "Guest save on the deck: outlined amber, fills amber on hover. Never cobalt.",
+      "html": "<button class=\"ds-save-d\">SAVE PROGRESS</button>",
+      "css": ".ds-save-d{border:2px solid var(--color-amber);border-radius:10px;padding:8px 14px;background:transparent;color:var(--color-amber);font-family:var(--font-sans);font-size:12px;font-weight:800;letter-spacing:0.1em;transition:background-color 150ms,color 150ms;cursor:pointer}.ds-save-d:hover{background:var(--color-amber);color:var(--color-ink)}.ds-save-d:focus-visible{outline:3px solid var(--color-amber);outline-offset:3px}"
+    },
+    {
+      "name": "Coin Slot (PRESS START)",
+      "kind": "button",
+      "refersTo": "coin-slot",
+      "description": "The landing deck's and footer's way into the app: an inset slot whose red lamp turns amber on hover.",
+      "html": "<a class=\"ds-coin\" href=\"#\"><span class=\"ds-coin-slot\" aria-hidden=\"true\"></span><span class=\"ds-coin-l\">PRESS START</span></a>",
+      "css": ".ds-coin{display:inline-flex;align-items:center;gap:16px;border:3px solid var(--color-deck-line);border-radius:14px;background:oklch(0.2 0.01 50);padding:16px 20px;text-decoration:none;transition:border-color 150ms}.ds-coin:hover{border-color:var(--color-amber)}.ds-coin:focus-visible{outline:3px solid var(--color-amber);outline-offset:3px}.ds-coin-slot{width:14px;height:64px;border-radius:9999px;background:var(--color-ink);box-shadow:inset 0 0 0 3px var(--color-led-red),0 0 18px var(--color-led-red);transition:box-shadow 150ms}.ds-coin:hover .ds-coin-slot{box-shadow:inset 0 0 0 3px var(--color-amber),0 0 22px var(--color-amber)}.ds-coin-l{font-family:var(--font-display);font-weight:900;font-size:36px;line-height:1;letter-spacing:0.04em;color:var(--color-marquee)}"
+    },
+    {
+      "name": "Simulation Tag",
+      "kind": "chip",
+      "refersTo": "sim-tag",
+      "description": "Marks simulated figures; drawn only when the data is simulated.",
+      "html": "<span class=\"ds-sim\">SIMULATION · DEMO DATA</span>",
+      "css": ".ds-sim{display:inline-block;border-radius:6px;background:var(--color-amber);color:var(--color-ink);padding:4px 8px;font-family:var(--font-sans);font-size:10px;font-weight:800;letter-spacing:0.18em}"
+    },
+    {
+      "name": "Manual Steps",
+      "kind": "custom",
+      "refersTo": "step-lamp",
+      "description": "The docs' ordered steps, numbered on amber lamps, on the manual's paper.",
+      "html": "<ol class=\"ds-steps\"><li><span class=\"ds-steps-n\">1</span><div><h3>A market opens</h3><p>Our keeper opens it and seeds its first liquidity.</p></div></li><li><span class=\"ds-steps-n\">2</span><div><h3>You trade</h3><p>Buy YES or NO. Trading closes the instant the minute starts.</p></div></li></ol>",
+      "css": ".ds-steps{list-style:none;margin:0;padding:28px;display:grid;gap:20px;background:var(--color-paper);color:var(--color-ink);border:4px solid var(--color-ink);border-radius:18px;box-shadow:0 10px 0 var(--color-shell-lo),0 24px 40px -12px oklch(0.3 0.12 40/0.5);font-family:var(--font-sans);font-size:17px;font-weight:500;line-height:1.625}.ds-steps li{display:grid;grid-template-columns:40px minmax(0,1fr);gap:16px}.ds-steps-n{display:grid;place-items:center;width:40px;height:40px;border-radius:9999px;border:3px solid var(--color-ink);background:var(--color-amber);font-family:var(--font-display);font-weight:900;font-size:20px}.ds-steps h3{margin:0;font-family:var(--font-display);font-weight:900;font-size:20px;text-transform:uppercase;letter-spacing:0.04em}.ds-steps p{margin:2px 0 0}"
+    },
+    {
+      "name": "Code Block",
+      "kind": "card",
+      "refersTo": "code-block",
+      "description": "A command to copy, printed on ink with an amber Copy button.",
+      "html": "<figure class=\"ds-code\"><figcaption>Rerun the last counted minute<button type=\"button\">Copy</button></figcaption><pre>bun run rerun --round 4821</pre></figure>",
+      "css": ".ds-code{margin:0;overflow:hidden;border:3px solid var(--color-ink);border-radius:12px;background:var(--color-ink);color:var(--color-lit)}.ds-code figcaption{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:2px solid var(--color-deck-line);padding:8px 16px;font-family:var(--font-sans);font-size:13px;font-weight:800;color:var(--color-dim)}.ds-code button{min-height:36px;border:0;border-radius:6px;padding:0 8px;background:transparent;color:var(--color-amber);font:inherit;cursor:pointer}.ds-code button:hover{background:var(--color-deck-2)}.ds-code button:focus-visible{outline:3px solid var(--color-amber);outline-offset:3px}.ds-code pre{margin:0;overflow-x:auto;padding:14px 16px;font-family:var(--font-mono);font-size:13px;line-height:1.625}"
     }
   ],
   "narrative": {
     "northStar": "The Attract-Mode Cabinet",
-    "overview": "Parallax is a 90s Japanese game-center cabinet left running in attract mode. The page is the cabinet. Its moulded tangerine shell carries diagonal mould lines. A backlit cream marquee runs across the top. A black CRT bezel frames the live street camera, the charcoal control deck sits at the foot, and the readouts are amber segment LEDs with their unlit digits showing. A trade is a press on Sanwa-style caps and one amber START. The leaderboard is the high-score table and the proof is a thermal-paper receipt. Every surface is an object you could find on a real cabinet, and nothing is a generic dashboard card.\n\nThe density is loud, close and physical. Things sit proud of the shell on thick ink outlines with a moulded drop beneath them, lamps glow, and press-down travel is real. The world refuses the category default for prediction markets (a charcoal dashboard with green and red cards) and the anti-references the product owner named: generic crypto neon on black, online-casino lobby chrome, cyberpunk Tokyo cliché (rain, magenta and cyan neon, glitch), and SaaS card grids.\n\nTwo constraints come from product and legal truth, not taste, and outrank every visual decision. Nothing is drawn in front of the embedded YouTube player. YES and NO never depend on colour alone.",
+    "overview": "Linecall is a 90s Japanese game-center cabinet left running in attract mode. The page is the cabinet. Its moulded tangerine shell carries diagonal mould lines. A backlit cream marquee runs across the top. A black CRT bezel frames the live street camera, the charcoal control deck sits at the foot, and the readouts are amber segment LEDs with their unlit digits showing. A trade is a press on Sanwa-style caps and one amber START. The leaderboard is the high-score table and the proof is a thermal-paper receipt. Every surface is an object you could find on a real cabinet, and nothing is a generic dashboard card.\n\nThe density is loud, close and physical. Things sit proud of the shell on thick ink outlines with a moulded drop beneath them, lamps glow, and press-down travel is real. The world refuses the category default for prediction markets (a charcoal dashboard with green and red cards) and the anti-references the product owner named: generic crypto neon on black, online-casino lobby chrome, cyberpunk Tokyo cliché (rain, magenta and cyan neon, glitch), and SaaS card grids.\n\nTwo constraints come from product and legal truth, not taste, and outrank every visual decision. Nothing is drawn in front of the embedded YouTube player. YES and NO never depend on colour alone.",
     "keyCharacteristics": [
       "Drenched tangerine shell (`shell` family) as the page itself, with charcoal deck and ink-black CRT objects sitting on it.",
       "Three typographic voices: marquee lettering (Big Shoulders Display 900), deck print (Archivo), machine readouts (DSEG7/DSEG14).",
@@ -554,8 +629,8 @@
       "**Do** pair every sound cue with a visible one (ticker notice, lamp or readout). Sound is on by default with a remembered mute and is never the only signal.",
       "**Do** respect `prefers-reduced-motion`. The global rule collapses animation and transition durations, and looping effects (ticker scroll, blink) also opt out with `motion-reduce:animate-none`.",
       "**Do** draw the unlit segments behind every DSEG readout and give it a plain-language accessible name.",
-      "**Do** make every state a cabinet state (ASLEEP with a wake countdown, VOID in red with where the market rolls, FREE PLAY when no market is open, LOADING in segments), never a bare error page.",
-      "**Do** label play money as play money (mUSDC, DEVNET, SIMULATION · DEMO DATA) and show fees and payouts exactly.",
+      "**Do** make every state a cabinet state (ASLEEP with a wake countdown, VOID in red with where the market rolls, FREE CALL when no market is open, LOADING in segments), never a bare error page.",
+      "**Do** name the money for what it is (devnet mUSDC, SOLANA DEVNET, SIMULATION · DEMO DATA; never \"free play\" or \"play money\" in the interface) and show fees and payouts exactly.",
       "**Do** use the 3px amber focus ring with a 3px offset (`:focus-visible`) on every interactive element."
     ],
     "donts": [
