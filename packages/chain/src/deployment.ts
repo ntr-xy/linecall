@@ -43,40 +43,72 @@ export function canonicalMetadataAddress(program: PublicKey, seed: string = IDL_
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The upgradeable loader's accounts (UpgradeableLoaderState, bincode: a u32 tag, then the variant).
+// The program's loader. Ours deploy with the upgradeable loader (v3), whose accounts are UpgradeableLoaderState
+// (bincode: a u32 tag, then the variant); any other state is named, not read further.
+
+/** The BPF loaders other than the upgradeable one (v3, BPF_LOADER_UPGRADEABLE). v1 and v2 programs are immutable. */
+const OTHER_LOADERS = {
+  v1: new PublicKey("BPFLoader1111111111111111111111111111111111"),
+  v2: new PublicKey("BPFLoader2111111111111111111111111111111111"),
+  v4: new PublicKey("CoreBPFLoaderV41111111111111111111111111111"),
+} as const;
 
 /** A program account (tag 2) is its ProgramData's address and nothing else. */
 const PROGRAM_ACCOUNT_LENGTH = 4 + 32;
 /** ProgramData (tag 3): slot u64, upgrade authority Option<Pubkey> (1 + 32 bytes), then the program's binary. */
 export const PROGRAM_DATA_HEADER_LENGTH = 4 + 8 + 1 + 32;
 
-/** The ProgramData address of the upgradeable-loader program account `info` at `program`; throws if it is not one. */
-export function programDataAddress(program: PublicKey, info: AccountData | null): PublicKey {
-  const at = program.toBase58();
-  if (!info) throw new Error(`no program at ${at}`);
-  if (!info.owner.equals(BPF_LOADER_UPGRADEABLE) || !info.executable)
-    throw new Error(`${at} is not a program of the upgradeable loader (owner ${info.owner.toBase58()})`);
-  if (info.data.length !== PROGRAM_ACCOUNT_LENGTH || info.data.readUInt32LE(0) !== 2)
-    throw new Error(`${at} is not an upgradeable-loader program account`);
-  return new PublicKey(info.data.subarray(4, PROGRAM_ACCOUNT_LENGTH));
+/** How a program is deployed. */
+export type ProgramLoaderState =
+  /** The upgradeable loader's: who may upgrade it (null: nobody, immutable) and the slot it was last deployed at. */
+  | { loader: "upgradeable"; programData: PublicKey; upgradeAuthority: PublicKey | null; deploySlot: number }
+  /** An upgradeable-loader program whose ProgramData is closed: it can no longer run. */
+  | { loader: "closed"; programData: PublicKey }
+  /** No account at the program's id. */
+  | { loader: "missing" }
+  /** A program of another loader (v1 and v2: immutable; v4: its authority is not read here). */
+  | { loader: keyof typeof OTHER_LOADERS }
+  /** An account that is not a program. */
+  | { loader: "notProgram"; owner: PublicKey };
+
+/**
+ * What the account `info` at a program's id says of its deployment: its state, or for an upgradeable-loader program
+ * the ProgramData to read next (programDataState). Throws only for an upgradeable-loader program account that is not
+ * well formed.
+ */
+export function programAccountState(
+  program: PublicKey,
+  info: AccountData | null,
+): { state: ProgramLoaderState } | { programData: PublicKey } {
+  const state = (s: ProgramLoaderState) => ({ state: s });
+  if (!info) return state({ loader: "missing" });
+  const other = (Object.keys(OTHER_LOADERS) as (keyof typeof OTHER_LOADERS)[]).find((k) =>
+    info.owner.equals(OTHER_LOADERS[k]),
+  );
+  if (other && info.executable) return state({ loader: other });
+  if (!info.owner.equals(BPF_LOADER_UPGRADEABLE) || info.data.length < 4 || info.data.readUInt32LE(0) !== 2)
+    return state({ loader: "notProgram", owner: info.owner });
+  if (info.data.length !== PROGRAM_ACCOUNT_LENGTH)
+    throw new Error(`${program.toBase58()}: an upgradeable-loader program account of ${info.data.length} bytes`);
+  return { programData: new PublicKey(info.data.subarray(4, PROGRAM_ACCOUNT_LENGTH)) };
 }
 
 /**
- * The deploy slot and upgrade authority (null: immutable) from ProgramData `info` at `address` (at least its header);
- * throws if it is not ProgramData.
+ * An upgradeable-loader program's state from its ProgramData `info` at `programData` (at least the header): closed
+ * when it is gone or uninitialized (what closing it leaves). Throws if it is anything else but ProgramData.
  */
-export function programDataHeader(
-  address: PublicKey,
-  info: AccountData | null,
-): { deploySlot: number; upgradeAuthority: PublicKey | null } {
-  const at = address.toBase58();
-  if (!info) throw new Error(`no ProgramData at ${at}`);
+export function programDataState(programData: PublicKey, info: AccountData | null): ProgramLoaderState {
+  if (!info || (info.owner.equals(BPF_LOADER_UPGRADEABLE) && info.data.length >= 4 && info.data.readUInt32LE(0) === 0))
+    return { loader: "closed", programData };
+  const at = programData.toBase58();
   if (!info.owner.equals(BPF_LOADER_UPGRADEABLE)) throw new Error(`${at} is not owned by the upgradeable loader`);
   if (info.data.length < PROGRAM_DATA_HEADER_LENGTH || info.data.readUInt32LE(0) !== 3)
     throw new Error(`${at} is not ProgramData`);
   const option = info.data[12];
   if (option !== 0 && option !== 1) throw new Error(`${at}: upgrade authority option byte ${option}`);
   return {
+    loader: "upgradeable",
+    programData,
     deploySlot: Number(info.data.readBigUInt64LE(4)),
     upgradeAuthority: option === 1 ? new PublicKey(info.data.subarray(13, PROGRAM_DATA_HEADER_LENGTH)) : null,
   };
@@ -155,10 +187,10 @@ async function decompress(data: Uint8Array, compression: MetadataHeader["compres
   if (compression === "none") return data;
   // zlib is RFC 1950, which the Compression Streams standard calls "deflate". A Blob takes only views of an
   // ArrayBuffer, hence the copy.
-  const stream = new Blob([Uint8Array.from(data)])
-    .stream()
-    .pipeThrough(new DecompressionStream(compression === "zlib" ? "deflate" : "gzip"));
   try {
+    const stream = new Blob([Uint8Array.from(data)])
+      .stream()
+      .pipeThrough(new DecompressionStream(compression === "zlib" ? "deflate" : "gzip"));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   } catch (e) {
     throw new MetadataUnreadable(`its ${compression} data does not decompress: ${e instanceof Error ? e.message : e}`);
@@ -244,31 +276,34 @@ export async function checkPublishedIdl(
 export type ProgramDeployment = {
   name: string;
   id: PublicKey;
-  programData: PublicKey;
-  /** Who may upgrade the program; null: nobody (immutable). */
-  upgradeAuthority: PublicKey | null;
-  /** The slot it was last deployed (or upgraded) at. */
-  deploySlot: number;
+  /** How it is deployed: for the upgradeable loader, who may upgrade it and the slot it was last deployed at. */
+  state: ProgramLoaderState;
   idl: PublishedIdl;
 };
 
 /**
- * Each of our programs' deployment (OUR_PROGRAMS, in order), in two reads: the program and metadata accounts, then
- * the ProgramData headers (never the binaries). Throws if a program is not an upgradeable-loader program with its
- * ProgramData (the deployment itself cannot be read); an IDL that cannot be read is a status, not an error.
+ * Each of our programs' deployment (OUR_PROGRAMS, in order), in at most two reads: the program and metadata accounts,
+ * then the ProgramData headers of the upgradeable-loader ones (never the binaries). A program not deployed with the
+ * upgradeable loader, closed or missing, and an IDL that cannot be read, are states with their reasons; it throws only
+ * when a read fails or an upgradeable-loader account is not well formed.
  */
 export async function readDeployments(chain: Pick<Chain, "accounts" | "accountHeads">): Promise<ProgramDeployment[]> {
   const metadata = OUR_PROGRAMS.map((p) => canonicalMetadataAddress(p.id));
   const infos = await chain.accounts([...OUR_PROGRAMS.map((p) => p.id), ...metadata]);
-  const programData = OUR_PROGRAMS.map((p, i) => programDataAddress(p.id, infos[i] ?? null));
-  const heads = await chain.accountHeads(programData, PROGRAM_DATA_HEADER_LENGTH);
+  const first = OUR_PROGRAMS.map((p, i) => programAccountState(p.id, infos[i] ?? null));
+  const pending = first.flatMap((s) => ("programData" in s ? [s.programData] : []));
+  const heads = pending.length === 0 ? [] : await chain.accountHeads(pending, PROGRAM_DATA_HEADER_LENGTH);
+  const header = new Map(pending.map((a, i) => [a.toBase58(), heads[i] ?? null]));
   return Promise.all(
-    OUR_PROGRAMS.map(async (p, i) => ({
-      name: p.name,
-      id: p.id,
-      programData: programData[i]!,
-      ...programDataHeader(programData[i]!, heads[i] ?? null),
-      idl: await checkPublishedIdl(p.id, metadata[i]!, infos[OUR_PROGRAMS.length + i] ?? null, p.idl),
-    })),
+    OUR_PROGRAMS.map(async (p, i) => {
+      const s = first[i]!;
+      return {
+        name: p.name,
+        id: p.id,
+        state:
+          "programData" in s ? programDataState(s.programData, header.get(s.programData.toBase58()) ?? null) : s.state,
+        idl: await checkPublishedIdl(p.id, metadata[i]!, infos[OUR_PROGRAMS.length + i] ?? null, p.idl),
+      };
+    }),
   );
 }

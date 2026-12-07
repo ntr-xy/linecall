@@ -40,8 +40,9 @@ const b58 = (k: PublicKey | null) => k?.toBase58() ?? null;
 const summary = (d: ProgramDeployment) => ({
   name: d.name,
   id: d.id.toBase58(),
-  upgradeAuthority: b58(d.upgradeAuthority),
-  deploySlot: d.deploySlot,
+  loader: d.state.loader,
+  upgradeAuthority: d.state.loader === "upgradeable" ? b58(d.state.upgradeAuthority) : undefined,
+  deploySlot: d.state.loader === "upgradeable" ? d.state.deploySlot : undefined,
   idl: d.idl.status,
   metadataAddress: d.idl.metadataAddress.toBase58(),
 });
@@ -54,6 +55,7 @@ test("the live deployment: both programs upgradeable by one key, each IDL publis
     {
       name: "oracle",
       id: "2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ",
+      loader: "upgradeable",
       upgradeAuthority: "9NRZnmKzqRgwMdMFL3Gd3oKhgWSzdeH7Jna1ZXDAoo4U",
       deploySlot: 530273832,
       idl: "matches",
@@ -62,6 +64,7 @@ test("the live deployment: both programs upgradeable by one key, each IDL publis
     {
       name: "pmamm",
       id: "83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2",
+      loader: "upgradeable",
       upgradeAuthority: "9NRZnmKzqRgwMdMFL3Gd3oKhgWSzdeH7Jna1ZXDAoo4U",
       deploySlot: 530273888,
       idl: "matches",
@@ -130,15 +133,32 @@ test("an IDL is told apart: the same document, a different one, none, or one not
   );
 });
 
-test("an immutable program has no upgrade authority; an address that is not an upgradeable program is an error", async () => {
+test("how a program is deployed is a state, never an error: immutable, closed, another loader, not a program, none", async () => {
+  const id = ORACLE.id.toBase58();
+  const state = async (accounts: Accounts) => (await readDeployments(holding(accounts)))[0]!.state;
   const accounts = live();
-  const programData = new PublicKey(accounts.get(ORACLE.id.toBase58())!.data.subarray(4)).toBase58();
-  const head = accounts.get(programData)!;
-  accounts.set(programData, { ...head, data: Buffer.concat([head.data.subarray(0, 12), Buffer.alloc(33)]) });
-  expect((await readDeployments(holding(accounts)))[0]!.upgradeAuthority).toBeNull();
+  const programData = new PublicKey(accounts.get(id)!.data.subarray(4));
+  const head = accounts.get(programData.toBase58())!;
+  accounts.set(programData.toBase58(), { ...head, data: Buffer.concat([head.data.subarray(0, 12), Buffer.alloc(33)]) });
+  expect(await state(accounts)).toEqual({
+    loader: "upgradeable",
+    programData,
+    upgradeAuthority: null,
+    deploySlot: 530273832,
+  });
+  // Closing an upgradeable program leaves its ProgramData uninitialized, then gone.
+  accounts.set(programData.toBase58(), { ...head, data: Buffer.alloc(4) });
+  expect(await state(accounts)).toEqual({ loader: "closed", programData });
+  accounts.delete(programData.toBase58());
+  expect(await state(accounts)).toEqual({ loader: "closed", programData });
 
-  accounts.set(ORACLE.id.toBase58(), { ...accounts.get(ORACLE.id.toBase58())!, owner: PublicKey.default });
-  await expect(readDeployments(holding(accounts))).rejects.toThrow("is not a program of the upgradeable loader");
-  accounts.delete(ORACLE.id.toBase58());
-  await expect(readDeployments(holding(accounts))).rejects.toThrow(`no program at ${ORACLE.id.toBase58()}`);
+  const program = accounts.get(id)!;
+  accounts.set(id, { ...program, owner: new PublicKey("CoreBPFLoaderV41111111111111111111111111111") });
+  expect(await state(accounts)).toEqual({ loader: "v4" });
+  accounts.set(id, { ...program, owner: PublicKey.default, executable: false });
+  expect(await state(accounts)).toEqual({ loader: "notProgram", owner: PublicKey.default });
+  accounts.delete(id);
+  expect(await state(accounts)).toEqual({ loader: "missing" });
+  // The other program is read as ever.
+  expect((await readDeployments(holding(accounts)))[1]!.state.loader).toBe("upgradeable");
 });

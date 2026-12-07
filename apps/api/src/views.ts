@@ -262,7 +262,8 @@ export class Views {
   /**
    * Activity figures (GET /v1/stats): markets and trading from events and flows (complete history), rounds per feed
    * from `roundOpened`/`roundFinalized` events, verifiers from their accounts (current) and commit events, our programs'
-   * deployments as the last reconcile read them. Computed at most every leaderboardTtlSecs.
+   * deployments as their last successful read found them, with how the last read went. Computed at most every
+   * leaderboardTtlSecs.
    */
   stats(): Stats {
     const at = this.#clock();
@@ -376,27 +377,42 @@ export class Views {
       };
     });
 
-    const programs = (
-      db
-        .query(
-          `SELECT name, id, upgrade_authority, deploy_slot, idl_status, idl_metadata FROM program_deployments
-           ORDER BY name`,
-        )
-        .all() as {
-        name: string;
-        id: string;
-        upgrade_authority: string | null;
-        deploy_slot: number;
-        idl_status: Stats["programs"][number]["idl"]["status"];
-        idl_metadata: string;
-      }[]
-    ).map((r) => ({
-      name: r.name,
-      id: r.id,
-      upgradeAuthority: r.upgrade_authority,
-      deploySlot: r.deploy_slot,
-      idl: { status: r.idl_status, metadataAddress: r.idl_metadata },
-    }));
+    type Program = Stats["programs"]["programs"][number];
+    const read = db.query("SELECT attempted_at, ok, error, read_at FROM program_reads WHERE id = 1").get() as {
+      attempted_at: number;
+      ok: number;
+      error: string | null;
+      read_at: number | null;
+    } | null;
+    const programs = {
+      readAt: read?.read_at ?? null,
+      ok: read?.ok === 1,
+      error: read?.error ?? null,
+      programs: (
+        db
+          .query(
+            `SELECT name, id, loader, upgrade_authority, deploy_slot, idl_status, idl_metadata, idl_reason
+             FROM program_deployments ORDER BY name`,
+          )
+          .all() as {
+          name: string;
+          id: string;
+          loader: Program["loader"];
+          upgrade_authority: string | null;
+          deploy_slot: number | null;
+          idl_status: Program["idl"]["status"];
+          idl_metadata: string;
+          idl_reason: string | null;
+        }[]
+      ).map((r) => ({
+        name: r.name,
+        id: r.id,
+        loader: r.loader,
+        upgradeAuthority: r.upgrade_authority,
+        deploySlot: r.deploy_slot,
+        idl: { status: r.idl_status, metadataAddress: r.idl_metadata, reason: r.idl_reason },
+      })),
+    };
 
     this.#stats = {
       computedAt: at,
