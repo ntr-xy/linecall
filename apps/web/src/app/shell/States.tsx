@@ -39,5 +39,5 @@ export function WithPlayer({ children }: { children: (player: Player) => ReactNo
   const player = usePlayer();
   if (player) return children(player);
   if (seat.kind === "failed") return <Fault title="WALLET OFFLINE" error={seat.error} />;
-  return <Loading what="Starting your play wallet" />;
+  return <Loading what="Starting your wallet" />;
 }

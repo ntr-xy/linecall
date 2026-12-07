@@ -34,7 +34,7 @@ export function Question({ play }: { play: Play }) {
       <div className="min-w-0 basis-full sm:basis-auto sm:flex-1 lg:basis-0">
         <h1 className="font-display text-[clamp(1.5rem,2.1vw,1.9rem)] font-black uppercase leading-none">
           {line === null
-            ? "Free play: watch this minute"
+            ? "No line yet: watch this minute"
             : f.mode === "call" || f.mode === "called"
               ? `Free call: more than ${line} cars?`
               : `More than ${line} cars across the line?`}

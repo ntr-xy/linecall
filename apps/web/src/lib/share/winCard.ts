@@ -42,7 +42,7 @@ export async function renderWinCard(card: WinCard): Promise<Blob> {
 
 /** What to post with the card. */
 export const winText = (card: WinCard): string =>
-  `Called it on ${BRAND.name}: ${card.side.toUpperCase()} · ${sideLine(card.side, card.threshold)} on the ${card.minute} minute${card.count !== null ? `, verified count ${card.count}` : ""}. ${fmtUsdc(card.profit, { sign: true })} mUSDC (play money).`;
+  `Called it on ${BRAND.name}: ${card.side.toUpperCase()} · ${sideLine(card.side, card.threshold)} on the ${card.minute} minute${card.count !== null ? `, verified count ${card.count}` : ""}. ${fmtUsdc(card.profit, { sign: true })} mUSDC on Solana devnet.`;
 
 type Palette = Record<
   "shell" | "shellHi" | "shellLo" | "ink" | "marquee" | "amber" | "amberOff" | "green" | "lit" | "dim",
@@ -164,7 +164,7 @@ function draw(ctx: CanvasRenderingContext2D, card: WinCard, c: Palette): void {
   ctx.font = '800 20px "Archivo Variable"';
   ctx.fillStyle = c.dim;
   track(ctx, 0.06);
-  ctx.fillText("COUNTED BY STAKED VERIFIERS · SETTLED ON SOLANA DEVNET · PLAY MONEY", right, P.y + P.h - 78);
+  ctx.fillText("COUNTED BY STAKED VERIFIERS · SETTLED ON SOLANA DEVNET", right, P.y + P.h - 78);
   ctx.fillStyle = c.lit;
   ctx.fillText(card.url.replace(/^https?:\/\//, "").toUpperCase(), right, P.y + P.h - 46);
   ctx.textAlign = "left";

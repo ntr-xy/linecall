@@ -1,4 +1,4 @@
-// The cabinet's bookkeeping screen, on the CRT glass the way a real cabinet's service mode shows its books: the
+// Proof: the cabinet's bookkeeping, on the CRT glass the way a real cabinet's service mode shows its books: the
 // verifiers' agreement record first (who counted each minute, and whether they agreed), then each cab's rounds as the
 // oracle settled them, then the markets. Everything here is what GET /v1/stats serves.
 import { useQuery } from "@tanstack/react-query";
@@ -25,10 +25,10 @@ type Feed = Stats["feeds"][number];
 /** The unit keeps its case inside an uppercase label. */
 const MUSDC = <span className="normal-case">mUSDC</span>;
 
-export function StatsPage() {
+export function ProofPage() {
   const source = useDataSource();
   const stats = useQuery(q.stats(source));
-  if (stats.error) return <Fault title="STATS OFFLINE" error={stats.error} />;
+  if (stats.error) return <Fault title="PROOF OFFLINE" error={stats.error} />;
   if (!stats.data) return <Loading />;
   const s = stats.data;
   const readAt = clock(s.computedAt, "UTC", true);
@@ -40,11 +40,11 @@ export function StatsPage() {
           <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
             <div>
               <h1 className="font-display text-[clamp(2.5rem,5vw,3.25rem)] font-black uppercase leading-none tracking-[0.1em] text-marquee">
-                Bookkeeping
+                Proof
               </h1>
               <p className="mt-3 max-w-[60ch] text-[15px] font-semibold leading-relaxed text-dim">
-                The cabinet's books: who counted each minute and whether they agreed, how each round settled, and what
-                was played on it.
+                Who counted each minute and whether they agreed, how each round settled, and what was traded on it.
+                Every number here is read from Solana devnet.
               </p>
             </div>
             <div className="grid gap-1.5 sm:justify-items-end">

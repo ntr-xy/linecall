@@ -396,7 +396,7 @@ function Summary({
             counts for your streak.
           </b>
         )}
-        {unfunded && <b className="mt-1 block text-lit">Your first START drops free play money into your wallet.</b>}
+        {unfunded && <b className="mt-1 block text-lit">Your first START drops devnet mUSDC into your wallet.</b>}
       </p>
     );
   const cond = side === "yes" ? `over ${market.threshold}` : `${market.threshold} or less`;
@@ -569,7 +569,7 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
       />
       <div>
         <p className="font-display text-2xl font-black leading-tight tracking-[0.04em] text-marquee">
-          {outlook?.coming ? "FREE CALL · MARKET COMING" : "FREE PLAY · NO MARKET YET"}
+          {outlook?.coming ? "FREE CALL · MARKET COMING" : "FREE CALL · NO MARKET YET"}
         </p>
         <p className="mt-1 text-[13px] font-semibold text-dim">
           {outlook && <span className="block text-lit">{outlook.why}</span>}

@@ -62,7 +62,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [qc, balancesKey, address]);
 
   const ensureFunded = useCallback(async () => {
-    if (!account) throw new Error("the play wallet isn't ready yet");
+    if (!account) throw new Error("the wallet isn't ready yet");
     try {
       let now = await account.balances();
       if (canPlay(now)) return;
@@ -161,6 +161,6 @@ export const usePlayer = (): Player | null => useContext(Ctx);
 /** The player, where a ready wallet is a precondition (a component only mounted for a player with tickets, say). */
 export function useReadyPlayer(): Player {
   const p = useContext(Ctx);
-  if (!p) throw new Error("this needs the play wallet, which isn't ready yet");
+  if (!p) throw new Error("this needs the wallet, which isn't ready yet");
   return p;
 }

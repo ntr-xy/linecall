@@ -136,7 +136,7 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
         <div className="grid gap-1.5">
           <dt>
             <Cap>
-              Credit · <span className="normal-case">mUSDC</span>
+              Balance · <span className="normal-case">mUSDC</span>
             </Cap>
           </dt>
           <dd>
@@ -149,7 +149,7 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
         </div>
         <div className="grid gap-1.5 border-t-2 border-dashed border-deck-line pt-3">
           <dt>
-            <Cap>Score · profit</Cap>
+            <Cap>PnL · all time</Cap>
           </dt>
           <dd>
             <Segment
@@ -166,7 +166,9 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
         <Cap>Wallet</Cap>
         <p className="break-all font-mono text-[11px] text-lit">{player.account.address}</p>
       </div>
-      <p className="text-xs text-dim">Play money on Solana devnet. It has no value and can't be withdrawn to a bank.</p>
+      <p className="text-xs text-dim">
+        mUSDC is Solana devnet test money. It has no value and can't be withdrawn to a bank.
+      </p>
     </section>
   );
 }

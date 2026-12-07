@@ -131,16 +131,16 @@ export function Ticket({
   );
 }
 
-export function HighScores() {
+export function Leaderboard() {
   const source = useDataSource();
   const board = useQuery(q.leaderboard(source));
   const player = usePlayer();
   const rows = board.data?.slice(0, 5) ?? [];
   return (
     <Panel
-      title="High scores"
+      title="Leaderboard"
       action={
-        <Link to="/scores" className="text-xs font-extrabold tracking-[0.12em] text-amber underline">
+        <Link to="/leaderboard" className="text-xs font-extrabold tracking-[0.12em] text-amber underline">
           ALL
         </Link>
       }

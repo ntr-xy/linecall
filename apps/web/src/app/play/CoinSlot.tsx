@@ -58,7 +58,7 @@ export function CoinSlot({ funding, now, onRetry }: { funding: Funding; now: num
   );
 }
 
-/** The play wallet couldn't start (Privy unreachable, say): said on the deck; a reload starts it again. */
+/** The wallet couldn't start (Privy unreachable, say): said on the deck; a reload starts it again. */
 export function WalletDown({ error }: { error: Error }) {
   return (
     <div
@@ -69,7 +69,7 @@ export function WalletDown({ error }: { error: Error }) {
       <div className="min-w-0 flex-1 basis-[14rem]">
         <p className="font-display text-2xl font-black leading-none tracking-[0.08em] text-led-red">WALLET OFFLINE</p>
         <p className="mt-1 text-[13px] font-semibold text-lit">
-          Your play wallet didn't start ({error.message}). You can still watch the round.
+          Your wallet didn't start ({error.message}). You can still watch the round.
         </p>
       </div>
       <button

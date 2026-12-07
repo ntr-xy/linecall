@@ -8,7 +8,7 @@ import { RoundBoard } from "./RoundBoard";
 import { Question, stageLine } from "./Question";
 import { RecentCounts } from "./RecentCounts";
 import { LivePlays } from "./LivePlays";
-import { HighScores, Tickets } from "./Tickets";
+import { Leaderboard, Tickets } from "./Tickets";
 import { usePlay, type Play } from "./usePlay";
 import { useStageCues } from "./useStageCues";
 import { useStageReserve } from "./useStageReserve";
@@ -56,7 +56,7 @@ function Playing({ play }: { play: Play }) {
           {line !== null && <RecentCounts past={recentCounts(view.board, 12)} line={line} timeZone={cab.timeZone} />}
           <Tickets play={play} />
           <LivePlays play={play} />
-          <HighScores />
+          <Leaderboard />
         </div>
         {/* Under the screen on a phone; across the cabinet's foot, always in reach, on a desktop tall enough to hold the
             whole stage above it (shorter windows keep it in the page's flow, so it never covers the question). */}

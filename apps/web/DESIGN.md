@@ -235,7 +235,7 @@ The palette is a lit plastic cabinet: one drenched warm hue for the body, near-b
 ### Hierarchy
 - **Display** (900, clamp(3.4rem, 6.2vw, 5.4rem), 0.9, uppercase): the landing headline only. Section heads on the landing step down to clamp(3rem, 6vw, 5rem) or 3rem.
 - **Headline** (900, clamp(1.5rem, 2.1vw, 1.9rem), 1, uppercase): the round's question under the CRT ("Over 44 cars in the 19:00 minute?").
-- **Title** (900, 20–30px, 0.06–0.14em tracking, uppercase): panel headings in `marquee` (ROUND BOARD, HIGH SCORES), CRT status words, cap labels, START, the receipt result bar.
+- **Title** (900, 20–30px, 0.06–0.14em tracking, uppercase): panel headings in `marquee` (ROUND BOARD, LEADERBOARD), CRT status words, cap labels, START, the receipt result bar.
 - **Body** (600–700, 13–15px, leading 1.5–1.625): deck explanations, quote lines and receipt rows. Longer copy runs at 16–18px, capped at 34–52ch on the landing and 70ch in the fine print.
 - **Label** (800, 10–11px, 0.12–0.18em, uppercase): the names of readouts and controls (STAKE · MUSDC, SECONDS LEFT, WINDOW · JST, KEY Y), usually in `dim`.
 - **Readout** (DSEG7, 28–60px): countdowns, prices, stakes, counts and the window clock. DSEG14 sets the LED ticker, high-score initials and LOADING.
@@ -251,9 +251,9 @@ The palette is a lit plastic cabinet: one drenched warm hue for the body, near-b
 
 The cabinet's anatomy is the grid. The marquee runs across the top, inset 12px (24px from `sm`) with a 14px radius and a 4px ink frame. On the landing the marquee is inset 120px at `lg`. The control deck runs across the foot.
 
-- **App play screen (≥1024px):** three columns, `300px | minmax(0,1fr) | 330px`, with a 20px gap. The round board is on the left. The centre holds the CRT, then the question and the stage lamps. Tickets and high scores are on the right. The deck spans all three columns, is sticky at the bottom, and loses its bottom border and bottom radius so it reads as the cabinet's foot. The CRT's width follows the viewport's height (`max-width: calc((100dvh - 560px) * 16/9 + 60px)`) so the question and stage lamps stay above the deck.
-- **App below 1024px:** one column in the order CRT, question, deck, tickets, high scores, round board. The deck comes right after the screen. Navigation moves to a fixed ink tab bar at the thumb (four columns, safe-area padded).
-- **Landing (≥1024px):** `1fr | minmax(0,760px) | 1fr`, with the pitch on the left, the CRT in the centre and high scores plus the last round on the right. The deck with PRESS START is flush with the bottom of the first viewport (`min-height: calc(100dvh - 7.5rem)`). Below the fold, sections alternate shell, ink, shell and deck, with 80px vertical padding and containers of 64–72rem.
+- **App play screen (≥1024px):** three columns, `300px | minmax(0,1fr) | 330px`, with a 20px gap. The round board is on the left. The centre holds the CRT, then the question and the stage lamps. Tickets and the leaderboard are on the right. The deck spans all three columns, is sticky at the bottom, and loses its bottom border and bottom radius so it reads as the cabinet's foot. The CRT's width follows the viewport's height (`max-width: calc((100dvh - 560px) * 16/9 + 60px)`) so the question and stage lamps stay above the deck.
+- **App below 1024px:** one column in the order CRT, question, deck, tickets, leaderboard, round board. The deck comes right after the screen. Navigation moves to a fixed ink tab bar at the thumb (four columns, safe-area padded).
+- **Landing (≥1024px):** `1fr | minmax(0,760px) | 1fr`, with the pitch on the left, the CRT in the centre and the leaderboard plus the last round on the right. The deck with PRESS START is flush with the bottom of the first viewport (`min-height: calc(100dvh - 7.5rem)`). Below the fold, sections alternate shell, ink, shell and deck, with 80px vertical padding and containers of 64–72rem.
 - **Landing on a phone:** CRT, deck, pitch, scores. PRESS START stays above the fold.
 - **Rhythm:** 4px base (Tailwind). Gutters are 12px and 24px, column gaps 20px, panel padding 16px, deck padding 20px by 20–48px, and gaps between readout rows 8–24px.
 - **Breakpoints:** `sm` 640, `md` 768, `lg` 1024 (the desktop cabinet appears and the tab bar goes away), `2xl` 1536 (the cab chip appears in the marquee).
@@ -309,8 +309,10 @@ Four joined cells (1 OPEN, 2 LOCK, 3 COUNT, 4 SETTLE) inside a 3px ink frame on 
 The stake is typed straight into a 38px amber DSEG7 field, with no box. Quick-stake chips (1, 5, 10, 25, MAX) have a 2px `deck-line` outline and 7px corners. The active chip fills amber with ink text.
 
 ### Navigation
+- **Names:** the pages carry real product names: TRADE (the cab), LEADERBOARD, PROOF (the verifiers' books), PORTFOLIO (the balance pill and /me). The arcade voice lives in states and the deck (INSERT COIN, CONTINUE?), never in page names. The standing ticker line says SOLANA DEVNET.
+- **Cab switcher:** the cab chip on the marquee is a pull-down of the floor: every feed on-chain (red lamp when live) and every camera that failed certification, dark, with the reason and NOT CERTIFIED.
 - **Desktop marquee tabs:** 13px uppercase Archivo 800, 0.12em tracking, ink on cream. The active tab inverts to an ink pill with `marquee` text. Beside them are the LED ticker (DSEG14, amber, or red for errors and green for success, on `glass`), the sound toggle (a 40px outlined key) and the credit pill (ink: the player tag in amber marquee lettering, then the mUSDC balance).
-- **Mobile tab bar:** a fixed ink bar with four columns (PLAY, SCORES, STATS, TICKETS), each a 20px line icon over a 10px label. The active tab turns amber and gets a 3px amber inset bar along its top.
+- **Mobile tab bar:** a fixed ink bar with four columns (TRADE, RANKS, PROOF, PORTFOLIO), each a 20px line icon over a 10px label. The active tab turns amber and gets a 3px amber inset bar along its top.
 
 ### Receipt and tickets
 Thermal paper. The receipt is at most 480px wide on `paper`, with dashed `paper-line` rules, label/value rows (bold label, mono value), verifier medallions (V1–V3), the ink result bar (MEDIAN · OVER WINS with a segment value), a crossings strip with one tick per second, the rerun command in a tinted mono block, and a torn bottom edge. A ticket is a small paper slip with the side in marquee lettering (YES in cobalt, NO in ink), a dashed stub on the right, and its state in words (PAYS IF YES, COLLECT, PAID, MISSED).
@@ -326,8 +328,8 @@ Thermal paper. The receipt is at most 480px wide on `paper`, with dashed `paper-
 - **Do** pair every sound cue with a visible one (ticker notice, lamp or readout). Sound is on by default with a remembered mute and is never the only signal.
 - **Do** respect `prefers-reduced-motion`. The global rule collapses animation and transition durations, and looping effects (ticker scroll, blink) also opt out with `motion-reduce:animate-none`.
 - **Do** draw the unlit segments behind every DSEG readout and give it a plain-language accessible name.
-- **Do** make every state a cabinet state (ASLEEP with a wake countdown, VOID in red with where the market rolls, FREE PLAY when no market is open, LOADING in segments), never a bare error page.
-- **Do** label play money as play money (mUSDC, DEVNET, SIMULATION · DEMO DATA) and show fees and payouts exactly.
+- **Do** make every state a cabinet state (ASLEEP with a wake countdown, VOID in red with where the market rolls, FREE CALL when no market is open, LOADING in segments), never a bare error page.
+- **Do** name the money for what it is (devnet mUSDC, SOLANA DEVNET, SIMULATION · DEMO DATA; never "free play" or "play money" in the interface) and show fees and payouts exactly.
 - **Do** use the 3px amber focus ring with a 3px offset (`:focus-visible`) on every interactive element.
 
 ### Don't:

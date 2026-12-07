@@ -89,7 +89,7 @@ yourself". No other entry watches something.
 2. **Show the count, don't assert it.** Every result links to the commits, reveals and crossings that produced it.
 3. **Every state is a game state.** Between markets, off-hours, paused feeds and voided rounds are designed moments
    (attract mode, countdowns, a bet rolling to the next window), not error screens.
-4. **Honest money.** Play money is labelled as play money; fees, odds and payouts are exact, never rounded in the
+4. **Honest money.** Devnet money is labelled as devnet mUSDC (never "free play"); fees, odds and payouts are exact, never rounded in the
    house's favour or hidden.
 
 ## Accessibility & Inclusion

@@ -38,15 +38,15 @@ const round = createRoute({
   path: "/round/$address",
   component: lazyRouteComponent(() => import("./pages/Round"), "RoundPage"),
 });
-const scores = createRoute({
+const leaderboard = createRoute({
   getParentRoute: () => root,
-  path: "/scores",
-  component: lazyRouteComponent(() => import("./pages/Scores"), "Scores"),
+  path: "/leaderboard",
+  component: lazyRouteComponent(() => import("./pages/Leaderboard"), "LeaderboardPage"),
 });
-const stats = createRoute({
+const proof = createRoute({
   getParentRoute: () => root,
-  path: "/stats",
-  component: lazyRouteComponent(() => import("./pages/Stats"), "StatsPage"),
+  path: "/proof",
+  component: lazyRouteComponent(() => import("./pages/Proof"), "ProofPage"),
 });
 const me = createRoute({
   getParentRoute: () => root,
@@ -60,4 +60,4 @@ const win = createRoute({
   component: lazyRouteComponent(() => import("./pages/Win"), "WinPage"),
 });
 
-export const routeTree = root.addChildren([index, cab, round, scores, stats, me, win]);
+export const routeTree = root.addChildren([index, cab, round, leaderboard, proof, me, win]);

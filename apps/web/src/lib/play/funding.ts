@@ -44,7 +44,7 @@ export function dripAnswer(
   });
   switch (code) {
     case "stillPlaying":
-      return refuse("You still have play money: play it out first.", { kind: "never" });
+      return refuse("You still have mUSDC: trade it first.", { kind: "never" });
     case "continueTooSoon": {
       const wait = retryAfter ?? 0;
       return refuse(`Out of coins for this wallet. Next continue in ${countdown(wait)}.`, {
@@ -53,20 +53,20 @@ export function dripAnswer(
       });
     }
     case "walletFunded":
-      return refuse("This wallet already holds fee SOL; free play money only goes to new wallets.", { kind: "never" });
+      return refuse("This wallet already holds fee SOL; the mUSDC drip only goes to new wallets.", { kind: "never" });
     case "invalidWallet":
-      return refuse("This wallet can't receive play money.", { kind: "never" });
+      return refuse("This wallet can't receive the mUSDC drip.", { kind: "never" });
     case "tooManyAttempts":
     case "clientLimit":
       return refuse("Too many new players from this network right now.", later(60));
     case "hourlyBudget":
     case "dailyBudget":
-      return refuse("The coin box has handed out all its play money for now.", later(600));
+      return refuse("The drip has handed out all its mUSDC for now.", later(600));
     case "poolLow":
     case "reserveLow":
       return refuse("The coin box is empty. The operator has been alerted.", later(900));
     case "dripDisabled":
-      return refuse("Free play money is switched off right now.", later(900));
+      return refuse("The mUSDC drip is switched off right now.", later(900));
     case "busy":
     case "dripFailed":
     case "chainUnavailable":

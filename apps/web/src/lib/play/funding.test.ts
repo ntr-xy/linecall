@@ -18,7 +18,7 @@ describe("dripAnswer", () => {
     const playing = refusal(dripAnswer(409, { code: "stillPlaying" }, null));
     expect([playing.retry, playing.message, playing.code]).toEqual([
       { kind: "never" },
-      "You still have play money: play it out first.",
+      "You still have mUSDC: trade it first.",
       "stillPlaying",
     ]);
     const soon = refusal(dripAnswer(429, { code: "continueTooSoon" }, 5_400, 1_000));

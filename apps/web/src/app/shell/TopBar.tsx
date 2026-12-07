@@ -1,8 +1,9 @@
-// The marquee: the lit strip across the top of the cabinet. Brand, the cab (feed) on screen, the game's pages,
-// sound, and the player's credit.
+// The marquee: the lit strip across the top of the cabinet. Brand, the cab (feed) on screen with the floor's other cabs,
+// the product's pages (Trade, Leaderboard, Proof, Portfolio), sound, and the player's balance.
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Gamepad2, Ticket, Trophy } from "lucide-react";
+import { ChartCandlestick, ShieldCheck, Trophy, Wallet } from "lucide-react";
 import { DATA_SOURCE } from "@/lib/env";
+import { CabSwitcher } from "./CabSwitcher";
 import { LedTicker } from "./LedTicker";
 import { Volume2, VolumeX } from "lucide-react";
 import { fmtUsdc } from "@/lib/game/money";
@@ -16,7 +17,8 @@ const tab =
   "whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-extrabold uppercase tracking-[0.12em] text-ink";
 const activeTab = { className: "bg-ink !text-marquee" };
 
-/** `feed`: the cab on screen (its name), or null off the play screen. */
+/** `feed`: the cab on screen (its name), switchable, or null off the play screen; `cab`: the title of a cab shown on a
+ * page about one of its rounds (no switching there). */
 export function TopBar({ feed, cab }: { feed: string | null; cab: string | null }) {
   const muted = useMuted();
   const player = usePlayer();
@@ -28,33 +30,36 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
         <Link to="/" aria-label="Parallax home" className="text-[34px] sm:text-[40px]">
           <Wordmark />
         </Link>
-        {cab && (
+        {/* On a phone the cab shares the ticker's row, under the brand and the balance. */}
+        {feed ? (
+          <div className="order-last lg:order-none">
+            <CabSwitcher feed={feed} />
+          </div>
+        ) : cab ? (
           <span className="hidden items-center gap-2 whitespace-nowrap rounded-[10px] border-2 border-ink px-3 py-1.5 text-[13px] font-extrabold tracking-[0.08em] 2xl:flex">
             <span aria-hidden className="size-2.5 rounded-full bg-led-red shadow-[0_0_8px_var(--color-led-red)]" />
             {cab}
           </span>
-        )}
-        <nav aria-label="Game" className="hidden gap-1 lg:flex">
+        ) : null}
+        <nav aria-label="Main" className="hidden gap-1 lg:flex">
           {feed ? (
             <Link to="/cab/$feed" params={{ feed }} className={tab} activeProps={activeTab}>
-              Play
+              Trade
             </Link>
           ) : (
             <Link to="/" className={tab}>
-              Play
+              Trade
             </Link>
           )}
-          <Link to="/scores" className={tab} activeProps={activeTab}>
-            High scores
+          <Link to="/leaderboard" className={tab} activeProps={activeTab}>
+            Leaderboard
           </Link>
-          <Link to="/stats" className={tab} activeProps={activeTab}>
-            Stats
+          <Link to="/proof" className={tab} activeProps={activeTab}>
+            Proof
           </Link>
         </nav>
-        <div className="order-last w-full min-w-0 basis-full lg:order-none lg:w-auto lg:min-w-[200px] lg:basis-auto lg:flex-1">
-          <LedTicker
-            idle={DATA_SOURCE === "mock" ? "Simulation · demo rounds and players" : "Free play on Solana devnet"}
-          />
+        <div className="order-last min-w-[180px] flex-1 lg:order-none lg:min-w-[200px]">
+          <LedTicker idle={DATA_SOURCE === "mock" ? "Simulation · demo rounds and players" : "Solana devnet"} />
         </div>
         {DATA_SOURCE === "mock" && (
           <span className="hidden whitespace-nowrap rounded-md border-2 border-ink px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] sm:inline">
@@ -74,7 +79,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
           <Link
             to="/me"
             className="flex items-center gap-3 whitespace-nowrap rounded-[10px] bg-ink py-1.5 pl-3.5 pr-3.5 text-lit"
-            aria-label="Your tickets and balance"
+            aria-label="Portfolio: your tickets and balance"
           >
             {identity?.kind === "saved" && identity.avatar ? (
               <img src={identity.avatar} alt="" className="size-6 rounded-full border-2 border-amber" />
@@ -103,32 +108,32 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   );
 }
 
-/** Below the desktop layout, the game's pages live on a tab bar at the thumb. */
+/** Below the desktop layout, the product's pages live on a tab bar at the thumb. */
 function MobileTabs({ feed }: { feed: string | null }) {
   const tab = "flex flex-col items-center gap-1 py-2.5 text-[10px] font-extrabold tracking-[0.14em] text-dim";
   const on = { className: "!text-amber shadow-[inset_0_3px_0_var(--color-amber)]" };
   return (
     <nav
-      aria-label="Game"
+      aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t-4 border-ink bg-ink pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       {feed ? (
         <Link to="/cab/$feed" params={{ feed }} className={tab} activeProps={on}>
-          <Gamepad2 size={20} aria-hidden /> PLAY
+          <ChartCandlestick size={20} aria-hidden /> TRADE
         </Link>
       ) : (
         <Link to="/" className={tab}>
-          <Gamepad2 size={20} aria-hidden /> PLAY
+          <ChartCandlestick size={20} aria-hidden /> TRADE
         </Link>
       )}
-      <Link to="/scores" className={tab} activeProps={on}>
-        <Trophy size={20} aria-hidden /> SCORES
+      <Link to="/leaderboard" className={tab} activeProps={on}>
+        <Trophy size={20} aria-hidden /> RANKS
       </Link>
-      <Link to="/stats" className={tab} activeProps={on}>
-        <BarChart3 size={20} aria-hidden /> STATS
+      <Link to="/proof" className={tab} activeProps={on}>
+        <ShieldCheck size={20} aria-hidden /> PROOF
       </Link>
       <Link to="/me" className={tab} activeProps={on}>
-        <Ticket size={20} aria-hidden /> TICKETS
+        <Wallet size={20} aria-hidden /> PORTFOLIO
       </Link>
     </nav>
   );

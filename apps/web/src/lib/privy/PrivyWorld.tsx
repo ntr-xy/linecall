@@ -71,7 +71,7 @@ function GuestWallet() {
   useEffect(() => {
     if (!ready || !authenticated || !user || embedded || started.current.wallet) return;
     started.current.wallet = true;
-    createWallet().catch((e: unknown) => setError(asError(e, "could not create your play wallet")));
+    createWallet().catch((e: unknown) => setError(asError(e, "could not create your wallet")));
   }, [ready, authenticated, user, embedded, createWallet]);
 
   const connection = useMemo(() => new Connection(SOLANA_RPC_URL, "confirmed"), []);

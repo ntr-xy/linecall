@@ -1,4 +1,4 @@
-// How a player is named on the cabinet's boards (high scores, live plays): the arcade initials their wallet signed,
+// How a player is named on the cabinet's boards (leaderboard, live plays): the arcade initials their wallet signed,
 // else three letters of its address, as an unclaimed high-score row used to show.
 
 /** Three letters of the address: a stand-in until the player enters initials. */

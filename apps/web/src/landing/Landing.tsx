@@ -1,5 +1,5 @@
 // The landing page: the cabinet in attract mode. First viewport: lit marquee, the live camera on the CRT, the pitch
-// on the bezel, high scores, and the control deck whose YES and NO open the app with that side chosen and whose PRESS
+// on the bezel, the leaderboard, and the control deck whose YES and NO open the app with that side chosen and whose PRESS
 // START opens it plain. Then how a round plays, the proof (a real round's receipt), tonight's numbers, the service
 // panel for developers and judges, and the fine print.
 import { useQuery } from "@tanstack/react-query";
@@ -69,7 +69,7 @@ function Marquee({ play, cab }: { play: string; cab: CabState | null }) {
       <nav aria-label="Sections" className="hidden gap-6 text-sm font-extrabold uppercase tracking-[0.08em] md:flex">
         <a href="#how">How it plays</a>
         <a href="#proof">Rerun the count</a>
-        <a href={`${APP_URL}/scores`}>High scores</a>
+        <a href={`${APP_URL}/leaderboard`}>Leaderboard</a>
       </nav>
       <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] sm:block">
         <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
@@ -116,7 +116,7 @@ function Hero({
         </div>
         <div className="order-1 lg:order-none">{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
         <aside className="order-4 flex flex-col gap-4 pb-10 lg:order-none lg:px-9 lg:pb-0">
-          <HighScores />
+          <Leaderboard />
           {cab && last && <LastRound cab={cab} last={last} />}
         </aside>
         {/* On a phone the deck (and PRESS START) comes right after the screen; on a desktop it is the cabinet's foot,
@@ -179,18 +179,22 @@ function HeroScreen({ cab }: { cab: CabState }) {
   );
 }
 
-function HighScores() {
+function Leaderboard() {
   const source = useDataSource();
   const board = useQuery(q.leaderboard(source));
   const rows = board.data?.slice(0, 4) ?? [];
   return (
     <div className="rounded-2xl border-4 border-ink bg-glass px-5 py-4 shadow-[0_6px_0_var(--color-shell-lo),0_14px_28px_-8px_oklch(0.3_0.12_40/0.5)]">
-      <h2 className="font-display text-[22px] font-black tracking-[0.14em] text-marquee">HIGH SCORES</h2>
+      <h2 className="font-display text-[22px] font-black tracking-[0.14em] text-marquee">LEADERBOARD</h2>
       <ol className="mt-1 grid gap-1">
         {board.data === undefined ? (
           <li className="text-sm font-semibold text-dim">Loading the board…</li>
         ) : (
-          rows.length === 0 && <li className="text-sm font-semibold text-lit">No scores yet. Be the first.</li>
+          rows.length === 0 && (
+            <li className="text-sm font-semibold text-lit">
+              Nobody on the board yet. Trade a minute and take the top spot.
+            </li>
+          )
         )}
         {rows.map((r) => (
           <li key={r.wallet} className="grid grid-cols-[24px_1fr_auto] items-center gap-2.5">
@@ -255,7 +259,7 @@ function Deck({ cab, play, pick }: { cab: CabState | null; play: string; pick: (
             PRESS START
           </span>
           <span className="mt-1.5 block text-xs font-bold tracking-[0.12em] text-lit/75">
-            FREE PLAY · DEVNET · NO SIGNUP
+            SOLANA DEVNET · NO SIGNUP
           </span>
         </span>
       </a>
@@ -411,8 +415,8 @@ function FinePrint({ play }: { play: string }) {
       <div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-[1fr_auto]">
         <div className="max-w-[70ch] space-y-3 text-sm leading-relaxed">
           <p>
-            <b className="text-lit">Play money only.</b> {BRAND.name} runs on Solana devnet with mock USDC. It has no
-            value and can't be cashed out.
+            <b className="text-lit">Devnet only.</b> {BRAND.name} runs on Solana devnet with mock USDC. It has no value
+            and can't be cashed out.
           </p>
           <p>
             <b className="text-lit">Feeds pause.</b> A stream glitch or a blocked lens voids a round; its market rolls

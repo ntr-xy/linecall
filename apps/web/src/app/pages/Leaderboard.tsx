@@ -9,23 +9,25 @@ import { boardName } from "@/lib/game/names";
 import { TopBar } from "../shell/TopBar";
 import { Fault, Loading } from "../shell/States";
 
-export function Scores() {
+export function LeaderboardPage() {
   const source = useDataSource();
   const player = usePlayer();
   const board = useQuery(q.leaderboard(source));
-  if (board.error) return <Fault title="SCORES OFFLINE" error={board.error} />;
+  if (board.error) return <Fault title="LEADERBOARD OFFLINE" error={board.error} />;
   if (!board.data) return <Loading />;
   return (
     <div className="min-h-dvh pb-16">
       <TopBar feed={null} cab={null} />
       <main className="mx-auto mt-8 max-w-3xl px-3 sm:px-6">
         <div className="rounded-cab border-4 border-ink bg-glass p-6 shadow-[0_10px_0_var(--color-shell-lo)] sm:p-10">
-          <h1 className="text-center font-display text-5xl font-black tracking-[0.14em] text-marquee">HIGH SCORES</h1>
+          <h1 className="text-center font-display text-5xl font-black tracking-[0.14em] text-marquee">LEADERBOARD</h1>
           <p className="mt-2 text-center text-sm font-semibold text-lit">
             Profit from recorded trades only. Transfers and faucet money never count.
           </p>
           <ol className="mt-8 grid gap-2">
-            {board.data.length === 0 && <li className="text-center text-lit">No scores yet. Be the first.</li>}
+            {board.data.length === 0 && (
+              <li className="text-center text-lit">Nobody on the board yet. Trade a minute and take the top spot.</li>
+            )}
             {board.data.map((r) => {
               const you = r.wallet === player?.account.address;
               return (
