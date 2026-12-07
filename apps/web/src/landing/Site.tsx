@@ -74,16 +74,19 @@ export function SiteMarquee({ page, play, cab }: { page: Page; play: string; cab
           Leaderboard
         </a>
       </nav>
-      <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] min-[1400px]:block">
-        <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
-        <span className="block uppercase">{BRAND.subtitle}</span>
-      </div>
+      {/* The cab plate belongs to the cab's page; the docs marquee keeps one row: name, nav, PLAY. */}
+      {page === "landing" && (
+        <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] min-[1400px]:block">
+          <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
+          <span className="block uppercase">{BRAND.subtitle}</span>
+        </div>
+      )}
       {/* The landing's deck carries PRESS START on a desktop; the docs have no deck, so PLAY stays. */}
       <a
         href={play}
         className={cx(
-          "ml-auto rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee md:ml-0",
-          page === "landing" && "lg:hidden",
+          "ml-auto rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee",
+          page === "landing" && "md:ml-0 lg:hidden",
         )}
       >
         PLAY

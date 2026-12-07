@@ -161,8 +161,10 @@ function LastRound({ cab, last }: { cab: CabState; last: Counted }) {
   const minute = clock(last.round.windowStart, cab.cab.timeZone);
   return (
     <a href="#proof" className="group block text-sm font-bold leading-snug">
-      <b className="block font-display text-[22px] font-black tracking-[0.04em]">LAST ROUND · {minute}</b>
-      <SimTag className="mb-1.5" />
+      <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <b className="font-display text-[22px] font-black tracking-[0.04em]">LAST ROUND · {minute}</b>
+        <SimTag />
+      </span>
       Verifiers counted {last.stage.value}
       {last.stage.result ? `: ${last.stage.result.outcome === "yes" ? "over" : "under"} won` : ""}.{" "}
       <span className="underline decoration-2 underline-offset-4 group-hover:decoration-ink">See its receipt</span>
