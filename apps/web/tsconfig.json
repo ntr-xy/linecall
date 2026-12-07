@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "app", "landing", "vite.config.ts"]
+  "include": ["src", "app", "landing", "e2e", "vite.config.ts"]
 }

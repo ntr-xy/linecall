@@ -11,7 +11,8 @@
     "build": "vite build --mode app && vite build --mode landing",
     "preview:app": "vite preview --mode app",
     "typecheck": "tsc -p .",
-    "test": "bun test src"
+    "test": "bun test src",
+    "smoke": "bun e2e/smoke.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -43,6 +44,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright": "1.65.2",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1",
     "zod": "^4.6.7"
