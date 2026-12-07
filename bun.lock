@@ -112,6 +112,7 @@
         "@number-flow/react": "^0.6.2",
         "@parallax/chain": "workspace:*",
         "@parallax/core": "workspace:*",
+        "@parallax/engine": "workspace:*",
         "@privy-io/react-auth": "^3.52.2",
         "@scure/base": "^2.4.0",
         "@solana-program/memo": "^0.16.0",

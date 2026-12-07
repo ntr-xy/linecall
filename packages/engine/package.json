@@ -8,7 +8,8 @@
     "parallax": "./src/cli.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./specs.lock.json": "./calibration/specs.lock.json"
   },
   "scripts": {
     "typecheck": "tsc -p .",
