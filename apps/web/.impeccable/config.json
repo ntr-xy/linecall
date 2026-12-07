@@ -1,0 +1,15 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": ["src/ui/Crt.tsx"],
+        "createdAt": "2026-12-07T04:59:30.130Z",
+        "reason": "Claude, critique reviewer B: Crt.tsx's bordered element is the counting-line bracket (a U-shaped marker under the glass), not an accent border on a card"
+      }
+    ]
+  }
+}
