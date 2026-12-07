@@ -28,6 +28,9 @@ const index = createRoute({
 const cab = createRoute({
   getParentRoute: () => root,
   path: "/cab/$feed",
+  /** `side`: the side the player chose before arriving (the landing page's YES / NO), preselected on the deck. */
+  validateSearch: (s: Record<string, unknown>): { side?: "yes" | "no" } =>
+    s.side === "yes" || s.side === "no" ? { side: s.side } : {},
   component: lazyRouteComponent(() => import("./pages/Cab"), "CabPage"),
 });
 const round = createRoute({

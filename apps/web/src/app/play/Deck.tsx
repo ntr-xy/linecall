@@ -2,6 +2,7 @@
 // START. On your own round: your ticket (or your free call and streak), and the step to the next bet. With no market
 // taking trades: a free call on the next counted round (kept in this browser, scored when its round settles).
 import { useQuery } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Market, Quote } from "@/lib/api/types";
@@ -16,6 +17,7 @@ import type { Side } from "@/lib/play/account";
 import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
+import { sideLine, ticketOf } from "@/lib/game/ticket";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
 import { Cap } from "@/ui/Panel";
@@ -96,7 +98,12 @@ const multiple = (q: Quote | undefined): string | null =>
 function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }> }) {
   const player = usePlayer();
   const market = f.row.market;
-  const [side, setSide] = useState<Side | null>(null);
+  // A choice belongs to its market: the next round starts with a fresh one. The first may come from the link.
+  const arrived = useSearch({ from: "/cab/$feed" }).side;
+  const [choice, setChoice] = useState<{ market: string; side: Side } | null>(
+    arrived ? { market: market.address, side: arrived } : null,
+  );
+  const side = choice?.market === market.address ? choice.side : null;
   const [stakeText, setStakeText] = useState("10");
   const [busy, setBusy] = useState(false);
   const stake = parseUsdc(stakeText);
@@ -104,11 +111,8 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const quote = side === "yes" ? quotes.yes : side === "no" ? quotes.no : null;
   const balance = player.balances?.usdc;
 
-  // A new market (the next round) starts with a fresh choice.
-  useEffect(() => setSide(null), [market.address]);
-
   const pick = (s: Side) => {
-    setSide(s);
+    setChoice({ market: market.address, side: s });
     sound("press");
   };
 
@@ -255,7 +259,7 @@ function Summary({
   quote: Quote | undefined;
   position: Position | null;
 }) {
-  const held = position ? (BigInt(position.yes) >= BigInt(position.no) ? "yes" : "no") : null;
+  const held = position ? ticketOf(position, market).side : null;
   if (side === null || stake === null)
     return (
       <p className="text-[13px] font-semibold leading-relaxed text-dim">
@@ -291,21 +295,27 @@ function Summary({
 
 /** On the player's own round: the ticket, and the way to the next bet while it plays out. */
 function JourneyDeck({ play, position, market }: { play: Play; position: Position; market: Market }) {
-  const yes = BigInt(position.yes);
-  const no = BigInt(position.no);
-  const side = yes >= no ? "YES" : "NO";
-  const shares = yes >= no ? yes : no;
+  const { side, shares, state } = ticketOf(position, market);
   return (
     <div className="grid items-center gap-5 lg:grid-cols-[1.4fr_1fr_1.1fr] lg:gap-8">
       <div>
         <Cap>Your ticket</Cap>
         <p className="mt-1 font-display text-3xl font-black tracking-[0.04em] text-marquee">
-          {side} · {side === "YES" ? `OVER ${market.threshold}` : `${market.threshold} OR LESS`}
+          {side === null ? "SOLD" : `${side.toUpperCase()} · ${sideLine(side, market.threshold)}`}
         </p>
       </div>
       <div>
-        <Cap>{market.status === "unresolved" ? "Pays if right" : "Shares held"}</Cap>
-        <Segment value={fmtUsdc(shares)} className="mt-1 block text-4xl" label={`${fmtUsdc(shares)} mUSDC`} />
+        <Cap>{state.kind === "waiting" ? "Pays if right" : state.kind === "won" ? "To collect" : "Result"}</Cap>
+        {state.kind === "waiting" || state.kind === "won" ? (
+          <Segment value={fmtUsdc(shares)} className="mt-1 block text-4xl" label={`${fmtUsdc(shares)} mUSDC`} />
+        ) : (
+          <Segment
+            value={fmtUsdc(position.profit, { sign: true })}
+            tone={BigInt(position.profit) >= 0n ? "green" : "red"}
+            className="mt-1 block text-4xl"
+            label={`${fmtUsdc(position.profit, { sign: true })} mUSDC`}
+          />
+        )}
       </div>
       <NextRoundButton play={play} />
     </div>
