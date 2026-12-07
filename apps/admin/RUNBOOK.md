@@ -40,6 +40,13 @@ change.
    `solana program deploy target/deploy/pmamm.so --program-id $PARALLAX_KEYS_DIR/pmamm-keypair.json -k <wallet> -u devnet`.
    `solana program show <program id> -u devnet` must then name the wallet as `Authority`. If a deploy fails midway,
    recover or close its buffer (`solana program show --buffers --buffer-authority <wallet> -u devnet`) before retrying.
+4. Publish each program's IDL with the same wallet (Program Metadata Program, canonical `idl` seed; this is what Solana
+   Explorer and other clients read to decode instructions, accounts and events; without it every transaction shows as
+   "Unknown Program: Unknown Instruction"):
+   `anchor idl init <program id> --filepath packages/chain/idl/<program>.json --provider.cluster devnet --provider.wallet <wallet>`
+   on a first deploy, `anchor idl upgrade` instead after a program upgrade. Then `anchor idl fetch <program id>
+   --provider.cluster devnet` must equal the committed IDL. Rent is about 0.05 SOL for both (compressed); `anchor idl
+   close` returns it. Done for the current deployment on 2026-12-07 (metadata 6A7dmoe7… oracle, GM8EdpqK… adapter).
 
 Every `parallax-admin` plan refuses unless both programs are deployed at these ids, executable and owned by the
 upgradeable loader.
