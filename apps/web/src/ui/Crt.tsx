@@ -36,7 +36,9 @@ export function Crt({ children, top, bottom, line, className }: Props) {
             <Pointer side="right" top={pct(y2)} />
           </>
         )}
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-glass">{children}</div>
+        <div data-glass className="relative aspect-video overflow-hidden rounded-lg bg-glass">
+          {children}
+        </div>
       </div>
       {line && (
         <div className="relative mx-3.5 mt-1.5 h-5 sm:mx-4" aria-hidden>
@@ -83,7 +85,7 @@ export function RailChip({
     <span
       className={cx(
         "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-[0.12em] sm:text-xs",
-        tone === "live" && "bg-deck-2 text-led-red",
+        tone === "live" && "bg-ink text-led-red",
         tone === "open" && "bg-led-green text-ink",
         tone === "busy" && "bg-amber text-ink",
         tone === "plain" && "bg-deck-2 text-lit",
