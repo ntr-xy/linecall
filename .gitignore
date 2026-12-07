@@ -1,7 +1,5 @@
 # private working material
-docs/
-# (but the web app's docs page entry is source)
-!apps/web/landing/docs/
+/notes/
 spikes/
 .claude/
 CLAUDE.local.md
