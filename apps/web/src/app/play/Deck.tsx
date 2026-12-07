@@ -12,13 +12,14 @@ import { cents, fmtUsdc, parseUsdc, usdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
+import { ApiError } from "@/lib/api/source";
 import { notify } from "@/lib/notice";
 import { TicketChanged, type Side } from "@/lib/play/account";
 import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 import { cashOutOf, sideLine, ticketOf } from "@/lib/game/ticket";
-import { exitOf, exitReturn } from "@parallax/chain/directions";
+import { exitOf, exits, planExit, type SaleAnswer } from "@parallax/chain/directions";
 import { outlookOf } from "@/lib/game/outlook";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
@@ -295,37 +296,45 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
 }
 
 /**
- * Cashing the whole ticket out before the minute starts, both sides of it, at an exact quote: its pairs (one YES and
- * one NO) redeemed for 1 mUSDC each, and what the rest fetches sold back now, fee and price impact included, the sale
- * refused rather than filled more than 1% worse. Offered only while the market trades (the bet deck is that stage).
+ * Cashing the whole ticket out before the minute starts, both sides of it, at an exact quote (`planExit`, the rule
+ * valuation.ts values a ticket by): its pairs (one YES and one NO) redeemed for 1 mUSDC each, and what the rest fetches
+ * sold back now, fee and price impact included, the sale refused rather than filled more than 1% worse; a rest pm-AMM
+ * would pay nothing for stays on the ticket for the payout. Offered only while the market trades (the bet deck is that
+ * stage).
  */
 function CashOut({ market, position }: { market: Market; position: Position }) {
   const source = useDataSource();
   const player = usePlayer();
   const held = cashOutOf(ticketOf(position, market));
   const exit = held && exitOf(held.yes, held.no);
-  const sale = exit?.sale ?? null;
+  const rest = exit?.rest ?? null;
   const quote = useQuery({
-    ...q.quote(source, market, sale?.direction ?? "yesToUsdc", sale?.amount ?? 0n),
-    enabled: sale !== null,
+    ...q.quote(source, market, rest?.direction ?? "yesToUsdc", rest?.amount ?? 0n),
+    enabled: rest !== null,
   });
   const [busy, setBusy] = useState(false);
-  if (!held || !exit || !player) return null;
-  // What the sale receives (none without one), and the least it may: the pairs redeem exactly.
-  const sold =
-    sale === null
-      ? { received: 0n, least: 0n }
+  if (!exit || !player) return null;
+  // pm-AMM's answer for the rest, as the API quotes it: on the market before the pairs are redeemed, where valuation.ts
+  // quotes it after. They agree: a sale's `received` does not read the supplies, only pm-AMM's vault guards do, and the
+  // redemption lowers the vault and both supplies by the pairs alike, so the vault still covers the rest's side and so
+  // the rest's output. Undefined while quoting, or when the quote failed for another reason than pm-AMM's refusal.
+  const answer: SaleAnswer | null | undefined =
+    rest === null
+      ? null
       : quote.data
-        ? { received: BigInt(quote.data.received), least: leastOf(BigInt(quote.data.received)) }
-        : null;
-  const received = sold && exitReturn(exit, sold.received);
+        ? { received: BigInt(quote.data.received) }
+        : quote.error instanceof ApiError && quote.error.status === 422 && quote.error.code !== undefined
+          ? { refused: quote.error.code }
+          : undefined;
+  const plan = answer === undefined ? null : planExit(exit, answer);
+  if (plan !== null && !exits(plan)) return null;
   const cashOut = async () => {
-    if (sold === null || received === null || busy) return;
+    if (plan === null || busy) return;
     setBusy(true);
     try {
-      await player.cashOut(market, held, sold.least);
+      await player.cashOut(market, plan, plan.sold ? leastOf(plan.sold.received) : 0n);
       sound("coin");
-      notify("ok", "Cashed out", `${fmtUsdc(received)} mUSDC back`);
+      notify("ok", "Cashed out", `${fmtUsdc(plan.returns)} mUSDC back`);
     } catch (e) {
       sound("error");
       // A ticket that changed since the quote is re-read (the session refreshes the wallet): the next quote is for it.
@@ -339,14 +348,22 @@ function CashOut({ market, position }: { market: Market; position: Position }) {
     }
   };
   return (
-    <button
-      type="button"
-      disabled={received === null || busy}
-      onClick={() => void cashOut()}
-      className="mt-1 justify-self-start rounded-[10px] border-[3px] border-deck-line px-3 py-1.5 font-display text-base font-black tracking-[0.06em] text-lit hover:border-amber disabled:text-dim"
-    >
-      {busy ? "CASHING OUT…" : received === null ? "CASH OUT · QUOTING…" : `CASH OUT · ${fmtUsdc(received)}`}
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={plan === null || busy}
+        onClick={() => void cashOut()}
+        className="mt-1 justify-self-start rounded-[10px] border-[3px] border-deck-line px-3 py-1.5 font-display text-base font-black tracking-[0.06em] text-lit hover:border-amber disabled:text-dim"
+      >
+        {busy ? "CASHING OUT…" : plan === null ? "CASH OUT · QUOTING…" : `CASH OUT · ${fmtUsdc(plan.returns)}`}
+      </button>
+      {plan?.kept && (
+        <p className="text-[12px] font-semibold text-dim">
+          Cashes out {fmtUsdc(plan.pairs)} pairs. The last {plan.kept.side.toUpperCase()} is too small to sell: it stays
+          on your ticket and pays if right.
+        </p>
+      )}
+    </>
   );
 }
 

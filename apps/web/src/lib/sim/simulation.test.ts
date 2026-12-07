@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { verifySignedReading } from "@parallax/core";
 import { stageOf, marketOn } from "../game/stage";
-import { exitOf, exitReturn } from "@parallax/chain/directions";
+import { exitOf, planExit } from "@parallax/chain/directions";
 import { cashOutOf, ticketOf } from "../game/ticket";
 import { Simulation, SIM_PLAYER } from "./simulation";
-import { TicketChanged } from "../play/account";
+import { TicketChanged, type Held } from "../play/account";
 
 // A fixed clock inside the live operating hours, so the simulation is deterministic.
 const W = Date.parse("2026-12-07T10:00:00Z") / 1000;
+/** The deck's cash-out plan for a holding, its rest's sale quoted to receive `received`. */
+const planFor = (h: Held, received = 0n) => {
+  const exit = exitOf(h.yes, h.no);
+  return planExit(exit, exit.rest === null ? null : { received });
+};
 const simAt = (t: number) => {
   let now = t;
   const sim = new Simulation({ now: () => now });
@@ -85,11 +90,17 @@ describe("simulation", () => {
     const held = cashOutOf(ticketOf(await position(), await sim.market(market.address)))!;
     expect(held.no).toBe(0n);
     const q = await sim.quote(market.address, "yesToUsdc", held.yes);
-    await expect(me.cashOut(market, held, BigInt(q.received) + 1n)).rejects.toThrow("price moved");
+    await expect(me.cashOut(market, planFor(held, BigInt(q.received)), BigInt(q.received) + 1n)).rejects.toThrow(
+      "price moved",
+    );
     // Quoted for another amount than the wallet holds (a trade the index had not seen): nothing is sold.
-    await expect(me.cashOut(market, { ...held, yes: held.yes - 1n }, 0n)).rejects.toBeInstanceOf(TicketChanged);
-    await expect(me.cashOut(market, { ...held, yes: held.yes + 1n }, 0n)).rejects.toBeInstanceOf(TicketChanged);
-    await me.cashOut(market, held, BigInt(q.received));
+    await expect(me.cashOut(market, planFor({ ...held, yes: held.yes - 1n }), 0n)).rejects.toBeInstanceOf(
+      TicketChanged,
+    );
+    await expect(me.cashOut(market, planFor({ ...held, yes: held.yes + 1n }), 0n)).rejects.toBeInstanceOf(
+      TicketChanged,
+    );
+    await me.cashOut(market, planFor(held, BigInt(q.received)), BigInt(q.received));
     expect((await me.balances()).usdc).toBe(240_000_000n + BigInt(q.received));
     const p = await position();
     expect([p.yes, p.no, p.bought.yes, p.collateral, p.profit]).toEqual([
@@ -111,7 +122,7 @@ describe("simulation", () => {
     await me.buy(market, "no", 5_000_000n, 0n);
     set(W);
     const no = BigInt((await position()).no);
-    await expect(me.cashOut(market, { yes: 0n, no }, 0n)).rejects.toThrow("marketExpired");
+    await expect(me.cashOut(market, planFor({ yes: 0n, no }), 0n)).rejects.toThrow("marketExpired");
   });
 
   test("a ticket holding both sides cashes out whole: the pairs redeemed, the rest sold, for what it is worth", async () => {
@@ -130,17 +141,19 @@ describe("simulation", () => {
     // The deck's quote: the exit's split, its sale quoted as the API quotes a swap, the pairs one mUSDC each.
     const exit = exitOf(held.yes, held.no);
     expect(exit.pairs).toBe(held.no);
-    expect(exit.sale).toEqual({ side: "yes", direction: "yesToUsdc", amount: held.yes - held.no });
-    const q = await sim.quote(market.address, exit.sale!.direction, exit.sale!.amount);
-    const total = exitReturn(exit, BigInt(q.received));
+    expect(exit.rest).toEqual({ side: "yes", direction: "yesToUsdc", amount: held.yes - held.no });
+    const q = await sim.quote(market.address, exit.rest!.direction, exit.rest!.amount);
+    const total = planExit(exit, { received: BigInt(q.received) }).returns;
     // What the ticket is worth (the valuation the API serves) is what cashing out returns.
     expect(BigInt(before.profit)).toBe(total - 14_000_000n);
     // Either side changed since the quote: nothing is sent.
-    await expect(me.cashOut(market, { ...held, no: held.no + 1n }, 0n)).rejects.toBeInstanceOf(TicketChanged);
-    await expect(me.cashOut(market, { yes: held.yes, no: 0n }, 0n)).rejects.toBeInstanceOf(TicketChanged);
-    await expect(me.cashOut(market, held, BigInt(q.received) + 1n)).rejects.toThrow("price moved");
+    await expect(me.cashOut(market, planFor({ ...held, no: held.no + 1n }), 0n)).rejects.toBeInstanceOf(TicketChanged);
+    await expect(me.cashOut(market, planFor({ yes: held.yes, no: 0n }), 0n)).rejects.toBeInstanceOf(TicketChanged);
+    await expect(me.cashOut(market, planFor(held, BigInt(q.received)), BigInt(q.received) + 1n)).rejects.toThrow(
+      "price moved",
+    );
     const trades = (await sim.market(market.address)).trades;
-    await me.cashOut(market, held, BigInt(q.received));
+    await me.cashOut(market, planFor(held, BigInt(q.received)), BigInt(q.received));
     expect((await me.balances()).usdc).toBe(236_000_000n + total);
     const p = await position();
     expect([p.yes, p.no, p.sold, p.collateral, p.profit]).toEqual([

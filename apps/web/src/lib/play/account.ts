@@ -1,9 +1,10 @@
 // A player's account: what the app needs from a wallet that plays. A Privy wallet and the in-browser simulation
 // implement it; screens never know which one they hold.
 import type { Market } from "../api/types";
+import type { ExitPlan } from "@parallax/chain/directions";
 import type { Held, Side } from "../game/ticket";
 
-export type { Held, Side };
+export type { ExitPlan, Held, Side };
 export type Balances = { usdc: bigint; sol: bigint };
 export type Sent = { signature: string };
 
@@ -24,14 +25,14 @@ export interface PlayerAccount {
   /** Buy `side` with `amount` mUSDC (base units); the swap fails rather than pay out less than `minOutput`. */
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
   /**
-   * Cash a ticket out while its market still takes trades: exit everything the wallet holds of both sides in one
-   * transaction (every YES and NO pair redeemed for one mUSDC, the larger side's excess sold back: `exitOf`,
-   * @parallax/chain/directions). The wallet must hold exactly `held`, what the quote was made for (else TicketChanged:
-   * nothing is sent, and the caller quotes again); the sale fails rather than receive less than `minOutput` (unused
-   * with no excess), and the market refuses a sale once trading has closed. The ticket's outcome accounts close, so
-   * their rent comes back.
+   * Cash a ticket out while its market still takes trades, in one transaction, as `plan` says (`planExit`,
+   * @parallax/chain/directions): every YES and NO pair redeemed for one mUSDC, and the larger side's excess sold back,
+   * or kept when pm-AMM would pay nothing for it (it rides to the payout). The wallet must hold exactly what the plan
+   * was made for (else TicketChanged: nothing is sent, and the caller quotes again); the sale fails rather than receive
+   * less than `minOutput` (unused with no sale), and the market refuses a sale once trading has closed. With nothing
+   * kept, the ticket's outcome accounts close, so their rent comes back.
    */
-  cashOut(market: Market, held: Held, minOutput: bigint): Promise<Sent>;
+  cashOut(market: Market, plan: ExitPlan, minOutput: bigint): Promise<Sent>;
   /**
    * Collect a resolved market's ticket: winning shares pay one mUSDC each, losing ones are burned for nothing, and the
    * outcome accounts close (their rent comes back). Null when the wallet holds no outcome accounts for it (already

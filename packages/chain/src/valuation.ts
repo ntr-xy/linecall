@@ -3,17 +3,17 @@
 //
 //   - resolved: collateral plus the winning side's tokens, one unit each; a negative token net (tokens disposed of
 //     that the ledger never saw acquired, a transfer in, say) is valued at the worse outcome, so gifts never show a gain;
-//   - unresolved, trading open: what exiting now returns (the exit's split, `exitOf`: pairs redeemed one for one, the
-//     rest sold in one swap at pm-AMM's exact quote; a sale pm-AMM would refuse returns nothing);
+//   - unresolved, trading open: what exiting now returns (`planExit`: pairs redeemed one for one, the rest sold in one
+//     swap at pm-AMM's exact quote; a rest pm-AMM would refuse is kept, and returns nothing now);
 //   - unresolved past the market's end (or with a negative net): the worse outcome.
 //
-// The cash-out a player sends (trade.ts `cashOutTransaction`) is that same exit, so a quote of it (`quoteExitSale`) is
-// what the player's ticket is worth now.
-import { exitOf, exitReturn, type Exit } from "./directions";
+// The cash-out a player sends (trade.ts `cashOutTransaction`) is that same exit, so what it returns is what the
+// player's ticket is worth now.
+import { exitOf, exits, planExit, type Exit, type ExitPlan, type Rest, type SaleAnswer } from "./directions";
 import { PmAmmMathError, quoteSwap, type PmAmmSupplies, type SwapQuote } from "./pm-amm-math";
 import type { PmAmmMarket } from "./pm-amm";
 
-export { exitOf, exitReturn, type Exit };
+export { exitOf, exits, planExit, type Exit, type ExitPlan, type Rest, type SaleAnswer };
 
 /** A wallet's net flows on one market, base units. */
 export type Holding = { collateral: bigint; yes: bigint; no: bigint };
@@ -34,31 +34,44 @@ export function resolvedProfit(h: Holding, winner: "yes" | "no"): bigint {
 }
 
 /**
- * pm-AMM's exact quote of an exit's sale at chain time `now`, on the market as its pair redemption leaves it
+ * pm-AMM's exact quote of selling an exit's rest at chain time `now`, on the market as its pair redemption leaves it
  * (redeem_pair burns the pairs from both mints and pays them out of the vault, and leaves the reserves alone). Throws
- * PmAmmMathError where pm-AMM would refuse the sale. `exit` must have a sale.
+ * PmAmmMathError where pm-AMM would refuse the sale. `exit` must have a rest.
  */
 export function quoteExitSale(market: PmAmmMarket, supplies: PmAmmSupplies, now: bigint, exit: Exit): SwapQuote {
-  if (exit.sale === null) throw new RangeError("an exit with no sale has nothing to quote");
+  if (exit.rest === null) throw new RangeError("an exit with no rest has nothing to quote");
   const afterRedeem: PmAmmSupplies = {
     yesSupply: supplies.yesSupply - exit.pairs,
     noSupply: supplies.noSupply - exit.pairs,
     vault: supplies.vault - exit.pairs,
   };
-  return quoteSwap(market, afterRedeem, now, exit.sale.direction, exit.sale.amount);
+  return quoteSwap(market, afterRedeem, now, exit.rest.direction, exit.rest.amount);
+}
+
+/** pm-AMM's answer for an exit's rest (`quoteExitSale`): what its sale receives, or the error pm-AMM refuses it with. */
+export function answerExitSale(market: PmAmmMarket, supplies: PmAmmSupplies, now: bigint, exit: Exit): SaleAnswer {
+  try {
+    return { received: quoteExitSale(market, supplies, now, exit).received };
+  } catch (e) {
+    if (e instanceof PmAmmMathError) return { refused: e.error };
+    throw e;
+  }
+}
+
+/** How exiting `yes` and `no` goes now (`planExit`, with pm-AMM's answer for the rest on this market state). */
+export function planExitNow(
+  market: PmAmmMarket,
+  supplies: PmAmmSupplies,
+  now: bigint,
+  yes: bigint,
+  no: bigint,
+): ExitPlan {
+  const exit = exitOf(yes, no);
+  return planExit(exit, exit.rest === null ? null : answerExitSale(market, supplies, now, exit));
 }
 
 /** Profit of a holding on an unresolved market (`supplies` its outcome supplies and vault) at chain time `now`. */
 export function openProfit(h: Holding, market: PmAmmMarket, supplies: PmAmmSupplies, now: bigint): bigint {
   if (h.yes < 0n || h.no < 0n || now >= market.endTs) return worseValue(h);
-  const exit = exitOf(h.yes, h.no);
-  let sold = 0n;
-  if (exit.sale !== null)
-    try {
-      sold = quoteExitSale(market, supplies, now, exit).received;
-    } catch (e) {
-      // pm-AMM would refuse the sale (its maths says so): exiting returns the pairs only.
-      if (!(e instanceof PmAmmMathError)) throw e;
-    }
-  return h.collateral + exitReturn(exit, sold);
+  return h.collateral + planExitNow(market, supplies, now, h.yes, h.no).returns;
 }

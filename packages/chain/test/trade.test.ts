@@ -26,8 +26,9 @@ import {
   collectTransaction,
   commitsOfRound,
   decodePmAmmMarket,
+  answerExitSale,
   exitOf,
-  exitReturn,
+  exits,
   fetchOracleAccount,
   fetchPmammAccount,
   openMarketTransaction,
@@ -44,7 +45,10 @@ import {
   pmAmmPda,
   pmammIx,
   pmammPda,
+  planExit,
+  planExitNow,
   quoteExitSale,
+  SELL_DIRECTION,
   quoteSwap,
   tokenBalance,
   type Side,
@@ -111,12 +115,24 @@ describe("a player's trades", async () => {
     const ixs = await buyTransaction({ signer: p.publicKey, pmAmmMarket, side, amountIn, minOutput: 1n });
     return consumed(await chain.send(ixs, [p]));
   };
-  /** Cashes `p` out at chain time `at` (unix s), from what it holds then; the compute units it consumed. */
-  const cashOut = async (p: Keypair, at: number, minOutput = 1n) => {
-    chain.setTime(at);
+  /** What `p` holds, and how exiting it goes now by valuation.ts (`planExitNow` on the market as it stands). */
+  const planOf = async (p: Keypair) => {
     const holding = await outcomeHolding(chain, pmAmmMarket, p.publicKey);
-    const ixs = await cashOutTransaction({ signer: p.publicKey, pmAmmMarket, holding, minOutput });
+    const { market, supplies } = await pool();
+    const at = BigInt(await chain.now());
+    const plan = planExitNow(market, supplies, at, holding.yes ?? 0n, holding.no ?? 0n);
+    return { holding, plan, market, supplies, at };
+  };
+  /** Sends `p`'s cash-out as planned; the compute units it consumed. */
+  const sendCashOut = async (p: Keypair, planned: Awaited<ReturnType<typeof planOf>>, minOutput = 1n) => {
+    const { holding, plan } = planned;
+    const ixs = await cashOutTransaction({ signer: p.publicKey, pmAmmMarket, holding, plan, minOutput });
     return consumed(await chain.send(ixs, [p]));
+  };
+  /** Cashes `p` out at chain time `at` (unix s), planned then; the compute units it consumed. */
+  const cashOut = async (p: Keypair, at: number) => {
+    chain.setTime(at);
+    return sendCashOut(p, await planOf(p));
   };
   /** Burns all but `keep` of `p`'s `side` (shaping a holding the way no buy can exactly). */
   const burnDownTo = async (p: Keypair, side: Side, keep: bigint) => {
@@ -165,9 +181,10 @@ describe("a player's trades", async () => {
   const moreYes = await player(20n * USDC);
   const moreNo = await player(20n * USDC);
   const refused = await player(10n * USDC);
+  const dust = await player(10n * USDC);
   const fee = 5_000;
   const startLamports = new Map<string, number>();
-  for (const p of [winner, loser, seller, oneAccount, oneSide, even, moreYes, moreNo, refused])
+  for (const p of [winner, loser, seller, oneAccount, oneSide, even, moreYes, moreNo, refused, dust])
     startLamports.set(p.publicKey.toBase58(), await lamports(p.publicKey));
   /** Both outcome accounts closed, so the player's SOL is what it started with less the fees it paid. */
   const closedWithRentBack = async (p: Keypair, transactions: number) => {
@@ -176,7 +193,7 @@ describe("a player's trades", async () => {
     expect(await lamports(p.publicKey)).toBe(startLamports.get(p.publicKey.toBase58())! - transactions * fee);
   };
   /** The compute units of each cash-out case below, held to the sweep's headroom too. */
-  const exits: bigint[] = [];
+  const exitCosts: bigint[] = [];
 
   test("a buy creates both outcome accounts and lands within its compute limit", async () => {
     const ixs = await buyTransaction({
@@ -230,19 +247,15 @@ describe("a player's trades", async () => {
   const now = T0 + 300;
   const moved = now + 150;
   /**
-   * What exiting `p`'s holding returns now by valuation.ts (the split, its sale's quote, the total), with the market as
-   * it stands; the API's valuation of the holding (openProfit) is that total.
+   * How exiting `p`'s holding goes now (`planOf`), with its rest's quote on the market as the redemption leaves it; the
+   * API's valuation of the holding (openProfit) is what the exit returns.
    */
   const exitQuote = async (p: Keypair) => {
-    const holding = await outcomeHolding(chain, pmAmmMarket, p.publicKey);
-    const [yes, no] = [holding.yes ?? 0n, holding.no ?? 0n];
-    const exit = exitOf(yes, no);
-    const { market, supplies } = await pool();
-    const at = BigInt(await chain.now());
-    const sale = exit.sale === null ? null : quoteExitSale(market, supplies, at, exit);
-    const total = exitReturn(exit, sale?.received ?? 0n);
-    expect(openProfit({ collateral: 0n, yes, no }, market, supplies, at)).toBe(total);
-    return { holding, exit, sale, total, market, supplies };
+    const planned = await planOf(p);
+    const { holding, plan, market, supplies, at } = planned;
+    const sale = plan.sold === null ? null : quoteExitSale(market, supplies, at, plan);
+    expect(openProfit({ collateral: 0n, yes: plan.yes, no: plan.no }, market, supplies, at)).toBe(plan.returns);
+    return { planned, holding, plan, sale, market, supplies };
   };
 
   test("cashing out one side sells all of it at the quote, recreating the accounts it needs, then closes both", async () => {
@@ -263,17 +276,23 @@ describe("a player's trades", async () => {
     );
     const q = await exitQuote(oneSide);
     expect(q.holding.no).toBeNull();
-    expect(q.exit).toEqual({ pairs: 0n, sale: { side: "yes", direction: "yesToUsdc", amount: q.holding.yes! } });
+    expect([q.plan.pairs, q.plan.sold?.side, q.plan.sold?.amount, q.plan.kept]).toEqual([
+      0n,
+      "yes",
+      q.holding.yes!,
+      null,
+    ]);
     const ixs = await cashOutTransaction({
       signer: oneSide.publicKey,
       pmAmmMarket,
       holding: q.holding,
+      plan: q.plan,
       minOutput: q.sale!.received,
     });
     expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(ixs[0]!).units).toBe(PM_AMM_COMPUTE_UNITS);
-    exits.push(consumed(await chain.send(ixs, [oneSide])));
-    expect(q.total > 0n && q.total < q.holding.yes!).toBe(true); // a YES share sells for under 1 mUSDC, less the fee
-    expect(await collateral(oneSide.publicKey)).toBe(q.total);
+    exitCosts.push(consumed(await chain.send(ixs, [oneSide])));
+    expect(q.plan.returns > 0n && q.plan.returns < q.holding.yes!).toBe(true); // a YES share sells for under 1 mUSDC
+    expect(await collateral(oneSide.publicKey)).toBe(q.plan.returns);
     expect((await pool()).supplies).toEqual(q.sale!.supplies); // the sold YES burned, the payout out of the vault
     // The buy, the closes, the cash-out: every account's rent came back (the collateral account's went into it again).
     await closedWithRentBack(oneSide, 3);
@@ -283,9 +302,15 @@ describe("a player's trades", async () => {
       { yes: null, no: null },
       { yes: 0n, no: 0n },
     ])
-      expect(cashOutTransaction({ signer: oneSide.publicKey, pmAmmMarket, holding, minOutput: 0n })).rejects.toThrow(
-        "nothing to cash out",
-      );
+      expect(
+        cashOutTransaction({
+          signer: oneSide.publicKey,
+          pmAmmMarket,
+          holding,
+          plan: planExit(exitOf(0n, 0n), null),
+          minOutput: 0n,
+        }),
+      ).rejects.toThrow("nothing to cash out");
   });
 
   test("equal sides are redeemed one for one: no swap, no fee, the price untouched", async () => {
@@ -294,18 +319,24 @@ describe("a player's trades", async () => {
     const h = await outcomeHolding(chain, pmAmmMarket, even.publicKey);
     await burnDownTo(even, h.yes! > h.no! ? "yes" : "no", h.yes! < h.no! ? h.yes! : h.no!);
     const q = await exitQuote(even);
-    expect(q.exit).toEqual({ pairs: q.holding.yes!, sale: null });
+    expect([q.plan.pairs, q.plan.rest, q.plan.returns]).toEqual([q.holding.yes!, null, q.holding.yes!]);
     const before = (await collateral(even.publicKey))!;
-    const ixs = await cashOutTransaction({ signer: even.publicKey, pmAmmMarket, holding: q.holding, minOutput: 0n });
+    const ixs = await cashOutTransaction({
+      signer: even.publicKey,
+      pmAmmMarket,
+      holding: q.holding,
+      plan: q.plan,
+      minOutput: 0n,
+    });
     expect(ixs.filter((ix) => ix.programId.equals(PM_AMM_PROGRAM_ID))).toHaveLength(1); // redeem_pair alone
-    exits.push(consumed(await chain.send(ixs, [even])));
-    expect(await collateral(even.publicKey)).toBe(before + q.exit.pairs);
+    exitCosts.push(consumed(await chain.send(ixs, [even])));
+    expect(await collateral(even.publicKey)).toBe(before + q.plan.pairs);
     const after = await pool();
     expect([after.market.reserveYes, after.market.reserveNo]).toEqual([q.market.reserveYes, q.market.reserveNo]);
     expect(after.supplies).toEqual({
-      yesSupply: q.supplies.yesSupply - q.exit.pairs,
-      noSupply: q.supplies.noSupply - q.exit.pairs,
-      vault: q.supplies.vault - q.exit.pairs,
+      yesSupply: q.supplies.yesSupply - q.plan.pairs,
+      noSupply: q.supplies.noSupply - q.plan.pairs,
+      vault: q.supplies.vault - q.plan.pairs,
     });
     await closedWithRentBack(even, 4); // two buys, the burn, the cash-out
   });
@@ -318,11 +349,12 @@ describe("a player's trades", async () => {
       signer: p.publicKey,
       pmAmmMarket,
       holding: q.holding,
+      plan: q.plan,
       minOutput: q.sale!.received,
     });
     expect(ixs.filter((ix) => ix.programId.equals(PM_AMM_PROGRAM_ID))).toHaveLength(2); // redeem_pair, then the swap
-    exits.push(consumed(await chain.send(ixs, [p])));
-    expect(await collateral(p.publicKey)).toBe(before + q.total);
+    exitCosts.push(consumed(await chain.send(ixs, [p])));
+    expect(await collateral(p.publicKey)).toBe(before + q.plan.returns);
     expect((await pool()).supplies).toEqual(q.sale!.supplies);
     return q;
   };
@@ -331,7 +363,7 @@ describe("a player's trades", async () => {
     await buy(moreYes, "yes", 8n * USDC, now);
     await buy(moreYes, "no", 3n * USDC, now);
     const q = await cashOutAtQuote(moreYes);
-    expect(q.exit.pairs > 0n && q.exit.sale!.side === "yes").toBe(true);
+    expect(q.plan.pairs > 0n && q.plan.sold!.side === "yes").toBe(true);
     await closedWithRentBack(moreYes, 3); // two buys, the cash-out
   });
 
@@ -343,8 +375,51 @@ describe("a player's trades", async () => {
     chain.setTime(moved);
     expect((await quote("usdcToYes", USDC)).priceBefore > priceBefore).toBe(true);
     const q = await cashOutAtQuote(moreNo);
-    expect(q.exit.pairs > 0n && q.exit.sale!.side === "no").toBe(true);
+    expect(q.plan.pairs > 0n && q.plan.sold!.side === "no").toBe(true);
     await closedWithRentBack(moreNo, 3);
+  });
+
+  test("a rest too small for pm-AMM to pay anything is kept: the pairs redeemed, the accounts left open for the payout", async () => {
+    await buy(dust, "yes", 3n * USDC, moved);
+    await buy(dust, "no", 3n * USDC, moved);
+    const h = await outcomeHolding(chain, pmAmmMarket, dust.publicKey);
+    const [larger, smaller]: [Side, bigint] = h.yes! > h.no! ? ["yes", h.no!] : ["no", h.yes!];
+    // A single base unit of the larger side over the pairs.
+    await burnDownTo(dust, larger, smaller + 1n);
+    const q = await exitQuote(dust);
+    expect(answerExitSale(q.market, q.supplies, BigInt(await chain.now()), q.plan)).toEqual({
+      refused: "insufficientOutput",
+    });
+    expect([q.plan.pairs, q.plan.sold, q.plan.kept, q.plan.returns]).toEqual([
+      smaller,
+      null,
+      { side: larger, direction: SELL_DIRECTION[larger], amount: 1n },
+      smaller,
+    ]);
+    const before = (await collateral(dust.publicKey))!;
+    const ixs = await cashOutTransaction({
+      signer: dust.publicKey,
+      pmAmmMarket,
+      holding: q.holding,
+      plan: q.plan,
+      minOutput: 0n,
+    });
+    expect(ixs.filter((ix) => ix.programId.equals(PM_AMM_PROGRAM_ID))).toHaveLength(1); // redeem_pair alone
+    exitCosts.push(consumed(await chain.send(ixs, [dust])));
+    expect(await collateral(dust.publicKey)).toBe(before + smaller);
+    // The rest rides: the accounts stay open, and with no pairs left there is nothing more to cash out now.
+    expect(await outcomeHolding(chain, pmAmmMarket, dust.publicKey)).toEqual({ ...{ yes: 0n, no: 0n }, [larger]: 1n });
+    const after = await planOf(dust);
+    expect(exits(after.plan)).toBe(false);
+    expect(
+      cashOutTransaction({
+        signer: dust.publicKey,
+        pmAmmMarket,
+        holding: after.holding,
+        plan: after.plan,
+        minOutput: 0n,
+      }),
+    ).rejects.toThrow("nothing to cash out");
   });
 
   test("an exit refused for its minimum, or for a holding read stale, leaves everything as it was: the redemption too", async () => {
@@ -352,16 +427,21 @@ describe("a player's trades", async () => {
     await buy(refused, "no", 2n * USDC, moved);
     const q = await exitQuote(refused);
     const before = await collateral(refused.publicKey);
-    const send = async (holding: typeof q.holding, minOutput: bigint) =>
-      refusal(
+    const send = async (holding: typeof q.holding, minOutput: bigint) => {
+      const { market, supplies } = await pool();
+      const plan = planExitNow(market, supplies, BigInt(await chain.now()), holding.yes!, holding.no!);
+      return refusal(
         await chain
-          .send(await cashOutTransaction({ signer: refused.publicKey, pmAmmMarket, holding, minOutput }), [refused])
+          .send(await cashOutTransaction({ signer: refused.publicKey, pmAmmMarket, holding, plan, minOutput }), [
+            refused,
+          ])
           .catch((e) => e),
       );
+    };
     expect(await send(q.holding, q.sale!.received + 1n)).toEqual([PM_AMM_PROGRAM_ID.toBase58(), "slippageExceeded"]);
     // Read stale: one more of the smaller side redeems a pair more than it holds, which pm-AMM refuses; one more of the
     // larger side sells more than it holds, whose burn the token program refuses (TokenError::InsufficientFunds).
-    const larger = q.exit.sale!.side;
+    const larger = q.plan.sold!.side;
     const smaller = larger === "yes" ? "no" : "yes";
     expect(await send({ ...q.holding, [smaller]: q.holding[smaller]! + 1n }, 0n)).toEqual([
       PM_AMM_PROGRAM_ID.toBase58(),
@@ -371,6 +451,16 @@ describe("a player's trades", async () => {
       TOKEN_PROGRAM_ID.toBase58(),
       1,
     ]);
+    // A plan made for another holding than the one read is refused before anything is sent.
+    expect(
+      cashOutTransaction({
+        signer: refused.publicKey,
+        pmAmmMarket,
+        holding: { ...q.holding, yes: q.holding.yes! + 1n },
+        plan: q.plan,
+        minOutput: 0n,
+      }),
+    ).rejects.toThrow("another holding");
     expect(await outcomeHolding(chain, pmAmmMarket, refused.publicKey)).toEqual(q.holding);
     expect(await collateral(refused.publicKey)).toBe(before);
     expect((await pool()).supplies).toEqual(q.supplies);
@@ -447,10 +537,13 @@ describe("a player's trades", async () => {
     // every real buy).
     expect([...bought, ...sold].every((c) => c > cheap)).toBe(true);
     expect(most(bought)).toBeGreaterThan(500_000n);
-    expect(Number(most([...bought, ...sold, ...exits])) * HEADROOM).toBeLessThanOrEqual(PM_AMM_COMPUTE_UNITS);
+    expect(Number(most([...bought, ...sold, ...exitCosts])) * HEADROOM).toBeLessThanOrEqual(PM_AMM_COMPUTE_UNITS);
     // Trading closes at the window's start: pm-AMM refuses a sale from then on, so an exit with anything to sell.
     const late = await biggest("yes");
-    expect(refusal(await cashOut(late, windowStart).catch((e) => e))).toEqual([
+    chain.setTime(windowStart - 1);
+    const planned = await planOf(late);
+    chain.setTime(windowStart);
+    expect(refusal(await sendCashOut(late, planned).catch((e) => e))).toEqual([
       PM_AMM_PROGRAM_ID.toBase58(),
       "marketExpired",
     ]);
@@ -529,6 +622,14 @@ describe("a player's trades", async () => {
     expect(await collateral(allIn.publicKey)).toBe(yes);
     const t = outcomeTokenAccounts(pmAmmMarket, allIn.publicKey);
     expect(await chain.accounts([t.userYes, t.userNo])).toEqual([null, null]);
+  });
+
+  test("the rest a cash-out kept settles at the payout: collecting pays it if it won, and closes both accounts", async () => {
+    const h = await outcomeHolding(chain, pmAmmMarket, dust.publicKey);
+    const before = (await collateral(dust.publicKey))!;
+    expect(await collect(dust)).toBeLessThanOrEqual(BigInt(COLLECT_COMPUTE_UNITS / HEADROOM));
+    expect(await collateral(dust.publicKey)).toBe(before + h.yes!); // the market paid YES
+    await closedWithRentBack(dust, 5); // two buys, the burn, the cash-out, the collect
   });
 
   test("nothing to collect without outcome accounts", async () => {

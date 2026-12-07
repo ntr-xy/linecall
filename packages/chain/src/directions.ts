@@ -13,15 +13,15 @@ export type Side = "yes" | "no";
 export const BUY_DIRECTION = { yes: "usdcToYes", no: "usdcToNo" } as const satisfies Record<Side, SwapDirection>;
 export const SELL_DIRECTION = { yes: "yesToUsdc", no: "noToUsdc" } as const satisfies Record<Side, SwapDirection>;
 
+/** What is left of a holding once its pairs are out: the larger side's excess. */
+export type Rest = { side: Side; direction: (typeof SELL_DIRECTION)[Side]; amount: bigint };
+
 /**
- * Exiting a holding of YES and NO tokens whole, while its market trades: every pair (one YES and one NO) redeemed for
- * one collateral unit (pm-AMM's redeem_pair: no fee, no price, the reserves untouched), then the larger side's excess,
- * if any, sold to the pool in one swap. `sale` is null when nothing is left to sell (equal sides, or none at all).
+ * Exiting a holding of YES and NO tokens, while its market trades: every pair (one YES and one NO) redeemed for one
+ * collateral unit (pm-AMM's redeem_pair: no fee, no price, the reserves untouched), and the larger side's excess, the
+ * `rest` (null with equal sides, or none at all), for the pool. `yes` and `no` are the holding it splits.
  */
-export type Exit = {
-  pairs: bigint;
-  sale: { side: Side; direction: (typeof SELL_DIRECTION)[Side]; amount: bigint } | null;
-};
+export type Exit = { yes: bigint; no: bigint; pairs: bigint; rest: Rest | null };
 
 /**
  * The one split of an exit (token amounts in base units, never negative): the cash-out transaction (trade.ts), what
@@ -32,14 +32,32 @@ export function exitOf(yes: bigint, no: bigint): Exit {
   const pairs = yes < no ? yes : no;
   const side: Side = yes > no ? "yes" : "no";
   const amount = (side === "yes" ? yes : no) - pairs;
-  return { pairs, sale: amount === 0n ? null : { side, direction: SELL_DIRECTION[side], amount } };
+  return { yes, no, pairs, rest: amount === 0n ? null : { side, direction: SELL_DIRECTION[side], amount } };
 }
 
+/** pm-AMM's answer to selling an exit's rest: what the sale receives (after its fee), or the error its maths refuses it
+ *  with (`insufficientOutput`: too little to pay anything). */
+export type SaleAnswer = { received: bigint } | { refused: string };
+
 /**
- * What an exit returns, in collateral base units: its pairs, one unit each, plus what its sale receives (pm-AMM's swap
- * output less its fee; 0 when there is no sale).
+ * An exit as it goes, given pm-AMM's answer for its rest: the rest is `sold` when pm-AMM takes it, and `kept` when its
+ * maths refuses it (the holding keeps it as a ticket, which settles at the payout: its accounts stay open). `returns`
+ * is what the exit pays now, in collateral base units: the pairs, one unit each, and what the sale receives.
  */
-export function exitReturn(exit: Exit, saleReceived: bigint): bigint {
-  if (exit.sale === null && saleReceived !== 0n) throw new RangeError("an exit with no sale receives nothing from one");
-  return exit.pairs + saleReceived;
+export type ExitPlan = Exit & { sold: (Rest & { received: bigint }) | null; kept: Rest | null; returns: bigint };
+
+/**
+ * The one rule of what an exit does and returns: the cash-out transaction follows it, valuation.ts values an open
+ * holding by it, and the screens quote with it. `answer` is pm-AMM's for the exit's rest (null without one).
+ */
+export function planExit(exit: Exit, answer: SaleAnswer | null): ExitPlan {
+  if ((exit.rest === null) !== (answer === null))
+    throw new RangeError(exit.rest === null ? "an exit with no rest has no sale to answer" : "the rest is unanswered");
+  const rest = exit.rest;
+  if (rest === null || answer === null) return { ...exit, sold: null, kept: null, returns: exit.pairs };
+  if ("refused" in answer) return { ...exit, sold: null, kept: rest, returns: exit.pairs };
+  return { ...exit, sold: { ...rest, received: answer.received }, kept: null, returns: exit.pairs + answer.received };
 }
+
+/** Whether the exit does anything: pairs to redeem, or a rest pm-AMM takes. */
+export const exits = (plan: ExitPlan): boolean => plan.pairs > 0n || plan.sold !== null;

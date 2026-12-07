@@ -61,8 +61,8 @@ export function ticketOf(p: Position, m: Market): Ticket {
 
 /**
  * What cashing the ticket out exits: everything it holds of both sides (as the API last indexed them), which the
- * transaction redeems as pairs and sells the rest of (`exitOf`, @parallax/chain/directions, splits and quotes it); null
- * when it is not waiting on its market. Whether the market still takes trades is the stage's to say: pm-AMM refuses a
+ * transaction redeems as pairs, selling the rest or keeping it (`exitOf` and `planExit`, @parallax/chain/directions);
+ * null when it is not waiting on its market. Whether the market still takes trades is the stage's to say: pm-AMM refuses a
  * sale from the window's start.
  */
 export function cashOutOf(t: Ticket): Held | null {

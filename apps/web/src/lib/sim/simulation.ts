@@ -15,8 +15,8 @@
 // - max attempts: pm-AMM adapter `max_attempts(900)` = ceil(3 h / 900 s) = 12.
 import {
   BUY_DIRECTION,
-  exitOf,
-  exitReturn,
+  exits,
+  planExit,
   marketPrice,
   openProfit,
   q48ToBps,
@@ -25,6 +25,7 @@ import {
   resolvedProfit,
   SELL_DIRECTION,
   type Exit,
+  type ExitPlan,
   type Holding,
   type PmAmmMarket,
   type SwapQuote,
@@ -936,31 +937,31 @@ export class Simulation implements DataSource {
         balances.sol -= 5_000n;
         return sent("buy");
       },
-      // The whole position, as trade.ts's cashOutTransaction exits it: the pairs redeemed, the excess sold at the
-      // exit's quote (valuation.ts), which pm-AMM's maths refuses once trading has closed (marketExpired).
-      cashOut: async (market: Market, held: Held, minOutput: bigint) => {
+      // As trade.ts's cashOutTransaction does what `plan` says (valuation.ts's rule): the pairs redeemed, the rest sold
+      // at what it fills for now (pm-AMM's maths refuses it once trading has closed: marketExpired), or kept.
+      cashOut: async (market: Market, plan: ExitPlan, minOutput: bigint) => {
         const h = sim.trading().get(market.address);
         // Never traded: holds none of either side.
         const holds: Held = { yes: h?.yes ?? 0n, no: h?.no ?? 0n };
-        if (holds.yes !== held.yes || holds.no !== held.no) throw new TicketChanged(holds);
-        const exit = exitOf(held.yes, held.no);
-        if (exit.pairs === 0n && exit.sale === null) throw new ApiError(400, "nothing to cash out");
-        const sale = exit.sale && sim.exitSale(market.address, exit);
+        if (holds.yes !== plan.yes || holds.no !== plan.no) throw new TicketChanged(holds);
+        if (!exits(plan)) throw new ApiError(400, "nothing to cash out");
+        const sale = plan.sold && sim.exitSale(market.address, plan);
         if (sale && sale.received < minOutput)
           throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
         await delay(700);
         const t = sim.now();
         const own = { t, wallet: SIM_PLAYER, market: market.address };
-        if (exit.pairs > 0n) sim.ledger.ops.push({ ...own, redeemPair: exit.pairs });
-        if (exit.sale && sale)
+        if (plan.pairs > 0n) sim.ledger.ops.push({ ...own, redeemPair: plan.pairs });
+        if (plan.sold && sale)
           sim.ledger.ops.push({
             ...own,
-            direction: exit.sale.direction,
-            amountIn: exit.sale.amount,
+            direction: plan.sold.direction,
+            amountIn: plan.sold.amount,
             received: sale.received,
             fee: sale.fee,
           });
-        balances.usdc += exitReturn(exit, sale?.received ?? 0n);
+        // What the transaction pays: the plan, its sale filled at what it receives now.
+        balances.usdc += (sale ? planExit(plan, { received: sale.received }) : plan).returns;
         balances.sol -= 5_000n;
         return sent("cashOut");
       },

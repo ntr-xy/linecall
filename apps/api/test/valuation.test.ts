@@ -8,8 +8,10 @@ import {
   cashOutTransaction,
   COLLATERAL_MINT,
   decodeLpPosition,
+  exitOf,
   outcomeHolding,
   outcomeTokenAccounts,
+  planExit,
   PM_AMM_PROGRAM_ID,
   pmAmmIx,
   pmAmmPda,
@@ -106,7 +108,20 @@ test("unrealized profit is what exiting now returns; liquidity is worth what wit
   const [yes, no] = [await balance(w, userYes), await balance(w, userNo)];
   const start = await balance(w, collateral(a));
   const holding = await outcomeHolding(w.chain, m.pmAmmMarket, a.publicKey);
-  const ixs = await cashOutTransaction({ signer: a.publicKey, pmAmmMarket: m.pmAmmMarket, holding, minOutput: 1n });
+  // Planned as the web's deck plans it: the rest quoted by this API (on the market before the redemption).
+  const exit = exitOf(yes, no);
+  const q = await ix.request(
+    `/v1/markets/${m.market.toBase58()}/quote?direction=${exit.rest!.direction}&amount=${exit.rest!.amount}`,
+  );
+  const plan = planExit(exit, { received: BigInt(q.body.received) });
+  expect(plan.returns - 5n * USDC).toBe(BigInt(row.profit));
+  const ixs = await cashOutTransaction({
+    signer: a.publicKey,
+    pmAmmMarket: m.pmAmmMarket,
+    holding,
+    plan,
+    minOutput: plan.sold!.received,
+  });
   expect(ixs.filter((i) => i.programId.equals(PM_AMM_PROGRAM_ID))).toHaveLength(2); // redeem_pair, then the swap
   await w.chain.send(ixs, [a]);
   expect(await w.chain.accounts([userYes, userNo])).toEqual([null, null]);

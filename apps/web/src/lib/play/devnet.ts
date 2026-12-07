@@ -26,6 +26,7 @@ import {
   TicketChanged,
   type AccountKind,
   type Balances,
+  type ExitPlan,
   type Held,
   type PlayerAccount,
   type Sent,
@@ -100,13 +101,13 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
       );
     },
 
-    async cashOut(market: Market, held: Held, minOutput: bigint): Promise<Sent> {
+    async cashOut(market: Market, plan: ExitPlan, minOutput: bigint): Promise<Sent> {
       const pmAmmMarket = new PublicKey(market.pmAmmMarket);
       const holding = await outcomeHolding(reader, pmAmmMarket, d.owner);
       // A token account that does not exist holds none of its side.
       const holds: Held = { yes: holding.yes ?? 0n, no: holding.no ?? 0n };
-      if (holds.yes !== held.yes || holds.no !== held.no) throw new TicketChanged(holds);
-      return send(await cashOutTransaction({ signer: d.owner, pmAmmMarket, holding, minOutput }));
+      if (holds.yes !== plan.yes || holds.no !== plan.no) throw new TicketChanged(holds);
+      return send(await cashOutTransaction({ signer: d.owner, pmAmmMarket, holding, plan, minOutput }));
     },
 
     async collect(market: Market): Promise<Sent | null> {
