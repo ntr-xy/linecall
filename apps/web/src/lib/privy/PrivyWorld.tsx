@@ -22,7 +22,15 @@ export function PrivySeat({ appId }: { appId: string }) {
       {...(PRIVY_CLIENT_ID ? { clientId: PRIVY_CLIENT_ID } : {})}
       config={{
         loginMethods: ["email"],
-        appearance: { theme: "light", accentColor: "#f07a2b", walletChainType: "solana-only" },
+        // Privy's login (SAVE PROGRESS) as a save slip on the receipt's thermal paper, in the cabinet's words.
+        // Privy takes hex colours: these are theme.css's --color-paper and --color-shell-lo, converted.
+        appearance: {
+          theme: "#f9f5ea",
+          accentColor: "#c33c00",
+          walletChainType: "solana-only",
+          landingHeader: "Save your progress",
+          loginMessage: "Same wallet, same tickets, on any device.",
+        },
         // The wallet is created headlessly below (createWallet); on-login creation would run Privy's modal flow.
         embeddedWallets: { showWalletUIs: false, solana: { createOnLogin: "off" } },
         solana: {
