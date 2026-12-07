@@ -1,6 +1,6 @@
 // The web app's smoke test: one round played end to end in a real browser against the in-browser simulation of the
-// live deployment. A bet on the deck, the minute playing, the verifiers, the payout (and its collect), the Me page and
-// the round's receipt, with no page errors on the way. The page's clock is pinned per step (timers stay real), so
+// live deployment. A bet on the deck, the minute playing, the verifiers, the payout (and its collect), the Me page, the
+// win card and the round's receipt, with no page errors on the way. The page's clock is pinned per step (timers stay real), so
 // every run sees the same rounds.
 //
 //   bun run smoke            run it (exit 1 on the first failed step)
@@ -83,8 +83,13 @@ try {
     await page.getByRole("link", { name: "Your tickets and balance" }).click();
     await see(/Past rounds · 1|To collect · 1/);
   });
-  await step("8-receipt", page, async () => {
-    await page.goBack();
+  await step("8-win-card", page, async () => {
+    await page.getByRole("link", { name: "SHARE" }).first().click();
+    await page.locator('img[alt^="Called it"]').waitFor({ timeout: 15_000 });
+  });
+  await step("9-receipt", page, async () => {
+    await page.goto(`${base}/`);
+    await page.locator('a[href^="/round/"]').first().waitFor({ timeout: 15_000 });
     const href = await page.locator('a[href^="/round/"]').first().getAttribute("href");
     await page.goto(`${base}${href}`);
     await see(/ROUND RECEIPT/);

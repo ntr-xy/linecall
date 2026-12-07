@@ -94,6 +94,11 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
             <span className="mt-1 font-display text-lg font-black tracking-normal">
               {fmtUsdc(position.profit, { sign: true })}
             </span>
+            {state.kind === "collected" && BigInt(position.profit) > 0n && (
+              <Link to="/win/$market" params={{ market: market.address }} className="mt-1 underline underline-offset-2">
+                SHARE
+              </Link>
+            )}
           </>
         )}
       </div>

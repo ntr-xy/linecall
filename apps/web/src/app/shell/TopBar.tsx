@@ -6,7 +6,7 @@ import { DATA_SOURCE } from "@/lib/env";
 import { LedTicker } from "./LedTicker";
 import { Volume2, VolumeX } from "lucide-react";
 import { fmtUsdc } from "@/lib/game/money";
-import { useIdentity } from "@/lib/play/identity";
+import { useIdentity, usePlayerName } from "@/lib/play/identity";
 import { usePlayer } from "@/lib/play/session";
 import { setMuted, useMuted } from "@/lib/sound";
 import { cx } from "@/ui/cx";
@@ -21,6 +21,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   const muted = useMuted();
   const player = usePlayer();
   const identity = useIdentity();
+  const name = usePlayerName();
   return (
     <>
       <header className="marquee-lit mx-3 mt-3 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-4 border-ink px-4 py-2 shadow-[0_0_0_4px_oklch(0.25_0.02_50),0_0_40px_oklch(0.95_0.1_95/0.6)] sm:mx-6 lg:flex-nowrap lg:gap-x-6">
@@ -79,7 +80,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
               <img src={identity.avatar} alt="" className="size-6 rounded-full border-2 border-amber" />
             ) : null}
             <span className="max-w-[12ch] truncate font-display text-lg font-black tracking-[0.06em] text-amber">
-              {identity.kind === "saved" && identity.name ? identity.name : "P1"}
+              {name}
             </span>
             <span className="text-sm font-extrabold">
               {player.balances ? fmtUsdc(player.balances.usdc) : "0.00"}{" "}

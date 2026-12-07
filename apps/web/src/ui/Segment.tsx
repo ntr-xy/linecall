@@ -1,5 +1,6 @@
 // A segment LED readout: lit characters over their unlit "8"s, like a real display. The accessible name is the
 // plain value (screen readers should not hear the segment font's glyphs).
+import { litCells, unlitCells } from "@/lib/segment";
 import { cx } from "./cx";
 
 type Props = {
@@ -15,11 +16,9 @@ type Props = {
   className?: string;
 };
 
-const unlit = (c: string, kind: 7 | 14) => (/[0-9A-Za-z\- ]/.test(c) ? (kind === 7 ? "8" : "~") : c);
-
 export function Segment({ value, width = 0, kind = 7, tone = "amber", label, className }: Props) {
   const shown = value.padStart(width, " ");
-  const lit = shown.replace(/ /g, "!"); // "!" is a blank cell in DSEG fonts
+  const lit = litCells(shown);
   return (
     <span
       role="img"
@@ -34,7 +33,7 @@ export function Segment({ value, width = 0, kind = 7, tone = "amber", label, cla
         aria-hidden
         className={cx("absolute inset-0 [text-shadow:none]", tone === "ink" ? "text-ink/15" : "text-amber-off/45")}
       >
-        {[...shown].map((c) => unlit(c, kind)).join("")}
+        {unlitCells(shown, kind)}
       </span>
       <span
         aria-hidden

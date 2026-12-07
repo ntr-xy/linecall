@@ -1,6 +1,7 @@
 // The play screen's CRT, all about the one round on stage: the live feed alone on the glass, the round's state on
 // the top rail, and the cabinet's segment display on the bottom rail: when bets close, the minute playing (seconds
 // left, your own tap count), the verifiers sealing and opening their counts, and the payout moment.
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Market } from "@/lib/api/types";
 import type { Position } from "@/lib/game/feature";
@@ -207,18 +208,29 @@ function Payout({
         label={`YOU WIN · VERIFIED COUNT ${result}`}
         value={<Segment value={fmtUsdc(profit, { sign: true })} tone="green" className="text-5xl" />}
         side={
-          winning > 0n ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void collect([{ market, pays: winning }])}
-              className="rounded-xl border-[3px] border-ink bg-amber px-4 py-2 font-display text-xl font-black tracking-[0.06em] text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none disabled:opacity-60"
-            >
-              {busy ? "COLLECTING…" : `COLLECT ${fmtUsdc(winning)}`}
-            </button>
-          ) : (
-            "collected"
-          )
+          <span className="flex flex-wrap items-center justify-end gap-3">
+            {winning > 0n ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void collect([{ market, pays: winning }])}
+                className="rounded-xl border-[3px] border-ink bg-amber px-4 py-2 font-display text-xl font-black tracking-[0.06em] text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none disabled:opacity-60"
+              >
+                {busy ? "COLLECTING…" : `COLLECT ${fmtUsdc(winning)}`}
+              </button>
+            ) : (
+              <span>collected</span>
+            )}
+            {profit > 0n && (
+              <Link
+                to="/win/$market"
+                params={{ market: market.address }}
+                className="rounded-xl border-[3px] border-deck-line px-3 py-2 font-display text-lg font-black tracking-[0.06em] text-lit hover:border-amber"
+              >
+                SHARE WIN
+              </Link>
+            )}
+          </span>
         }
       />
     </div>

@@ -18,3 +18,9 @@ export function useIdentity(): Identity {
   if (!i) throw new Error("useIdentity outside IdentityProvider");
   return i;
 }
+
+/** What the cabinet calls the player: a saved player's name, else the arcade's "P1". */
+export function usePlayerName(): string {
+  const identity = useIdentity();
+  return identity.kind === "saved" && identity.name ? identity.name : "P1";
+}

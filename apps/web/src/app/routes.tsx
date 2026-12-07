@@ -1,4 +1,4 @@
-// The app's routes, declared in code: six pages, each loaded on first visit.
+// The app's routes, declared in code: seven pages, each loaded on first visit.
 import { createRootRouteWithContext, createRoute, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router";
 import { q } from "@/lib/data/queries";
 import { CallScorer } from "@/lib/play/useCallScorer";
@@ -54,4 +54,10 @@ const me = createRoute({
   component: lazyRouteComponent(() => import("./pages/Me"), "Me"),
 });
 
-export const routeTree = root.addChildren([index, cab, round, scores, stats, me]);
+const win = createRoute({
+  getParentRoute: () => root,
+  path: "/win/$market",
+  component: lazyRouteComponent(() => import("./pages/Win"), "WinPage"),
+});
+
+export const routeTree = root.addChildren([index, cab, round, scores, stats, me, win]);
