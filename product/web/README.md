@@ -1,4 +1,4 @@
-# web
+# @parallax/web
 
 One Vite project, two sites: the landing page and `/docs/` (linecall.trade) and the play app (app.linecall.trade).
 React 19, TanStack Router and Query, Tailwind v4, Privy guest wallets.
