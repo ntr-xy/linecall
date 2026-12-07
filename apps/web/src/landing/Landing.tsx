@@ -215,7 +215,7 @@ function Leaderboard() {
 function LastRound({ cab, last }: { cab: CabState; last: Counted }) {
   return (
     <div className="text-sm font-extrabold leading-snug">
-      <b className="block font-display text-[22px] font-black tracking-[0.03em]">NO HOUSE. NO REF.</b>
+      <b className="block font-display text-[22px] font-black tracking-[0.03em]">NO BOOKIE. THE PROGRAM SETTLES.</b>
       The {clock(last.round.windowStart, cab.cab.timeZone)} minute: verifiers counted {last.stage.value}
       {last.stage.result ? `, ${last.stage.result.outcome === "yes" ? "over" : "under"} won` : ""}, settled by the
       program.
@@ -350,7 +350,7 @@ function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
       <div className="mx-auto grid max-w-6xl items-start gap-12 lg:grid-cols-[minmax(0,1fr)_480px] [&>*]:min-w-0">
         <div>
           <h2 className="font-display text-[clamp(3rem,6vw,5rem)] font-black uppercase leading-[0.9] text-marquee">
-            No house. No ref.
+            No bookie. The program settles.
           </h2>
           <p className="mt-6 max-w-[52ch] text-lg font-semibold leading-relaxed">
             Camera betting sites pick the camera, run their own counter and declare the result. Here the recipe is
@@ -359,6 +359,13 @@ function Proof({ cab, last }: { cab: CabState | null; last: Counted | null }) {
           </p>
           <p className="mt-4 max-w-[52ch] text-lg font-semibold leading-relaxed">
             Don't believe the receipt? Run the same command on your own machine and get the same number.
+          </p>
+          <p className="mt-4 max-w-[52ch] text-[15px] font-semibold leading-relaxed text-dim">
+            Some of it still rests on us: one devnet key can upgrade the programs, our keeper seeds every market, and
+            one machine runs all three verifiers.{" "}
+            <a href={`${APP_URL}/proof#trust`} className="font-bold text-amber underline underline-offset-4">
+              What you trust
+            </a>
           </p>
           <a
             href={`#top`}
@@ -423,8 +430,9 @@ function FinePrint({ play }: { play: string }) {
             to the next round, 15 minutes later, and resolves NO only if the feed stays down for hours.
           </p>
           <p>
-            <b className="text-lit">What's proven.</b> The view check proves which camera was read, not when. Accuracy
-            figures come only from the held-out score. The video is the owner's embedded player, never rehosted.
+            <b className="text-lit">What's proven.</b> The view check proves which camera was read, not when. No
+            accuracy figure is published yet; it will come only from the held-out score. The video is the owner's
+            embedded player, never rehosted.
           </p>
         </div>
         <div className="flex flex-col items-start gap-3 md:items-end">

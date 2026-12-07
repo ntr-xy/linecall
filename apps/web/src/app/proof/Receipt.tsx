@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { verifySignedReading, type SignedReading } from "@parallax/core";
 import { cabOf, cabTitle } from "@/lib/cabs";
 import type { Commit, Feed, Market, RoundDetail, StoredReading } from "@/lib/api/types";
-import { API_URL } from "@/lib/env";
+import { API_URL, APP_URL } from "@/lib/env";
 import { explorerAddress, explorerTx } from "@/lib/explorer";
 import { stageOf, marketOn, revealStatusText, voidReason } from "@/lib/game/stage";
 import { clock } from "@/lib/game/time";
@@ -119,8 +119,11 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
       </p>
       <Hr />
       <p className="text-[11px] leading-relaxed text-ink/70">
-        A paused stream or blocked lens voids the round; its market moves to the next window. Accuracy figures come only
-        from the held-out score.
+        A paused stream or blocked lens voids the round; its market moves to the next window. No accuracy figure is
+        published yet; it will come only from the held-out score.{" "}
+        <a href={`${APP_URL}/proof#trust`} className="font-bold underline underline-offset-2">
+          What you trust
+        </a>
       </p>
     </article>
   );
