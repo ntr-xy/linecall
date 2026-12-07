@@ -10,6 +10,7 @@ import {
   createAssociatedTokenAccountIdempotentInstruction,
   createBurnInstruction,
   createCloseAccountInstruction,
+  createTransferInstruction,
   getAssociatedTokenAddressSync,
   TOKEN_PROGRAM_ID,
   unpackAccount,
@@ -65,7 +66,11 @@ const HEADROOM = 1.25;
 /** The keeper's default seed (apps/keeper `markets.seedUsdc`): the thinnest market players meet. */
 const SEED = 50n * USDC;
 
-describe("a player's trades", async () => {
+/**
+ * A deployment with one market seeded like the keeper's on a round whose window starts at T0 + 1800, opened at T0,
+ * and the helpers a player's trades on it need.
+ */
+async function marketWorld() {
   const env = await OracleEnv.create({ markets: true });
   const { chain, admin, svm } = env;
   const feed = await env.registerFeed({ name: "tokyo-yasukuni", specHash: SPEC });
@@ -169,7 +174,61 @@ describe("a player's trades", async () => {
     });
     return ixs === null ? null : consumed(await chain.send(ixs, [p]));
   };
+  return {
+    env,
+    chain,
+    admin,
+    svm,
+    feed,
+    verifiers,
+    windowStart,
+    round,
+    marketId,
+    pmAmmMarket,
+    market,
+    consumed,
+    player,
+    lamports,
+    collateral,
+    buy,
+    planOf,
+    sendCashOut,
+    cashOut,
+    burnDownTo,
+    pool,
+    quote,
+    refusal,
+    collect,
+  };
+}
 
+describe("a player's trades", async () => {
+  const {
+    env,
+    chain,
+    admin,
+    svm,
+    feed,
+    verifiers,
+    windowStart,
+    round,
+    marketId,
+    pmAmmMarket,
+    market,
+    consumed,
+    player,
+    lamports,
+    collateral,
+    buy,
+    planOf,
+    sendCashOut,
+    cashOut,
+    burnDownTo,
+    pool,
+    quote,
+    refusal,
+    collect,
+  } = await marketWorld();
   const winner = await player(100n * USDC);
   const loser = await player(100n * USDC);
   const seller = await player(100n * USDC);
@@ -645,5 +704,103 @@ describe("a player's trades", async () => {
   test("nothing to collect without outcome accounts", async () => {
     expect(await collect(bystander)).toBeNull();
     expect(await collect(winner)).toBeNull();
+  });
+});
+
+// The costliest path measured so far, on a market of its own: the trades the first sweep of this file ran (before
+// cash-outs existed) replayed at the same times on a fresh market, a sale now a cash-out of exactly the tokens it sold
+// (handed to a new wallet first when it sold part of a holding: the pool sees the same swap).
+describe("a player's trades on the costliest path", async () => {
+  const { chain, consumed, player, buy, cashOut, outcomeHoldingOf, pmAmmMarket, windowStart } =
+    await marketWorld().then((w) => ({
+      ...w,
+      outcomeHoldingOf: (p: Keypair) => outcomeHolding(w.chain, w.pmAmmMarket, p.publicKey),
+    }));
+  /** Hands `amount` of `from`'s `side` to a new wallet, which cashes all of it out at `at`; its compute units. */
+  const cashOutPart = async (from: Keypair, side: Side, amount: bigint, at: number) => {
+    const to = await player(USDC);
+    const f = outcomeTokenAccounts(pmAmmMarket, from.publicKey);
+    const t = outcomeTokenAccounts(pmAmmMarket, to.publicKey);
+    const [source, dest, mint] = side === "yes" ? [f.userYes, t.userYes, t.yesMint] : [f.userNo, t.userNo, t.noMint];
+    await chain.send(
+      [
+        createAssociatedTokenAccountIdempotentInstruction(to.publicKey, dest, to.publicKey, mint),
+        createTransferInstruction(source, dest, from.publicKey, amount),
+      ],
+      [to, from],
+    );
+    return cashOut(to, at);
+  };
+  const now = T0 + 300;
+  const bought: bigint[] = [];
+  const sold: bigint[] = [];
+  /** The positions' trades (several in one second: no accrual), held to the headroom too. */
+  const setup: bigint[] = [];
+
+  test("the first sweep's positions", async () => {
+    const [winner, loser, seller, oneAccount, allIn, early] = await Promise.all(
+      [100n, 100n, 100n, 100n, 10n, 10n].map((usdc) => player(usdc * USDC)),
+    );
+    setup.push(await buy(winner!, "yes", USDC, T0 + 60));
+    setup.push(await buy(winner!, "yes", 20n * USDC, T0 + 120));
+    setup.push(await buy(loser!, "no", 30n * USDC, T0 + 180));
+    setup.push(await buy(seller!, "yes", 10n * USDC, T0 + 240));
+    setup.push(await buy(oneAccount!, "yes", 10n * USDC, now));
+    setup.push(await buy(allIn!, "yes", 10n * USDC, now));
+    setup.push(await cashOut(seller!, now));
+    setup.push(await buy(early!, "yes", 10n * USDC, now));
+    setup.push(await cashOutPart(early!, "yes", (await outcomeHoldingOf(early!)).yes! / 3n, now));
+    setup.push(await cashOut(early!, now));
+  });
+
+  test("pm-AMM's limit covers it with headroom, buying and cashing out", async () => {
+    const cheap = await buy(await player(USDC), "yes", USDC, now);
+    const holders: Record<Side, Keypair[]> = { yes: [], no: [] };
+    const held = async (p: Keypair, side: Side) => (await outcomeHoldingOf(p))[side]!;
+    const trade = async (op: readonly ["buy", Side, bigint] | readonly ["sell", Side, "tiny" | "all"], at: number) => {
+      const [kind, side] = op;
+      if (kind === "buy") {
+        const p = await player(op[2] * USDC);
+        bought.push(await buy(p, side, op[2] * USDC, at));
+        holders[side].push(p);
+        return;
+      }
+      const sizes = await Promise.all(holders[side].map((p) => held(p, side)));
+      const i = sizes.indexOf(sizes.reduce((a, b) => (b > a ? b : a)));
+      if (op[2] === "tiny") sold.push(await cashOutPart(holders[side][i]!, side, 1_000n, at));
+      else sold.push(await cashOut(holders[side].splice(i, 1)[0]!, at));
+    };
+    let at = now;
+    for (const [op, wait] of [
+      [["buy", "yes", 1n], 30],
+      [["buy", "no", 10n], 60],
+      [["sell", "no", "tiny"], 30],
+      [["buy", "yes", 25n], 30],
+      [["sell", "yes", "all"], 30],
+      [["buy", "yes", 100n], 30],
+      [["buy", "yes", 500n], 60], // the price pushed to its extreme
+      [["sell", "yes", "tiny"], 30], // tiny trades there
+      [["buy", "yes", 1n], 30],
+      [["buy", "no", 1n], 60],
+      [["buy", "no", 25n], 300],
+      [["buy", "no", 500n], 60], // and to the other extreme
+      [["sell", "no", "tiny"], 30],
+      [["sell", "yes", "all"], 30], // the biggest YES holder cashes out at the other extreme
+      [["buy", "yes", 1n], 30],
+    ] as const) {
+      at += wait;
+      await trade(op, at);
+    }
+    // The last seconds of trading.
+    await trade(["buy", "yes", 1n], windowStart - 5);
+    await trade(["sell", "yes", "tiny"], windowStart - 4);
+    await trade(["buy", "no", 25n], windowStart - 2);
+    await trade(["sell", "no", "all"], windowStart - 1);
+    const most = (costs: bigint[]) => costs.reduce((a, b) => (b > a ? b : a));
+    expect([...bought, ...sold].every((c) => c >= cheap)).toBe(true);
+    // The path the limit was set on: a buy at an extreme past 850k (measured 855,999), cash-outs past 640k (662,866).
+    expect(most(bought)).toBeGreaterThan(850_000n);
+    expect(most(sold)).toBeGreaterThan(640_000n);
+    expect(Number(most([...setup, ...bought, ...sold])) * HEADROOM).toBeLessThanOrEqual(PM_AMM_COMPUTE_UNITS);
   });
 });

@@ -165,8 +165,8 @@ export const PM_AMM_PROTOCOL_DAO = new PublicKey("4qXyczAr5DuBVaHUwmZT5Xt6hgQ6Rw
  * The compute-unit limit of every transaction with a pm-AMM swap, deposit or withdrawal: Solana's per-transaction
  * ceiling. pm-AMM first accrues the market's liquidity decay when time has passed since its last accrual, and solves
  * its curve iteratively (a longer binary search at extreme prices), so its cost has no bound a sweep can promise: on a
- * 50 mUSDC market buys measured up to ~768k and cash-outs up to ~629k (test/trade.test.ts). Without a priority fee the
- * limit itself costs nothing.
+ * 50 mUSDC market buys measured up to ~856k and cash-outs up to ~663k (test/trade.test.ts, its costliest path).
+ * Without a priority fee the limit itself costs nothing.
  */
 export const PM_AMM_COMPUTE_UNITS = 1_400_000;
 export const pmAmmComputeLimit = (): TransactionInstruction =>
