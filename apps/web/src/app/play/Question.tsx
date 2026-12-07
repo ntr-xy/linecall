@@ -10,6 +10,7 @@ export function stageLine(play: Play): number | null {
   if (f.mode === "bet") return Number(f.row.market.threshold);
   if (f.mode === "journey") return Number(f.market.threshold);
   if (f.mode === "call") return usualCount(play.feed, f.row.round.windowStart);
+  if (f.mode === "called") return f.call.line;
   return null;
 }
 
@@ -32,7 +33,9 @@ export function Question({ play }: { play: Play }) {
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1.5">
       <div className="min-w-0 basis-full sm:basis-auto sm:flex-1 lg:basis-0">
         <h1 className="font-display text-[clamp(1.5rem,2.1vw,1.9rem)] font-black uppercase leading-none">
-          {f.mode === "call" ? `Free call: more than ${line} cars?` : `More than ${line} cars across the line?`}
+          {f.mode === "call" || f.mode === "called"
+            ? `Free call: more than ${line} cars?`
+            : `More than ${line} cars across the line?`}
         </h1>
         <p className="mt-1 text-[13px] font-bold">
           {clock(start, cab.timeZone, true)}–{clock(start + windowSecs, cab.timeZone, true)} {cab.zoneLabel}

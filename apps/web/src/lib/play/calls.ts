@@ -1,8 +1,10 @@
 // The player's own, off-chain play: their tap count of a minute, and free "calls" (over/under) on rounds without a
-// market. Kept in this browser only, keyed by round; nothing here touches the chain or the leaderboard.
+// market, scored once their round settles (lib/game/calls.ts; useCallScorer records the results). Kept in this browser
+// only, keyed by round; nothing here touches the chain or the leaderboard.
 import { useSyncExternalStore } from "react";
+import type { Call, CallResult } from "../game/calls";
 
-export type Call = { side: "over" | "under"; line: number };
+export type { Call };
 /** Which payout moment the player has already been shown for a round, so its sound and splash play once. */
 export type Moment = "win" | "miss";
 export type MyRound = { taps?: number; call?: Call; seen?: Moment };
@@ -31,7 +33,11 @@ function update(round: string, patch: (r: MyRound) => MyRound): void {
 }
 
 export const tap = (round: string): void => update(round, (r) => ({ ...r, taps: (r.taps ?? 0) + 1 }));
-export const call = (round: string, c: Call): void => update(round, (r) => ({ ...r, call: c }));
+/** Calls (or re-calls, before the minute starts) the round: a new call has no result. */
+export const call = (round: string, c: Omit<Call, "result">): void => update(round, (r) => ({ ...r, call: c }));
+/** Records the called round's result (lib/game/calls.ts scoreCall). */
+export const settleCall = (round: string, result: CallResult): void =>
+  update(round, (r) => (r.call ? { ...r, call: { ...r.call, result } } : r));
 export const markSeen = (round: string, m: Moment): void => update(round, (r) => ({ ...r, seen: m }));
 
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));

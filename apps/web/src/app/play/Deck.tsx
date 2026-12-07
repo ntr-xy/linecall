@@ -1,6 +1,6 @@
 // The control deck, for the round on stage. Betting: choose a side, set the stake, read exactly what it pays, press
-// START. On your own round: your ticket, and the step to the next bet. With no market taking trades: a free call on
-// the next counted round (kept in this browser).
+// START. On your own round: your ticket (or your free call and streak), and the step to the next bet. With no market
+// taking trades: a free call on the next counted round (kept in this browser, scored when its round settles).
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -13,7 +13,8 @@ import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { notify } from "@/lib/notice";
 import type { Side } from "@/lib/play/account";
-import { call, useMyRound } from "@/lib/play/calls";
+import { callRecord, type Call } from "@/lib/game/calls";
+import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
@@ -38,6 +39,8 @@ export function Deck({ play }: { play: Play }) {
         <BetDeck play={play} f={f} />
       ) : f.mode === "journey" ? (
         <JourneyDeck play={play} position={f.position} market={f.market} />
+      ) : f.mode === "called" ? (
+        <CalledDeck play={play} call={f.call} />
       ) : f.mode === "call" ? (
         <CallDeck play={play} round={f.row.round} />
       ) : (
@@ -292,7 +295,6 @@ function JourneyDeck({ play, position, market }: { play: Play; position: Positio
   const no = BigInt(position.no);
   const side = yes >= no ? "YES" : "NO";
   const shares = yes >= no ? yes : no;
-  const next = play.view.trade;
   return (
     <div className="grid items-center gap-5 lg:grid-cols-[1.4fr_1fr_1.1fr] lg:gap-8">
       <div>
@@ -305,23 +307,56 @@ function JourneyDeck({ play, position, market }: { play: Play; position: Positio
         <Cap>{market.status === "unresolved" ? "Pays if right" : "Shares held"}</Cap>
         <Segment value={fmtUsdc(shares)} className="mt-1 block text-4xl" label={`${fmtUsdc(shares)} mUSDC`} />
       </div>
-      <button
-        type="button"
-        disabled={!next}
-        onClick={() => {
-          play.setPreferBet(true);
-          sound("press");
-        }}
-        className="flex items-center justify-between gap-3 rounded-2xl border-4 border-ink bg-[radial-gradient(ellipse_at_50%_20%,oklch(0.92_0.12_95),var(--color-amber)_70%)] px-5 py-4 text-left text-ink shadow-[0_7px_0_oklch(0.12_0.01_50)] enabled:active:translate-y-[5px] disabled:bg-none disabled:bg-deck-2 disabled:text-dim"
-      >
-        <span>
-          <span className="block font-display text-2xl font-black leading-none tracking-[0.06em]">NEXT ROUND</span>
-          <span className="mt-1 block text-[11px] font-extrabold tracking-[0.14em]">
-            {next ? `BET THE ${clock(next.round.windowStart, play.cab.timeZone)} MINUTE` : "OPENS SHORTLY"}
-          </span>
+      <NextRoundButton play={play} />
+    </div>
+  );
+}
+
+/** Step from the round on stage (a ticket's, or a call's) to the next round taking bets. */
+function NextRoundButton({ play }: { play: Play }) {
+  const next = play.view.trade;
+  return (
+    <button
+      type="button"
+      disabled={!next}
+      onClick={() => {
+        play.setPreferBet(true);
+        sound("press");
+      }}
+      className="flex items-center justify-between gap-3 rounded-2xl border-4 border-ink bg-[radial-gradient(ellipse_at_50%_20%,oklch(0.92_0.12_95),var(--color-amber)_70%)] px-5 py-4 text-left text-ink shadow-[0_7px_0_oklch(0.12_0.01_50)] enabled:active:translate-y-[5px] disabled:bg-none disabled:bg-deck-2 disabled:text-dim"
+    >
+      <span>
+        <span className="block font-display text-2xl font-black leading-none tracking-[0.06em]">NEXT ROUND</span>
+        <span className="mt-1 block text-[11px] font-extrabold tracking-[0.14em]">
+          {next ? `BET THE ${clock(next.round.windowStart, play.cab.timeZone)} MINUTE` : "OPENS SHORTLY"}
         </span>
-        <ArrowRight size={26} strokeWidth={3} aria-hidden />
-      </button>
+      </span>
+      <ArrowRight size={26} strokeWidth={3} aria-hidden />
+    </button>
+  );
+}
+
+/** A called round on stage: the call, the player's streak, and the step to the next bet. */
+function CalledDeck({ play, call }: { play: Play; call: Call }) {
+  const record = callRecord(useMyRounds());
+  return (
+    <div className="grid items-center gap-5 lg:grid-cols-[1.4fr_1fr_1.1fr] lg:gap-8">
+      <div>
+        <Cap>Your free call</Cap>
+        <p className="mt-1 font-display text-3xl font-black tracking-[0.04em] text-marquee">
+          {call.side === "over" ? `OVER ${call.line}` : `${call.line} OR FEWER`}
+        </p>
+      </div>
+      <div>
+        <Cap>Streak</Cap>
+        <Segment
+          value={String(record.streak)}
+          width={2}
+          className="mt-1 block text-4xl"
+          label={`${record.streak} in a row`}
+        />
+      </div>
+      <NextRoundButton play={play} />
     </div>
   );
 }
@@ -331,9 +366,10 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
   const { cab, feed } = play;
   const line = usualCount(feed, round.windowStart);
   const mine = useMyRound(round.address);
+  const record = callRecord(useMyRounds());
   const choose = (side: "over" | "under") => {
     if (line === null) return;
-    call(round.address, { side, line });
+    call(round.address, { side, line, windowStart: round.windowStart });
     sound("press");
   };
   useKeys({ y: () => choose("over"), n: () => choose("under") });
@@ -352,7 +388,10 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
         </p>
         <p className="mt-1 text-[13px] font-semibold text-dim">
           Call the {clock(round.windowStart, cab.timeZone)} minute against its usual count. No money moves; your streak
-          lives in this browser.
+          lives in this browser
+          {record.won + record.lost > 0
+            ? ` · streak ${record.streak}, best ${record.best}, ${record.won}–${record.lost}`
+            : "."}
         </p>
       </div>
       <ArcadeButton
@@ -377,7 +416,7 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
       </ArcadeButton>
       <p className="text-[13px] font-bold text-lit">
         {chosen
-          ? `Called ${chosen.toUpperCase()} ${line}. Result after the verifiers reveal.`
+          ? `Called ${chosen.toUpperCase()} ${line}. Scored when the verifiers reveal.`
           : `Usual count for this hour: ${line}.`}
       </p>
     </div>

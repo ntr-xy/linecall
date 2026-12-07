@@ -1,11 +1,13 @@
 // The app's routes, declared in code: six pages, each loaded on first visit.
 import { createRootRouteWithContext, createRoute, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router";
 import { q } from "@/lib/data/queries";
+import { CallScorer } from "@/lib/play/useCallScorer";
 import type { RouterContext } from "./router";
 
 const root = createRootRouteWithContext<RouterContext>()({
   component: () => (
     <div className="min-h-dvh pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+      <CallScorer />
       <Outlet />
     </div>
   ),

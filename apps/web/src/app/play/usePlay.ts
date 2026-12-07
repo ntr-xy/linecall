@@ -7,6 +7,7 @@ import { stageOf, type Stage } from "@/lib/game/stage";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
+import { useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 
 export type Play = CabState & {
@@ -23,9 +24,10 @@ export function usePlay(feedName: string): { play: Play | null; error: Error | n
   const player = usePlayer();
   const { cab, error } = useCab(feedName);
   const wallet = useQuery(q.wallet(source, player.account.address));
+  const calls = useMyRounds();
   const [preferBet, setPreferBet] = useState(false);
   const f: Featured | null = cab
-    ? featured({ view: cab.view, positions: wallet.data?.markets ?? [], now: cab.now, preferBet })
+    ? featured({ view: cab.view, positions: wallet.data?.markets ?? [], calls, now: cab.now, preferBet })
     : null;
   const row = f && f.mode !== "closed" ? f.row : null;
   const detail = useQuery({ ...q.round(source, row?.round.address ?? ""), enabled: row !== null });

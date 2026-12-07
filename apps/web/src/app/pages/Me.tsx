@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { callRecord, type Call } from "@/lib/game/calls";
 import { fmtUsdc } from "@/lib/game/money";
+import { clock } from "@/lib/game/time";
+import { useMyRounds } from "@/lib/play/calls";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { usePlayer } from "@/lib/play/session";
@@ -15,6 +18,7 @@ export function Me() {
   const player = usePlayer();
   const wallet = useQuery(q.wallet(source, player.account.address));
   const markets = useQuery(q.allMarkets(source));
+  const record = callRecord(useMyRounds());
   const error = wallet.error ?? markets.error;
   if (error) return <Fault title="TICKETS OFFLINE" error={error} />;
   if (!wallet.data || !markets.data) return <Loading />;
@@ -72,7 +76,66 @@ export function Me() {
             </ul>
           )}
         </Panel>
+        <Panel title="Free calls" className="md:col-span-2">
+          {record.calls.length === 0 ? (
+            <p className="text-[13px] text-dim">
+              No calls yet. Between markets, call a round over or under its usual count for free.
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:gap-8">
+              <dl className="grid grid-cols-3 gap-4 sm:grid-cols-1 sm:gap-2">
+                <div>
+                  <dt>
+                    <Cap>Streak</Cap>
+                  </dt>
+                  <dd>
+                    <Segment value={String(record.streak)} width={2} tone="green" className="text-3xl" />
+                  </dd>
+                </div>
+                <div>
+                  <dt>
+                    <Cap>Best</Cap>
+                  </dt>
+                  <dd>
+                    <Segment value={String(record.best)} width={2} className="text-3xl" />
+                  </dd>
+                </div>
+                <div>
+                  <dt>
+                    <Cap>Won–lost</Cap>
+                  </dt>
+                  <dd className="font-display text-2xl font-black">
+                    {record.won}–{record.lost}
+                  </dd>
+                </div>
+              </dl>
+              <ul className="grid content-start gap-1.5 text-[13px] font-bold">
+                {record.calls.slice(0, 12).map(({ round, call }) => (
+                  <li key={round} className="flex justify-between gap-3 border-b border-deck-2 pb-1.5">
+                    <span>
+                      {call.windowStart !== undefined ? clock(call.windowStart, LOCAL) : "earlier"} ·{" "}
+                      {call.side === "over" ? `over ${call.line}` : `${call.line} or fewer`}
+                    </span>
+                    <span className={resultTone(call)}>{resultText(call)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Panel>
       </main>
     </div>
   );
 }
+
+const LOCAL = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function resultText(call: Call): string {
+  const r = call.result;
+  if (!r) return "waiting for the count";
+  if (r.kind === "void") return "round void";
+  return `${r.kind === "won" ? "called it" : "missed"} · count ${r.value}`;
+}
+
+const resultTone = (call: Call) =>
+  call.result?.kind === "won" ? "text-led-green" : call.result?.kind === "lost" ? "text-led-red" : "text-dim";

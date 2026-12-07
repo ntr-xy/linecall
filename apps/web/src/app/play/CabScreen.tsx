@@ -7,7 +7,8 @@ import type { Position } from "@/lib/game/feature";
 import { fmtUsdc } from "@/lib/game/money";
 import type { Stage } from "@/lib/game/stage";
 import { clock, countdown } from "@/lib/game/time";
-import { markSeen, tap, useMyRound } from "@/lib/play/calls";
+import { calledIt, callRecord, type Call } from "@/lib/game/calls";
+import { markSeen, tap, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { useCollect } from "@/lib/play/useCollect";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
@@ -30,6 +31,7 @@ export function CabScreen({ play }: { play: Play }) {
           {f.mode === "bet" &&
             (f.position ? <RailChip tone="busy">YOU'RE IN</RailChip> : <RailChip tone="open">BETS OPEN</RailChip>)}
           {f.mode === "journey" && <RailChip tone="busy">YOUR ROUND</RailChip>}
+          {f.mode === "called" && <RailChip tone="busy">YOUR CALL</RailChip>}
           {f.mode === "call" && <RailChip>FREE CALL</RailChip>}
           {row && (
             <span className="ml-auto flex items-baseline gap-2">
@@ -124,8 +126,19 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
     case "final":
       return f.mode === "journey" ? (
         <Payout round={f.row.round.address} stage={stage} market={f.market} position={f.position} />
-      ) : null;
+      ) : (
+        <CallResult round={f.row.round.address} call={f.call} value={stage.value} />
+      );
     case "void":
+      if (f.mode === "called")
+        return (
+          <Readout
+            tone="red"
+            label="YOUR CALL · ROUND VOID"
+            value={<Status>NO COUNT</Status>}
+            side="a void round doesn't count for or against your streak"
+          />
+        );
       return (
         <Readout
           tone="red"
@@ -202,6 +215,35 @@ function Payout({
         }
       />
     </div>
+  );
+}
+
+/** A free call's moment: called it or not, against the verified count. Its sound plays once. */
+function CallResult({ round, call, value }: { round: string; call: Call; value: number }) {
+  const mine = useMyRound(round);
+  const record = callRecord(useMyRounds());
+  const won = calledIt(call, value);
+  useEffect(() => {
+    const moment = won ? "win" : "miss";
+    if (mine.seen === moment) return;
+    sound(won ? "win" : "lose");
+    markSeen(round, moment);
+  }, [won, mine.seen, round]);
+  const called = call.side === "over" ? `OVER ${call.line}` : `${call.line} OR FEWER`;
+  return won ? (
+    <div className="-m-1 animate-[jackpot_1.2s_var(--ease-out-quart)_3] rounded-lg p-1 motion-reduce:animate-none">
+      <Readout
+        label={`YOU CALLED IT · VERIFIED COUNT ${value} · ${called}`}
+        value={<Segment value={String(record.streak)} width={2} tone="green" className="text-5xl" />}
+        side={`streak ${record.streak} · best ${record.best}`}
+      />
+    </div>
+  ) : (
+    <Readout
+      label={`VERIFIED COUNT ${value}`}
+      value={<Status>NOT THIS TIME</Status>}
+      side={`you called ${called} · best streak ${record.best}`}
+    />
   );
 }
 
