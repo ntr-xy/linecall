@@ -20,6 +20,7 @@ import type { Chain } from "./chain";
 import { accountFilter } from "./filters";
 import { pmAmmPda, pmammPda } from "./pda";
 import { COLLATERAL_MINT, PM_AMM_PROGRAM_ID, pmAmmProgram } from "./programs";
+import { SWAP_DIRECTIONS, type SwapDirection } from "./directions";
 
 /**
  * pm-AMM `Market`, every field. Q80.48 fixed-point fields (pm-AMM's I80F48, stored as u128 bits) are their raw bits:
@@ -171,9 +172,7 @@ export const PM_AMM_COMPUTE_UNITS = 1_400_000;
 export const pmAmmComputeLimit = (): TransactionInstruction =>
   ComputeBudgetProgram.setComputeUnitLimit({ units: PM_AMM_COMPUTE_UNITS });
 
-/** pm-AMM `SwapDirection`, as Anchor names its variants (IDL order). */
-export const SWAP_DIRECTIONS = ["usdcToYes", "usdcToNo", "yesToUsdc", "noToUsdc", "yesToNo", "noToYes"] as const;
-export type SwapDirection = (typeof SWAP_DIRECTIONS)[number];
+export { SWAP_DIRECTIONS, type SwapDirection };
 
 export const pmAmmIx = {
   /**

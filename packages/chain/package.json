@@ -6,6 +6,7 @@
   "description": "Parallax on-chain access: typed oracle and pm-AMM adapter clients from the programs' IDLs, PDAs, account decoding, instruction builders, and an RPC layer with retries and failover",
   "exports": {
     ".": "./src/index.ts",
+    "./directions": "./src/directions.ts",
     "./testing": "./src/testing/index.ts"
   },
   "scripts": {
