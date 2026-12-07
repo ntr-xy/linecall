@@ -63,13 +63,13 @@ yourself". No other entry watches something.
   from the ops session; compute ~530k.
 - Disclosures the UI must not contradict: the view check proves which camera, not when; feeds can pause and void
   rounds; accuracy figures come only from the held-out score (pending).
-- Undecided: product domain; whether bucket markets and feed registration ship in the web app this week.
+- Undecided: whether bucket markets and feed registration ship in the web app this week.
 
 ## Brand Commitments
 
 - Name: **Linecall** (chosen 7 Dec 2026, replacing Parallax; the repo, packages and programs keep `parallax`).
   Subtitle "Prediction markets on live street cameras"; tagline "Over the line or under. Make the call."; the
-  two-lens mark; wordmark LINE·CALL two-tone caps, "Linecall" in sentences. Domain candidate: linecall.trade.
+  two-lens mark; wordmark LINE·CALL two-tone caps, "Linecall" in sentences. Domain: linecall.trade (bought 7 Dec 2026 via Cloudflare; not wired to hosting yet).
   Usage and assets: BRAND.md.
 - Personality the user chose: arcade / game-center energy aimed at players (degen, playful, loud), with sound on by
   default and a mute toggle.
