@@ -109,7 +109,6 @@
         var(--color-shell) 86%,
         var(--color-shell-lo)
       );
-    background-attachment: fixed;
   }
   /* backlit marquee plastic */
   .marquee-lit {
