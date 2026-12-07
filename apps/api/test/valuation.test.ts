@@ -157,6 +157,7 @@ test("realized profit on a resolved market, ranked; a settled market is read les
     {
       rank: 1,
       wallet: yes.publicKey.toBase58(),
+      initials: null,
       profit: (minted - 3n * USDC).toString(),
       realized: (minted - 3n * USDC).toString(),
       unrealized: "0",
@@ -165,6 +166,7 @@ test("realized profit on a resolved market, ranked; a settled market is read les
     {
       rank: 2,
       wallet: no.publicKey.toBase58(),
+      initials: null,
       profit: (-2n * USDC).toString(),
       realized: (-2n * USDC).toString(),
       unrealized: "0",

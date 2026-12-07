@@ -2,6 +2,7 @@
 // them. Objects are strict, so a field the schema does not document cannot be served.
 
 import { z } from "@hono/zod-openapi";
+import { INITIALS_PATTERN } from "@parallax/core";
 import { EnvelopeSchema } from "./reading-version";
 
 export const ErrorBody = z
@@ -19,6 +20,11 @@ const hex32 = z
   .openapi({ description: "32 bytes, lowercase hex" });
 const u64 = z.string().regex(/^\d+$/).openapi({ description: "unsigned integer as a decimal string" });
 const unix = z.int().openapi({ description: "unix seconds" });
+const initials = z
+  .string()
+  .regex(INITIALS_PATTERN)
+  .nullable()
+  .openapi({ description: "the wallet's arcade initials (POST /v1/names), null if it has none" });
 
 export const Source = z
   .strictObject({
@@ -194,6 +200,7 @@ export const Trade = z
   .strictObject({
     tx: Tx,
     trader: pubkey,
+    initials: initials.openapi({ description: "the trader's arcade initials, null if it has none" }),
     house: z.boolean().openapi({ description: "The keeper's (house) wallet" }),
     direction: SWAP_DIRECTION,
     collateral: i64.openapi({ description: "the trader's collateral change, base units (negative: paid in)" }),
@@ -206,6 +213,7 @@ export const LeaderboardEntry = z
   .strictObject({
     rank: z.int(),
     wallet: pubkey,
+    initials,
     profit: i64.openapi({ description: "realized + unrealized, collateral base units" }),
     realized: i64.openapi({ description: "over resolved markets" }),
     unrealized: i64.openapi({ description: "over open markets, at what exiting now would return" }),
@@ -216,6 +224,7 @@ export const LeaderboardEntry = z
 export const Wallet = z
   .strictObject({
     wallet: pubkey,
+    initials,
     house: z.boolean().openapi({ description: "Not ranked (the keeper's liquidity)" }),
     profit: i64,
     realized: i64,
@@ -278,6 +287,26 @@ export const Health = z
     halts: z.array(z.strictObject({ address: pubkey, signature, error: z.string() })),
   })
   .openapi("Health");
+
+export const NameClaim = z
+  .strictObject({
+    wallet: z.string().max(64).openapi({ description: "the wallet's base58 address, which signs" }),
+    initials: z.string().max(8).openapi({ description: "three of A-Z and 0-9", example: "ACE" }),
+    at: unix.openapi({ description: "when it was signed (unix s): within 300 s of the API's clock, after any stored" }),
+    signature: z
+      .string()
+      .max(128)
+      .openapi({
+        description:
+          "base58 ed25519 by `wallet` over the UTF-8 bytes of " +
+          "`Parallax initials\\nwallet: <wallet>\\ninitials: <initials>\\nat: <at>` (@parallax/core initialsMessage)",
+      }),
+  })
+  .openapi("NameClaim");
+
+export const StoredName = z
+  .strictObject({ wallet: pubkey, initials: z.string().regex(INITIALS_PATTERN), at: unix })
+  .openapi("StoredName", { description: "The wallet's initials as now stored" });
 
 export const DripRequest = z
   .strictObject({ wallet: z.string().max(64).openapi({ description: "the burner wallet's base58 address" }) })

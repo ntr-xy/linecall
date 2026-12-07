@@ -11,6 +11,7 @@ import { openDatabase } from "../src/db";
 import type { Drip } from "../src/drip";
 import type { Cidr } from "../src/limits";
 import { Indexer } from "../src/indexer";
+import { Names } from "../src/names";
 import { lineLogger } from "../src/log";
 import { Readings } from "../src/readings";
 import { SpecStore } from "../src/specs";
@@ -89,6 +90,7 @@ export function indexed(
     houseWallets?: string[];
     specsDir?: string;
     readingsPerMinute?: number;
+    namesPerMinute?: number;
   } = {},
 ) {
   const calls = { chain: 0, history: 0 };
@@ -119,9 +121,15 @@ export function indexed(
   });
   const specs = new SpecStore(o.specsDir ?? specsDir());
   const readings = new Readings({ db, views, specs, pollSecs: 15 });
+  const names = new Names({
+    db,
+    perClientPerMinute: o.namesPerMinute ?? 1000,
+    ...(o.clock ? { clock: o.clock } : {}),
+  });
   const app = createApp({
     views,
     readings,
+    names,
     specs,
     indexer,
     log: quiet,
@@ -134,7 +142,7 @@ export function indexed(
 
   const request = requester(app);
 
-  return { db, indexer, views, readings, specs, app, request, calls };
+  return { db, indexer, views, readings, names, specs, app, request, calls };
 }
 
 /**
@@ -173,6 +181,9 @@ export function bareApp(
     readingsPerMinute?: number;
     requestTimeoutMs?: number;
     log?: ReturnType<typeof lineLogger>;
+    namesPerMinute?: number;
+    /** Local time, unix seconds. */
+    clock?: () => number;
   } = {},
 ) {
   const db = openDatabase(":memory:");
@@ -181,6 +192,11 @@ export function bareApp(
   const app = createApp({
     views,
     readings: new Readings({ db, views, specs, pollSecs: 15 }),
+    names: new Names({
+      db,
+      perClientPerMinute: o.namesPerMinute ?? 1000,
+      ...(o.clock ? { clock: o.clock } : {}),
+    }),
     specs,
     indexer: { lastReconcile: null, lastHistory: null, halts: () => [] },
     log: o.log ?? quiet,

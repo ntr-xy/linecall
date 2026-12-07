@@ -16,6 +16,7 @@
 //   readings     signed readings verifiers published (not chain data: kept across everything else)
 //   drips        the drip's sends (SOL and collateral): recorded before broadcast, settled by their fate (not chain data
 //                either)
+//   initials     each wallet's arcade initials, as it last signed them (not chain data)
 //
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
@@ -195,6 +196,18 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE drips ADD COLUMN collateral TEXT NOT NULL DEFAULT '0';
   UPDATE drips SET lamports = lamports + 5000;
+  `,
+  // 7: arcade initials, one claim per wallet, signed by it (names.ts); a newer claim replaces it.
+  `
+  CREATE TABLE initials (
+    wallet TEXT PRIMARY KEY,
+    initials TEXT NOT NULL,
+    -- The signed claim's time (unix s): only a claim after it replaces it.
+    at INTEGER NOT NULL,
+    signature TEXT NOT NULL,
+    -- Local unix seconds.
+    received_at INTEGER NOT NULL
+  );
   `,
 ];
 

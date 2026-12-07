@@ -18,6 +18,7 @@
 //   PARALLAX_TRUSTED_PROXIES comma-separated CIDRs of the reverse proxies in front of the API: X-Forwarded-For is read
 //                            only through peers in them (limits.ts) (default: none, so the socket peer is the client)
 //   PARALLAX_READINGS_PER_MIN  readings a client address may post per minute (default 30)
+//   PARALLAX_NAMES_PER_MIN   arcade initials a client address may post per minute (default 10; an IPv6 /48, 4 times)
 //   PARALLAX_DRIP_KEYPAIR    path to the drip wallet's keypair file (solana-keygen JSON); unset: the drip is off.
 //                            Read once at start; neither its contents nor its path are ever logged
 //   PARALLAX_DRIP_COLLATERAL       the collateral (mUSDC base units) each drip sends from the drip wallet's pool
@@ -55,6 +56,7 @@ const Env = z.object({
   PARALLAX_SPECS_DIR: z.string().min(1),
   PARALLAX_TRUSTED_PROXIES: z.string().default(""),
   PARALLAX_READINGS_PER_MIN: int(30).pipe(z.number().min(1)),
+  PARALLAX_NAMES_PER_MIN: int(10).pipe(z.number().min(1)),
   PARALLAX_DRIP_KEYPAIR: z.string().min(1).optional(),
   PARALLAX_DRIP_COLLATERAL: z
     .string()
@@ -87,6 +89,7 @@ export type Config = {
   specsDir: string;
   trustedProxies: Cidr[];
   readingsPerMinute: number;
+  namesPerMinute: number;
   drip: {
     /** The keypair file's path (never logged); null: the drip is off. */
     keypairPath: string | null;
@@ -130,6 +133,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     specsDir: e.PARALLAX_SPECS_DIR,
     trustedProxies,
     readingsPerMinute: e.PARALLAX_READINGS_PER_MIN,
+    namesPerMinute: e.PARALLAX_NAMES_PER_MIN,
     drip: {
       keypairPath: e.PARALLAX_DRIP_KEYPAIR ?? null,
       collateral: e.PARALLAX_DRIP_COLLATERAL,

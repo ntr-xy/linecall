@@ -10,6 +10,7 @@ import { configFromEnv } from "./config";
 import { openDatabase } from "./db";
 import { Drip, loadKeypair } from "./drip";
 import { Indexer } from "./indexer";
+import { Names } from "./names";
 import { LIVE_DEFAULTS, Live } from "./live";
 import { lineLogger } from "./log";
 import { Readings } from "./readings";
@@ -52,6 +53,7 @@ const drip =
 const app = createApp({
   views,
   readings: new Readings({ db, views, specs, pollSecs: config.pollSecs }),
+  names: new Names({ db, perClientPerMinute: config.namesPerMinute }),
   specs,
   indexer,
   log,

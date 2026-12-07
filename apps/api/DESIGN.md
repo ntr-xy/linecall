@@ -207,15 +207,43 @@ the recipient's figure (rule above). What remains possible, and is disclosed: va
 controls *through the pool* (one loses, the other gains, both through recorded trades); with free devnet collateral
 this cannot be prevented by any accounting.
 
+## 4a. Arcade initials
+
+A player names itself on the leaderboard with three arcade initials (A–Z, 0–9), picked after a win and **signed by
+its wallet**, so only the wallet's owner can name it. `POST /v1/names {wallet, initials, at, signature}`: `signature`
+is base58 ed25519 by `wallet` over the UTF-8 bytes of exactly
+
+```
+Parallax initials
+wallet: <wallet>
+initials: <ABC>
+at: <unix seconds>
+```
+
+The message, the character rule, the denylist (`packages/core/src/initials-denylist.json`, short on purpose) and the
+signature check are `@parallax/core`'s (`initials.ts`), which the web app imports to ask the wallet to sign: client and
+server cannot drift. Accepted iff, in this order: the client is within its limit (10 claims per client key a minute,
+`PARALLAX_NAMES_PER_MIN`, and 4 times that per IPv6 /48, §8; checked before anything is verified; 429
+`tooManyAttempts`, Retry-After 60); `wallet` is a canonical base58 public key (400 `invalidWallet`); the initials are
+three of A–Z and 0–9 (400 `invalidInitials`) and not denied (422 `deniedInitials`); `at` is within 300 s of the API's
+clock either way (422 `clockSkew`); the signature verifies (401 `badSignature`); and `at` is **after the stored claim's**
+(409 `replayed`), so a captured claim can never be replayed over a newer one. The same claim as the stored one again
+is 200 and changes nothing. One row per wallet (`initials`), replaced by the newer claim in one statement (an upsert
+conditional on `at`). Error bodies are `{error, code}`.
+
+Served as `initials` (null when none) on every `LeaderboardEntry` (looked up when served, so a new claim shows at once
+although the ranking is cached 15 s), on each `Trade` (the trader's) and on `Wallet`. Initials name a wallet; they never
+enter its figures.
+
 ## 5. Storage
 
 SQLite (`bun:sqlite`, WAL), kept from the old API: one process is the only writer, the data is small (hundreds of
 rounds per day), and there is nothing to operate. Migrations are versioned in code; a newer database is refused.
 Amounts are stored as decimal TEXT and summed as `bigint` in TypeScript (no `Number` rounding, no refusal of large
 values, which an attacker could trigger). Stored: account bytes (current state), events (JSON of the decoded event),
-pm-AMM flows, transactions, cursors, halts, readings, and every commit the reconciles saw (`commits_seen`, with the
-rounds they saw whole, `commit_sets`; §5a). Recomputed per request: phases (from the reconcile's chain
-time), feed schedule (next operating window), market aggregates, quotes, eligibility, the leaderboard (cached 15 s).
+pm-AMM flows, transactions, cursors, halts, readings, the drip's sends, arcade initials (§4a), and every commit the
+reconciles saw (`commits_seen`, with the rounds they saw whole, `commit_sets`; §5a). Recomputed per request: phases
+(from the reconcile's chain time), feed schedule (next operating window), market aggregates, quotes, eligibility, the leaderboard (cached 15 s).
 
 ## 5a. Readings and failure observations
 
@@ -275,8 +303,9 @@ OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the dri
 | `GET /v1/rounds/{address}` | phase, outcome, deadlines, source, commits (accounts, else events), transactions |
 | `GET /v1/markets?feed&status`, `GET /v1/markets/{address}` | adapter Market accounts, `marketOpened` (opening price, id, round), pm-AMM state (resolved, winning side, end, price now), trade count and volume from flows |
 | `GET /v1/markets/{address}/quote?direction&amount&minOutput` | §4 |
-| `GET /v1/markets/{address}/trades?limit` | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader, house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays") |
-| `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4 |
+| `GET /v1/markets/{address}/trades?limit` | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader and its initials (§4a), house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays") |
+| `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4; each with the wallet's arcade initials (§4a) |
+| `POST /v1/names` | §4a: a wallet's arcade initials, signed by it |
 | `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a |
 | `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}` | §5a |
 | `GET /v1/stats` | §9 |
@@ -376,10 +405,11 @@ rightmost unused entry (what that proxy appended), and the first untrusted addre
 written by the client and are never read; an untrusted peer's X-Forwarded-For is ignored entirely; an entry that is not
 a bare IP address stops the walk at the trusted hop that passed it (which then is the client: stricter, never looser).
 The **key** limits count by is the IPv4 address, or the **IPv6 /64** (one subscriber's allocation, where an address per
-request is free); IPv4-mapped IPv6 peers (what a dual-stack socket reports) are IPv4. The readings limit, the drip and
-the WebSocket connection cap all use this key. An IPv6 client is also counted by its **/48** (its site, which often
-holds 65,536 /64s) under a wider cap, for the WebSocket connections (32) and the drip (`PARALLAX_DRIP_PER_SITE_PER_HOUR`,
-default 10 an hour; attempts 4 × the per-client rate), so rotating /64s does not multiply those limits. Rate buckets
+request is free); IPv4-mapped IPv6 peers (what a dual-stack socket reports) are IPv4. The readings limit, the drip, the
+initials (§4a) and the WebSocket connection cap all use this key. An IPv6 client is also counted by its **/48** (its
+site, which often holds 65,536 /64s) under a wider cap, for the WebSocket connections (32), the drip
+(`PARALLAX_DRIP_PER_SITE_PER_HOUR`, default 10 an hour; attempts 4 × the per-client rate) and the initials (4 × the
+per-client rate), so rotating /64s does not multiply those limits. Rate buckets
 (`RateLimit`) are kept in the order last touched and the ones idle a minute (full again) are dropped from the front on
 each take: never a scan of every key.
 
