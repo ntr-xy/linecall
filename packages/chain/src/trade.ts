@@ -1,10 +1,11 @@
-// A player's trades on one of our pm-AMM markets: the whole instruction list a wallet signs to buy a side and to collect
-// after resolution, so every client (the web app, scripts, tests) sends one composition whose compute limits are
-// pinned by test/trade.test.ts (a buy's accrual path, a 50 mUSDC market pushed to its extremes; every collect branch).
+// A player's trades on one of our pm-AMM markets: the whole instruction list a wallet signs to buy a side, to sell it
+// back (cash out) while trading is open, and to collect after resolution, so every client (the web app, scripts,
+// tests) sends one composition whose compute limits are pinned by test/trade.test.ts (buys' and sales' accrual path, a
+// 50 mUSDC market pushed to its extremes; every collect branch).
 //
 // Rent: each market has its own YES and NO mints, so a player's first buy creates two token accounts. Collecting closes
-// both (pm-AMM's claim_winnings does it after burning both sides), so the rent returns and a small amount of fee SOL
-// keeps paying for market after market.
+// both (pm-AMM's claim_winnings does it after burning both sides), and so does selling everything held, so the rent
+// returns and a small amount of fee SOL keeps paying for market after market.
 
 import {
   createAssociatedTokenAccountIdempotentInstruction,
@@ -64,6 +65,53 @@ export async function outcomeHolding(
   const t = outcomeTokenAccounts(pmAmmMarket, owner);
   const [yes, no] = await Promise.all([tokenBalance(chain, t.userYes), tokenBalance(chain, t.userNo)]);
   return { yes, no };
+}
+
+/**
+ * Sells `amountIn` of `side` (base units) back to the pool for collateral while trading is open, refusing less than
+ * `minOutput` (after the fee), from what `signer` holds of the market (`outcomeHolding`, read just before): pm-AMM's
+ * compute limit (`PM_AMM_COMPUTE_UNITS`), any outcome account missing (pm-AMM requires both) and the signer's collateral
+ * account, which receives the sale (both created idempotently), then the swap. Selling everything held (the whole of
+ * `side`, nothing on the other) also closes both outcome accounts, so their rent comes back with the sale: a ticket
+ * with nothing left is never collected, which is where a held ticket's rent returns. pm-AMM refuses a sale of more
+ * than the account holds, and any sale once the market's trading has ended.
+ */
+export async function sellTransaction(a: {
+  signer: PublicKey;
+  pmAmmMarket: PublicKey;
+  side: Side;
+  amountIn: bigint;
+  minOutput: bigint;
+  holding: OutcomeHolding;
+}): Promise<TransactionInstruction[]> {
+  const t = outcomeTokenAccounts(a.pmAmmMarket, a.signer);
+  const other: Side = a.side === "yes" ? "no" : "yes";
+  const soldOut = a.amountIn === a.holding[a.side] && (a.holding[other] ?? 0n) === 0n;
+  return [
+    pmAmmComputeLimit(),
+    ...(a.holding.yes === null
+      ? [createAssociatedTokenAccountIdempotentInstruction(a.signer, t.userYes, a.signer, t.yesMint)]
+      : []),
+    ...(a.holding.no === null
+      ? [createAssociatedTokenAccountIdempotentInstruction(a.signer, t.userNo, a.signer, t.noMint)]
+      : []),
+    createAssociatedTokenAccountIdempotentInstruction(
+      a.signer,
+      getAssociatedTokenAddressSync(COLLATERAL_MINT, a.signer),
+      a.signer,
+      COLLATERAL_MINT,
+    ),
+    await pmAmmIx.swap({
+      signer: a.signer,
+      pmAmmMarket: a.pmAmmMarket,
+      direction: a.side === "yes" ? "yesToUsdc" : "noToUsdc",
+      amountIn: a.amountIn,
+      minOutput: a.minOutput,
+    }),
+    ...(soldOut
+      ? [t.userYes, t.userNo].map((account) => createCloseAccountInstruction(account, a.signer, a.signer))
+      : []),
+  ];
 }
 
 /**
