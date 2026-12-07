@@ -73,6 +73,16 @@ describe("reads", () => {
     expect(b.calls.length).toBe(2);
   });
 
+  test("account heads ask the RPC for the first bytes only (dataSlice), never the whole account", async () => {
+    const a = fake((method, params) => {
+      expect(method).toBe("getMultipleAccounts");
+      expect(params[1]).toMatchObject({ dataSlice: { offset: 0, length: 45 } });
+      return { ...ctx, value: [account(Buffer.alloc(45, 7))] };
+    });
+    const chain = new RpcChain({ endpoints: [a.url], ...options });
+    expect((await chain.accountHeads([PublicKey.default], 45))[0]!.data).toEqual(Buffer.alloc(45, 7));
+  });
+
   test("a hung endpoint times out and the call fails over", async () => {
     const a = fake(() => {
       throw new Error("hang");

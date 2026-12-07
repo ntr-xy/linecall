@@ -69,6 +69,7 @@ export class CrashAfterSend implements Chain {
     readonly n: number,
   ) {}
   accounts: Chain["accounts"] = (a) => this.inner.accounts(a);
+  accountHeads: Chain["accountHeads"] = (a, n) => this.inner.accountHeads(a, n);
   programAccounts: Chain["programAccounts"] = (p, f) => this.inner.programAccounts(p, f);
   now: Chain["now"] = () => this.inner.now();
   signatureLanded: Chain["signatureLanded"] = (s) => this.inner.signatureLanded(s);
@@ -172,6 +173,7 @@ export class FaultyChain implements Chain {
     } = {},
   ) {}
   accounts: Chain["accounts"] = (a) => this.hooks.accounts?.(a) ?? this.inner.accounts(a);
+  accountHeads: Chain["accountHeads"] = (a, n) => this.inner.accountHeads(a, n);
   programAccounts: Chain["programAccounts"] = (p, f) => this.inner.programAccounts(p, f);
   now: Chain["now"] = () => this.inner.now();
   signatureLanded: Chain["signatureLanded"] = (s) => this.hooks.signatureLanded?.(s) ?? this.inner.signatureLanded(s);

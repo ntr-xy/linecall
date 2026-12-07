@@ -80,6 +80,10 @@ export class LiteSvmChain implements Chain, ChainHistory, PreparedSends {
     });
   }
 
+  async accountHeads(addresses: readonly PublicKey[], length: number): Promise<(AccountData | null)[]> {
+    return (await this.accounts(addresses)).map((a) => a && { ...a, data: a.data.subarray(0, length) });
+  }
+
   async programAccounts(programId: PublicKey, filters: GetProgramAccountsFilter[]) {
     return this.svm
       .getProgramAccounts(addr(programId))
