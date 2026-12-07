@@ -707,3 +707,26 @@ describe("a round side that cannot be read", () => {
     expect(outcome((await round(h, wA))!)).toMatchObject({ kind: "final", value: 57n });
   });
 });
+
+describe("a window the oracle would refuse a market on", () => {
+  test("is not sent: the keeper plans with the oracle's own eligibility, so an hour short of samples opens nothing", async () => {
+    const h = await harness({ markets: true, config: MARKET_CONFIG });
+    await h.env.setFeedRewarded(h.feed);
+    // 10:00's hour has 2 samples (the oracle wants MIN_HOUR_SAMPLES = 3); 11:00's has the full history.
+    await h.env.recordHistory(h.feed, (hr) => (hr === 10 ? hourly(hr).slice(0, 2) : hourly(hr)));
+    await h.env.fund(h.payer.publicKey, 1000n * USDC);
+    const opens: TransactionInstruction[][] = [];
+    const recording = overrideChain(h.env.chain, {
+      send: async (ixs, signers, options) => {
+        if (ixs.some((ix) => ix.programId.equals(PMAMM_PROGRAM_ID))) opens.push([...ixs]);
+        return h.env.chain.send(ixs, signers, options);
+      },
+    });
+    const keeper = h.keeper(recording);
+    await keeper.tick(); // rounds first
+    const { failed } = await keeper.tick();
+    expect(failed).toBe(0);
+    expect((await markets(h)).map((m) => Number(m.market.windowStart))).toEqual([T0 + 2 * HOUR]);
+    expect(opens.length).toBe(1);
+  });
+});

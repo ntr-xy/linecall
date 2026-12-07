@@ -1,8 +1,8 @@
 // The planner on snapshots read from LiteSVM and then altered the way a lagging RPC node or an empty wallet would
 // alter them; the keeper's refusal handling and period fallback; the pause list, configuration paths and status file.
 
-import { T0 } from "@parallax/chain/testing";
-import { ALL_HOURS, oraclePda, type Feed } from "@parallax/chain";
+import { overrideChain, T0 } from "@parallax/chain/testing";
+import { ALL_HOURS, oraclePda, PMAMM_PROGRAM_ID, ProgramError, type Feed } from "@parallax/chain";
 import { parseSource } from "@parallax/core";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -53,6 +53,27 @@ const policyOf = (h: Harness): Policy => ({
   refused: () => false,
 });
 const opensOf = (actions: Action[]) => actions.filter((a) => a.kind === "openMarket");
+/**
+ * The keeper over a chain whose programs refuse market opens on the windows `refuses` names: a refusal its plan cannot
+ * foresee (it already skips what the oracle's eligibility refuses on the state it read), as on a feed that changed
+ * after the keeper's snapshot. open_market's fourth account is the round, which names the window.
+ */
+function refusingOpens(h: Harness, refuses: (windowStart: number) => boolean) {
+  const windowOf = new Map<string, number>();
+  for (let w = T0; w < T0 + 6 * HOUR; w += 600) windowOf.set(oraclePda.round(h.feed, w).toBase58(), w);
+  return h.keeper(
+    overrideChain(h.env.chain, {
+      send: async (ixs, signers, options) => {
+        const open = ixs.find((ix) => ix.programId.equals(PMAMM_PROGRAM_ID));
+        const w = open && windowOf.get(open.keys[3]!.pubkey.toBase58());
+        if (w !== undefined && refuses(w))
+          throw new ProgramError(PMAMM_PROGRAM_ID, 2, 6000, "ineligibleHourHistory", []);
+        return h.env.chain.send(ixs, signers, options);
+      },
+    }),
+  );
+}
+
 const startsOf = (actions: Action[]) => actions.flatMap((a) => (a.kind === "openMarket" ? [a.windowStart] : []));
 
 describe("periods", () => {
@@ -286,10 +307,10 @@ describe("the order of round opens", async () => {
 });
 
 describe("refused market opens", async () => {
-  // Hour 10 has one sample, fewer than the oracle's eligibility needs (IneligibleHourHistory); hour 11 is eligible.
-  const h = await marketHarness((hour) => (hour === 10 ? [45n] : HISTORY));
+  // The programs refuse every open in hour 10; hour 11's are accepted.
+  const h = await marketHarness();
   h.config.markets.windowEverySecs = 2 * HOUR; // one period, 10:00 to 12:00
-  const keeper = h.keeper();
+  const keeper = refusingOpens(h, (w) => w < T0 + 2 * HOUR);
   await keeper.tick();
 
   test("pass the period on to its next window, one refusal per tick", async () => {
@@ -327,9 +348,11 @@ describe("the refusal memo's key", () => {
 
 describe("a refused market open", () => {
   test("is retried once the feed's history changes", async () => {
-    const h = await marketHarness((hour) => (hour === 10 ? [45n] : []));
+    const h = await marketHarness();
     h.config.markets.windowEverySecs = 2 * HOUR;
-    const k = h.keeper();
+    // Refused until the feed's history changes (as when the snapshot showed a state the programs no longer hold).
+    let changed = false;
+    const k = refusingOpens(h, () => !changed);
     await k.tick();
     const refused = await k.tick();
     expect([startsOf(refused.actions), refused.failed]).toEqual([[BigInt(T0 + HOUR)], 1]);
@@ -338,6 +361,7 @@ describe("a refused market open", () => {
     expect(status.counts.markets).toBeUndefined();
     expect(status.recent[0]).toMatchObject({ action: "openMarket", error: expect.stringContaining("ineligible") });
     await h.env.recordHistory(h.feed, HISTORY);
+    changed = true;
     const again = await k.tick();
     expect([startsOf(again.actions), again.failed]).toEqual([[BigInt(T0 + HOUR)], 0]);
   });

@@ -45,12 +45,15 @@
 //   - open one market per period (`windowEverySecs`, UTC-aligned) on each rewarded, Active, unpaused served feed, before
 //     the period starts (so every market of the period is still unresolved and visible): on the period's earliest
 //     window within the lead whose round is pending in the feed's current stats epoch (the adapter refuses older ones),
-//     far enough ahead and not refused by the programs under the feed's current state (a refused window passes the
-//     period on to its next window), at threshold K = floor(mean of the window's hour), seeded with `seedUsdc` in the
+//     far enough ahead, eligible under the oracle's own rule (`FeedPricing.refusal`, @parallax/chain's vector-pinned
+//     mirror of `check_eligible`: an hour short of samples, a feed short of history, a decided threshold) and not refused
+//     by the programs under the feed's current state (an ineligible or refused window passes the period on to its next
+//     window), at threshold K = floor(mean of the window's hour), seeded with `seedUsdc` in the
 //     same transaction, while the wallet keeps `reserveSol` after this tick's spending. A feed with rounds to sync gets
 //     no market that tick (a market waits for the stream its round will be read from).
 
 import {
+  FeedPricing,
   hourMean,
   hourOfDay,
   isOperating,
@@ -397,6 +400,7 @@ export function plan(s: Snapshot, p: Policy): Plan {
     const period = BigInt(cfg.markets.windowEverySecs);
     for (const { name, address, feed } of s.served) {
       if (!feed || !feed.rewarded || feed.status !== "active" || p.paused.has(name)) continue;
+      const pricing = new FeedPricing(feed);
       // Rounds to sync first: a market waits for the stream its round will be read from.
       if (syncing.has(key(address))) continue;
       // Only periods that have not started: none of their windows has, so every market on one is still unresolved and
@@ -418,6 +422,8 @@ export function plan(s: Snapshot, p: Policy): Plan {
         if (p.refused(r.address, feed)) continue;
         const threshold = hourMean(feed.histogram[hourOfDay(w)]!);
         if (threshold === null) continue; // no history in this hour: nothing to set K from
+        // The oracle would refuse it (an open it is sure to refuse is never sent): the period passes to its next window.
+        if (pricing.refusal(w, threshold) !== null) continue;
         if (solLeft - cfg.markets.costSol - TX_FEE < cfg.reserveSol || usdcLeft < cfg.markets.seedUsdc) break;
         solLeft -= cfg.markets.costSol + TX_FEE;
         usdcLeft -= cfg.markets.seedUsdc;
