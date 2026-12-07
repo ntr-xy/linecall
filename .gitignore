@@ -24,6 +24,9 @@ dist/
 **/.keys/
 id.json
 
+# tool state (the impeccable design plugin's hook cache)
+.impeccable/hook.cache.json
+
 # large or generated data
 models/*.onnx
 models/*.onnx.part
