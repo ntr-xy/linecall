@@ -1,9 +1,12 @@
 /* Attract Mode: a 90s Japanese game-center cabinet. Tangerine shell, backlit marquee, CRT glass, amber segment LEDs,
    charcoal control deck, Sanwa-style buttons. Shared by the landing page and the app. */
 @import "tailwindcss";
-@import "@fontsource/big-shoulders-display/latin-800.css";
-@import "@fontsource/big-shoulders-display/latin-900.css";
+@import "@fontsource/big-shoulders-display/latin-800";
+@import "@fontsource/big-shoulders-display/latin-900";
 @import "@fontsource-variable/archivo/wght.css";
+
+/* The sites' roots are app/ and landing/; their components live in src/. */
+@source "..";
 
 @font-face {
   font-family: "DSEG7";
