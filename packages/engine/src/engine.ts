@@ -15,8 +15,6 @@ import {
   checkEngineIdentity,
   checkReading,
   evidenceRoot,
-  loadModelManifest,
-  modelPath,
   ReadingV2,
   toHex,
   trackingRange,
@@ -25,6 +23,7 @@ import {
   type Reading,
   type SourceLocator,
 } from "@parallax/core";
+import { loadModelManifest, modelPath } from "@parallax/core/models";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { Deadline, READ_BUDGET_MS } from "./deadline";

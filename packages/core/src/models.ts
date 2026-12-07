@@ -1,5 +1,7 @@
 // Model manifest (models/manifest.json): maps a detector's sha256, which is its identity in a spec, to a file in
 // models/ and to where that file comes from. scripts/fetch-models.ts materializes it; the engine resolves specs by it.
+// Node/Bun only (it reads files), so it is its own entry, @parallax/core/models, outside the package index: the
+// index stays importable in a browser (the web app verifies readings with it).
 
 import { join } from "node:path";
 import { z } from "zod";

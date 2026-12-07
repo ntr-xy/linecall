@@ -1,7 +1,7 @@
 // ModelManifest schema: one accepting case and one rejecting case per rule, so loosening any rule fails a test.
 
 import { expect, test } from "bun:test";
-import { ModelManifest } from "../src";
+import { ModelManifest } from "../src/models";
 
 const SHA = "a".repeat(64);
 const WEIGHTS_SHA = "b".repeat(64);

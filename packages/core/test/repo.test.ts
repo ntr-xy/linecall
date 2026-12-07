@@ -3,17 +3,8 @@
 import { expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  decodeSpec,
-  loadModelManifest,
-  parseCanonical,
-  sha256,
-  SPEC_TAG,
-  SpecV1,
-  SUPERSEDED_SPECS,
-  SupersededSpec,
-  toHex,
-} from "../src";
+import { decodeSpec, parseCanonical, sha256, SPEC_TAG, SpecV1, SUPERSEDED_SPECS, SupersededSpec, toHex } from "../src";
+import { loadModelManifest } from "../src/models";
 
 const ROOT = join(import.meta.dir, "../../..");
 const list = async (dir: string) =>

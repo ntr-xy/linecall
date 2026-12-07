@@ -2,7 +2,6 @@ export * from "./bytes";
 export * from "./commitment";
 export * from "./evidence";
 export * from "./jcs";
-export * from "./models";
 export * from "./mpegts";
 export * from "./reading";
 export * from "./source";

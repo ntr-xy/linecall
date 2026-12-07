@@ -5,7 +5,8 @@
 
 import { mkdir, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { loadModelManifest, toHex } from "@parallax/core";
+import { toHex } from "@parallax/core";
+import { loadModelManifest } from "@parallax/core/models";
 
 const MODELS = join(import.meta.dir, "../models");
 const EXPORT = join(MODELS, "export");

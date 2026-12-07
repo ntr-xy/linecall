@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Parallax shared contracts (TypeScript mirror of crates/parallax-core): spec and reading schemas, JCS, spec hash, evidence root, MPEG-TS video payload, commitment, status codes, source locator",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./models": "./src/models.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
