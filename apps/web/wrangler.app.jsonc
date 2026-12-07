@@ -1,0 +1,8 @@
+// The play app (app.linecall.trade), served by Cloudflare as static assets; every unknown path is the app's own route.
+// Build with the live URLs first (apps/web/DEPLOY.md), then: bunx wrangler deploy -c wrangler.app.jsonc
+{
+  "name": "linecall-app",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist/app", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "app.linecall.trade", "custom_domain": true }],
+}

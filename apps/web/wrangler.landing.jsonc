@@ -1,0 +1,8 @@
+// The landing site (linecall.trade: the landing page and /docs/), served by Cloudflare as static assets.
+// Build with the live URLs first (apps/web/DEPLOY.md), then: bunx wrangler deploy -c wrangler.landing.jsonc
+{
+  "name": "linecall",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist/landing", "html_handling": "auto-trailing-slash" },
+  "routes": [{ "pattern": "linecall.trade", "custom_domain": true }],
+}
