@@ -1,19 +1,17 @@
 // A player account on Solana devnet, for any wallet that can sign and send a transaction (Privy's embedded wallet
 // today). Balances come from the chain; funding from the play-money faucet (mUSDC) and the API's drip (fee SOL);
-// trades are pm-AMM swaps built from @parallax/chain's instructions.
-//
-// Rent: every market has its own YES and NO mints, so a first trade on a market creates two token accounts. Collecting
-// claims the winnings, burns the worthless losing side and closes both accounts, so their rent returns to the player:
-// a drip of fee SOL keeps paying for round after round.
-import { COLLATERAL_MINT, outcomeTokenAccounts, pmAmmIx, pmammPda } from "@parallax/chain";
+// trades are @parallax/chain's player transactions (trade.ts: their composition, measured compute limits, and how
+// collecting returns the outcome accounts' rent).
 import {
-  createAssociatedTokenAccountIdempotentInstruction,
-  createBurnInstruction,
-  createCloseAccountInstruction,
-  getAssociatedTokenAddressSync,
-} from "@solana/spl-token";
+  buyTransaction,
+  COLLATERAL_MINT,
+  collectTransaction,
+  connectionReader,
+  outcomeHolding,
+  tokenBalance,
+} from "@parallax/chain";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
-  ComputeBudgetProgram,
   PublicKey,
   TransactionMessage,
   VersionedTransaction,
@@ -31,10 +29,6 @@ import {
   type Side,
 } from "./account";
 
-/** pm-AMM's swap measured ~530k compute units; leave headroom for the token-account creation in the same transaction. */
-const SWAP_COMPUTE_UNITS = 700_000;
-const CLAIM_COMPUTE_UNITS = 300_000;
-
 /** Signs and sends one transaction, resolving with its signature once it is confirmed. */
 export type SendTransaction = (tx: VersionedTransaction) => Promise<string>;
 
@@ -51,23 +45,22 @@ export type DevnetDeps = {
 
 export function devnetAccount(d: DevnetDeps): PlayerAccount {
   const collateralAta = getAssociatedTokenAddressSync(COLLATERAL_MINT, d.owner);
+  const reader = connectionReader(d.connection);
 
   async function balances(): Promise<Balances> {
     const [sol, usdc] = await Promise.all([
       d.connection.getBalance(d.owner, "confirmed"),
-      tokenBalance(d.connection, collateralAta),
+      tokenBalance(reader, collateralAta),
     ]);
-    return { sol: BigInt(sol), usdc };
+    // A wallet without a collateral account holds none.
+    return { sol: BigInt(sol), usdc: usdc ?? 0n };
   }
 
-  async function transaction(ixs: TransactionInstruction[], units: number): Promise<VersionedTransaction> {
+  /** Signs and sends the instructions (their compute limit included) as one transaction paid by the player. */
+  async function send(instructions: TransactionInstruction[]): Promise<Sent> {
     const { blockhash } = await d.connection.getLatestBlockhash("confirmed");
-    const message = new TransactionMessage({
-      payerKey: d.owner,
-      recentBlockhash: blockhash,
-      instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs],
-    }).compileToV0Message();
-    return new VersionedTransaction(message);
+    const message = new TransactionMessage({ payerKey: d.owner, recentBlockhash: blockhash, instructions });
+    return { signature: await d.send(new VersionedTransaction(message.compileToV0Message())) };
   }
 
   return {
@@ -91,48 +84,29 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
     },
 
     async buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent> {
-      const pm = new PublicKey(market.pmAmmMarket);
-      const t = outcomeTokenAccounts(pm, d.owner);
-      const ixs = [
-        // pm-AMM requires the signer's YES and NO accounts to exist; idempotent, so a second trade adds nothing.
-        createAssociatedTokenAccountIdempotentInstruction(d.owner, t.userYes, d.owner, t.yesMint),
-        createAssociatedTokenAccountIdempotentInstruction(d.owner, t.userNo, d.owner, t.noMint),
-        await pmAmmIx.swap({
+      return send(
+        await buyTransaction({
           signer: d.owner,
-          pmAmmMarket: pm,
-          direction: side === "yes" ? "usdcToYes" : "usdcToNo",
+          pmAmmMarket: new PublicKey(market.pmAmmMarket),
+          side,
           amountIn: amount,
           minOutput,
-          creator: pmammPda.authority(),
         }),
-      ];
-      return { signature: await d.send(await transaction(ixs, SWAP_COMPUTE_UNITS)) };
+      );
     },
 
     async collect(market: Market): Promise<Sent> {
       if (market.status === "unresolved") throw new Error("this market has not paid out yet");
-      const pm = new PublicKey(market.pmAmmMarket);
-      const t = outcomeTokenAccounts(pm, d.owner);
-      const losing = market.status === "yes" ? { ata: t.userNo, mint: t.noMint } : { ata: t.userYes, mint: t.yesMint };
-      const losingBalance = await tokenBalance(d.connection, losing.ata);
-      const ixs = [
-        await pmAmmIx.claimWinnings({ signer: d.owner, pmAmmMarket: pm }),
-        // The losing side is worth nothing after resolution: burn it so its account can close.
-        ...(losingBalance > 0n ? [createBurnInstruction(losing.ata, losing.mint, d.owner, losingBalance)] : []),
-        createCloseAccountInstruction(t.userYes, d.owner, d.owner),
-        createCloseAccountInstruction(t.userNo, d.owner, d.owner),
-      ];
-      return { signature: await d.send(await transaction(ixs, CLAIM_COMPUTE_UNITS)) };
+      const pmAmmMarket = new PublicKey(market.pmAmmMarket);
+      const ixs = await collectTransaction({
+        signer: d.owner,
+        pmAmmMarket,
+        holding: await outcomeHolding(reader, pmAmmMarket, d.owner),
+      });
+      if (ixs === null) throw new Error("nothing to collect on this market");
+      return send(ixs);
     },
   };
-}
-
-/** A token account's balance in base units; an account that does not exist holds nothing. */
-async function tokenBalance(connection: Connection, ata: PublicKey): Promise<bigint> {
-  const info = await connection.getAccountInfo(ata, "confirmed");
-  if (info === null) return 0n;
-  const { value } = await connection.getTokenAccountBalance(ata, "confirmed");
-  return BigInt(value.amount);
 }
 
 /** POST JSON; null on success, else what went wrong (named after what was being funded). */
