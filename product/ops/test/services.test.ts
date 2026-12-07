@@ -32,13 +32,13 @@ test("the agent runs the deploying bun from the live checkout, restarts, and esc
     {
       live: "${HOME}/live",
       logs: "${HOME}/logs",
-      services: [{ name: "api", command: ["bun", "apps/api/src/main.ts"], env: { A: 'x&<y>"' }, nice: 5 }],
+      services: [{ name: "api", command: ["bun", "product/api/src/main.ts"], env: { A: 'x&<y>"' }, nice: 5 }],
     },
     VARS,
   );
   const xml = plist(cfg.services[0]!, cfg, HOST);
   expect(xml).toContain("<string>dev.parallax.api</string>");
-  expect(xml).toContain("<string>/opt/bun/bin/bun</string>\n    <string>apps/api/src/main.ts</string>");
+  expect(xml).toContain("<string>/opt/bun/bin/bun</string>\n    <string>product/api/src/main.ts</string>");
   expect(xml).toContain("<key>WorkingDirectory</key><string>/Users/op/live</string>");
   expect(xml).toContain("<key>KeepAlive</key><true/>");
   expect(xml).toContain("<key>Nice</key><integer>5</integer>");

@@ -33,7 +33,7 @@
     },
     {
       "name": "api",
-      "command": ["bun", "apps/api/src/main.ts"],
+      "command": ["bun", "product/api/src/main.ts"],
       "env": {
         "PARALLAX_DB": "${HOME}/.parallax/v3/api/api.db",
         "PARALLAX_SPECS_DIR": "specs",
@@ -49,7 +49,7 @@
     },
     {
       "name": "watch",
-      "command": ["bun", "apps/ops/src/watch-main.ts", "--config", "${HOME}/.parallax/v3/watch.json"]
+      "command": ["bun", "product/ops/src/watch-main.ts", "--config", "${HOME}/.parallax/v3/watch.json"]
     }
   ]
 }

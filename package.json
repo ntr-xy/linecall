@@ -5,7 +5,8 @@
   "packageManager": "bun@1.4.4",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "product/*"
   ],
   "scripts": {
     "check": "scripts/check.sh",
