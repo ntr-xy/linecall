@@ -339,7 +339,13 @@ export const routes = {
     method: "get",
     path: "/v1/drip",
     summary: "Whether the drip is on, what it sends, its budgets, and its balances as last read",
-    responses: { 200: json(S.DripStatus, "The drip") },
+    responses: {
+      200: json(S.DripStatus, "The drip"),
+      503: error(
+        "The drip is on but not serving: still opening, the chain has not answered (chainUnavailable, see " +
+          "Retry-After), or another process serves this database's drip (dripDisabled)",
+      ),
+    },
   }),
   livez: route({
     method: "get",

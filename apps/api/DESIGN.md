@@ -346,7 +346,10 @@ token account; read from the cluster's Rent sysvar once, when the drip opens, no
 signature, no priority fee). That **cost** is what every send is recorded at and what the budgets and the reserve count,
 the rent included even when the player's account already existed (it is then not spent: the figures only err high). The
 drip opens once that read succeeds (`drip-opening.ts`): with the RPC down at boot the API starts and serves everything
-else, and the drip answers 503 `chainUnavailable` (Retry-After 30) and tries to open again every 30 s.
+else, and the drip answers 503 `chainUnavailable` (Retry-After 30) and tries to open again every 30 s. Another process
+holding this database's drip (`DripLocked`, below) is no outage a retry mends: it is logged at ERROR once, never
+retried, and the drip answers 503 `dripDisabled` ("another process serves this database's drip") for as long as the
+process lives. `GET /v1/drip` answers those same 503s while the drip is not serving.
 0.01 SOL stays the amount sent because claims close the trader's emptied token accounts, returning their rent to the
 trader: that is the client's claim transaction (the web app builds it), not the API's; the API neither builds nor
 checks it.
