@@ -32,7 +32,7 @@ const after = (o: Observations, secs: number): Observations => ({
 });
 const ids = (o: Observations, runs: Record<string, number> = { keeper: 1 }) =>
   findings(o, DEFAULT_LIMITS, runs).map((f) => f.id);
-const TIMING = { repeatSecs: 6 * 3600, heartbeatSecs: 24 * 3600 };
+const TIMING = { confirmSecs: 120, repeatSecs: 6 * 3600, heartbeatSecs: 24 * 3600 };
 
 test("a healthy system has no findings", () => {
   expect(ids(healthy())).toEqual([]);
@@ -88,21 +88,34 @@ test("a feed is failing only when its latest settled rounds all failed, pending 
   expect(ids(feed(["failed", "failed"]))).toEqual([]);
 });
 
-test("a condition is told once, reminded after the repeat period, and told when it clears", () => {
+test("a condition is told once it has lasted, reminded after the repeat period, and told when it clears", () => {
   const sick = healthy({ api: { ok: false, error: "503" } });
-  const first = decide({ ...EMPTY_STATE, heartbeatAt: NOW }, findings(sick, DEFAULT_LIMITS, {}), sick, TIMING);
+  const seen = decide({ ...EMPTY_STATE, heartbeatAt: NOW }, findings(sick, DEFAULT_LIMITS, {}), sick, TIMING);
+  expect(seen.send).toEqual([]);
+
+  const confirmed = after(sick, 120);
+  const first = decide(seen.next, findings(confirmed, DEFAULT_LIMITS, {}), confirmed, TIMING);
   expect(first.send.map((n) => n.title)).toEqual(["API unhealthy"]);
 
-  const later = after(sick, 600);
+  const later = after(confirmed, 600);
   expect(decide(first.next, findings(later, DEFAULT_LIMITS, {}), later, TIMING).send).toEqual([]);
 
-  const muchLater = after(sick, 6 * 3600);
+  const muchLater = after(confirmed, 6 * 3600);
   const reminded = decide(first.next, findings(muchLater, DEFAULT_LIMITS, {}), muchLater, TIMING);
   expect(reminded.send.map((n) => n.title)).toEqual(["Still: API unhealthy"]);
 
   const well = after(healthy(), 7 * 3600);
   const cleared = decide(reminded.next, findings(well, DEFAULT_LIMITS, {}), well, TIMING);
   expect(cleared.send.map((n) => n.title)).toEqual(["Resolved: api.health"]);
+  expect(cleared.next.active).toEqual({});
+});
+
+test("a blip that clears before it is confirmed is never told, nor its clearing", () => {
+  const sick = healthy({ api: { ok: false, error: "ECONNREFUSED" } });
+  const seen = decide({ ...EMPTY_STATE, heartbeatAt: NOW }, findings(sick, DEFAULT_LIMITS, {}), sick, TIMING);
+  const well = after(healthy(), 60);
+  const cleared = decide(seen.next, findings(well, DEFAULT_LIMITS, {}), well, TIMING);
+  expect([...seen.send, ...cleared.send]).toEqual([]);
   expect(cleared.next.active).toEqual({});
 });
 

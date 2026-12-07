@@ -1,8 +1,9 @@
 // The watchdog's decisions, pure: what is wrong given one round of observations (`findings`), and what to tell the
 // operator given what was already told (`decide`). watch-main.ts gathers the observations and sends the messages.
 //
-// A finding is either a condition (present until it clears: told when it appears, reminded every `repeatSecs` while it
-// lasts, and told again when it clears) or an event (told once: a service restarted).
+// A finding is either a condition (present until it clears: told once it has lasted `confirmSecs`, so a blip such as a
+// service still starting is never told; reminded every `repeatSecs` while it lasts; told again when it clears, if it
+// was told) or an event (told at once: a service restarted).
 
 export type Severity = "urgent" | "high" | "default";
 
@@ -111,9 +112,10 @@ export function findings(o: Observations, limits: Limits, previousRuns: Readonly
   return out;
 }
 
-export type Told = { since: number; lastSent: number; message: string };
+/** A condition seen and not yet cleared: since when, and when it was last told (null: not yet, still confirming). */
+export type Told = { since: number; lastSent: number | null; message: string };
 export type WatchState = {
-  /** Conditions told and not yet cleared, by id. */
+  /** Conditions seen and not yet cleared, by id (told or still confirming). */
   active: Record<string, Told>;
   /** Each service's launchd run count when last observed. */
   runs: Record<string, number>;
@@ -126,14 +128,15 @@ export const EMPTY_STATE: WatchState = { active: {}, runs: {}, heartbeatAt: 0 };
 export type Notification = { title: string; message: string; severity: Severity; tags: string[] };
 
 /**
- * What to send now, and the state once it is sent: new conditions, reminders of lasting ones every `repeatSecs`,
- * cleared ones, events, and a heartbeat every `heartbeatSecs` (so a dead watchdog is noticed: the heartbeat stops).
+ * What to send now, and the state once it is sent: conditions that have lasted `confirmSecs`, reminders of lasting
+ * ones every `repeatSecs`, cleared ones that were told, events, and a heartbeat every `heartbeatSecs` (so a dead
+ * watchdog is noticed: the heartbeat stops).
  */
 export function decide(
   state: WatchState,
   found: readonly Finding[],
   o: Observations,
-  timing: { repeatSecs: number; heartbeatSecs: number },
+  timing: { confirmSecs: number; repeatSecs: number; heartbeatSecs: number },
 ): { send: Notification[]; next: WatchState } {
   const send: Notification[] = [];
   const active: Record<string, Told> = {};
@@ -142,10 +145,12 @@ export function decide(
       send.push({ title: f.title, message: f.message, severity: f.severity, tags: ["arrows_counterclockwise"] });
       continue;
     }
-    const told = state.active[f.id];
-    if (!told) {
-      send.push({ title: f.title, message: f.message, severity: f.severity, tags: ["rotating_light"] });
-      active[f.id] = { since: o.now, lastSent: o.now, message: f.message };
+    const told = state.active[f.id] ?? { since: o.now, lastSent: null, message: f.message };
+    if (told.lastSent === null) {
+      if (o.now - told.since >= timing.confirmSecs) {
+        send.push({ title: f.title, message: f.message, severity: f.severity, tags: ["rotating_light"] });
+        active[f.id] = { ...told, lastSent: o.now, message: f.message };
+      } else active[f.id] = { ...told, message: f.message };
     } else if (o.now - told.lastSent >= timing.repeatSecs) {
       const mins = Math.round((o.now - told.since) / 60);
       send.push({
@@ -158,7 +163,7 @@ export function decide(
     } else active[f.id] = { ...told, message: f.message };
   }
   for (const [id, told] of Object.entries(state.active))
-    if (!(id in active))
+    if (!(id in active) && told.lastSent !== null)
       send.push({
         title: `Resolved: ${id}`,
         message: `cleared after ${Math.round((o.now - told.since) / 60)} min (was: ${told.message})`,
@@ -166,6 +171,7 @@ export function decide(
         tags: ["white_check_mark"],
       });
 
+  const open = Object.values(active).filter((t) => t.lastSent !== null).length;
   let heartbeatAt = state.heartbeatAt;
   if (o.now - state.heartbeatAt >= timing.heartbeatSecs) {
     const wallet = o.keeper.ok ? `keeper ${o.keeper.wallet.sol} SOL, ${o.keeper.wallet.usdc ?? "?"} mUSDC` : "keeper ?";
@@ -176,7 +182,7 @@ export function decide(
         return `${f.name}: ${settled.filter((r) => r.outcome.kind === "final").length}/${settled.length} recent rounds final`;
       });
     send.push({
-      title: Object.keys(active).length === 0 ? "Parallax OK" : `Parallax: ${Object.keys(active).length} open issue(s)`,
+      title: open === 0 ? "Parallax OK" : `Parallax: ${open} open issue(s)`,
       message: [wallet, ...failed, `${(o.diskFreeBytes / 2 ** 30).toFixed(0)} GiB free`].join("\n"),
       severity: "default",
       tags: ["heartbeat"],

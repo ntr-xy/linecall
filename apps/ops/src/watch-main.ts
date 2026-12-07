@@ -41,6 +41,8 @@ const Config = z.strictObject({
   services: z.string().min(1).transform(expand),
   state: z.string().min(1).transform(expand),
   intervalSecs: z.int().positive().default(60),
+  /** A condition is told once it has lasted this long (a blip, such as a service still starting, is not). */
+  confirmSecs: z.int().nonnegative().default(120),
   repeatHours: z.number().positive().default(6),
   heartbeatHours: z.number().positive().default(24),
 });
@@ -55,7 +57,7 @@ const Rounds = z.object({
   rounds: z.array(z.object({ windowStart: z.int(), outcome: z.custom<RoundOutcome>((v) => typeof v === "object") })),
 });
 const State = z.object({
-  active: z.record(z.string(), z.object({ since: z.number(), lastSent: z.number(), message: z.string() })),
+  active: z.record(z.string(), z.object({ since: z.number(), lastSent: z.number().nullable(), message: z.string() })),
   runs: z.record(z.string(), z.number()),
   heartbeatAt: z.number(),
 });
@@ -130,7 +132,11 @@ const { values: o } = parseArgs({
   options: { config: { type: "string", default: join(HOME, ".parallax/v3/watch.json") } },
 });
 const cfg = Config.parse(JSON.parse(readFileSync(o.config!, "utf8")));
-const timing = { repeatSecs: cfg.repeatHours * 3600, heartbeatSecs: cfg.heartbeatHours * 3600 };
+const timing = {
+  confirmSecs: cfg.confirmSecs,
+  repeatSecs: cfg.repeatHours * 3600,
+  heartbeatSecs: cfg.heartbeatHours * 3600,
+};
 let state = loadState(cfg.state);
 let stopping = false;
 let lastErrorPush = 0;
@@ -140,7 +146,7 @@ process.on("SIGINT", () => (stopping = true));
 const commit = run(["git", "-C", REPO, "rev-parse", "--short=12", "HEAD"], { allowFail: true }) || "?";
 await push(cfg, {
   title: "Parallax watch started",
-  message: `watching ${cfg.feeds.join(", ")} from ${commit}; ${Object.keys(state.active).length} open issue(s) carried over`,
+  message: `watching ${cfg.feeds.join(", ")} from ${commit}; ${Object.values(state.active).filter((t) => t.lastSent !== null).length} open issue(s) carried over`,
   severity: "default",
   tags: ["eyes"],
 });
