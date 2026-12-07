@@ -1,8 +1,8 @@
 // The indexer (DESIGN.md §1-§3). Two independent jobs, one poll:
 //
 //   reconcile  current state: every Feed, Round, Commit, Verifier and adapter Market account, and our markets' pm-AMM
-//              accounts, read at finalized and written wholesale (a closed account disappears), with the chain clock;
-//              at most every `reconcileSecs`, liquidity positions per market when due.
+//              accounts, read at finalized and written wholesale (a closed account disappears), with the chain clock
+//              and our programs' deployments; at most every `reconcileSecs`, liquidity positions per market when due.
 //   history    for the oracle, the adapter and each of our pm-AMM markets in turn (round-robin, a pass cut short
 //              resuming after the address it was cut in): the finalized signatures newer than the address's cursor,
 //              oldest first, at most `perAddressPerPass` per pass; each transaction's rows (readTransaction) and the
@@ -34,6 +34,7 @@ import {
   PM_AMM_PROGRAM_ID,
   pmAmmPda,
   PMAMM_PROGRAM_ID,
+  readDeployments,
   recordedTransactionFromJson,
   recordedTransactionToJson,
   transactionAccountKeys,
@@ -42,6 +43,7 @@ import {
   type ChainHistory,
   type Commit,
   type OracleAccountName,
+  type ProgramDeployment,
   type ProgramEvent,
   type RecordedTransaction,
   type Round,
@@ -339,10 +341,11 @@ export class Indexer {
     try {
       // One scan of every oracle account (getProgramAccounts costs the same filtered or not), split by discriminator;
       // the oracle's other accounts (config, reward pool) are not served.
-      const [oracle, markets, chainNow] = await Promise.all([
+      const [oracle, markets, chainNow, deployments] = await Promise.all([
         this.#chain.programAccounts(ORACLE_PROGRAM_ID, []),
         this.#chain.programAccounts(PMAMM_PROGRAM_ID, accountFilter("pmamm", "market")),
         this.#chain.now(),
+        readDeployments(this.#chain),
       ]);
       const of = (name: OracleAccountName) => {
         const d = oracleDiscriminator(name);
@@ -409,6 +412,7 @@ export class Indexer {
       );
       const db = this.#db;
       const { touched, done } = this.#touched();
+      let deploymentNotes: { level: "info" | "warn"; line: string }[] = [];
       db.transaction(() => {
         const before = this.#snapshot();
         for (const table of [
@@ -448,12 +452,14 @@ export class Indexer {
           for (const p of found)
             lp.run(p.address.toBase58(), market.toBase58(), p.position.owner.toBase58(), bytes(p.account));
         }
+        deploymentNotes = this.#recordDeployments(deployments);
         db.query(
           "INSERT INTO reconciled (id, chain_now) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET chain_now = excluded.chain_now",
         ).run(chainNow);
         this.#diff(before, this.#snapshot(), touched);
       })();
       done();
+      for (const n of deploymentNotes) this.#log[n.level](n.line);
       this.#chainClock = { chainNow, localAt: this.#clock() };
       this.#polled.set("reconcile", this.#clock());
       for (const m of due) this.#polled.set(`lp ${m.address.toBase58()}`, this.#clock());
@@ -462,6 +468,50 @@ export class Indexer {
       this.lastReconcile = { at: this.#clock(), ok: false, error: message(e) };
       throw e;
     }
+  }
+
+  /**
+   * Replaces the programs' deployments. Returns what to log: each program as first read, then what changed since the
+   * last reconcile (an upgrade authority, an IDL's status, with why it cannot be read), so a change is logged once,
+   * not every reconcile.
+   */
+  #recordDeployments(deployments: readonly ProgramDeployment[]): { level: "info" | "warn"; line: string }[] {
+    const notes: { level: "info" | "warn"; line: string }[] = [];
+    const db = this.#db;
+    const before = new Map(
+      (
+        db.query("SELECT name, upgrade_authority, idl_status FROM program_deployments").all() as {
+          name: string;
+          upgrade_authority: string | null;
+          idl_status: string;
+        }[]
+      ).map((r) => [r.name, r]),
+    );
+    db.exec("DELETE FROM program_deployments");
+    const insert = db.query(
+      `INSERT INTO program_deployments (name, id, upgrade_authority, deploy_slot, idl_status, idl_metadata)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    for (const d of deployments) {
+      const authority = d.upgradeAuthority?.toBase58() ?? null;
+      insert.run(d.name, d.id.toBase58(), authority, d.deploySlot, d.idl.status, d.idl.metadataAddress.toBase58());
+      const idl =
+        `IDL at ${d.idl.metadataAddress.toBase58()} ${d.idl.status}` +
+        (d.idl.status === "unreadable" ? ` (${d.idl.reason})` : "");
+      const upgrader = authority ?? "none (immutable)";
+      const was = before.get(d.name);
+      if (!was) notes.push({ level: "info", line: `program ${d.name}: upgrade authority ${upgrader}, ${idl}` });
+      else {
+        if (was.upgrade_authority !== authority)
+          notes.push({
+            level: "warn",
+            line: `program ${d.name}: upgrade authority ${was.upgrade_authority ?? "none"} -> ${upgrader}`,
+          });
+        if (was.idl_status !== d.idl.status)
+          notes.push({ level: d.idl.status === "matches" ? "info" : "warn", line: `program ${d.name}: ${idl}` });
+      }
+    }
+    return notes;
   }
 
   /**

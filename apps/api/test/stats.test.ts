@@ -1,7 +1,11 @@
 // GET /v1/stats over an indexed world: markets and trading from events and flows, rounds finalized and failed (by
-// reason) per feed, a feed without rounds listed with zeros, verifier participation; cached, and never the chain.
+// reason) per feed, a feed without rounds listed with zeros, verifier participation, our programs' deployments;
+// cached, and never the chain.
 
+import { canonicalMetadataAddress, ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID } from "@parallax/chain";
+import { address, lamports } from "@solana/kit";
 import { expect, test } from "bun:test";
+import devnet from "../../../packages/chain/test/deployment-devnet.json";
 import { indexed } from "./harness";
 import { FEED_NAME, SPEC_HASH, USDC, window, world } from "./world";
 
@@ -21,6 +25,19 @@ test("volume, markets, rounds per feed and verifier participation, from the inde
   await w.settle(b, 57n);
   await w.settle(c, 40n);
   await w.resolve(m);
+
+  // The oracle's IDL as published on devnet (the adapter has none here).
+  const metadata = canonicalMetadataAddress(ORACLE_PROGRAM_ID).toBase58();
+  const published = devnet.accounts.find((a) => a.address === metadata)!;
+  const data = Buffer.from(published.data, "base64");
+  w.env.svm.setAccount({
+    address: address(metadata),
+    data,
+    executable: false,
+    lamports: lamports(w.env.svm.minimumBalanceForRentExemption(BigInt(data.length))),
+    programAddress: address(published.owner),
+    space: BigInt(data.length),
+  });
 
   const clock = { now: 1_000 };
   const ix = indexed(w, { clock: () => clock.now });
@@ -61,5 +78,22 @@ test("volume, markets, rounds per feed and verifier participation, from the inde
   expect(new Set(stats.verifiers.map((v: { address: string }) => v.address))).toEqual(
     new Set(w.verifiers.map((v) => v.verifier.toBase58())),
   );
+  // LiteSVM deploys both programs at one slot; the oracle is upgradeable by the deployer, the adapter by nobody.
+  expect(stats.programs).toEqual([
+    {
+      name: "oracle",
+      id: ORACLE_PROGRAM_ID.toBase58(),
+      upgradeAuthority: w.env.admin.publicKey.toBase58(),
+      deploySlot: expect.any(Number),
+      idl: { status: "matches", metadataAddress: metadata },
+    },
+    {
+      name: "pmamm",
+      id: PMAMM_PROGRAM_ID.toBase58(),
+      upgradeAuthority: null,
+      deploySlot: expect.any(Number),
+      idl: { status: "missing", metadataAddress: canonicalMetadataAddress(PMAMM_PROGRAM_ID).toBase58() },
+    },
+  ]);
   expect(ix.calls).toEqual(calls);
 }, 120_000);

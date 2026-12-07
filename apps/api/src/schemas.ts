@@ -426,5 +426,28 @@ export const Stats = z
         slashed: u64,
       }),
     ),
+    programs: z
+      .array(
+        z.strictObject({
+          name: z.string().openapi({ description: "its IDL's name: oracle, or pmamm (the pm-AMM adapter)" }),
+          id: pubkey,
+          upgradeAuthority: pubkey
+            .nullable()
+            .openapi({ description: "the key that may replace the program's code; null: nobody (immutable)" }),
+          deploySlot: z.int().openapi({ description: "the slot it was last deployed or upgraded at" }),
+          idl: z.strictObject({
+            status: z.enum(["matches", "differs", "missing", "unreadable"]).openapi({
+              description:
+                "the IDL it published to the Program Metadata Program (what explorers decode its transactions " +
+                "with), against the IDL this API was built with: the same JSON document, a different one, none " +
+                "published, or not JSON held in the account",
+            }),
+            metadataAddress: pubkey.openapi({ description: 'its canonical IDL account (seed "idl")' }),
+          }),
+        }),
+      )
+      .openapi({
+        description: "our programs' deployments, as the last reconcile read them (empty until the first)",
+      }),
   })
   .openapi("Stats");

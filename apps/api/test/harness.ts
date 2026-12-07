@@ -96,6 +96,7 @@ export function indexed(
   const calls = { chain: 0, history: 0 };
   const chain = overrideChain(w.chain, {
     accounts: (a) => (calls.chain++, w.chain.accounts(a)),
+    accountHeads: (a, n) => (calls.chain++, w.chain.accountHeads(a, n)),
     programAccounts: (p, f) => (calls.chain++, w.chain.programAccounts(p, f)),
     now: () => (calls.chain++, w.chain.now()),
   });

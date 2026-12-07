@@ -6,11 +6,12 @@ unbounded drip spend, a fakeable leaderboard, request-driven RPC, no liveness ro
 
 ## 1. Sources of truth
 
-| What                                                                                                                                            | Source                                                                                               | Stored as                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Current state: feeds, rounds, commits, verifiers, adapter markets, our pm-AMM markets with their mints' supplies and vault, liquidity positions | **accounts**, read at `finalized` by a periodic reconcile (getProgramAccounts / getMultipleAccounts) | `*_accounts` tables: the raw account bytes, replaced wholesale each reconcile (a closed account disappears); liquidity positions per market when due (§2 cost) |
-| History of our programs (oracle, adapter)                                                                                                       | **CPI events** (`emit_cpi!`) decoded by `@parallax/chain`'s `transactionEvents`                      | `events`, keyed `(signature, position)`                                                                                                                        |
-| Trades and every other pm-AMM token flow on our markets                                                                                         | **pm-AMM instructions** on our markets, attributed per instruction (§3)                              | `pm_flows`, keyed `(signature, instruction, inner)`                                                                                                            |
+| What                                                                                                                                            | Source                                                                                                                                    | Stored as                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Current state: feeds, rounds, commits, verifiers, adapter markets, our pm-AMM markets with their mints' supplies and vault, liquidity positions | **accounts**, read at `finalized` by a periodic reconcile (getProgramAccounts / getMultipleAccounts)                                      | `*_accounts` tables: the raw account bytes, replaced wholesale each reconcile (a closed account disappears); liquidity positions per market when due (§2 cost) |
+| Our programs' deployments: upgrade authority, deploy slot, published IDL                                                                        | **accounts**: the programs, their ProgramData headers (a data slice) and IDL metadata accounts, read by the reconcile (`readDeployments`) | `program_deployments`: what was read, replaced each reconcile                                                                                                  |
+| History of our programs (oracle, adapter)                                                                                                       | **CPI events** (`emit_cpi!`) decoded by `@parallax/chain`'s `transactionEvents`                                                           | `events`, keyed `(signature, position)`                                                                                                                        |
+| Trades and every other pm-AMM token flow on our markets                                                                                         | **pm-AMM instructions** on our markets, attributed per instruction (§3)                                                                   | `pm_flows`, keyed `(signature, instruction, inner)`                                                                                                            |
 
 No log is parsed anywhere. Nothing derived from an event is ever used as current state while the account exists; an
 event is history only (a round closed after retention is served from its `roundOpened`/`roundFinalized` events).
@@ -74,34 +75,34 @@ about 12 oracle transactions each: open, 3 commits, 3 reveals, finalize, 3 commi
 per 12 h (6 a day; L ≤ 3 live at once; about 180 resolved after a month, R ≈ 90 on average), trades assumed ≤ 500 a
 day. A month is 2,592,000 s.
 
-| Work                                                                                      | Interval | Credits each | Per month                    |
-| ----------------------------------------------------------------------------------------- | -------- | ------------ | ---------------------------- |
-| Reconcile: oracle scan 10, adapter scan 10, clock 1, mints and vaults ⌈4·markets/100⌉ ≈ 4 | 60 s     | 25           | 1,080,000                    |
-| Live markets' liquidity positions: L × 10                                                 | 600 s    | 30           | 129,600                      |
-| Resolved markets: positions 10 + listing 1, × R                                           | 6 h      | 990          | 118,800                      |
-| Listings: oracle, adapter, L live markets                                                 | 15 s     | 5            | 864,000                      |
-| `getTransaction`: ~3,500 oracle + ~500 pm-AMM a day, once each                            |          | 1            | 120,000                      |
-| **Total**                                                                                 |          |              | **≈ 2.3M (23% of the plan)** |
+| Work                                                                                                  | Interval | Credits each | Per month                    |
+| ----------------------------------------------------------------------------------------------------- | -------- | ------------ | ---------------------------- |
+| Reconcile: oracle scan 10, adapter scan 10, clock 1, mints and vaults ⌈4·markets/100⌉ ≈ 4, programs 2 | 60 s     | 27           | 1,166,400                    |
+| Live markets' liquidity positions: L × 10                                                             | 600 s    | 30           | 129,600                      |
+| Resolved markets: positions 10 + listing 1, × R                                                       | 6 h      | 990          | 118,800                      |
+| Listings: oracle, adapter, L live markets                                                             | 15 s     | 5            | 864,000                      |
+| `getTransaction`: ~3,500 oracle + ~500 pm-AMM a day, once each                                        |          | 1            | 120,000                      |
+| **Total**                                                                                             |          |              | **≈ 2.4M (24% of the plan)** |
 
-That is ≈ 77k credits a day and ≈ 0.45 requests/s on average (bursts of ~10 per poll). The previous cadence (five
+That is ≈ 80k credits a day and ≈ 0.48 requests/s on average (bursts of ~10 per poll). The previous cadence (five
 scans and every live market's positions at every 15-s poll) was ≈ 14.7M a month: more than the plan alone.
 
 **Enforced** (`budget.ts`): every indexer call is paid from a budget of `PARALLAX_RPC_CREDITS_PER_DAY` (default
-100,000, i.e. ≤ 3.0M a month, 30% of the plan: the steady state plus ~23k a day of catch-up) at most
+100,000, i.e. ≤ 3.0M a month, 30% of the plan: the steady state plus ~20k a day of catch-up) at most
 `PARALLAX_RPC_RPS` requests a second (default 10, 20% of the plan's rate; calls wait their turn). Credits refill
 continuously, at most a day's worth banked (a fresh index backfills from that). History (listings, fetches: what a
-flood inflates) stops while fewer than a reserve of 1/24 of the daily budget (≈ 4,200 credits, ≈ 2.8 h of reconciles)
+flood inflates) stops while fewer than a reserve of 1/24 of the daily budget (≈ 4,200 credits, ≈ 2.6 h of reconciles)
 is left; the reconcile may spend the reserve. A refused call ends the pass, reported failed by `/v1/health`, and the
 next poll resumes when credits have refilled. So a flood costs at most the API's share, never the verifiers' or the
 keeper's. (The drip's own RPC reads are bounded by the drip's limits, plus one balance read every 30 s, §7.)
 
 **What a flood can do to the index.** Each successful transaction naming a followed address costs one
 `getTransaction` credit (once, whichever addresses list it; listings add 1 per 1000); a failed one costs nothing (it
-is recorded from its listing). The steady state needs ≈ 77,100 credits a day, so the default budget leaves a headroom of
-≈ 22,900 a day. A flood of more than **≈ 22,900 successful transactions a day (≈ 16 a minute, ≈ 0.27 a second) costs
-≈ 0.115 SOL a day in base fees**, free on devnet, and keeps the history of the addresses it names behind **for as
+is recorded from its listing). The steady state needs ≈ 80,000 credits a day, so the default budget leaves a headroom of
+≈ 20,000 a day. A flood of more than **≈ 20,000 successful transactions a day (≈ 14 a minute, ≈ 0.23 a second) costs
+≈ 0.1 SOL a day in base fees**, free on devnet, and keeps the history of the addresses it names behind **for as
 long as it lasts**, not for a bounded delay: the backlog grows by the excess, and drains at the headroom rate once the
-flood stops. A slower flood is absorbed. The reconcile needs ≈ 43,900 a day and history stops at the reserve, so current state never starves.
+flood stops. A slower flood is absorbed. The reconcile needs ≈ 46,800 a day and history stops at the reserve, so current state never starves.
 
 - **Stays fresh** (accounts, every reconcile): feeds, live rounds with their commits, phases and outcomes, verifiers,
   adapter markets, pm-AMM state (prices, quotes, eligibility), liquidity positions, and readings (§5a: decided from the
@@ -458,6 +459,14 @@ finalized and failed by reason (`roundFinalized` outcome), its markets' opened c
 verifier** (Verifier accounts): operator, status, stake, the account's settled-commit, agreement and slash figures, and
 its `committed` / `commitRevealed` event counts. History comes from events (complete, closed accounts included);
 current verifier figures from the accounts.
+
+**Programs** (`programs`): each of our programs (oracle, adapter) as the last reconcile read it (`readDeployments` in
+`@parallax/chain`, two `getMultipleAccounts`: the program and IDL metadata accounts, then the ProgramData headers as a
+45-byte data slice, never the binaries): its upgrade authority (null once immutable), its deploy slot, and its IDL as
+published to the Program Metadata Program (the canonical `idl` account `anchor idl init` writes) against the IDL this
+API was built with, compared as parsed JSON: `matches`, `differs`, `missing`, or `unreadable` (not JSON held in the
+account; the reason is logged). A change of authority or IDL status is logged once, at WARN. A program that is not an
+upgradeable-loader program fails the reconcile (`/v1/health` 503).
 
 ## 10. WS /v1/live
 

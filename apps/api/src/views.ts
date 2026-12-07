@@ -261,8 +261,8 @@ export class Views {
 
   /**
    * Activity figures (GET /v1/stats): markets and trading from events and flows (complete history), rounds per feed
-   * from `roundOpened`/`roundFinalized` events, verifiers from their accounts (current) and commit events. Computed at
-   * most every leaderboardTtlSecs.
+   * from `roundOpened`/`roundFinalized` events, verifiers from their accounts (current) and commit events, our programs'
+   * deployments as the last reconcile read them. Computed at most every leaderboardTtlSecs.
    */
   stats(): Stats {
     const at = this.#clock();
@@ -376,6 +376,28 @@ export class Views {
       };
     });
 
+    const programs = (
+      db
+        .query(
+          `SELECT name, id, upgrade_authority, deploy_slot, idl_status, idl_metadata FROM program_deployments
+           ORDER BY name`,
+        )
+        .all() as {
+        name: string;
+        id: string;
+        upgrade_authority: string | null;
+        deploy_slot: number;
+        idl_status: Stats["programs"][number]["idl"]["status"];
+        idl_metadata: string;
+      }[]
+    ).map((r) => ({
+      name: r.name,
+      id: r.id,
+      upgradeAuthority: r.upgrade_authority,
+      deploySlot: r.deploy_slot,
+      idl: { status: r.idl_status, metadataAddress: r.idl_metadata },
+    }));
+
     this.#stats = {
       computedAt: at,
       markets: {
@@ -388,6 +410,7 @@ export class Views {
       },
       feeds: [...feeds.values()].sort((a, b) => (a.name ?? a.address).localeCompare(b.name ?? b.address)),
       verifiers,
+      programs,
     };
     return this.#stats;
   }

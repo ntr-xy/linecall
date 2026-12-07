@@ -17,6 +17,9 @@
 //   drips        the drip's sends (SOL and collateral): recorded before broadcast, settled by their fate (not chain data
 //                either)
 //   initials     each wallet's arcade initials, as it last signed them (not chain data)
+//   program_deployments  each of our programs' deployment as the last reconcile read it (@parallax/chain
+//                readDeployments: upgrade authority, deploy slot, its published IDL against the build), replaced
+//                wholesale
 //
 // Amounts are decimal TEXT (u64 range, signed for deltas), summed as bigint in TypeScript.
 
@@ -216,6 +219,19 @@ export const MIGRATIONS: readonly string[] = [
   DROP INDEX drips_wallet_once;
   CREATE UNIQUE INDEX drips_wallet_pending ON drips (wallet) WHERE state = 'pending';
   CREATE INDEX drips_wallet ON drips (wallet, state, requested_at);
+  `,
+  // 9: our programs' deployments (GET /v1/stats `programs`): who may upgrade each, and whether the IDL it published is
+  // the one this API was built with (so its status is re-decided by every reconcile, after a restart on new code too).
+  `
+  CREATE TABLE program_deployments (
+    name TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    -- NULL: nobody (the program is immutable).
+    upgrade_authority TEXT,
+    deploy_slot INTEGER NOT NULL,
+    idl_status TEXT NOT NULL CHECK (idl_status IN ('matches', 'differs', 'missing', 'unreadable')),
+    idl_metadata TEXT NOT NULL
+  );
   `,
 ];
 
