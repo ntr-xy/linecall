@@ -93,7 +93,7 @@ continuously, at most a day's worth banked (a fresh index backfills from that). 
 flood inflates) stops while fewer than a reserve of 1/24 of the daily budget (≈ 4,200 credits, ≈ 2.8 h of reconciles)
 is left; the reconcile may spend the reserve. A refused call ends the pass, reported failed by `/v1/health`, and the
 next poll resumes when credits have refilled. So a flood costs at most the API's share, never the verifiers' or the
-keeper's. (The drip's own RPC reads are bounded by the drip's limits, §7.)
+keeper's. (The drip's own RPC reads are bounded by the drip's limits, plus one balance read every 30 s, §7.)
 
 **What a flood can do to the index.** Each successful transaction naming a followed address costs one
 `getTransaction` credit (once, whichever addresses list it; listings add 1 per 1000); a failed one costs nothing (it
@@ -201,11 +201,39 @@ tokens it would release now: a full `withdraw_liquidity` while M is unresolved, 
   liquidity) are not ranked. The ranking is computed at most every 15 s (it runs the maths per ledger).
 
 **Why transfers and the drip cannot fake it:** only flows inside a pm-AMM instruction's own subtree, on its own user
-accounts, attributed to its signer, enter the ledger. A collateral transfer (in the same transaction or not), SOL from
-the drip, or a mint of collateral is not a pm-AMM flow and never counts. Tokens received by transfer only ever lower
+accounts, attributed to its signer, enter the ledger. A collateral transfer (in the same transaction or not), the
+drip's SOL and stake, or a mint of collateral is not a pm-AMM flow and never counts. Tokens received by transfer only ever lower
 the recipient's figure (rule above). What remains possible, and is disclosed: value moved between wallets one person
 controls *through the pool* (one loses, the other gains, both through recorded trades); with free devnet collateral
 this cannot be prevented by any accounting.
+
+## 4a. Arcade initials
+
+A player names itself on the leaderboard with three arcade initials (A–Z, 0–9), picked after a win and **signed by
+its wallet**, so only the wallet's owner can name it. `POST /v1/names {wallet, initials, at, signature}`: `signature`
+is base58 ed25519 by `wallet` over the UTF-8 bytes of exactly
+
+```
+Parallax initials
+wallet: <wallet>
+initials: <ABC>
+at: <unix seconds>
+```
+
+The message, the character rule, the denylist (`packages/core/src/initials-denylist.json`, short on purpose) and the
+signature check are `@parallax/core`'s (`initials.ts`), which the web app imports to ask the wallet to sign: client and
+server cannot drift. Accepted iff, in this order: the client is within its limit (10 claims per client key a minute,
+`PARALLAX_NAMES_PER_MIN`, and 4 times that per IPv6 /48, §8; checked before anything is verified; 429
+`tooManyAttempts`, Retry-After 60); `wallet` is a canonical base58 public key (400 `invalidWallet`); the initials are
+three of A–Z and 0–9 (400 `invalidInitials`) and not denied (422 `deniedInitials`); `at` is within 300 s of the API's
+clock either way (422 `clockSkew`); the signature verifies (401 `badSignature`); and `at` is **after the stored claim's**
+(409 `replayed`), so a captured claim can never be replayed over a newer one. The same claim as the stored one again
+is 200 and changes nothing. One row per wallet (`initials`), replaced by the newer claim in one statement (an upsert
+conditional on `at`). Error bodies are `{error, code}`.
+
+Served as `initials` (null when none) on every `LeaderboardEntry` (looked up when served, so a new claim shows at once
+although the ranking is cached 15 s), on each `Trade` (the trader's) and on `Wallet`. Initials name a wallet; they never
+enter its figures.
 
 ## 5. Storage
 
@@ -213,9 +241,9 @@ SQLite (`bun:sqlite`, WAL), kept from the old API: one process is the only write
 rounds per day), and there is nothing to operate. Migrations are versioned in code; a newer database is refused.
 Amounts are stored as decimal TEXT and summed as `bigint` in TypeScript (no `Number` rounding, no refusal of large
 values, which an attacker could trigger). Stored: account bytes (current state), events (JSON of the decoded event),
-pm-AMM flows, transactions, cursors, halts, readings, and every commit the reconciles saw (`commits_seen`, with the
-rounds they saw whole, `commit_sets`; §5a). Recomputed per request: phases (from the reconcile's chain
-time), feed schedule (next operating window), market aggregates, quotes, eligibility, the leaderboard (cached 15 s).
+pm-AMM flows, transactions, cursors, halts, readings, the drip's sends, arcade initials (§4a), and every commit the
+reconciles saw (`commits_seen`, with the rounds they saw whole, `commit_sets`; §5a). Recomputed per request: phases
+(from the reconcile's chain time), feed schedule (next operating window), market aggregates, quotes, eligibility, the leaderboard (cached 15 s).
 
 ## 5a. Readings and failure observations
 
@@ -275,26 +303,43 @@ OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the dri
 | `GET /v1/rounds/{address}` | phase, outcome, deadlines, source, commits (accounts, else events), transactions |
 | `GET /v1/markets?feed&status`, `GET /v1/markets/{address}` | adapter Market accounts, `marketOpened` (opening price, id, round), pm-AMM state (resolved, winning side, end, price now), trade count and volume from flows |
 | `GET /v1/markets/{address}/quote?direction&amount&minOutput` | §4 |
-| `GET /v1/markets/{address}/trades?limit` | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader, house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays") |
-| `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4 |
+| `GET /v1/markets/{address}/trades?limit` | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader and its initials (§4a), house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays") |
+| `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4; each with the wallet's arcade initials (§4a) |
+| `POST /v1/names` | §4a: a wallet's arcade initials, signed by it |
 | `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a |
 | `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}` | §5a |
 | `GET /v1/stats` | §9 |
-| `POST /v1/drip`, `GET /v1/drip` | §7 |
+| `POST /v1/drip`, `GET /v1/drip` | §7: fee SOL and a play stake of mUSDC for a new player; the drip's amounts, budgets and balances |
 | `WS /v1/live` | §10 (not in the OpenAPI document, which does not describe WebSockets) |
 | `GET /v1/livez` | liveness: the process serves (for load balancers); never looks at the index |
 | `GET /v1/health` | readiness: last reconcile and history pass (each must be ok and at most 3 polls + 60 s old: the indexer's lag), halts; 503 when stale, failing or halted |
 
 ## 7. The drip
 
-`POST /v1/drip {wallet}` sends **0.01 SOL** (architecture §12 "Drip") from a wallet of its own, whose keypair file is
-given by path (`PARALLAX_DRIP_KEYPAIR`; unset, the drip is off and answers 503 `dripDisabled`). The file is read once;
-neither its bytes nor its path are logged, and a malformed file is refused without quoting it.
+`POST /v1/drip {wallet}` sends a new player what it needs to play, in **one transaction**: **0.01 SOL** of fee money
+(architecture §12 "Drip") and a **play stake of collateral** (`PARALLAX_DRIP_COLLATERAL` base units of `COLLATERAL_MINT`,
+devnet's mUSDC with 6 decimals; default 100 mUSDC). Both come from a wallet of its own, whose keypair file is given by
+path (`PARALLAX_DRIP_KEYPAIR`; unset, the drip is off and answers 503 `dripDisabled`): the SOL from the wallet, the
+collateral from that wallet's own associated collateral account, its **pool**, which ops fills (from pm-AMM's devnet
+faucet, whose mint authority is not ours). The file is read once; neither its bytes nor its path are logged, and a
+malformed file is refused without quoting it.
 
-**Amount.** SOL only, no mUSDC: collateral comes from pm-AMM's own faucet (its mint authority is not ours), as the S6
-onboarding already does. 0.01 SOL is kept rather than raised because claims close the trader's emptied token accounts,
-returning their rent to the trader: that is the client's claim transaction (the web app builds it), not the API's; the
-API neither builds nor checks it.
+**Why the stake comes from the drip.** Players used to take their collateral from pm-AMM's faucet themselves. It allows
+5 calls per IP a day, so a room of players on one network (a judging room) ran dry after the fifth. The pool has no
+per-IP limit of its own; the drip's limits below (per client key, per /48, global budgets) are what bound it.
+
+**The transaction**, all paid and signed by the drip wallet: create the player's associated collateral account
+(idempotent: one that already exists is kept and the stake added to it), `TransferChecked` the stake from the pool, then
+transfer the SOL. One transaction, so a player never gets fee SOL without the stake (a player with SOL and no stake
+cannot play) nor the reverse: if any part fails, nothing moves but the fee.
+
+**Cost.** What a drip costs the drip wallet is the SOL sent, the rent of the player's collateral account (a 165-byte
+token account; read from the cluster's Rent sysvar once at start, not hardcoded) and the fee (5000 lamports: one
+signature, no priority fee). That **cost** is what every send is recorded at and what the budgets and the reserve count,
+the rent included even when the player's account already existed (it is then not spent: the figures only err high).
+0.01 SOL stays the amount sent because claims close the trader's emptied token accounts, returning their rent to the
+trader: that is the client's claim transaction (the web app builds it), not the API's; the API neither builds nor
+checks it.
 
 **Who may receive.** A canonical base58 address on the ed25519 curve (a keypair's: a burner, not a PDA), not the drip's
 own, holding under 0.005 SOL (it cannot pay fees yet), **once ever**: a wallet with a send pending or landed is refused
@@ -304,20 +349,24 @@ own, holding under 0.005 SOL (it cannot pay fees yet), **once ever**: a wallet w
 pending or landed, not once failed or expired:
 - per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour, and per IPv6 /48 at
   most `PARALLAX_DRIP_PER_SITE_PER_HOUR` (default 10) across its /64s (429 `clientLimit`);
-- global budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL = 50 drips) and any 24 hours
-  (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL = 200) (503 `hourlyBudget` / `dailyBudget`, Retry-After = when enough
-  sends leave the window). A budget that is not a whole number of drips is never overrun;
-- the **reserve**: the drip wallet's balance (read at confirmed), less every pending send and this one with their fees
-  (5000 lamports each), must stay ≥ `PARALLAX_DRIP_RESERVE_LAMPORTS` (default 0.1 SOL); else 503 `reserveLow`, logged at
-  ERROR. A pending send already in the balance is subtracted twice, which only refuses sooner;
+- global budgets over any sliding hour (`PARALLAX_DRIP_HOURLY_LAMPORTS`, default 0.5 SOL ≈ 41 drips at devnet's rent)
+  and any 24 hours (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL ≈ 166), counted at each send's cost (503
+  `hourlyBudget` / `dailyBudget`, Retry-After = when enough sends leave the window). A budget that is not a whole number
+  of drips is never overrun;
+- the **reserve**: the drip wallet's balance (read at confirmed), less the cost of every pending send and of this one,
+  must stay ≥ `PARALLAX_DRIP_RESERVE_LAMPORTS` (default 0.1 SOL); else 503 `reserveLow`, logged at ERROR;
+- the **pool**: its collateral (read with the balance, in the same request; no pool account holds nothing), less the
+  stake of every pending send and of this one, must not go below zero; else 503 `poolLow`, logged at ERROR. The stake
+  is never cut to what is left. For both, a send already in the balances (settled since the read, or pending and
+  already executed) is subtracted twice, and a failed send's stake too, which only refuses sooner;
 - before any of that, an in-memory bucket of 10 requests per client key (40 per IPv6 /48) per minute (429
   `tooManyAttempts`), so the balance reads cannot be amplified; at most 16 requests wait their turn (503 `busy`).
 
 **Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
 `prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
-transaction re-checks every limit and the reserve (against the balance read, counting the sends pending or settled
-since that read) and records the send `pending`** with its signature and its blockhash's last valid block height; only
-then is it broadcast. **One process serves a database's drip:** it holds an exclusive SQLite lock on
+transaction re-checks every limit, the reserve and the pool (against the balances read, counting the sends pending or
+settled since that read) and records the send `pending`** (one record for both assets: its cost and its stake) with
+its signature and its blockhash's last valid block height; only then is it broadcast. **One process serves a database's drip:** it holds an exclusive SQLite lock on
 `<database>.drip-lock` for as long as it lives (the OS releases it when the process dies), and a second process (or a
 second Drip) refuses to start (`DripLocked`), so no other writer can record sends the turn and the reserve do not see.
 That lock is the one mechanism: within the process the re-check and the record run synchronously on its one
@@ -334,10 +383,19 @@ recorded (it failed or expired) the request is 503 `busy` and the next try gets 
 
 The drip's RpcChain reads and confirms at `confirmed`; `fate` reads the block height at `finalized` whatever the
 commitment, and both of its reads (height with its slot, then status) from one endpoint; a status answered from a view
-older than the height's slot (a lagging node behind a load balancer) leaves the send pending, never expired. `GET /v1/drip` says whether it is on, what it sends, and its budgets and spend.
+older than the height's slot (a lagging node behind a load balancer) leaves the send pending, never expired.
+
+`GET /v1/drip` says whether it is on, what it sends (`lamports`, `collateral` of `mint`), its `pool`, its `cost`, its
+budgets and spend, and its **balances as last read**: the drip wallet's SOL and the pool's collateral with the time of
+the read and the drips each still covers (`dripsLeft.sol` above the reserve, `dripsLeft.pool`, both less the sends that
+may not show in them: the rule the refusals use). The route reads SQLite and memory only, never the chain: the balances
+are read by each drip and by the reconciler every 30 s (one `getMultipleAccounts`, ≈ 2,900 credits a day), so a read
+that keeps failing shows as an old `at`. null until the first read. The ops watchdog raises "Drip pool low" and "Drip
+SOL low" from `dripsLeft`, and "Drip balances unread" from `at`.
 
 Error bodies are `{error, code}`; `code` is one of `dripDisabled invalidWallet unidentifiedClient tooManyAttempts busy
-dripInProgress alreadyDripped clientLimit hourlyBudget dailyBudget walletFunded reserveLow dripFailed chainUnavailable`.
+dripInProgress alreadyDripped clientLimit hourlyBudget dailyBudget walletFunded reserveLow poolLow dripFailed
+chainUnavailable`.
 
 ## 8. Client identity and limits
 
@@ -347,10 +405,11 @@ rightmost unused entry (what that proxy appended), and the first untrusted addre
 written by the client and are never read; an untrusted peer's X-Forwarded-For is ignored entirely; an entry that is not
 a bare IP address stops the walk at the trusted hop that passed it (which then is the client: stricter, never looser).
 The **key** limits count by is the IPv4 address, or the **IPv6 /64** (one subscriber's allocation, where an address per
-request is free); IPv4-mapped IPv6 peers (what a dual-stack socket reports) are IPv4. The readings limit, the drip and
-the WebSocket connection cap all use this key. An IPv6 client is also counted by its **/48** (its site, which often
-holds 65,536 /64s) under a wider cap, for the WebSocket connections (32) and the drip (`PARALLAX_DRIP_PER_SITE_PER_HOUR`,
-default 10 an hour; attempts 4 × the per-client rate), so rotating /64s does not multiply those limits. Rate buckets
+request is free); IPv4-mapped IPv6 peers (what a dual-stack socket reports) are IPv4. The readings limit, the drip, the
+initials (§4a) and the WebSocket connection cap all use this key. An IPv6 client is also counted by its **/48** (its
+site, which often holds 65,536 /64s) under a wider cap, for the WebSocket connections (32), the drip
+(`PARALLAX_DRIP_PER_SITE_PER_HOUR`, default 10 an hour; attempts 4 × the per-client rate) and the initials (4 × the
+per-client rate), so rotating /64s does not multiply those limits. Rate buckets
 (`RateLimit`) are kept in the order last touched and the ones idle a minute (full again) are dropped from the front on
 each take: never a scan of every key.
 

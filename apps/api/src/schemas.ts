@@ -2,6 +2,7 @@
 // them. Objects are strict, so a field the schema does not document cannot be served.
 
 import { z } from "@hono/zod-openapi";
+import { INITIALS_PATTERN } from "@parallax/core";
 import { EnvelopeSchema } from "./reading-version";
 
 export const ErrorBody = z
@@ -19,6 +20,11 @@ const hex32 = z
   .openapi({ description: "32 bytes, lowercase hex" });
 const u64 = z.string().regex(/^\d+$/).openapi({ description: "unsigned integer as a decimal string" });
 const unix = z.int().openapi({ description: "unix seconds" });
+const initials = z
+  .string()
+  .regex(INITIALS_PATTERN)
+  .nullable()
+  .openapi({ description: "the wallet's arcade initials (POST /v1/names), null if it has none" });
 
 export const Source = z
   .strictObject({
@@ -194,6 +200,7 @@ export const Trade = z
   .strictObject({
     tx: Tx,
     trader: pubkey,
+    initials: initials.openapi({ description: "the trader's arcade initials, null if it has none" }),
     house: z.boolean().openapi({ description: "The keeper's (house) wallet" }),
     direction: SWAP_DIRECTION,
     collateral: i64.openapi({ description: "the trader's collateral change, base units (negative: paid in)" }),
@@ -206,6 +213,7 @@ export const LeaderboardEntry = z
   .strictObject({
     rank: z.int(),
     wallet: pubkey,
+    initials,
     profit: i64.openapi({ description: "realized + unrealized, collateral base units" }),
     realized: i64.openapi({ description: "over resolved markets" }),
     unrealized: i64.openapi({ description: "over open markets, at what exiting now would return" }),
@@ -216,6 +224,7 @@ export const LeaderboardEntry = z
 export const Wallet = z
   .strictObject({
     wallet: pubkey,
+    initials,
     house: z.boolean().openapi({ description: "Not ranked (the keeper's liquidity)" }),
     profit: i64,
     realized: i64,
@@ -279,6 +288,26 @@ export const Health = z
   })
   .openapi("Health");
 
+export const NameClaim = z
+  .strictObject({
+    wallet: z.string().max(64).openapi({ description: "the wallet's base58 address, which signs" }),
+    initials: z.string().max(8).openapi({ description: "three of A-Z and 0-9", example: "ACE" }),
+    at: unix.openapi({ description: "when it was signed (unix s): within 300 s of the API's clock, after any stored" }),
+    signature: z
+      .string()
+      .max(128)
+      .openapi({
+        description:
+          "base58 ed25519 by `wallet` over the UTF-8 bytes of " +
+          "`Parallax initials\\nwallet: <wallet>\\ninitials: <initials>\\nat: <at>` (@parallax/core initialsMessage)",
+      }),
+  })
+  .openapi("NameClaim");
+
+export const StoredName = z
+  .strictObject({ wallet: pubkey, initials: z.string().regex(INITIALS_PATTERN), at: unix })
+  .openapi("StoredName", { description: "The wallet's initials as now stored" });
+
 export const DripRequest = z
   .strictObject({ wallet: z.string().max(64).openapi({ description: "the burner wallet's base58 address" }) })
   .openapi("DripRequest");
@@ -286,9 +315,12 @@ export const DripRequest = z
 export const DripResult = z
   .strictObject({
     signature,
-    lamports: z.int(),
+    lamports: z.int().openapi({ description: "the SOL sent (fee money)" }),
+    collateral: u64.openapi({ description: "the collateral sent (mUSDC base units, 6 decimals: the play stake)" }),
     status: z.enum(["confirmed", "pending"]).openapi({
-      description: "confirmed: the transfer is confirmed; pending: broadcast, not yet settled (watch the signature)",
+      description:
+        "confirmed: the transfer (SOL and collateral, one transaction) is confirmed; pending: broadcast, not yet " +
+        "settled (watch the signature)",
     }),
   })
   .openapi("DripResult");
@@ -299,10 +331,38 @@ export const DripStatus = z
     z.strictObject({
       enabled: z.literal(true),
       wallet: pubkey,
-      lamports: z.int().openapi({ description: "what one drip sends" }),
+      lamports: z.int().openapi({ description: "the SOL one drip sends" }),
+      collateral: u64.openapi({ description: "the collateral one drip sends (base units of `mint`)" }),
+      mint: pubkey.openapi({ description: "the collateral's mint (mUSDC, 6 decimals)" }),
+      pool: pubkey.openapi({
+        description: "the drip wallet's collateral account, which every drip's collateral is from",
+      }),
+      cost: z.int().openapi({
+        description:
+          "lamports one drip costs the drip wallet at most (the SOL sent, the rent of the player's collateral " +
+          "account, the fee): what the budgets and the reserve count",
+      }),
       perClientPerHour: z.int(),
       hourly: budget,
       daily: budget,
+      balances: z
+        .strictObject({
+          at: unix.openapi({ description: "local time of the read" }),
+          lamports: z.int().openapi({ description: "the drip wallet's SOL" }),
+          collateral: u64.openapi({ description: "the pool's collateral" }),
+          dripsLeft: z
+            .strictObject({
+              sol: z.int().openapi({ description: "drips the SOL above the reserve still pays for" }),
+              pool: z.int().openapi({ description: "drips the pool still covers" }),
+            })
+            .openapi({ description: "from these balances, less the sends that may not show in them yet" }),
+        })
+        .nullable()
+        .openapi({
+          description:
+            "the drip wallet's balances as last read (by a drip or every 30 s), never read on request; null until " +
+            "the first read",
+        }),
     }),
     z.strictObject({ enabled: z.literal(false) }),
   ])

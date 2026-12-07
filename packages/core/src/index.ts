@@ -1,6 +1,7 @@
 export * from "./bytes";
 export * from "./commitment";
 export * from "./evidence";
+export * from "./initials";
 export * from "./jcs";
 export * from "./mpegts";
 export * from "./reading";

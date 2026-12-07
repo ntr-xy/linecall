@@ -1,13 +1,27 @@
-// The drip against LiteSVM (blockhashes expire by its block height): once per wallet, per-client and global budgets
-// counted from the recorded sends (across restarts), the reserve, every refusal; a send is recorded before it is
+// The drip against LiteSVM (blockhashes expire by its block height): fee SOL and a play stake of collateral in one
+// transaction, once per wallet, per-client and global budgets at each drip's cost counted from the recorded sends
+// (across restarts), the reserve and the pool, every refusal; a send is recorded before it is
 // broadcast and only its fate settles it, so a send broadcast before a crash is found landed after the restart, one
 // never broadcast expires and frees its wallet, and nothing is sent twice. The record re-checks every limit and the
 // reserve in the transaction that records it, and one process serves a database's drip (a lock file). Through the app: the route, its client key
 // (spoofed X-Forwarded-For ignored, IPv6 per /64) and Retry-After.
 
 import type { Database } from "bun:sqlite";
-import { BLOCKHASH_VALID_BLOCKS, LiteSvmChain } from "@parallax/chain/testing";
-import { RpcUnavailable, type PreparedTransaction } from "@parallax/chain";
+import { BLOCKHASH_VALID_BLOCKS, LiteSvmChain, setCollateralMint } from "@parallax/chain/testing";
+import {
+  COLLATERAL_DECIMALS,
+  COLLATERAL_MINT,
+  RpcUnavailable,
+  tokenBalance,
+  type PreparedTransaction,
+} from "@parallax/chain";
+import {
+  ACCOUNT_SIZE,
+  createAssociatedTokenAccountIdempotentInstruction,
+  createMintToInstruction,
+  createTransferCheckedInstruction,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { LiteSVM } from "litesvm";
 import { describe, expect, test } from "bun:test";
@@ -18,6 +32,7 @@ import { base58 } from "@scure/base";
 import { openDatabase } from "../src/db";
 import {
   Drip,
+  DRIP_COLLATERAL,
   DRIP_FEE_LAMPORTS,
   DRIP_LAMPORTS,
   DripLocked,
@@ -31,38 +46,67 @@ import { lineLogger } from "../src/log";
 import { bareApp } from "./harness";
 
 const SOL = 1_000_000_000;
+/** What one drip costs the drip wallet: the SOL sent, the rent of the player's collateral account, the fee. */
+const COST =
+  DRIP_LAMPORTS + Number(new LiteSVM().minimumBalanceForRentExemption(BigInt(ACCOUNT_SIZE))) + DRIP_FEE_LAMPORTS;
 const LIMITS = {
-  hourlyLamports: 100 * DRIP_LAMPORTS,
-  dailyLamports: 1000 * DRIP_LAMPORTS,
+  hourlyLamports: 100 * COST,
+  dailyLamports: 1000 * COST,
   reserveLamports: SOL / 10,
   perClientPerHour: 100,
   perSitePerHour: 100,
 };
 
-/** A drip over a fresh LiteSVM with a funded drip wallet, a settable local clock, and its log lines. */
-function setup(
-  o: Partial<DripOptions> & { db?: Database; balance?: number; chain?: (c: LiteSvmChain) => DripChain } = {},
+/**
+ * A drip over a fresh LiteSVM with a funded drip wallet and pool (`pool` collateral; default 1000 drips' worth), a
+ * settable local clock, and its log lines.
+ */
+async function setup(
+  o: Partial<DripOptions> & {
+    db?: Database;
+    balance?: number;
+    /** Collateral in the pool; null: no pool account. */
+    pool?: bigint | null;
+    chain?: (c: LiteSvmChain) => DripChain;
+  } = {},
 ) {
-  const { db: given, balance: funds, chain: wrap, ...options } = o;
+  const { db: given, balance: funds, pool: stake, chain: wrap, ...options } = o;
   const svm = new LiteSvmChain(new LiteSVM());
   const keypair = Keypair.generate();
   svm.airdrop(keypair.publicKey, (funds ?? 10 * SOL) / SOL);
+  // The pool, created and filled by a minter that pays for it (as ops does from the faucet).
+  const minter = Keypair.generate();
+  svm.airdrop(minter.publicKey, 1);
+  setCollateralMint(svm.svm, minter.publicKey);
+  const pool = getAssociatedTokenAddressSync(COLLATERAL_MINT, keypair.publicKey);
+  const mint = (to: PublicKey, owner: PublicKey, amount: bigint) =>
+    svm.send(
+      [
+        createAssociatedTokenAccountIdempotentInstruction(minter.publicKey, to, owner, COLLATERAL_MINT),
+        ...(amount > 0n ? [createMintToInstruction(COLLATERAL_MINT, to, minter.publicKey, amount)] : []),
+      ],
+      [minter],
+    );
+  if (stake !== null) await mint(pool, keypair.publicKey, stake ?? 1000n * (options.collateral ?? DRIP_COLLATERAL));
   const db = given ?? openDatabase(":memory:");
   const lines: string[] = [];
   const clock = { now: 1_800_000_000 };
   const make = (database: Database, chain: DripChain) =>
-    new Drip({
+    Drip.open({
       db: database,
       chain,
       keypair,
       log: lineLogger((l) => lines.push(l)),
       ...LIMITS,
+      collateral: DRIP_COLLATERAL,
       waitMs: 2_000,
       clock: () => clock.now,
       ...options,
     });
-  const drip = make(db, wrap ? wrap(svm) : svm);
+  const drip = await make(db, wrap ? wrap(svm) : svm);
   const balance = async (p: PublicKey) => (await svm.accounts([p]))[0]?.lamports ?? 0;
+  /** `owner`'s collateral (its associated account's), null if it has no account. */
+  const tokens = (owner: PublicKey) => tokenBalance(svm, getAssociatedTokenAddressSync(COLLATERAL_MINT, owner));
   const rows = (d: Database = db) =>
     d.query("SELECT signature, wallet, client, state FROM drips ORDER BY requested_at, rowid").all() as {
       signature: string;
@@ -70,7 +114,7 @@ function setup(
       client: string;
       state: string;
     }[];
-  return { svm, keypair, db, drip, make, clock, lines, balance, rows };
+  return { svm, keypair, minter, pool, mint, db, drip, make, clock, lines, balance, tokens, rows };
 }
 
 const wallet = () => Keypair.generate().publicKey.toBase58();
@@ -86,21 +130,34 @@ const refusal = (p: Promise<unknown>) =>
   );
 
 describe("one drip", () => {
-  test("0.01 SOL, confirmed, once per wallet ever", async () => {
-    const { drip, balance, rows, keypair, svm } = setup();
+  test("0.01 SOL and the play stake in one transaction, confirmed, once per wallet ever, at its cost", async () => {
+    const { drip, balance, tokens, rows, keypair, pool, svm } = await setup();
+    expect(drip.cost).toBe(COST);
     const w = wallet();
     const before = await balance(keypair.publicKey);
+    const pooled = (await tokenBalance(svm, pool))!;
     const r = await drip.request(w, "203.0.113.7");
-    expect(r).toMatchObject({ lamports: DRIP_LAMPORTS, status: "confirmed" });
+    expect(r).toMatchObject({ lamports: DRIP_LAMPORTS, collateral: DRIP_COLLATERAL.toString(), status: "confirmed" });
     expect(await balance(new PublicKey(w))).toBe(DRIP_LAMPORTS);
-    expect(await balance(keypair.publicKey)).toBe(before - DRIP_LAMPORTS - DRIP_FEE_LAMPORTS);
+    expect(await tokens(new PublicKey(w))).toBe(DRIP_COLLATERAL);
+    expect(await tokenBalance(svm, pool)).toBe(pooled - DRIP_COLLATERAL);
+    // The drip wallet paid the SOL, the player's collateral account and the fee: exactly the cost it counts.
+    expect(await balance(keypair.publicKey)).toBe(before - COST);
     expect(rows()).toEqual([{ signature: r.signature, wallet: w, client: "203.0.113.7", state: "landed" }]);
     expect(await svm.fate({ signature: r.signature, lastValidBlockHeight: 1e9 })).toBe("confirmed");
     expect(await refusal(drip.request(w, "198.51.100.1"))).toMatchObject({ status: 409, code: "alreadyDripped" });
   });
 
+  test("a player who already has a collateral account keeps it and gets the stake added", async () => {
+    const { drip, tokens, mint } = await setup();
+    const w = Keypair.generate().publicKey;
+    await mint(getAssociatedTokenAddressSync(COLLATERAL_MINT, w), w, 7n);
+    expect((await drip.request(w.toBase58(), "203.0.113.7")).status).toBe("confirmed");
+    expect(await tokens(w)).toBe(7n + DRIP_COLLATERAL);
+  });
+
   test("refuses what is not a fresh keypair's canonical address, and an unknown client", async () => {
-    const { drip, svm, keypair, rows } = setup();
+    const { drip, svm, keypair, rows } = await setup();
     const offCurve = PublicKey.findProgramAddressSync([Buffer.from("x")], PublicKey.default)[0].toBase58();
     const funded = Keypair.generate().publicKey;
     svm.airdrop(funded, 0.005);
@@ -122,7 +179,7 @@ describe("one drip", () => {
 
   test("recorded pending, with its signature, before anything is broadcast", async () => {
     let seen: unknown[] = [];
-    const s = setup({
+    const s = await setup({
       chain: (c) => ({
         accounts: (a) => c.accounts(a),
         prepare: (i, k) => c.prepare(i, k),
@@ -139,7 +196,7 @@ describe("one drip", () => {
   });
 
   test("the keypair is never logged, and a bad keypair file is refused without quoting it", async () => {
-    const { drip, lines, keypair } = setup();
+    const { drip, lines, keypair } = await setup();
     await drip.request(wallet(), "203.0.113.7");
     const secret = base58.encode(keypair.secretKey);
     expect(lines.length).toBeGreaterThan(0);
@@ -171,7 +228,7 @@ describe("one drip", () => {
 
 describe("limits", () => {
   test("per client per hour, counted from recorded sends; Retry-After when the oldest leaves the hour", async () => {
-    const { drip, clock } = setup({ perClientPerHour: 2 });
+    const { drip, clock } = await setup({ perClientPerHour: 2 });
     await drip.request(wallet(), "203.0.113.7");
     clock.now += 600;
     await drip.request(wallet(), "203.0.113.7");
@@ -186,7 +243,7 @@ describe("limits", () => {
   });
 
   test("an IPv6 /48 is limited across its /64s, attempts and drips", async () => {
-    const { drip } = setup({ perClientPerHour: 2, perSitePerHour: 3, attemptsPerClientPerMinute: 2 });
+    const { drip } = await setup({ perClientPerHour: 2, perSitePerHour: 3, attemptsPerClientPerMinute: 2 });
     for (const sub of [1, 2, 3]) await drip.request(wallet(), `2001:db8:7:${sub}::/64`);
     expect(await refusal(drip.request(wallet(), "2001:db8:7:4::/64"))).toMatchObject({
       status: 429,
@@ -203,7 +260,7 @@ describe("limits", () => {
   });
 
   test("global hourly and daily budgets, over sliding windows", async () => {
-    const { drip, clock } = setup({ hourlyLamports: 2 * DRIP_LAMPORTS, dailyLamports: 3 * DRIP_LAMPORTS });
+    const { drip, clock } = await setup({ hourlyLamports: 2 * COST, dailyLamports: 3 * COST });
     await drip.request(wallet(), "198.51.100.1");
     clock.now += 100;
     await drip.request(wallet(), "198.51.100.2");
@@ -224,8 +281,8 @@ describe("limits", () => {
     clock.now += 86_400 - 7_200;
     await drip.request(wallet(), "198.51.100.4");
 
-    // A budget that is not a whole number of drips is never overrun.
-    const odd = setup({ hourlyLamports: 2.5 * DRIP_LAMPORTS });
+    // A budget that is not a whole number of drips is never overrun (at each drip's whole cost: rent and fee included).
+    const odd = await setup({ hourlyLamports: 3 * COST - 1 });
     await odd.drip.request(wallet(), "198.51.100.1");
     await odd.drip.request(wallet(), "198.51.100.2");
     expect(await refusal(odd.drip.request(wallet(), "198.51.100.3"))).toMatchObject({ code: "hourlyBudget" });
@@ -233,7 +290,7 @@ describe("limits", () => {
 
   test("budgets, the client limit and once-per-wallet survive a restart", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "drip-db-")), "api.db");
-    const first = setup({ db: openDatabase(path), hourlyLamports: 2 * DRIP_LAMPORTS, perClientPerHour: 1 });
+    const first = await setup({ db: openDatabase(path), hourlyLamports: 2 * COST, perClientPerHour: 1 });
     const w = wallet();
     await first.drip.request(w, "203.0.113.7");
     await first.drip.request(wallet(), "198.51.100.1");
@@ -241,7 +298,7 @@ describe("limits", () => {
     first.db.close();
 
     const db = openDatabase(path);
-    const again = first.make(db, first.svm);
+    const again = await first.make(db, first.svm);
     expect(await refusal(again.request(w, "192.0.2.1"))).toMatchObject({ code: "alreadyDripped" });
     expect(await refusal(again.request(wallet(), "203.0.113.7"))).toMatchObject({ code: "clientLimit" });
     expect(await refusal(again.request(wallet(), "192.0.2.1"))).toMatchObject({ code: "hourlyBudget" });
@@ -250,9 +307,9 @@ describe("limits", () => {
 
   test("the reserve: never below it, counting the sends still pending", async () => {
     const reserve = SOL / 10;
-    const room = reserve + 2 * (DRIP_LAMPORTS + DRIP_FEE_LAMPORTS);
+    const room = reserve + 3 * COST - 1;
     // Broadcasts never settle here: every send stays pending.
-    const s = setup({
+    const s = await setup({
       balance: room,
       waitMs: 10,
       chain: (c) => ({ ...bound(c), broadcast: () => new Promise(() => {}) }),
@@ -264,12 +321,84 @@ describe("limits", () => {
     expect(s.rows().map((r) => r.state)).toEqual(["pending", "pending"]);
   });
 
+  test("the pool: never past it, counting the sends still pending; nothing is sent without the stake", async () => {
+    const s = await setup({
+      pool: 3n * DRIP_COLLATERAL - 1n,
+      waitMs: 10,
+      chain: (c) => ({ ...bound(c), broadcast: () => new Promise(() => {}) }),
+    });
+    expect((await s.drip.request(wallet(), "198.51.100.1")).status).toBe("pending");
+    expect((await s.drip.request(wallet(), "198.51.100.2")).status).toBe("pending");
+    const w = wallet();
+    expect(await refusal(s.drip.request(w, "198.51.100.3"))).toMatchObject({ status: 503, code: "poolLow" });
+    expect(s.lines.some((l) => l.includes("ERROR") && l.includes("pool"))).toBe(true);
+    expect(s.rows().map((r) => r.state)).toEqual(["pending", "pending"]);
+    expect(await s.balance(new PublicKey(w))).toBe(0);
+    // A drip wallet with no pool account at all has a pool of nothing, refused the same way.
+    const none = await setup({ pool: null });
+    expect(await refusal(none.drip.request(wallet(), "198.51.100.1"))).toMatchObject({ code: "poolLow" });
+  });
+
+  test("a transfer whose stake fails sends no SOL either: one transaction", async () => {
+    // The pool is drained between prepare and broadcast: the transaction executes and fails as a whole.
+    const s = await setup({
+      chain: (c) => ({
+        ...bound(c),
+        broadcast: async (tx) => {
+          const sink = Keypair.generate().publicKey;
+          const left = (await tokenBalance(c, s.pool))!;
+          await s.mint(getAssociatedTokenAddressSync(COLLATERAL_MINT, sink), sink, 0n);
+          await c.send(
+            [
+              createTransferCheckedInstruction(
+                s.pool,
+                COLLATERAL_MINT,
+                getAssociatedTokenAddressSync(COLLATERAL_MINT, sink),
+                s.keypair.publicKey,
+                left,
+                COLLATERAL_DECIMALS,
+              ),
+            ],
+            [s.keypair],
+          );
+          return c.broadcast(tx);
+        },
+      }),
+    });
+    const w = Keypair.generate().publicKey;
+    expect(await refusal(s.drip.request(w.toBase58(), "203.0.113.7"))).toMatchObject({
+      status: 502,
+      code: "dripFailed",
+    });
+    expect(s.rows().map((r) => r.state)).toEqual(["failed"]);
+    expect(await s.balance(w)).toBe(0);
+    expect(await s.tokens(w)).toBeNull();
+  });
+
+  test("the status serves the balances last read, by a drip or the reconciler, never on request", async () => {
+    const s = await setup();
+    expect(s.drip.status().balances).toBeNull();
+    await s.drip.reconcile();
+    expect(s.drip.status().balances).toEqual({
+      at: s.clock.now,
+      lamports: 10 * SOL,
+      collateral: (1000n * DRIP_COLLATERAL).toString(),
+      dripsLeft: { sol: Math.floor((10 * SOL - LIMITS.reserveLamports) / COST), pool: 1000 },
+    });
+    // The pool is refilled; the status shows it at the next read.
+    s.clock.now += 30;
+    await s.mint(s.pool, s.keypair.publicKey, DRIP_COLLATERAL);
+    expect(s.drip.status().balances?.dripsLeft.pool).toBe(1000);
+    await s.drip.reconcile();
+    expect(s.drip.status().balances).toMatchObject({ at: s.clock.now, dripsLeft: { pool: 1001 } });
+  });
+
   test("the reserve is checked again where the send is recorded, against the balance read", async () => {
-    const room = SOL / 10 + 2 * (DRIP_LAMPORTS + DRIP_FEE_LAMPORTS);
+    const room = SOL / 10 + 2 * COST;
     let other: (() => void) | null = null;
     // While this request prepares, another writer records a pending send (what the drip lock exists to prevent): the
     // balance this request read no longer covers both.
-    const s = setup({
+    const s = await setup({
       balance: room,
       waitMs: 10,
       chain: (c) => ({
@@ -285,10 +414,10 @@ describe("limits", () => {
     other = () =>
       s.db
         .query(
-          `INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state)
-           VALUES ('elsewhere', ?, '192.0.2.99', ?, 1000, ?, 'pending')`,
+          `INSERT INTO drips (signature, wallet, client, lamports, collateral, last_valid_block_height, requested_at, state)
+           VALUES ('elsewhere', ?, '192.0.2.99', ?, ?, 1000, ?, 'pending')`,
         )
-        .run(wallet(), DRIP_LAMPORTS, s.clock.now);
+        .run(wallet(), COST, DRIP_COLLATERAL.toString(), s.clock.now);
     expect(await refusal(s.drip.request(wallet(), "198.51.100.2"))).toMatchObject({ status: 503, code: "reserveLow" });
     expect(s.rows().map((r) => [r.signature === "elsewhere", r.state])).toEqual([
       [false, "pending"],
@@ -298,9 +427,9 @@ describe("limits", () => {
 
   test("one drip per database: a second instance, in this process or another, refuses to start", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "drip-db-")), "api.db");
-    const first = setup({ db: openDatabase(path) });
+    const first = await setup({ db: openDatabase(path) });
     const second = openDatabase(path);
-    expect(() => first.make(second, first.svm)).toThrow(DripLocked);
+    await expect(first.make(second, first.svm)).rejects.toThrow(DripLocked);
     const script = `import { lockDrip } from ${JSON.stringify(join(import.meta.dir, "../src/drip.ts"))};
       try { lockDrip(${JSON.stringify(path)}); console.log("locked"); } catch (e) { console.log(e.name); }`;
     const other = Bun.spawnSync(["bun", "-e", script]);
@@ -308,14 +437,14 @@ describe("limits", () => {
     // Released when the drip closes (or its process ends): the next one starts.
     first.drip.close();
     expect(Bun.spawnSync(["bun", "-e", script]).stdout.toString().trim()).toBe("locked");
-    const next = first.make(second, first.svm);
+    const next = await first.make(second, first.svm);
     expect((await next.request(wallet(), "203.0.113.7")).status).toBe("confirmed");
     expect(await refusal(first.drip.request(wallet(), "203.0.113.8"))).toMatchObject({ code: "dripDisabled" });
     next.close();
   });
 
   test("concurrent requests take turns: one wallet is dripped once, a budget is never overrun", async () => {
-    const { drip, rows, balance } = setup({ hourlyLamports: 3 * DRIP_LAMPORTS });
+    const { drip, rows, balance } = await setup({ hourlyLamports: 3 * COST });
     const w = wallet();
     const same = await Promise.allSettled([1, 2, 3].map((i) => drip.request(w, `198.51.100.${i}`)));
     expect(same.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -326,7 +455,7 @@ describe("limits", () => {
   });
 
   test("attempts per client are limited before anything is read; too many waiting is busy", async () => {
-    const { drip } = setup({ attemptsPerClientPerMinute: 2 });
+    const { drip } = await setup({ attemptsPerClientPerMinute: 2 });
     const w = wallet();
     await drip.request(w, "203.0.113.7");
     expect(await refusal(drip.request(w, "203.0.113.7"))).toMatchObject({ code: "alreadyDripped" });
@@ -336,10 +465,12 @@ describe("limits", () => {
     });
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const slow = setup({
+    let gated = false;
+    const slow = await setup({
       maxQueued: 2,
-      chain: (c) => ({ ...bound(c), accounts: async (a) => (await gate, c.accounts(a)) }),
+      chain: (c) => ({ ...bound(c), accounts: async (a) => (gated && (await gate), c.accounts(a)) }),
     });
+    gated = true;
     const waiting = [slow.drip.request(wallet(), "192.0.2.1"), slow.drip.request(wallet(), "192.0.2.2")];
     expect(await refusal(slow.drip.request(wallet(), "192.0.2.3"))).toMatchObject({ status: 503, code: "busy" });
     release();
@@ -360,10 +491,10 @@ describe("fate and reconciliation", () => {
     const path = join(mkdtempSync(join(tmpdir(), "drip-db-")), "api.db");
     let landed: PreparedTransaction | null = null;
     // The transaction lands; the process never learns (it dies before the broadcast returns).
-    const s = setup({
+    const s = await setup({
       db: openDatabase(path),
       waitMs: 10,
-      hourlyLamports: DRIP_LAMPORTS,
+      hourlyLamports: COST,
       chain: (c) => ({
         ...bound(c),
         broadcast: async (tx) => {
@@ -381,7 +512,7 @@ describe("fate and reconciliation", () => {
     s.db.close();
 
     const db = openDatabase(path);
-    const restarted = s.make(db, s.svm);
+    const restarted = await s.make(db, s.svm);
     // Before reconciling, the pending send already counts: nothing can be sent twice.
     expect(await refusal(restarted.request(w, "192.0.2.1"))).toMatchObject({ code: "dripInProgress" });
     await restarted.reconcile();
@@ -393,9 +524,9 @@ describe("fate and reconciliation", () => {
   });
 
   test("recorded, never broadcast: pending until its blockhash expires, then expired, freeing wallet and budget", async () => {
-    const s = setup({
+    const s = await setup({
       waitMs: 10,
-      hourlyLamports: DRIP_LAMPORTS,
+      hourlyLamports: COST,
       chain: (c) => ({ ...bound(c), broadcast: () => new Promise(() => {}) }),
     });
     const w = wallet();
@@ -409,7 +540,7 @@ describe("fate and reconciliation", () => {
     expect(s.rows().map((r) => r.state)).toEqual(["expired"]);
     // The expired bytes can never land; the wallet may ask again, and gets one new send.
     await expect(s.svm.broadcast({ ...first, bytes: new Uint8Array(), lastValidBlockHeight: 0 })).rejects.toThrow();
-    const restarted = s.make(s.db, s.svm);
+    const restarted = await s.make(s.db, s.svm);
     expect((await restarted.request(w, "203.0.113.7")).status).toBe("confirmed");
     expect(s.rows().map((r) => r.state)).toEqual(["expired", "landed"]);
     expect(await s.balance(new PublicKey(w))).toBe(DRIP_LAMPORTS);
@@ -417,7 +548,7 @@ describe("fate and reconciliation", () => {
 
   test("a send whose fate cannot be read stays pending and counts; one that executed and failed frees its wallet", async () => {
     let down = true;
-    const s = setup({
+    const s = await setup({
       waitMs: 1_000,
       chain: (c) => ({
         ...bound(c),
@@ -434,7 +565,7 @@ describe("fate and reconciliation", () => {
     expect(s.rows().map((r) => r.state)).toEqual(["landed"]);
 
     // Executed and failed: the drip wallet was drained between prepare and broadcast (it still pays the fee).
-    const f = setup({
+    const f = await setup({
       chain: (c) => ({
         ...bound(c),
         broadcast: async (tx) => {
@@ -465,12 +596,16 @@ describe("through the app", () => {
     });
 
   test("POST /v1/drip, its refusals with codes and Retry-After, GET /v1/drip", async () => {
-    const s = setup({ perClientPerHour: 1 });
+    const s = await setup({ perClientPerHour: 1 });
     const { request } = bareApp({ drip: s.drip });
     const w = wallet();
     const ok = await post(request, w, "203.0.113.7");
     expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ lamports: DRIP_LAMPORTS, status: "confirmed" });
+    expect(ok.body).toMatchObject({
+      lamports: DRIP_LAMPORTS,
+      collateral: DRIP_COLLATERAL.toString(),
+      status: "confirmed",
+    });
     const again = await post(request, w, "198.51.100.1");
     expect([again.status, again.body.code]).toEqual([409, "alreadyDripped"]);
     const limited = await post(request, wallet(), "203.0.113.7");
@@ -487,14 +622,25 @@ describe("through the app", () => {
       body: JSON.stringify({ wallet: wallet(), amount: 1 }),
     });
     expect(extra.status).toBe(400);
+    // The balances as the drip read them before its send, less that send (settled since).
     const status = (await request("/v1/drip")).body;
     expect(status).toEqual({
       enabled: true,
       wallet: s.keypair.publicKey.toBase58(),
       lamports: DRIP_LAMPORTS,
+      collateral: DRIP_COLLATERAL.toString(),
+      mint: COLLATERAL_MINT.toBase58(),
+      pool: s.pool.toBase58(),
+      cost: COST,
       perClientPerHour: 1,
-      hourly: { budget: LIMITS.hourlyLamports, spent: DRIP_LAMPORTS },
-      daily: { budget: LIMITS.dailyLamports, spent: DRIP_LAMPORTS },
+      hourly: { budget: LIMITS.hourlyLamports, spent: COST },
+      daily: { budget: LIMITS.dailyLamports, spent: COST },
+      balances: {
+        at: s.clock.now,
+        lamports: 10 * SOL,
+        collateral: (1000n * DRIP_COLLATERAL).toString(),
+        dripsLeft: { sol: Math.floor((10 * SOL - LIMITS.reserveLamports - COST) / COST), pool: 999 },
+      },
     });
 
     const off = bareApp({ drip: null });
@@ -504,7 +650,7 @@ describe("through the app", () => {
   });
 
   test("the client is the peer: X-Forwarded-For from an untrusted peer is ignored; IPv6 counts per /64", async () => {
-    const s = setup({ perClientPerHour: 1 });
+    const s = await setup({ perClientPerHour: 1 });
     const { request } = bareApp({ drip: s.drip, trustedProxies: [parseCidr("10.0.0.0/8")] });
     expect((await post(request, wallet(), "203.0.113.7", "198.51.100.1")).status).toBe(200);
     expect((await post(request, wallet(), "203.0.113.7", "198.51.100.2")).body.code).toBe("clientLimit");

@@ -119,6 +119,7 @@ test("feeds, rounds and markets, from the index only", async () => {
     "/v1/markets/{address}",
     "/v1/markets/{address}/quote",
     "/v1/markets/{address}/trades",
+    "/v1/names",
     "/v1/rounds/{address}",
     "/v1/rounds/{address}/readings",
     "/v1/specs/{hash}",
@@ -137,6 +138,7 @@ test("feeds, rounds and markets, from the index only", async () => {
   const fresh = "11111111111111111111111111111112";
   expect((await ix.request(`/v1/wallets/${fresh}`)).body).toEqual({
     wallet: fresh,
+    initials: null,
     house: false,
     profit: "0",
     realized: "0",

@@ -18,10 +18,14 @@
 //   PARALLAX_TRUSTED_PROXIES comma-separated CIDRs of the reverse proxies in front of the API: X-Forwarded-For is read
 //                            only through peers in them (limits.ts) (default: none, so the socket peer is the client)
 //   PARALLAX_READINGS_PER_MIN  readings a client address may post per minute (default 30)
+//   PARALLAX_NAMES_PER_MIN   arcade initials a client address may post per minute (default 10; an IPv6 /48, 4 times)
 //   PARALLAX_DRIP_KEYPAIR    path to the drip wallet's keypair file (solana-keygen JSON); unset: the drip is off.
 //                            Read once at start; neither its contents nor its path are ever logged
-//   PARALLAX_DRIP_HOURLY_LAMPORTS  the drip's global budget over any hour (default 0.5 SOL: 50 drips)
-//   PARALLAX_DRIP_DAILY_LAMPORTS   over any 24 hours (default 2 SOL: 200 drips)
+//   PARALLAX_DRIP_COLLATERAL       the collateral (mUSDC base units) each drip sends from the drip wallet's pool
+//                                  (default 100000000: 100 mUSDC)
+//   PARALLAX_DRIP_HOURLY_LAMPORTS  the drip's global budget over any hour, at each drip's cost (0.01 SOL sent, the
+//                                  rent of the player's collateral account, the fee) (default 0.5 SOL: 41 drips)
+//   PARALLAX_DRIP_DAILY_LAMPORTS   over any 24 hours (default 2 SOL: 166 drips)
 //   PARALLAX_DRIP_RESERVE_LAMPORTS the drip wallet never drops below this (default 0.1 SOL)
 //   PARALLAX_DRIP_PER_CLIENT_PER_HOUR  drips a client address (IPv6: its /64) may receive per hour (default 5)
 //   PARALLAX_DRIP_PER_SITE_PER_HOUR    drips an IPv6 /48 may receive per hour, across its /64s (default 10)
@@ -52,7 +56,14 @@ const Env = z.object({
   PARALLAX_SPECS_DIR: z.string().min(1),
   PARALLAX_TRUSTED_PROXIES: z.string().default(""),
   PARALLAX_READINGS_PER_MIN: int(30).pipe(z.number().min(1)),
+  PARALLAX_NAMES_PER_MIN: int(10).pipe(z.number().min(1)),
   PARALLAX_DRIP_KEYPAIR: z.string().min(1).optional(),
+  PARALLAX_DRIP_COLLATERAL: z
+    .string()
+    .regex(/^[1-9]\d{0,19}$/, "a positive whole number of base units")
+    .default("100000000")
+    .transform(BigInt)
+    .refine((v) => v < 1n << 64n, "more than a u64"),
   PARALLAX_DRIP_HOURLY_LAMPORTS: int(500_000_000),
   PARALLAX_DRIP_DAILY_LAMPORTS: int(2_000_000_000),
   PARALLAX_DRIP_RESERVE_LAMPORTS: int(100_000_000),
@@ -78,9 +89,12 @@ export type Config = {
   specsDir: string;
   trustedProxies: Cidr[];
   readingsPerMinute: number;
+  namesPerMinute: number;
   drip: {
     /** The keypair file's path (never logged); null: the drip is off. */
     keypairPath: string | null;
+    /** Collateral base units each drip sends. */
+    collateral: bigint;
     hourlyLamports: number;
     dailyLamports: number;
     reserveLamports: number;
@@ -119,8 +133,10 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     specsDir: e.PARALLAX_SPECS_DIR,
     trustedProxies,
     readingsPerMinute: e.PARALLAX_READINGS_PER_MIN,
+    namesPerMinute: e.PARALLAX_NAMES_PER_MIN,
     drip: {
       keypairPath: e.PARALLAX_DRIP_KEYPAIR ?? null,
+      collateral: e.PARALLAX_DRIP_COLLATERAL,
       hourlyLamports: e.PARALLAX_DRIP_HOURLY_LAMPORTS,
       dailyLamports: e.PARALLAX_DRIP_DAILY_LAMPORTS,
       reserveLamports: e.PARALLAX_DRIP_RESERVE_LAMPORTS,

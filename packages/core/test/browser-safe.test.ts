@@ -23,6 +23,8 @@ function reach(entry: string): Map<string, string[]> {
     const source = readFileSync(file, "utf8");
     const external: string[] = [];
     for (const { path } of transpiler.scanImports(source)) {
+      // A JSON file (data) imports nothing.
+      if (path.startsWith(".") && path.endsWith(".json")) continue;
       if (path.startsWith(".")) stack.push(resolve(dirname(file), path.endsWith(".ts") ? path : `${path}.ts`));
       else external.push(path);
     }

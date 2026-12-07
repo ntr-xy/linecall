@@ -1,7 +1,7 @@
 // Typed reads over a Chain.
 
 import { unpackAccount } from "@solana/spl-token";
-import type { PublicKey } from "@solana/web3.js";
+import { SYSVAR_RENT_PUBKEY, type PublicKey } from "@solana/web3.js";
 import { accountFilter, variantByte } from "./filters";
 import {
   decodeOracle,
@@ -15,7 +15,7 @@ import {
   type PmammAccounts,
   type Scanned,
 } from "./accounts";
-import type { AccountReader, Chain } from "./chain";
+import { SYSVAR_OWNER, type AccountData, type AccountReader, type Chain } from "./chain";
 import { oraclePda } from "./pda";
 import { ORACLE_PROGRAM_ID, PMAMM_PROGRAM_ID } from "./programs";
 
@@ -95,8 +95,32 @@ export async function commitsOfRound(chain: Chain, round: PublicKey): Promise<Sc
   return decodeScan(found, (info) => decodeOracle("commit", info));
 }
 
+/**
+ * The balance in base units of the SPL token account `address` read as `info`, or null if there is no such account.
+ * Throws if the account is not a token account.
+ */
+export function tokenAmount(address: PublicKey, info: AccountData | null): bigint | null {
+  return info ? unpackAccount(address, { ...info, data: Buffer.from(info.data) }).amount : null;
+}
+
 /** An SPL token account's balance in base units, or null if there is no such account. */
 export async function tokenBalance(chain: AccountReader, address: PublicKey): Promise<bigint | null> {
   const [info] = await chain.accounts([address]);
-  return info ? unpackAccount(address, { ...info, data: Buffer.from(info.data) }).amount : null;
+  return tokenAmount(address, info ?? null);
+}
+
+/** Bytes every account is charged rent for beyond its data (Solana's `ACCOUNT_STORAGE_OVERHEAD`). */
+const ACCOUNT_STORAGE_OVERHEAD = 128;
+
+/**
+ * The lamports an account of `dataLength` bytes must hold to be rent-exempt, from the cluster's Rent sysvar (u64
+ * lamports per byte-year, f64 exemption threshold, u8 burn percent), computed as the runtime does
+ * (`Rent::minimum_balance`).
+ */
+export async function rentExemptMinimum(chain: AccountReader, dataLength: number): Promise<number> {
+  const [rent] = await chain.accounts([SYSVAR_RENT_PUBKEY]);
+  if (!rent || !rent.owner.equals(SYSVAR_OWNER) || rent.data.length < 17) throw new Error("not the Rent sysvar");
+  const perByteYear = rent.data.readBigUInt64LE(0);
+  const threshold = rent.data.readDoubleLE(8);
+  return Math.floor(Number((BigInt(ACCOUNT_STORAGE_OVERHEAD) + BigInt(dataLength)) * perByteYear) * threshold);
 }

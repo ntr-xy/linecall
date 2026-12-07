@@ -57,5 +57,7 @@ function pinnedAddress(
 export const PM_AMM_PROGRAM_ID = pinnedAddress(pmammJson, "open_market", "pm_amm_program");
 /** The adapter's collateral: pm-AMM's devnet mock USDC (6 decimals), also the oracle's stake mint on devnet. */
 export const COLLATERAL_MINT = pinnedAddress(pmammJson, "open_market", "collateral_mint");
+/** COLLATERAL_MINT's decimals (`TransferChecked` refuses any other). */
+export const COLLATERAL_DECIMALS = 6;
 /** Metaplex Token Metadata, which pm-AMM calls to name a market's outcome mints (pinned in pm-AMM's IDL). */
 export const TOKEN_METADATA_PROGRAM_ID = pinnedAddress(pmAmmJson, "initialize_market", "token_metadata_program");

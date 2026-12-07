@@ -85,7 +85,7 @@ export class Views {
   readonly #house: Set<string>;
   readonly #ttl: number;
   readonly #clock: () => number;
-  #board: { at: number; entries: LeaderboardEntry[] } | null = null;
+  #board: { at: number; entries: Omit<LeaderboardEntry, "initials">[] } | null = null;
   #stats: Stats | null = null;
 
   constructor(
@@ -215,10 +215,13 @@ export class Views {
     };
   }
 
-  /** Every ranked wallet's profit, best first (computed at most every leaderboardTtlSecs). */
+  /**
+   * Every ranked wallet's profit, best first (computed at most every leaderboardTtlSecs), with its initials as stored
+   * now.
+   */
   leaderboard(limit: number): LeaderboardEntry[] {
     if (!this.#board || this.#clock() - this.#board.at >= this.#ttl) {
-      const byWallet = new Map<string, LeaderboardEntry>();
+      const byWallet = new Map<string, Omit<LeaderboardEntry, "initials">>();
       for (const row of this.#valued())
         if (!this.#house.has(row.wallet)) {
           const e = byWallet.get(row.wallet) ?? {
@@ -243,7 +246,17 @@ export class Views {
       entries.forEach((e, i) => (e.rank = i + 1));
       this.#board = { at: this.#clock(), entries };
     }
-    return this.#board.entries.slice(0, limit);
+    const entries = this.#board.entries.slice(0, limit);
+    const initials = this.#initials(entries.map((e) => e.wallet));
+    return entries.map((e) => ({ ...e, initials: initials.get(e.wallet) ?? null }));
+  }
+
+  /** The stored initials of each of `wallets` that has any. */
+  #initials(wallets: readonly string[]): Map<string, string> {
+    const rows = this.db
+      .query("SELECT wallet, initials FROM initials WHERE wallet IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(wallets)) as { wallet: string; initials: string }[];
+    return new Map(rows.map((r) => [r.wallet, r.initials]));
   }
 
   /**
@@ -402,6 +415,7 @@ export class Views {
     );
     return {
       wallet: address,
+      initials: this.#initials([address]).get(address) ?? null,
       house: this.#house.has(address),
       profit: sum(() => true),
       realized: sum((r) => r.resolved),
@@ -702,14 +716,16 @@ export class Views {
     const { pmAmmMarket } = decodePmamm("market", { owner: PMAMM_PROGRAM_ID, data: row.data });
     const rows = this.db
       .query(
-        `SELECT signature, slot, block_time, trader, args, collateral, yes, no FROM pm_flows
-         WHERE pm_amm_market = ? AND kind = 'swap' ORDER BY slot DESC, instruction DESC, inner DESC LIMIT ?`,
+        `SELECT f.signature, f.slot, f.block_time, f.trader, i.initials, f.args, f.collateral, f.yes, f.no
+         FROM pm_flows f LEFT JOIN initials i ON i.wallet = f.trader
+         WHERE f.pm_amm_market = ? AND f.kind = 'swap' ORDER BY f.slot DESC, f.instruction DESC, f.inner DESC LIMIT ?`,
       )
       .all(pmAmmMarket.toBase58(), limit) as {
       signature: string;
       slot: number;
       block_time: number | null;
       trader: string;
+      initials: string | null;
       args: string;
       collateral: string;
       yes: string;
@@ -722,6 +738,7 @@ export class Views {
       return {
         tx: { signature: r.signature, slot: r.slot, at: r.block_time },
         trader: r.trader,
+        initials: r.initials,
         house: this.#house.has(r.trader),
         direction: direction as SwapDirection,
         collateral: r.collateral,

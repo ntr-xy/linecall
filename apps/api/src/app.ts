@@ -12,6 +12,7 @@ import type { Context } from "hono";
 import { DripRefused, type Drip } from "./drip";
 import type { Halt, PassState } from "./indexer";
 import { clientAddress, RateLimit, type Cidr } from "./limits";
+import { NameRefused, type Names } from "./names";
 import { EnvelopeSchema } from "./reading-version";
 import { ReadingRefused, type Readings } from "./readings";
 import type { SpecStore } from "./specs";
@@ -33,6 +34,8 @@ export type AppEnv = { Bindings: { ip: string | null } };
 export type AppDeps = {
   views: Views;
   readings: Readings;
+  /** Arcade initials (POST /v1/names). */
+  names: Names;
   specs: SpecStore;
   /** Readings a client address may post per minute. */
   readingsPerMinute: number;
@@ -294,10 +297,27 @@ export const routes = {
       404: error("No such blob"),
     },
   }),
+  names: route({
+    method: "post",
+    path: "/v1/names",
+    summary: "Set a wallet's arcade initials on the leaderboard, signed by the wallet",
+    request: { body: { content: { "application/json": { schema: S.NameClaim } }, required: true } },
+    responses: {
+      200: json(S.StoredName, "Stored (or already stored: the same claim)"),
+      400: error("Not a canonical address, or not three of A-Z and 0-9 (invalidWallet, invalidInitials)"),
+      401: error("The signature is not the wallet's over the initials message (badSignature)"),
+      409: error("A claim signed at or after this one's time is stored for the wallet (replayed)"),
+      413: error("Body too large"),
+      422: error("Initials not allowed (deniedInitials), or `at` too far from the API's clock (clockSkew)"),
+      429: error("Too many claims from this client address (tooManyAttempts; see Retry-After)"),
+    },
+  }),
   drip: route({
     method: "post",
     path: "/v1/drip",
-    summary: "0.01 SOL of fee money for a new burner wallet: once per wallet, limited per client and globally",
+    summary:
+      "What a new burner wallet needs to play, in one transaction: 0.01 SOL of fee money and a stake of mUSDC; once " +
+      "per wallet, limited per client and globally",
     request: { body: { content: { "application/json": { schema: S.DripRequest } }, required: true } },
     responses: {
       200: json(S.DripResult, "Sent and confirmed"),
@@ -307,13 +327,16 @@ export const routes = {
       413: error("Body too large"),
       429: error("Too many requests or drips from this client address (see Retry-After)"),
       502: error("The transfer would fail, failed or did not land (the wallet may ask again)"),
-      503: error("The drip is off, busy, out of budget or at its reserve, or the chain is unreachable"),
+      503: error(
+        "The drip is off, busy, out of budget, at its SOL reserve or out of play money (poolLow), or the chain is " +
+          "unreachable",
+      ),
     },
   }),
   dripStatus: route({
     method: "get",
     path: "/v1/drip",
-    summary: "Whether the drip is on, what it sends, and its budgets",
+    summary: "Whether the drip is on, what it sends, its budgets, and its balances as last read",
     responses: { 200: json(S.DripStatus, "The drip") },
   }),
   livez: route({
@@ -386,6 +409,10 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
     if (e instanceof NotFound) return c.json({ error: e.message }, 404);
     if (e instanceof DripRefused) {
       if (e.retryAfter !== undefined) c.header("Retry-After", String(Math.max(1, Math.ceil(e.retryAfter))));
+      return c.json({ error: e.message, code: e.code }, e.status);
+    }
+    if (e instanceof NameRefused) {
+      if (e.retryAfter !== undefined) c.header("Retry-After", String(e.retryAfter));
       return c.json({ error: e.message, code: e.code }, e.status);
     }
     if (e instanceof ReadingRefused) {
@@ -523,6 +550,8 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
       ...immutable,
     }) as never;
   });
+
+  app.openapi(routes.names, (c) => c.json(d.names.submit(c.req.valid("json"), client(c)), 200));
 
   app.openapi(routes.drip, async (c) => {
     if (!d.drip) throw new DripRefused(503, "dripDisabled", "the drip is off");

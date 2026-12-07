@@ -57,7 +57,7 @@ test("CORS: the app's origins only, on every answer; preflight names the methods
   expect(refused.headers.get("access-control-allow-origin")).toBe(ORIGIN);
 });
 
-test("configuration refuses a wildcard or malformed origin, and a proxy that is not a CIDR", () => {
+test("configuration refuses a wildcard or malformed origin, a proxy that is not a CIDR, a drip of no collateral", () => {
   expect(configFromEnv({ ...env, PARALLAX_CORS_ORIGINS: `${ORIGIN}, http://localhost:5173` }).corsOrigins).toEqual([
     ORIGIN,
     "http://localhost:5173",
@@ -67,6 +67,10 @@ test("configuration refuses a wildcard or malformed origin, and a proxy that is 
   expect(configFromEnv({ ...env, PARALLAX_TRUSTED_PROXIES: "10.0.0.0/8, fd00::/8" }).trustedProxies).toHaveLength(2);
   expect(() => configFromEnv({ ...env, PARALLAX_TRUSTED_PROXIES: "2" })).toThrow("PARALLAX_TRUSTED_PROXIES");
   expect(configFromEnv(env).drip.keypairPath).toBeNull();
+  expect(configFromEnv(env).drip.collateral).toBe(100_000_000n);
+  expect(configFromEnv({ ...env, PARALLAX_DRIP_COLLATERAL: "25000000" }).drip.collateral).toBe(25_000_000n);
+  for (const bad of ["0", "1.5", "-1", "18446744073709551616"])
+    expect(() => configFromEnv({ ...env, PARALLAX_DRIP_COLLATERAL: bad })).toThrow("PARALLAX_DRIP_COLLATERAL");
 });
 
 test("limits: URL length, repeated or unknown query values, body sizes (64 KiB; readings 512 KiB)", async () => {
