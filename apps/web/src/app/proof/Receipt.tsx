@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { verifySignedReading } from "@parallax/core";
 import { cabOf, cabTitle } from "@/lib/cabs";
 import type { Feed, Market, RoundDetail, StoredReading } from "@/lib/api/types";
-import { stageOf, marketOn, voidReason } from "@/lib/game/stage";
+import { stageOf, marketOn, revealStatusText, voidReason } from "@/lib/game/stage";
 import { clock } from "@/lib/game/time";
 import { useNow } from "@/lib/data/now";
 import { q } from "@/lib/data/queries";
@@ -65,7 +65,8 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
                 {c.reveal ? (c.reveal.status === "ok" ? c.reveal.value : "--") : "--"}
               </span>
               <span className="text-[11px] text-ink/60">
-                sealed {short(c.commitment, 4)} · {c.reveal ? `revealed ${c.reveal.status}` : "not opened yet"}
+                sealed {short(c.commitment, 4)} ·{" "}
+                {c.reveal ? `revealed · ${revealStatusText(c.reveal.status)}` : "not opened yet"}
                 {c.settlement && (c.settlement.agreed ? " · agreed" : " · disagreed")}
               </span>
             </li>
@@ -151,8 +152,10 @@ function ResultBar({ stage }: { stage: ReturnType<typeof stageOf> }) {
   if (stage.kind === "void")
     return (
       <div className="rounded-md bg-ink px-3 py-2.5 text-lit">
-        <b className="font-display text-2xl font-black tracking-[0.06em] text-led-red">ROUND VOID</b>
-        <p className="mt-1 text-xs font-semibold">{voidReason(stage.reason)}</p>
+        <b className="font-display text-2xl font-black tracking-[0.06em] text-led-red">
+          ROUND VOID · {voidReason(stage.reason).headline}
+        </b>
+        <p className="mt-1 text-xs font-semibold">{voidReason(stage.reason).explain}</p>
       </div>
     );
   return (

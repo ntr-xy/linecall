@@ -108,15 +108,33 @@ function revealCount(r: RoundSummary | RoundDetail): number {
   return r.account?.revealCount ?? r.commits.filter((c) => c.reveal !== null).length;
 }
 
-/** What a void reason means to a player. Unknown reasons are shown as the protocol names them. */
-export function voidReason(reason: string): string {
-  const known: Record<string, string> = {
-    noQuorum: "Too few verifiers revealed a count in time.",
-    majorityNotOk: "The camera couldn't be read in that minute: the stream paused or the view was blocked.",
-    evidenceDisagreement: "Verifiers didn't fetch the same video, so nobody's count can be trusted.",
-    valueSpread: "Verifiers' counts were too far apart to agree on one number.",
-    valueOutOfRange: "The count was outside what the oracle accepts.",
-    notOpened: "The round wasn't opened before its minute started.",
-  };
-  return known[reason] ?? `The oracle marked this round failed (${reason}).`;
+/** What a void round's reason means to a player: a short headline for the cabinet's display, and the full sentence. */
+export type VoidReason = { headline: string; explain: string };
+
+const VOID_REASONS: Record<string, VoidReason> = {
+  noQuorum: { headline: "TOO FEW COUNTS", explain: "Too few verifiers revealed a count in time." },
+  majorityNotOk: {
+    headline: "CAMERA UNREADABLE",
+    explain: "Most verifiers couldn't read the camera in that minute: the stream paused or the view didn't match.",
+  },
+  evidenceDisagreement: {
+    headline: "VIDEO MISMATCH",
+    explain: "Verifiers didn't fetch the same video, so nobody's count can be trusted.",
+  },
+  valueSpread: {
+    headline: "COUNTS DISAGREED",
+    explain: "Verifiers' counts were too far apart to agree on one number.",
+  },
+  valueOutOfRange: { headline: "COUNT OUT OF RANGE", explain: "The count was outside what the oracle accepts." },
+  notOpened: { headline: "NEVER OPENED", explain: "The round wasn't opened before its minute started." },
+};
+
+/** Unknown reasons are shown as the protocol names them. */
+export const voidReason = (reason: string): VoidReason =>
+  VOID_REASONS[reason] ?? { headline: "ROUND VOID", explain: `The oracle marked this round failed (${reason}).` };
+
+/** A verifier's revealed status, in words (the oracle only accepts statuses read from the footage itself). */
+export function revealStatusText(status: string): string {
+  const known: Record<string, string> = { ok: "counted", view_mismatch: "view didn't match the spec" };
+  return known[status] ?? status;
 }

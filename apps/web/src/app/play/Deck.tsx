@@ -375,9 +375,15 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
   useKeys({ y: () => choose("over"), n: () => choose("under") });
   if (line === null)
     return (
-      <p className="py-6 text-center font-display text-2xl font-black tracking-[0.08em] text-marquee">
-        NO MARKET ON THE {clock(round.windowStart, cab.timeZone)} MINUTE
-      </p>
+      <div className="py-3 text-center">
+        <p className="font-display text-2xl font-black tracking-[0.08em] text-marquee">
+          FIRST COUNTS OF THE HOUR · WATCH THE {clock(round.windowStart, cab.timeZone)} MINUTE
+        </p>
+        <p className="mx-auto mt-1 max-w-[60ch] text-[13px] font-semibold text-dim">
+          No minute in this hour has a verified count yet, so there's no usual count to call against. This one's count
+          sets the line for the next free call; markets follow once the hour has a few counted minutes.
+        </p>
+      </div>
     );
   const chosen = mine.call?.side ?? null;
   return (

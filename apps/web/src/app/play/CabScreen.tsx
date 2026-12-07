@@ -5,7 +5,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Market } from "@/lib/api/types";
 import type { Position } from "@/lib/game/feature";
 import { fmtUsdc } from "@/lib/game/money";
-import type { Stage } from "@/lib/game/stage";
+import { voidReason, type Stage } from "@/lib/game/stage";
 import { clock, countdown } from "@/lib/game/time";
 import { calledIt, callRecord, type Call } from "@/lib/game/calls";
 import { markSeen, tap, useMyRound, useMyRounds } from "@/lib/play/calls";
@@ -135,7 +135,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
           <Readout
             tone="red"
             label="YOUR CALL · ROUND VOID"
-            value={<Status>NO COUNT</Status>}
+            value={<Status>{voidReason(stage.reason).headline}</Status>}
             side="a void round doesn't count for or against your streak"
           />
         );
@@ -143,7 +143,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
         <Readout
           tone="red"
           label="YOUR MINUTE · ROUND VOID"
-          value={<Status>NO COUNT</Status>}
+          value={<Status>{voidReason(stage.reason).headline}</Status>}
           side={
             stage.roll && "to" in stage.roll
               ? `your bet rolls to ${clock(stage.roll.to, cab.timeZone)}`
