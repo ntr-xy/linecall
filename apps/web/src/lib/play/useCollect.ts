@@ -1,4 +1,6 @@
-// Collecting a winning ticket, with its feedback: one place for the ticket list and the CRT's payout moment.
+// Collecting winning tickets, with their feedback: one place for a ticket's COLLECT, the CRT's payout moment and the
+// Me page's COLLECT ALL. Each market is its own transaction, sent one after another; a failure stops the run and says
+// how far it got, so nothing is reported collected that was not.
 import { useState } from "react";
 import type { Market } from "../api/types";
 import { fmtUsdc } from "../game/money";
@@ -6,20 +8,33 @@ import { notify } from "../notice";
 import { play as sound } from "../sound";
 import { usePlayer } from "./session";
 
-export function useCollect(): { collect(market: Market, pays: bigint): Promise<void>; busy: boolean } {
+export type Winning = { market: Market; pays: bigint };
+
+export function useCollect(): { collect(winnings: readonly Winning[]): Promise<void>; busy: boolean } {
   const player = usePlayer();
   const [busy, setBusy] = useState(false);
   return {
     busy,
-    async collect(market, pays) {
+    async collect(winnings) {
       setBusy(true);
+      let done = 0;
+      let paid = 0n;
       try {
-        await player.collect(market);
+        for (const w of winnings) {
+          await player.collect(w.market);
+          done++;
+          paid += w.pays;
+        }
         sound("coin");
-        notify("ok", "Collected", `${fmtUsdc(pays)} mUSDC added`);
+        notify("ok", done > 1 ? `Collected ${done} tickets` : "Collected", `${fmtUsdc(paid)} mUSDC added`);
       } catch (e) {
         sound("error");
-        notify("error", "Couldn't collect", e instanceof Error ? e.message : String(e));
+        const why = e instanceof Error ? e.message : String(e);
+        notify(
+          "error",
+          "Couldn't collect",
+          done > 0 ? `${done} of ${winnings.length} collected (${fmtUsdc(paid)} mUSDC); then: ${why}` : why,
+        );
       } finally {
         setBusy(false);
       }

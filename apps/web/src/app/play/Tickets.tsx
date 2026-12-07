@@ -8,26 +8,13 @@ import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { usePlayer } from "@/lib/play/session";
 import { useCollect } from "@/lib/play/useCollect";
+import { sideLine, ticketOf } from "@/lib/game/ticket";
 import { Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
 
 type Position = Wallet["markets"][number];
-
-/** What a held position is, for the player. */
-export type TicketState =
-  { kind: "waiting" } | { kind: "won"; pays: bigint; collected: false } | { kind: "collected" } | { kind: "lost" };
-
-export function ticketState(p: Position, m: Market): TicketState {
-  const yes = BigInt(p.yes);
-  const no = BigInt(p.no);
-  if (m.status === "unresolved") return { kind: "waiting" };
-  const winning = m.status === "yes" ? yes : no;
-  if (winning > 0n) return { kind: "won", pays: winning, collected: false };
-  // Nothing left on the winning side: either collected (profit recorded) or the position was on the losing side.
-  return BigInt(p.profit) > 0n ? { kind: "collected" } : { kind: "lost" };
-}
 
 export function Tickets({ play }: { play: Play }) {
   const held = (play.wallet?.markets ?? [])
@@ -61,26 +48,24 @@ export function Tickets({ play }: { play: Play }) {
 
 export function Ticket({ position, market, timeZone }: { position: Position; market: Market; timeZone: string }) {
   const { collect, busy } = useCollect();
-  const yes = BigInt(position.yes);
-  const no = BigInt(position.no);
-  const side = yes >= no ? "YES" : "NO";
-  const shares = yes >= no ? yes : no;
-  const state = ticketState(position, market);
+  const { side, shares, state } = ticketOf(position, market);
+  const Side = side === null ? "SOLD" : side.toUpperCase();
   return (
     <li
       className={cx(
         "relative grid grid-cols-[1fr_auto] gap-x-3 rounded-md bg-paper py-3 pl-4 pr-3 text-ink",
-        state.kind === "lost" && "opacity-60",
+        (state.kind === "lost" || state.kind === "closed") && "opacity-60",
       )}
     >
-      <div>
+      <div className="min-w-0">
         <b
-          className={cx("font-display text-xl font-black tracking-[0.04em]", side === "YES" ? "text-yes" : "text-ink")}
+          className={cx("font-display text-xl font-black tracking-[0.04em]", side === "yes" ? "text-yes" : "text-ink")}
         >
-          {side} · {side === "YES" ? `OVER ${market.threshold}` : `${market.threshold} OR LESS`}
+          {side === null ? `SOLD · OVER ${market.threshold}?` : `${Side} · ${sideLine(side, market.threshold)}`}
         </b>
         <span className="block text-xs font-semibold opacity-75">
-          {clock(market.opened?.windowStart ?? market.windowStart, timeZone)} round · {fmtUsdc(shares)} shares
+          {clock(market.opened?.windowStart ?? market.windowStart, timeZone)} round
+          {shares > 0n && ` · ${fmtUsdc(shares)} shares`}
           {market.attempts > 1 &&
             market.status === "unresolved" &&
             ` · rolled to ${clock(market.windowStart, timeZone)}`}
@@ -89,7 +74,7 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
       <div className="flex min-w-[84px] flex-col items-end justify-center border-l-2 border-dashed border-paper-line pl-3 text-right text-[10px] font-extrabold tracking-[0.06em]">
         {state.kind === "waiting" && (
           <>
-            <span>PAYS IF {side}</span>
+            <span>PAYS IF {Side}</span>
             <Segment value={fmtUsdc(shares)} tone="ink" className="mt-1 text-lg" />
           </>
         )}
@@ -97,14 +82,20 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
           <button
             type="button"
             disabled={busy}
-            onClick={() => state.kind === "won" && void collect(market, state.pays)}
+            onClick={() => void collect([{ market, pays: state.pays }])}
             className="rounded-lg border-[3px] border-ink bg-amber px-2.5 py-1.5 font-display text-base font-black tracking-[0.06em] shadow-[0_4px_0_var(--color-ink)] active:translate-y-1 active:shadow-none disabled:opacity-60"
           >
             {busy ? "…" : `COLLECT ${fmtUsdc(state.pays)}`}
           </button>
         )}
-        {state.kind === "collected" && <>PAID</>}
-        {state.kind === "lost" && <>MISSED</>}
+        {(state.kind === "collected" || state.kind === "lost" || state.kind === "closed") && (
+          <>
+            <span>{state.kind === "collected" ? "PAID" : state.kind === "lost" ? "MISSED" : "CASHED OUT"}</span>
+            <span className="mt-1 font-display text-lg font-black tracking-normal">
+              {fmtUsdc(position.profit, { sign: true })}
+            </span>
+          </>
+        )}
       </div>
     </li>
   );

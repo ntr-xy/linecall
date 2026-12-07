@@ -8,6 +8,9 @@ import { useDataSource } from "@/lib/data/source";
 import { usePlayer } from "@/lib/play/session";
 import { Cap, Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
+import { useIdentity } from "@/lib/play/identity";
+import { useCollect } from "@/lib/play/useCollect";
+import { ticketOf } from "@/lib/game/ticket";
 import { Ticket } from "../play/Tickets";
 import { TopBar } from "../shell/TopBar";
 import { Fault, Loading } from "../shell/States";
@@ -19,13 +22,23 @@ export function Me() {
   const wallet = useQuery(q.wallet(source, player.account.address));
   const markets = useQuery(q.allMarkets(source));
   const record = callRecord(useMyRounds());
+  const { collect, busy } = useCollect();
   const error = wallet.error ?? markets.error;
   if (error) return <Fault title="TICKETS OFFLINE" error={error} />;
   if (!wallet.data || !markets.data) return <Loading />;
-  const held = wallet.data.markets.flatMap((p) => {
-    const m = markets.data.find((x) => x.address === p.market);
-    return m ? [{ p, m }] : [];
-  });
+  const held = wallet.data.markets
+    .flatMap((p) => {
+      const m = markets.data.find((x) => x.address === p.market);
+      return m ? [{ p, m, state: ticketOf(p, m).state }] : [];
+    })
+    .sort((a, b) => b.m.windowStart - a.m.windowStart);
+  const winnings = held.flatMap(({ m, state }) => (state.kind === "won" ? [{ market: m, pays: state.pays }] : []));
+  const toCollect = winnings.reduce((sum, w) => sum + w.pays, 0n);
+  const groups = [
+    { title: "To collect", rows: held.filter((h) => h.state.kind === "won") },
+    { title: "Playing", rows: held.filter((h) => h.state.kind === "waiting") },
+    { title: "Past rounds", rows: held.filter((h) => h.state.kind !== "won" && h.state.kind !== "waiting") },
+  ].filter((g) => g.rows.length > 0);
   return (
     <div className="min-h-dvh pb-16">
       <TopBar feed={null} cab={null} />
@@ -53,27 +66,47 @@ export function Me() {
               </dd>
             </div>
           </dl>
+          <SaveProgress />
           <p className="break-all font-mono text-[11px] text-dim">{player.account.address}</p>
           <p className="text-xs text-dim">
             Play money on Solana devnet. It has no value and can't be withdrawn to a bank.
           </p>
         </Panel>
-        <Panel title="All tickets">
+        <Panel
+          title="All tickets"
+          action={
+            winnings.length > 1 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void collect(winnings)}
+                className="rounded-lg border-[3px] border-ink bg-amber px-3 py-1.5 font-display text-base font-black tracking-[0.06em] text-ink shadow-[0_4px_0_var(--color-ink)] active:translate-y-1 active:shadow-none disabled:opacity-60"
+              >
+                {busy ? "COLLECTING…" : `COLLECT ALL · ${fmtUsdc(toCollect)}`}
+              </button>
+            )
+          }
+        >
           {held.length === 0 ? (
             <p className="text-[13px] text-dim">No tickets yet.</p>
           ) : (
-            <ul className="grid gap-2.5">
-              {held
-                .sort((a, b) => b.m.windowStart - a.m.windowStart)
-                .map(({ p, m }) => (
-                  <Ticket
-                    key={m.address}
-                    position={p}
-                    market={m}
-                    timeZone={cabOf({ name: m.feedName ?? "" }).timeZone}
-                  />
-                ))}
-            </ul>
+            groups.map((g) => (
+              <section key={g.title} aria-label={g.title} className="grid gap-2">
+                <Cap>
+                  {g.title} · {g.rows.length}
+                </Cap>
+                <ul className="grid gap-2.5">
+                  {g.rows.map(({ p, m }) => (
+                    <Ticket
+                      key={m.address}
+                      position={p}
+                      market={m}
+                      timeZone={cabOf({ name: m.feedName ?? "" }).timeZone}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))
           )}
         </Panel>
         <Panel title="Free calls" className="md:col-span-2">
@@ -139,3 +172,30 @@ function resultText(call: Call): string {
 
 const resultTone = (call: Call) =>
   call.result?.kind === "won" ? "text-led-green" : call.result?.kind === "lost" ? "text-led-red" : "text-dim";
+
+/** A guest keeps this browser's wallet on any device by logging in; a saved player sees who they are saved as. */
+function SaveProgress() {
+  const identity = useIdentity();
+  if (identity.kind === "simulated") return null;
+  if (identity.kind === "saved")
+    return (
+      <p className="text-[13px] font-semibold text-lit">
+        Saved{identity.name ? ` as ${identity.name}` : ""}. Log in on any device to play with this wallet.
+      </p>
+    );
+  return (
+    <div className="grid gap-2 rounded-lg border-2 border-deck-line p-3">
+      <p className="text-[13px] font-semibold leading-relaxed text-lit">
+        You're playing as a guest: this browser holds your wallet. Save progress with your email to keep the same wallet
+        and tickets on any device.
+      </p>
+      <button
+        type="button"
+        onClick={identity.save}
+        className="justify-self-start rounded-[10px] border-2 border-ink bg-yes px-3.5 py-2 text-xs font-extrabold tracking-[0.1em] text-white"
+      >
+        SAVE PROGRESS
+      </button>
+    </div>
+  );
+}

@@ -1,8 +1,9 @@
 // A player's account: what the app needs from a wallet that plays. The burner, a Privy wallet and the in-browser
 // simulation implement it; screens never know which one they hold.
 import type { Market } from "../api/types";
+import type { Side } from "../game/ticket";
 
-export type Side = "yes" | "no";
+export type { Side };
 export type Balances = { usdc: bigint; sol: bigint };
 export type Sent = { signature: string };
 

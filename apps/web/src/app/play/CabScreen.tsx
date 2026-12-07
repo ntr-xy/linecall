@@ -10,6 +10,7 @@ import { clock, countdown } from "@/lib/game/time";
 import { calledIt, callRecord, type Call } from "@/lib/game/calls";
 import { markSeen, tap, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { useCollect } from "@/lib/play/useCollect";
+import { ticketOf, type Side } from "@/lib/game/ticket";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
@@ -77,7 +78,8 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
         side={
           f.mode === "bet" && f.position ? (
             <span>
-              you're in · <b className="text-amber">{heldSide(f.position)}</b> · the minute plays {span}
+              you're in · <b className="text-amber">{sideName(ticketOf(f.position, f.row.market).side)}</b> · the minute
+              plays {span}
             </span>
           ) : (
             <span>then the minute plays {span}</span>
@@ -154,7 +156,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   }
 }
 
-const heldSide = (p: Position) => (BigInt(p.yes) >= BigInt(p.no) ? "YES" : "NO");
+const sideName = (side: Side | null) => (side === null ? "SOLD" : side.toUpperCase());
 
 /** The payout moment: a jackpot for a win (with COLLECT right there), a quiet miss otherwise. Its sound plays once. */
 function Payout({
@@ -189,7 +191,7 @@ function Payout({
         value={<Status>NOT THIS TIME</Status>}
         side={
           <span>
-            you held {heldSide(position)} · {fmtUsdc(profit, { sign: true })}
+            you held {sideName(ticketOf(position, market).side)} · {fmtUsdc(profit, { sign: true })}
           </span>
         }
       />
@@ -204,7 +206,7 @@ function Payout({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void collect(market, winning)}
+              onClick={() => void collect([{ market, pays: winning }])}
               className="rounded-xl border-[3px] border-ink bg-amber px-4 py-2 font-display text-xl font-black tracking-[0.06em] text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none disabled:opacity-60"
             >
               {busy ? "COLLECTING…" : `COLLECT ${fmtUsdc(winning)}`}
