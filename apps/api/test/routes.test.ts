@@ -34,6 +34,8 @@ test("feeds, rounds and markets, from the index only", async () => {
   expect((await ix.request("/v1/livez")).body).toEqual({ ok: true });
   const cold = await ix.request("/v1/health");
   expect([cold.status, cold.body.reconcile.ok, cold.body.history.ok]).toEqual([503, false, false]);
+  // Before the index has read the chain no wallet can be valued: not ready, rather than "no such wallet".
+  expect((await ix.request(`/v1/wallets/${t.publicKey.toBase58()}`)).status).toBe(503);
   expect((await ix.request("/v1/feeds")).body).toEqual({ feeds: [] });
 
   await ix.indexer.sync();
@@ -131,6 +133,16 @@ test("feeds, rounds and markets, from the index only", async () => {
   expect((await ix.request(`/v1/feeds/nope/eligibility?threshold=1`)).status).toBe(404);
   expect((await ix.request("/v1/leaderboard")).status).toBe(200);
   expect((await ix.request(`/v1/wallets/${t.publicKey.toBase58()}`)).status).toBe(200);
+  // A wallet that never traded is a new player, not a missing one: an empty record.
+  const fresh = "11111111111111111111111111111112";
+  expect((await ix.request(`/v1/wallets/${fresh}`)).body).toEqual({
+    wallet: fresh,
+    house: false,
+    profit: "0",
+    realized: "0",
+    unrealized: "0",
+    markets: [],
+  });
   const resolvedQuote = await ix.request(`/v1/markets/${m.market.toBase58()}/quote?direction=usdcToYes&amount=1000`);
   expect(resolvedQuote.body).toMatchObject({ refusal: "marketAlreadyResolved" });
   expect((await ix.request(`/v1/rounds/${b.toBase58()}/readings`)).body).toEqual({ readings: [] });

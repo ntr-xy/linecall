@@ -380,9 +380,13 @@ export class Views {
   }
 
   /** One wallet's ledgers and their valuation; null if it has none. */
+  /**
+   * A wallet's ledgers on our markets, valued now; a wallet that never traded has none (it is still a wallet: a new
+   * player). Null only until the index has read the chain (nothing can be valued yet).
+   */
   wallet(address: string): Wallet | null {
+    if (this.now() === null) return null;
     const rows = this.#valued(address);
-    if (rows.length === 0) return null;
     const sum = (f: (r: (typeof rows)[number]) => boolean) =>
       rows
         .filter(f)

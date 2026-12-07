@@ -211,9 +211,13 @@ export const routes = {
   wallet: route({
     method: "get",
     path: "/v1/wallets/{address}",
-    summary: "A wallet's ledgers on our markets and their valuation",
+    summary: "A wallet's ledgers on our markets and their valuation (none for a wallet that never traded)",
     request: { params: Address },
-    responses: { 200: json(S.Wallet, "The wallet"), 400: error("Not an address"), 404: error("No recorded trades") },
+    responses: {
+      200: json(S.Wallet, "The wallet"),
+      400: error("Not an address"),
+      503: error("The index has not read the chain yet"),
+    },
   }),
   stats: route({
     method: "get",
@@ -472,7 +476,7 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
   app.openapi(routes.wallet, (c) => {
     const { address } = c.req.valid("param");
     const wallet = d.views.wallet(address);
-    if (!wallet) throw new NotFound(`no recorded trades by ${address}`);
+    if (!wallet) return c.json({ error: "the index has not read the chain yet" }, 503);
     return c.json(wallet, 200);
   });
 
