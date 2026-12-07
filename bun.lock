@@ -77,6 +77,16 @@
         "litesvm": "1.6.3",
       },
     },
+    "apps/ops": {
+      "name": "@parallax/ops",
+      "version": "0.1.0",
+      "bin": {
+        "parallax-ops": "./src/main.ts",
+      },
+      "dependencies": {
+        "zod": "^4.6.7",
+      },
+    },
     "apps/verifier": {
       "name": "@parallax/verifier",
       "version": "0.1.0",
@@ -273,6 +283,8 @@
     "@parallax/engine": ["@parallax/engine@workspace:packages/engine"],
 
     "@parallax/keeper": ["@parallax/keeper@workspace:apps/keeper"],
+
+    "@parallax/ops": ["@parallax/ops@workspace:apps/ops"],
 
     "@parallax/verifier": ["@parallax/verifier@workspace:apps/verifier"],
 

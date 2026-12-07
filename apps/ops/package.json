@@ -1,0 +1,17 @@
+{
+  "name": "@parallax/ops",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Parallax operations: runs the live services (keeper, verifiers, API) under launchd from a checkout pinned to one commit",
+  "bin": {
+    "parallax-ops": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
