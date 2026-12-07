@@ -17,8 +17,7 @@ import { useDataSource } from "@/lib/data/source";
 import { Segment } from "@/ui/Segment";
 import { CrossingReplay } from "./CrossingReplay";
 import { cx } from "@/ui/cx";
-
-const short = (s: string, n = 4) => `${s.slice(0, n)}…${s.slice(-n)}`;
+import { shortKey } from "@/lib/format";
 
 export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Feed; markets: Market[] }) {
   const source = useDataSource();
@@ -51,7 +50,7 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
         k="SPEC"
         v={
           <Out href={`${API_URL}/v1/specs/${round.specHash}`} where="the Parallax API">
-            {short(round.specHash, 6)}
+            {shortKey(round.specHash, 6)}
           </Out>
         }
       />
@@ -162,11 +161,11 @@ function Verifier({ n, commit, reading }: { n: number; commit: Commit; reading: 
         V{n}
       </span>
       <Out href={explorerAddress(commit.verifier)} where="Solana Explorer" className="justify-self-start text-xs">
-        {short(commit.verifier)}
+        {shortKey(commit.verifier)}
       </Out>
       <span className="row-span-2 font-seg text-2xl">{reveal?.status === "ok" ? reveal.value : "--"}</span>
       <span className="text-[11px] text-ink/75">
-        sealed {short(commit.commitment, 4)} ·{" "}
+        sealed {shortKey(commit.commitment, 4)} ·{" "}
         {reveal ? `revealed · ${revealStatusText(reveal.status)}` : "not opened yet"}
         {settlement && (
           <>
@@ -292,7 +291,7 @@ function Out({
 const TxLink = ({ signature, label }: { signature: string; label?: string }) => (
   <Out href={explorerTx(signature)} where="Solana Explorer">
     {label && `${label} · `}
-    {short(signature, 5)}
+    {shortKey(signature, 5)}
   </Out>
 );
 

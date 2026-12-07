@@ -17,14 +17,13 @@ import { Cap } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { TopBar } from "../shell/TopBar";
 import { Fault, Loading } from "../shell/States";
+import { shortKey } from "@/lib/format";
 
 type Verifier = Stats["verifiers"][number];
 type Feed = Stats["feeds"][number];
 
 /** The unit keeps its case inside an uppercase label. */
 const MUSDC = <span className="normal-case">mUSDC</span>;
-
-const short = (s: string, n = 4) => `${s.slice(0, n)}…${s.slice(-n)}`;
 
 export function StatsPage() {
   const source = useDataSource();
@@ -70,7 +69,8 @@ export function StatsPage() {
               </ol>
             )}
             <p className="mt-5 text-[13px] font-semibold text-dim">
-              All demo verifiers run on one machine today; anyone can run another.
+              All three verifiers run on one machine today. Verifiers are allowlisted on devnet; anyone can rerun a
+              count from a round's receipt.
             </p>
           </Section>
 
@@ -130,7 +130,7 @@ function VerifierRow({ n, v }: { n: number; v: Verifier }) {
             rel="noreferrer"
             className="inline-flex items-center gap-1 font-mono text-[15px] font-bold text-amber underline decoration-amber/45 underline-offset-4 hover:decoration-amber"
           >
-            {short(v.address)}
+            {shortKey(v.address)}
             <ArrowUpRight aria-hidden className="size-4 shrink-0" strokeWidth={2.75} />
             <span className="sr-only"> (on Solana Explorer, opens in a new tab)</span>
           </a>
@@ -195,7 +195,7 @@ function StatusChip({ status }: { status: string }) {
 
 /** One cab's rounds: opened, counted and void, with why the void ones failed. */
 function FeedRounds({ feed }: { feed: Feed }) {
-  const cab = cabOf({ name: feed.name ?? short(feed.address) });
+  const cab = cabOf({ name: feed.name ?? shortKey(feed.address) });
   const reasons = Object.entries(feed.rounds.failedBy);
   return (
     <li>

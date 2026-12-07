@@ -81,12 +81,7 @@ function MePage({ player }: { player: Player }) {
                 </Cap>
                 <ul className="grid gap-2.5">
                   {g.rows.map(({ p, m }) => (
-                    <Ticket
-                      key={m.address}
-                      position={p}
-                      market={m}
-                      timeZone={cabOf({ name: m.feedName ?? "" }).timeZone}
-                    />
+                    <Ticket key={m.address} position={p} market={m} cab={cabOf({ name: m.feedName ?? "" })} />
                   ))}
                 </ul>
               </section>

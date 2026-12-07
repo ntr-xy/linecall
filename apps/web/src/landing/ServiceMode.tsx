@@ -6,8 +6,8 @@ import type { Feed, RoundSummary } from "@/lib/api/types";
 import { BRAND } from "@/lib/brand";
 import { API_URL } from "@/lib/env";
 import { rerunCommand } from "@/lib/rerun";
+import { shortKey } from "@/lib/format";
 
-const short = (s: string, n = 6) => `${s.slice(0, n)}…${s.slice(-n)}`;
 const repoPath = BRAND.repo.replace(/^https:\/\//, "");
 
 export function ServiceMode({ feed, round }: { feed: Feed | null; round: RoundSummary | null }) {
@@ -40,7 +40,9 @@ export function ServiceMode({ feed, round }: { feed: Feed | null; round: RoundSu
             The live feed's recipe, fixed by its hash: which stream, the detector model, the counting line and the view
             check. Rerun a counted minute with it and you get the verifiers' number.
           </p>
-          {feed && <Out href={`${API_URL}/v1/specs/${feed.spec.hash}`}>GET /v1/specs/{short(feed.spec.hash)}</Out>}
+          {feed && (
+            <Out href={`${API_URL}/v1/specs/${feed.spec.hash}`}>GET /v1/specs/{shortKey(feed.spec.hash, 6)}</Out>
+          )}
           {round ? (
             <>
               <pre className="mt-4 whitespace-pre-wrap break-all rounded-lg border-2 border-deck-line bg-ink px-3.5 py-3 font-mono text-xs leading-relaxed text-lit">

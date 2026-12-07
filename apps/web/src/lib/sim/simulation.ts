@@ -792,7 +792,8 @@ export class Simulation implements DataSource {
       verifiers: VERIFIERS.map((v, i) => ({
         address: v.address,
         operator: v.operator,
-        status: "active",
+        // The program's statuses are pending, approved and revoked: the simulated verifiers are approved.
+        status: "approved",
         stake: "200000000",
         commits: settled.length,
         reveals: settled.length,
