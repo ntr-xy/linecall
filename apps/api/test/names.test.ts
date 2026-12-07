@@ -25,13 +25,16 @@ function claim(kp: Keypair, initials: string, at = NOW) {
   return { wallet, initials, at, signature };
 }
 
-/** Marks `wallet` as one the drip funded: only a wallet that played or was funded may claim initials. */
-const funded = (db: ReturnType<typeof bareApp>["db"], kp: Keypair) =>
+/**
+ * Records a drip send to `kp`'s wallet in `state` (default landed: the drip funded it; only a wallet that played or was
+ * funded may claim initials).
+ */
+const funded = (db: ReturnType<typeof bareApp>["db"], kp: Keypair, state = "landed") =>
   db
     .query(
-      "INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state) VALUES (?, ?, 'test', 1, 0, 0, 'landed')",
+      "INSERT INTO drips (signature, wallet, client, lamports, last_valid_block_height, requested_at, state) VALUES (?, ?, 'test', 1, 0, 0, ?)",
     )
-    .run(`sig-${kp.publicKey.toBase58()}`, kp.publicKey.toBase58());
+    .run(`sig-${state}-${kp.publicKey.toBase58()}`, kp.publicKey.toBase58(), state);
 
 const post = (request: ReturnType<typeof bareApp>["request"], body: unknown, ip = "203.0.113.7") =>
   request("/v1/names", {
@@ -93,6 +96,20 @@ describe("POST /v1/names", () => {
     expect(db.query("SELECT COUNT(*) AS n FROM initials").get()).toEqual({ n: 0 });
     // Within the skew on either side is accepted.
     expect((await post(request, claim(kp, "ACE", NOW - 300))).status).toBe(200);
+  });
+
+  test("a drip that failed or expired funded nothing: its wallet is not known", async () => {
+    const { request, db } = bareApp({ clock: () => NOW });
+    for (const state of ["failed", "expired"]) {
+      const kp = Keypair.generate();
+      funded(db, kp, state);
+      const res = await post(request, claim(kp, "ACE"));
+      expect([state, res.status, res.body.code]).toEqual([state, 403, "unknownWallet"]);
+    }
+    // One in flight counts (it may land), as one landed does.
+    const pending = Keypair.generate();
+    funded(db, pending, "pending");
+    expect((await post(request, claim(pending, "ACE"))).status).toBe(200);
   });
 
   test("a claim signed before the stored one is a replay: refused, the newer one kept", async () => {
