@@ -68,6 +68,9 @@ test("configuration refuses a wildcard or malformed origin, a proxy that is not 
   expect(() => configFromEnv({ ...env, PARALLAX_TRUSTED_PROXIES: "2" })).toThrow("PARALLAX_TRUSTED_PROXIES");
   expect(configFromEnv(env).drip.keypairPath).toBeNull();
   expect(configFromEnv(env).drip.collateral).toBe(100_000_000n);
+  expect(configFromEnv(env).drip.continueSecs).toBe(21_600);
+  expect(configFromEnv({ ...env, PARALLAX_DRIP_CONTINUE_SECS: "60" }).drip.continueSecs).toBe(60);
+  expect(() => configFromEnv({ ...env, PARALLAX_DRIP_CONTINUE_SECS: "0" })).toThrow("PARALLAX_DRIP_CONTINUE_SECS");
   expect(configFromEnv({ ...env, PARALLAX_DRIP_COLLATERAL: "25000000" }).drip.collateral).toBe(25_000_000n);
   for (const bad of ["0", "1.5", "-1", "18446744073709551616"])
     expect(() => configFromEnv({ ...env, PARALLAX_DRIP_COLLATERAL: bad })).toThrow("PARALLAX_DRIP_COLLATERAL");

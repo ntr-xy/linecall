@@ -336,27 +336,45 @@ malformed file is refused without quoting it.
 5 calls per IP a day, so a room of players on one network (a judging room) ran dry after the fifth. The pool has no
 per-IP limit of its own; the drip's limits below (per client key, per /48, global budgets) are what bound it.
 
-**The transaction**, all paid and signed by the drip wallet: create the player's associated collateral account
-(idempotent: one that already exists is kept and the stake added to it), `TransferChecked` the stake from the pool, then
-transfer the SOL. One transaction, so a player never gets fee SOL without the stake (a player with SOL and no stake
-cannot play) nor the reverse: if any part fails, nothing moves but the fee.
+**The transaction**, all paid and signed by the drip wallet: create the player's associated collateral account if the
+read found none (the read is of the player's SOL and collateral, with the drip's own balances), `TransferChecked` the
+stake from the pool, then transfer the SOL if this send carries any. One transaction, so a player never gets fee SOL
+without the stake (a player with SOL and no stake cannot play) nor the reverse: if any part fails, nothing moves but
+the fee. (A collateral account closed between the read and the send makes the transfer fail: only the fee is spent,
+never more than the recorded cost.)
 
-**Cost.** What a drip costs the drip wallet is the SOL sent, the rent of the player's collateral account (a 165-byte
-token account; read from the cluster's Rent sysvar once, when the drip opens, not hardcoded) and the fee (5000 lamports: one
-signature, no priority fee). That **cost** is what every send is recorded at and what the budgets and the reserve count,
-the rent included even when the player's account already existed (it is then not spent: the figures only err high). The
-drip opens once that read succeeds (`drip-opening.ts`): with the RPC down at boot the API starts and serves everything
-else, and the drip answers 503 `chainUnavailable` (Retry-After 30) and tries to open again every 30 s.
+**Cost.** What a send costs the drip wallet is the SOL it sends, the rent of the player's collateral account when it
+creates one (a 165-byte token account; read from the cluster's Rent sysvar once, when the drip opens, not hardcoded) and
+the fee (5000 lamports: one signature, no priority fee). That **cost**, decided from the read, is what every send is
+recorded at and what the budgets and the reserve count; a send never costs more (an account created by someone else
+meanwhile makes it cost less). `GET /v1/drip`'s `cost` is the most one costs (SOL, rent, fee), the unit of
+`dripsLeft`. The drip opens once that read succeeds (`drip-opening.ts`): with the RPC down at boot the API starts and serves everything
+else, and the drip answers 503 `chainUnavailable` (Retry-After 30) and tries to open again every 30 s. Another process
+holding this database's drip (`DripLocked`, below) is no outage a retry mends: it is logged at ERROR once, never
+retried, and the drip answers 503 `dripDisabled` ("another process serves this database's drip") for as long as the
+process lives. `GET /v1/drip` answers those same 503s while the drip is not serving.
 0.01 SOL stays the amount sent because claims close the trader's emptied token accounts, returning their rent to the
 trader: that is the client's claim transaction (the web app builds it), not the API's; the API neither builds nor
 checks it.
 
 **Who may receive.** A canonical base58 address on the ed25519 curve (a keypair's: a burner, not a PDA), not the drip's
-own, holding under 0.005 SOL (it cannot pay fees yet), **once ever**: a wallet with a send pending or landed is refused
-(409 `dripInProgress` / `alreadyDripped`), enforced also by a partial unique index.
+own, with no send to it in flight (409 `dripInProgress`; at most one pending send per wallet, enforced also by a partial
+unique index). Then, by what is recorded (checked before anything is read, and again where the send is recorded):
 
-**Limits, all counted from the recorded sends** (`drips` table), so a restart forgets nothing; a send counts while
-pending or landed, not once failed or expired:
+- **first drip** (`kind: "first"`): no send to it ever landed. Only to a wallet holding under 0.005 SOL (it cannot pay
+  fees yet; else 409 `walletFunded`, the drip is for new burners): 0.01 SOL and the stake.
+- **continue** (`kind: "continue"`; user decision 7 Dec, "CONTINUE? every 6 h"): a wallet the drip funded that has
+  **lost its stake** (it holds under 1 mUSDC, `CONTINUE_BELOW_COLLATERAL`, read at confirmed with the balances; else 409
+  `stillPlaying`) may have another stake, at most once every `PARALLAX_DRIP_CONTINUE_SECS` (default 21,600 s: 6 h) after
+  its last landed send (429 `continueTooSoon`, Retry-After = the seconds until it is due; the time rule is checked from
+  the record, before the balances). It also gets the 0.01 SOL only if it holds under 0.005 SOL; else the stake alone.
+  So a player who lost everything is never locked out, and one wallet costs the pool at most a stake every 6 h.
+
+There is no "dripped once ever" any more: `alreadyDripped` is gone (a funded wallet's answer is now a continue,
+`stillPlaying` or `continueTooSoon`). `walletFunded` keeps its meaning for first drips only.
+
+**Limits, all counted from the recorded sends** (`drips` table), so a restart forgets nothing; a send (first or
+continue) counts while pending or landed, not once failed or expired:
 
 - per client key (§8) at most `PARALLAX_DRIP_PER_CLIENT_PER_HOUR` (default 5) per sliding hour, and per IPv6 /48 at
   most `PARALLAX_DRIP_PER_SITE_PER_HOUR` (default 10) across its /64s (429 `clientLimit`);
@@ -364,7 +382,8 @@ pending or landed, not once failed or expired:
   and any 24 hours (`PARALLAX_DRIP_DAILY_LAMPORTS`, default 2 SOL ≈ 166), counted at each send's cost (503
   `hourlyBudget` / `dailyBudget`, Retry-After = when enough sends leave the window). A budget that is not a whole number
   of drips is never overrun;
-- the **reserve**: the drip wallet's balance (read at confirmed), less the cost of every pending send and of this one,
+- the **reserve**: the drip wallet's balance (read at confirmed), less the cost of every pending send and of this one
+  (at its own cost),
   must stay ≥ `PARALLAX_DRIP_RESERVE_LAMPORTS` (default 0.1 SOL); else 503 `reserveLow`, logged at ERROR;
 - the **pool**: its collateral (read with the balance, in the same request; no pool account holds nothing), less the
   stake of every pending send and of this one, must not go below zero; else 503 `poolLow`, logged at ERROR. The stake
@@ -375,8 +394,8 @@ pending or landed, not once failed or expired:
 
 **Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
 `prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
-transaction re-checks every limit, the reserve and the pool (against the balances read, counting the sends pending or
-settled since that read) and records the send `pending`** (one record for both assets: its cost and its stake) with
+transaction re-checks the wallet's rule (in flight, first or continue, and when), every limit, the reserve and the pool
+(against the balances read, counting the sends pending or settled since that read) and records the send `pending`** (one record for both assets: its cost and its stake) with
 its signature and its blockhash's last valid block height; only then is it broadcast. **One process serves a database's drip:** it holds an exclusive SQLite lock on
 `<database>.drip-lock` for as long as it lives (the OS releases it when the process dies), and a second process (or a
 second Drip) refuses to start (`DripLocked`), so no other writer can record sends the turn and the reserve do not see.
@@ -396,8 +415,8 @@ The drip's RpcChain reads and confirms at `confirmed`; `fate` reads the block he
 commitment, and both of its reads (height with its slot, then status) from one endpoint; a status answered from a view
 older than the height's slot (a lagging node behind a load balancer) leaves the send pending, never expired.
 
-`GET /v1/drip` says whether it is on, what it sends (`lamports`, `collateral` of `mint`), its `pool`, its `cost`, its
-budgets and spend, and its **balances as last read**: the drip wallet's SOL and the pool's collateral with the time of
+`GET /v1/drip` says whether it is on, what it sends (`lamports`, `collateral` of `mint`), its `pool`, its `cost`, the
+continue rule (`continueSecs`, `continueBelow`), its budgets and spend, and its **balances as last read**: the drip wallet's SOL and the pool's collateral with the time of
 the read and the drips each still covers (`dripsLeft.sol` above the reserve, `dripsLeft.pool`, both less the sends that
 may not show in them: the rule the refusals use). The route reads SQLite and memory only, never the chain: the balances
 are read by each drip and by the reconciler every 30 s (one `getMultipleAccounts`, ≈ 2,900 credits a day), so a read
@@ -405,8 +424,9 @@ that keeps failing shows as an old `at`. null until the first read. The ops watc
 SOL low" from `dripsLeft`, and "Drip balances unread" from `at`.
 
 Error bodies are `{error, code}`; `code` is one of `dripDisabled invalidWallet unidentifiedClient tooManyAttempts busy
-dripInProgress alreadyDripped clientLimit hourlyBudget dailyBudget walletFunded reserveLow poolLow dripFailed
-chainUnavailable`.
+dripInProgress continueTooSoon stillPlaying clientLimit hourlyBudget dailyBudget walletFunded reserveLow poolLow
+dripFailed chainUnavailable`. A sent drip (200, or 202 pending) says its `kind` (`first` or `continue`) and the
+`lamports` and `collateral` it sends.
 
 ## 8. Client identity and limits
 

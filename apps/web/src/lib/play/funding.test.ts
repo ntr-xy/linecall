@@ -14,8 +14,16 @@ describe("dripAnswer", () => {
     expect(dripAnswer(409, { code: "dripInProgress" }, null)).toEqual({ kind: "sent", pending: true });
   });
 
-  test("a wallet that had its free play can never be funded again", () => {
-    expect(refusal(dripAnswer(409, { code: "alreadyDripped" }, null)).retry).toEqual({ kind: "never" });
+  test("a funded wallet with play money left gets no continue; one that lost it continues when the API says", () => {
+    const playing = refusal(dripAnswer(409, { code: "stillPlaying" }, null));
+    expect([playing.retry, playing.message, playing.code]).toEqual([
+      { kind: "never" },
+      "You still have play money: play it out first.",
+      "stillPlaying",
+    ]);
+    const soon = refusal(dripAnswer(429, { code: "continueTooSoon" }, 5_400, 1_000));
+    expect(soon.retry).toEqual({ kind: "at", at: 6_400 });
+    expect(soon.message).toBe("Out of play money. Next continue in 1:30:00.");
   });
 
   test("limits retry when the API says, or after a sensible wait", () => {
