@@ -718,6 +718,7 @@ export class Simulation implements DataSource {
         collateral: String(collateral),
         yes: String(m.status === "yes" && collected ? 0n : yes),
         no: String(m.status === "no" && collected ? 0n : no),
+        bought: { yes: String(p.yes), no: String(p.no) },
         lp: null,
         resolved,
         profit: String(resolved ? p.collateral + won : 0n),

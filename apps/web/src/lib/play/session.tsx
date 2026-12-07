@@ -9,6 +9,7 @@ import type { DataSource } from "../api/source";
 import { q } from "../data/queries";
 import { useDataSource } from "../data/source";
 import { canPlay, PLAYABLE, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
+import { notify } from "../notice";
 import { FundingError } from "./funding";
 import { useSeat } from "./seat";
 
@@ -69,7 +70,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const settled = await settledTickets(qc, source, account.address);
         if (settled.length > 0) {
           setFunding({ state: "reclaiming", tickets: settled.length });
-          for (const market of settled) await account.collect(market);
+          // One ticket that will not collect (the index and the chain disagree for a moment, say) must not block the
+          // rest, nor the drip: it is told, and the funding goes on.
+          const failed: string[] = [];
+          for (const market of settled)
+            await account.collect(market).catch((e: unknown) => {
+              failed.push(e instanceof Error ? e.message : String(e));
+            });
+          if (failed.length > 0)
+            notify("error", `Couldn't clear ${failed.length} old ticket${failed.length === 1 ? "" : "s"}`, failed[0]);
           await refresh();
           now = await account.balances();
           if (canPlay(now)) {
@@ -79,12 +88,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           }
         }
       }
-      // Play money but no fee SOL left after that: the rest is in open tickets' accounts, which the drip cannot help.
-      if (now.usdc >= PLAYABLE.usdc)
-        throw new FundingError(
-          "Your fee SOL is in your open tickets' accounts. It comes back as each one pays out and you collect it.",
-          { kind: "now" },
-        );
       setFunding({ state: "funding" });
       qc.setQueryData(balancesKey, await account.fund());
       setFunding({ state: "idle" });

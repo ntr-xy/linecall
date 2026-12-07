@@ -3,8 +3,13 @@ import type { Market } from "../api/types";
 import type { Position } from "./feature";
 import { ticketOf } from "./ticket";
 
-const pos = (yes: number, no: number, profit = 0): Position =>
-  ({ yes: String(yes), no: String(no), profit: String(profit) }) as Position;
+const pos = (yes: number, no: number, profit = 0, bought = { yes: yes, no: no }): Position =>
+  ({
+    yes: String(yes),
+    no: String(no),
+    profit: String(profit),
+    bought: { yes: String(bought.yes), no: String(bought.no) },
+  }) as Position;
 const market = (status: Market["status"]): Market => ({ status }) as Market;
 
 describe("ticketOf", () => {
@@ -15,10 +20,20 @@ describe("ticketOf", () => {
     expect(ticketOf(pos(0, 7), market("no"))).toEqual({ side: "no", shares: 7n, state: { kind: "won", pays: 7n } });
   });
   test("a collected ticket holds nothing and was on the side the market paid", () => {
-    expect(ticketOf(pos(0, 0, 3), market("no"))).toEqual({ side: "no", shares: 0n, state: { kind: "collected" } });
+    expect(ticketOf(pos(0, 0, 3, { yes: 0, no: 7 }), market("no"))).toEqual({
+      side: "no",
+      shares: 0n,
+      state: { kind: "collected" },
+    });
+    // A win bought near 100¢ can show no profit after fees: still a collected win.
+    expect(ticketOf(pos(0, 0, -1, { yes: 0, no: 7 }), market("no")).state).toEqual({ kind: "collected" });
   });
   test("a lost ticket cleared for its rent holds nothing and was on the other side", () => {
-    expect(ticketOf(pos(0, 0, -5), market("yes"))).toEqual({ side: "no", shares: 0n, state: { kind: "lost" } });
+    expect(ticketOf(pos(0, 0, -5, { yes: 0, no: 7 }), market("yes"))).toEqual({
+      side: "no",
+      shares: 0n,
+      state: { kind: "lost" },
+    });
   });
   test("a lost ticket still holds the losing side", () => {
     expect(ticketOf(pos(0, 7, -5), market("yes"))).toEqual({ side: "no", shares: 7n, state: { kind: "lost" } });

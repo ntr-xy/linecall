@@ -47,7 +47,10 @@ export function dripAnswer(
       return refuse("You still have play money: play it out first.", { kind: "never" });
     case "continueTooSoon": {
       const wait = retryAfter ?? 0;
-      return refuse(`Out of play money. Next continue in ${countdown(wait)}.`, { kind: "at", at: clock + wait });
+      return refuse(`Out of coins for this wallet. Next continue in ${countdown(wait)}.`, {
+        kind: "at",
+        at: clock + wait,
+      });
     }
     case "walletFunded":
       return refuse("This wallet already holds fee SOL; free play money only goes to new wallets.", { kind: "never" });

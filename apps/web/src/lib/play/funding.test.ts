@@ -23,7 +23,7 @@ describe("dripAnswer", () => {
     ]);
     const soon = refusal(dripAnswer(429, { code: "continueTooSoon" }, 5_400, 1_000));
     expect(soon.retry).toEqual({ kind: "at", at: 6_400 });
-    expect(soon.message).toBe("Out of play money. Next continue in 1:30:00.");
+    expect(soon.message).toBe("Out of coins for this wallet. Next continue in 1:30:00.");
   });
 
   test("limits retry when the API says, or after a sensible wait", () => {
