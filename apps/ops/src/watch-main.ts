@@ -1,0 +1,171 @@
+#!/usr/bin/env bun
+// parallax-watch: the watchdog service. Every interval it observes the live system (the keeper's status file, the
+// API's health, each feed's recent rounds through the API, launchd's view of every service, free disk), decides what
+// to tell (watch.ts) and pushes it to ntfy (https://ntfy.sh/<topic>, read on a phone with the ntfy app). What it has
+// told is kept in a state file, so a restart neither repeats nor forgets an open issue.
+//
+//   bun apps/ops/src/watch-main.ts [--config ~/.parallax/v3/watch.json]
+//
+// The configuration is machine-local (the topic is the only secret: whoever knows it reads the alerts). Format:
+//   { "ntfy": "https://ntfy.sh/<topic>", "api": "http://localhost:8787", "keeperStatus": "<status.json>",
+//     "feeds": ["tokyo-yasukuni"], "services": "<services.json>", "state": "<watch-state.json>", "intervalSecs": 60 }
+// Paths may use ${HOME}.
+
+import { existsSync, readFileSync, renameSync, statfsSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { z } from "zod";
+import { agentState, run } from "./launchd";
+import { loadServices } from "./services";
+import {
+  decide,
+  DEFAULT_LIMITS,
+  EMPTY_STATE,
+  findings,
+  type Notification,
+  type Observations,
+  type RoundOutcome,
+  type WatchState,
+} from "./watch";
+
+const HOME = homedir();
+const REPO = resolve(import.meta.dir, "../../..");
+const expand = (s: string) => s.replaceAll("${HOME}", HOME);
+
+const Config = z.strictObject({
+  ntfy: z.url(),
+  api: z.url(),
+  keeperStatus: z.string().min(1).transform(expand),
+  feeds: z.array(z.string().min(1)),
+  services: z.string().min(1).transform(expand),
+  state: z.string().min(1).transform(expand),
+  intervalSecs: z.int().positive().default(60),
+  repeatHours: z.number().positive().default(6),
+  heartbeatHours: z.number().positive().default(24),
+});
+type Config = z.infer<typeof Config>;
+
+const KeeperStatus = z.object({
+  updatedAt: z.string(),
+  wallet: z.object({ sol: z.string(), usdc: z.string().nullable() }),
+  alerts: z.array(z.object({ kind: z.string(), message: z.string() })),
+});
+const Rounds = z.object({
+  rounds: z.array(z.object({ windowStart: z.int(), outcome: z.custom<RoundOutcome>((v) => typeof v === "object") })),
+});
+const State = z.object({
+  active: z.record(z.string(), z.object({ since: z.number(), lastSent: z.number(), message: z.string() })),
+  runs: z.record(z.string(), z.number()),
+  heartbeatAt: z.number(),
+});
+
+const log = (msg: string) => console.log(`${new Date().toISOString()} [watch] ${msg}`);
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+async function getJson(url: string): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  return { status: res.status, body: await res.json() };
+}
+
+async function observe(cfg: Config): Promise<Observations> {
+  const now = Math.floor(Date.now() / 1000);
+  let keeper: Observations["keeper"];
+  try {
+    const s = KeeperStatus.parse(JSON.parse(readFileSync(cfg.keeperStatus, "utf8")));
+    keeper = { ok: true, updatedAt: Math.floor(Date.parse(s.updatedAt) / 1000), alerts: s.alerts, wallet: s.wallet };
+  } catch (e) {
+    keeper = { ok: false, error: errorText(e) };
+  }
+  let api: Observations["api"];
+  try {
+    const { status, body } = await getJson(`${cfg.api}/v1/health`);
+    api = status === 200 ? { ok: true } : { ok: false, error: `${status}: ${JSON.stringify(body).slice(0, 300)}` };
+  } catch (e) {
+    api = { ok: false, error: errorText(e) };
+  }
+  const feeds = await Promise.all(
+    cfg.feeds.map(async (name): Promise<Observations["feeds"][number]> => {
+      try {
+        const { status, body } = await getJson(`${cfg.api}/v1/feeds/${encodeURIComponent(name)}/rounds?limit=12`);
+        if (status !== 200) return { name, ok: false, error: `${status}: ${JSON.stringify(body).slice(0, 300)}` };
+        return { name, ok: true, rounds: Rounds.parse(body).rounds };
+      } catch (e) {
+        return { name, ok: false, error: errorText(e) };
+      }
+    }),
+  );
+  const services = loadServices(cfg.services, { home: HOME, repo: REPO }).services.map((s) => {
+    const a = agentState(s);
+    return { name: s.name, loaded: a.loaded, running: a.state === "running", runs: a.runs };
+  });
+  const fs = statfsSync(HOME);
+  return { now, keeper, api, feeds, services, diskFreeBytes: Number(fs.bavail) * Number(fs.bsize) };
+}
+
+const PRIORITY = { urgent: "5", high: "4", default: "3" } as const;
+
+/** Pushes one notification; throws if ntfy does not accept it. */
+async function push(cfg: Config, n: Notification): Promise<void> {
+  const res = await fetch(cfg.ntfy, {
+    method: "POST",
+    body: n.message,
+    headers: { Title: n.title, Priority: PRIORITY[n.severity], Tags: n.tags.join(",") },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`ntfy answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
+function loadState(path: string): WatchState {
+  return existsSync(path) ? State.parse(JSON.parse(readFileSync(path, "utf8"))) : EMPTY_STATE;
+}
+
+function saveState(path: string, state: WatchState): void {
+  writeFileSync(`${path}.tmp`, JSON.stringify(state, null, 2));
+  renameSync(`${path}.tmp`, path);
+}
+
+const { values: o } = parseArgs({
+  args: Bun.argv.slice(2),
+  options: { config: { type: "string", default: join(HOME, ".parallax/v3/watch.json") } },
+});
+const cfg = Config.parse(JSON.parse(readFileSync(o.config!, "utf8")));
+const timing = { repeatSecs: cfg.repeatHours * 3600, heartbeatSecs: cfg.heartbeatHours * 3600 };
+let state = loadState(cfg.state);
+let stopping = false;
+let lastErrorPush = 0;
+process.on("SIGTERM", () => (stopping = true));
+process.on("SIGINT", () => (stopping = true));
+
+const commit = run(["git", "-C", REPO, "rev-parse", "--short=12", "HEAD"], { allowFail: true }) || "?";
+await push(cfg, {
+  title: "Parallax watch started",
+  message: `watching ${cfg.feeds.join(", ")} from ${commit}; ${Object.keys(state.active).length} open issue(s) carried over`,
+  severity: "default",
+  tags: ["eyes"],
+});
+log(`started at ${commit}; every ${cfg.intervalSecs} s`);
+
+while (!stopping) {
+  try {
+    const obs = await observe(cfg);
+    const { send, next } = decide(state, findings(obs, DEFAULT_LIMITS, state.runs), obs, timing);
+    // Sent in order; the new state is kept only once everything is sent, so a failed push is retried next round.
+    for (const n of send) {
+      await push(cfg, n);
+      log(`sent: ${n.title}`);
+    }
+    state = next;
+    saveState(cfg.state, state);
+  } catch (e) {
+    // The watchdog itself is failing (a push, or an observation it cannot make): say so, once per reminder period.
+    log(`round failed: ${errorText(e)}`);
+    const now = Date.now() / 1000;
+    if (now - lastErrorPush >= timing.repeatSecs)
+      await push(cfg, { title: "Parallax watch failing", message: errorText(e), severity: "high", tags: ["warning"] })
+        .then(() => (lastErrorPush = now))
+        .catch((pushError) => log(`could not report it: ${errorText(pushError)}`));
+  }
+  for (let waited = 0; waited < cfg.intervalSecs && !stopping; waited++) await Bun.sleep(1000);
+}
+log("stopped");

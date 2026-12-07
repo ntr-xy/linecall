@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Parallax operations: runs the live services (keeper, verifiers, API) under launchd from a checkout pinned to one commit",
+  "description": "Parallax operations: runs the live services (keeper, verifiers, API) under launchd from a checkout pinned to one commit, and watches them (alerts to ntfy)",
   "bin": {
-    "parallax-ops": "./src/main.ts"
+    "parallax-ops": "./src/main.ts",
+    "parallax-watch": "./src/watch-main.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

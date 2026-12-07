@@ -1,0 +1,190 @@
+// The watchdog's decisions, pure: what is wrong given one round of observations (`findings`), and what to tell the
+// operator given what was already told (`decide`). watch-main.ts gathers the observations and sends the messages.
+//
+// A finding is either a condition (present until it clears: told when it appears, reminded every `repeatSecs` while it
+// lasts, and told again when it clears) or an event (told once: a service restarted).
+
+export type Severity = "urgent" | "high" | "default";
+
+export type Finding = { id: string; severity: Severity; title: string; message: string; event: boolean };
+
+export type RoundOutcome = { kind: "pending" } | { kind: "final"; value: string } | { kind: "failed"; reason: string };
+
+export type Observations = {
+  /** Unix seconds. */
+  now: number;
+  keeper:
+    | {
+        ok: true;
+        /** Unix seconds of the status file's last write. */
+        updatedAt: number;
+        alerts: readonly { kind: string; message: string }[];
+        wallet: { sol: string; usdc: string | null };
+      }
+    | { ok: false; error: string };
+  api: { ok: true } | { ok: false; error: string };
+  feeds: readonly (
+    | { name: string; ok: true; rounds: readonly { windowStart: number; outcome: RoundOutcome }[] }
+    | { name: string; ok: false; error: string }
+  )[];
+  services: readonly { name: string; loaded: boolean; running: boolean; runs: number | null }[];
+  diskFreeBytes: number;
+};
+
+export type Limits = {
+  /** The keeper's status file older than this: the keeper is stuck or gone. */
+  keeperStaleSecs: number;
+  /** This many settled rounds in a row failed: the feed is failing (its stream ended or moved, the camera changed). */
+  failedRoundsInARow: number;
+  diskFreeMinBytes: number;
+};
+
+export const DEFAULT_LIMITS: Limits = {
+  keeperStaleSecs: 300,
+  failedRoundsInARow: 3,
+  diskFreeMinBytes: 5 * 2 ** 30,
+};
+
+/** What is wrong now. `previousRuns`: each service's launchd run count when last observed (restarts since). */
+export function findings(o: Observations, limits: Limits, previousRuns: Readonly<Record<string, number>>): Finding[] {
+  const out: Finding[] = [];
+  const condition = (id: string, severity: Severity, title: string, message: string) =>
+    out.push({ id, severity, title, message, event: false });
+
+  if (!o.keeper.ok) condition("keeper.status", "urgent", "Keeper status unreadable", o.keeper.error);
+  else {
+    const age = o.now - o.keeper.updatedAt;
+    if (age > limits.keeperStaleSecs)
+      condition(
+        "keeper.stale",
+        "urgent",
+        "Keeper stalled",
+        `its status was last written ${Math.round(age / 60)} min ago`,
+      );
+    // The keeper's own alerts (low SOL or mUSDC, unresolved markets, stuck rounds, …), one condition per kind.
+    const byKind = new Map<string, string[]>();
+    for (const a of o.keeper.alerts) byKind.set(a.kind, [...(byKind.get(a.kind) ?? []), a.message]);
+    for (const [kind, messages] of byKind)
+      condition(`keeper.alert.${kind}`, "high", `Keeper: ${kind}`, messages.join("\n"));
+  }
+
+  if (!o.api.ok) condition("api.health", "high", "API unhealthy", o.api.error);
+
+  for (const f of o.feeds) {
+    if (!f.ok) {
+      condition(`feed.${f.name}.unreadable`, "high", `Feed ${f.name}: rounds unreadable`, f.error);
+      continue;
+    }
+    const settled = f.rounds
+      .filter((r) => r.outcome.kind !== "pending")
+      .toSorted((a, b) => b.windowStart - a.windowStart)
+      .slice(0, limits.failedRoundsInARow);
+    if (settled.length === limits.failedRoundsInARow && settled.every((r) => r.outcome.kind === "failed"))
+      condition(
+        `feed.${f.name}.failing`,
+        "urgent",
+        `Feed ${f.name}: rounds failing`,
+        `the last ${settled.length} settled rounds failed (` +
+          settled.map((r) => (r.outcome.kind === "failed" ? r.outcome.reason : "")).join(", ") +
+          `). If the stream ended or moved, set the feed's new source (parallax-admin set-source).`,
+      );
+  }
+
+  for (const s of o.services) {
+    if (!s.loaded) condition(`service.${s.name}.unloaded`, "urgent", `${s.name} not loaded`, "launchd does not run it");
+    else if (!s.running)
+      condition(`service.${s.name}.down`, "urgent", `${s.name} down`, "loaded but not running (crash loop?)");
+    const before = previousRuns[s.name];
+    if (s.runs !== null && before !== undefined && s.runs > before)
+      out.push({
+        id: `service.${s.name}.restarted`,
+        severity: "default",
+        title: `${s.name} restarted`,
+        message: `launchd started it ${s.runs - before} more time(s) (it exited; see its log)`,
+        event: true,
+      });
+  }
+
+  if (o.diskFreeBytes < limits.diskFreeMinBytes)
+    condition("disk.low", "high", "Disk nearly full", `${(o.diskFreeBytes / 2 ** 30).toFixed(1)} GiB free`);
+
+  return out;
+}
+
+export type Told = { since: number; lastSent: number; message: string };
+export type WatchState = {
+  /** Conditions told and not yet cleared, by id. */
+  active: Record<string, Told>;
+  /** Each service's launchd run count when last observed. */
+  runs: Record<string, number>;
+  /** When the last heartbeat went out (unix s). */
+  heartbeatAt: number;
+};
+
+export const EMPTY_STATE: WatchState = { active: {}, runs: {}, heartbeatAt: 0 };
+
+export type Notification = { title: string; message: string; severity: Severity; tags: string[] };
+
+/**
+ * What to send now, and the state once it is sent: new conditions, reminders of lasting ones every `repeatSecs`,
+ * cleared ones, events, and a heartbeat every `heartbeatSecs` (so a dead watchdog is noticed: the heartbeat stops).
+ */
+export function decide(
+  state: WatchState,
+  found: readonly Finding[],
+  o: Observations,
+  timing: { repeatSecs: number; heartbeatSecs: number },
+): { send: Notification[]; next: WatchState } {
+  const send: Notification[] = [];
+  const active: Record<string, Told> = {};
+  for (const f of found) {
+    if (f.event) {
+      send.push({ title: f.title, message: f.message, severity: f.severity, tags: ["arrows_counterclockwise"] });
+      continue;
+    }
+    const told = state.active[f.id];
+    if (!told) {
+      send.push({ title: f.title, message: f.message, severity: f.severity, tags: ["rotating_light"] });
+      active[f.id] = { since: o.now, lastSent: o.now, message: f.message };
+    } else if (o.now - told.lastSent >= timing.repeatSecs) {
+      const mins = Math.round((o.now - told.since) / 60);
+      send.push({
+        title: `Still: ${f.title}`,
+        message: `${f.message}\n(for ${mins} min)`,
+        severity: f.severity,
+        tags: ["warning"],
+      });
+      active[f.id] = { ...told, lastSent: o.now, message: f.message };
+    } else active[f.id] = { ...told, message: f.message };
+  }
+  for (const [id, told] of Object.entries(state.active))
+    if (!(id in active))
+      send.push({
+        title: `Resolved: ${id}`,
+        message: `cleared after ${Math.round((o.now - told.since) / 60)} min (was: ${told.message})`,
+        severity: "default",
+        tags: ["white_check_mark"],
+      });
+
+  let heartbeatAt = state.heartbeatAt;
+  if (o.now - state.heartbeatAt >= timing.heartbeatSecs) {
+    const wallet = o.keeper.ok ? `keeper ${o.keeper.wallet.sol} SOL, ${o.keeper.wallet.usdc ?? "?"} mUSDC` : "keeper ?";
+    const failed = o.feeds
+      .filter((f) => f.ok)
+      .map((f) => {
+        const settled = f.ok ? f.rounds.filter((r) => r.outcome.kind !== "pending") : [];
+        return `${f.name}: ${settled.filter((r) => r.outcome.kind === "final").length}/${settled.length} recent rounds final`;
+      });
+    send.push({
+      title: Object.keys(active).length === 0 ? "Parallax OK" : `Parallax: ${Object.keys(active).length} open issue(s)`,
+      message: [wallet, ...failed, `${(o.diskFreeBytes / 2 ** 30).toFixed(0)} GiB free`].join("\n"),
+      severity: "default",
+      tags: ["heartbeat"],
+    });
+    heartbeatAt = o.now;
+  }
+
+  const runs: Record<string, number> = { ...state.runs };
+  for (const s of o.services) if (s.runs !== null) runs[s.name] = s.runs;
+  return { send, next: { active, runs, heartbeatAt } };
+}

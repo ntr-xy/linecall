@@ -1,0 +1,125 @@
+// The watchdog's decisions: each check raises its condition, a condition is told once, reminded, and resolved, events
+// are told once, and the heartbeat goes out on its period.
+
+import { expect, test } from "bun:test";
+import { decide, DEFAULT_LIMITS, EMPTY_STATE, findings, type Observations } from "../src/watch";
+
+const NOW = 1_796_700_000;
+const healthy = (over: Partial<Observations> = {}): Observations => ({
+  now: NOW,
+  keeper: { ok: true, updatedAt: NOW - 20, alerts: [], wallet: { sol: "2.0000", usdc: "1300.00" } },
+  api: { ok: true },
+  feeds: [
+    {
+      name: "tokyo",
+      ok: true,
+      rounds: [
+        { windowStart: NOW - 900, outcome: { kind: "pending" } },
+        { windowStart: NOW - 1800, outcome: { kind: "final", value: "41" } },
+        { windowStart: NOW - 2700, outcome: { kind: "failed", reason: "noQuorum" } },
+      ],
+    },
+  ],
+  services: [{ name: "keeper", loaded: true, running: true, runs: 1 }],
+  diskFreeBytes: 50 * 2 ** 30,
+  ...over,
+});
+/** The same observations `secs` later, the keeper having kept its status fresh. */
+const after = (o: Observations, secs: number): Observations => ({
+  ...o,
+  now: o.now + secs,
+  keeper: o.keeper.ok ? { ...o.keeper, updatedAt: o.keeper.updatedAt + secs } : o.keeper,
+});
+const ids = (o: Observations, runs: Record<string, number> = { keeper: 1 }) =>
+  findings(o, DEFAULT_LIMITS, runs).map((f) => f.id);
+const TIMING = { repeatSecs: 6 * 3600, heartbeatSecs: 24 * 3600 };
+
+test("a healthy system has no findings", () => {
+  expect(ids(healthy())).toEqual([]);
+});
+
+test("each check raises its condition", () => {
+  expect(
+    ids(healthy({ keeper: { ok: true, updatedAt: NOW - 301, alerts: [], wallet: { sol: "1", usdc: "1" } } })),
+  ).toEqual(["keeper.stale"]);
+  expect(
+    ids(
+      healthy({
+        keeper: {
+          ok: true,
+          updatedAt: NOW,
+          alerts: [
+            { kind: "lowSol", message: "0.2 SOL" },
+            { kind: "stuckRound", message: "a" },
+            { kind: "stuckRound", message: "b" },
+          ],
+          wallet: { sol: "0.2", usdc: "1" },
+        },
+      }),
+    ),
+  ).toEqual(["keeper.alert.lowSol", "keeper.alert.stuckRound"]);
+  expect(ids(healthy({ keeper: { ok: false, error: "ENOENT" } }))).toEqual(["keeper.status"]);
+  expect(ids(healthy({ api: { ok: false, error: "503" } }))).toEqual(["api.health"]);
+  expect(ids(healthy({ diskFreeBytes: 2 ** 30 }))).toEqual(["disk.low"]);
+  expect(ids(healthy({ services: [{ name: "keeper", loaded: false, running: false, runs: null }] }))).toEqual([
+    "service.keeper.unloaded",
+  ]);
+  expect(ids(healthy({ services: [{ name: "keeper", loaded: true, running: false, runs: 3 }] }))).toEqual([
+    "service.keeper.down",
+    "service.keeper.restarted",
+  ]);
+});
+
+test("a feed is failing only when its latest settled rounds all failed, pending ones aside", () => {
+  const rounds = (kinds: ("pending" | "final" | "failed")[]) =>
+    kinds.map((kind, i) => ({
+      windowStart: NOW - 900 * (i + 1),
+      outcome:
+        kind === "pending"
+          ? ({ kind } as const)
+          : kind === "final"
+            ? ({ kind, value: "40" } as const)
+            : ({ kind, reason: "noQuorum" } as const),
+    }));
+  const feed = (kinds: ("pending" | "final" | "failed")[]) =>
+    healthy({ feeds: [{ name: "tokyo", ok: true, rounds: rounds(kinds) }] });
+  expect(ids(feed(["pending", "failed", "failed", "failed", "final"]))).toEqual(["feed.tokyo.failing"]);
+  expect(ids(feed(["failed", "failed", "final", "failed"]))).toEqual([]);
+  expect(ids(feed(["failed", "failed"]))).toEqual([]);
+});
+
+test("a condition is told once, reminded after the repeat period, and told when it clears", () => {
+  const sick = healthy({ api: { ok: false, error: "503" } });
+  const first = decide({ ...EMPTY_STATE, heartbeatAt: NOW }, findings(sick, DEFAULT_LIMITS, {}), sick, TIMING);
+  expect(first.send.map((n) => n.title)).toEqual(["API unhealthy"]);
+
+  const later = after(sick, 600);
+  expect(decide(first.next, findings(later, DEFAULT_LIMITS, {}), later, TIMING).send).toEqual([]);
+
+  const muchLater = after(sick, 6 * 3600);
+  const reminded = decide(first.next, findings(muchLater, DEFAULT_LIMITS, {}), muchLater, TIMING);
+  expect(reminded.send.map((n) => n.title)).toEqual(["Still: API unhealthy"]);
+
+  const well = after(healthy(), 7 * 3600);
+  const cleared = decide(reminded.next, findings(well, DEFAULT_LIMITS, {}), well, TIMING);
+  expect(cleared.send.map((n) => n.title)).toEqual(["Resolved: api.health"]);
+  expect(cleared.next.active).toEqual({});
+});
+
+test("a restart is an event: told once, then the new run count is the baseline", () => {
+  const o = healthy({ services: [{ name: "keeper", loaded: true, running: true, runs: 2 }] });
+  const state = { ...EMPTY_STATE, runs: { keeper: 1 }, heartbeatAt: NOW };
+  const once = decide(state, findings(o, DEFAULT_LIMITS, state.runs), o, TIMING);
+  expect(once.send.map((n) => n.title)).toEqual(["keeper restarted"]);
+  expect(decide(once.next, findings(o, DEFAULT_LIMITS, once.next.runs), o, TIMING).send).toEqual([]);
+});
+
+test("the heartbeat goes out on its period with the wallet and the rounds", () => {
+  const o = healthy();
+  const beat = decide(EMPTY_STATE, [], o, TIMING);
+  expect(beat.send).toHaveLength(1);
+  expect(beat.send[0]!.title).toBe("Parallax OK");
+  expect(beat.send[0]!.message).toContain("keeper 2.0000 SOL, 1300.00 mUSDC");
+  expect(beat.send[0]!.message).toContain("tokyo: 1/2 recent rounds final");
+  expect(decide(beat.next, [], after(o, 3600), TIMING).send).toEqual([]);
+});

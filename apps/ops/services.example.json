@@ -43,6 +43,13 @@
       },
       "nice": 5
     },
-    { "name": "awake", "command": ["/usr/bin/caffeinate", "-s", "-i"] }
+    {
+      "name": "awake",
+      "command": ["/usr/bin/caffeinate", "-s", "-i"]
+    },
+    {
+      "name": "watch",
+      "command": ["bun", "apps/ops/src/watch-main.ts", "--config", "${HOME}/.parallax/v3/watch.json"]
+    }
   ]
 }

@@ -12,37 +12,22 @@
 // development checkout, where .keys/, .env and models/ live). A service whose command line is already running
 // outside launchd (a nohup start, a second deploy) is refused: two keepers or two copies of one verifier would race.
 
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { agentState, run, UID } from "./launchd";
 import { label, loadServices, plist, runsService, type Service, type Services } from "./services";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const HOME = homedir();
 const AGENTS = join(HOME, "Library/LaunchAgents");
-const UID = process.getuid!();
-
-function run(cmd: string[], opts: { cwd?: string; allowFail?: boolean } = {}): string {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd: opts.cwd, encoding: "utf8" });
-  if (r.status !== 0 && !opts.allowFail)
-    throw new Error(`${cmd.join(" ")} failed (${r.status}): ${(r.stderr || r.stdout).trim()}`);
-  return r.stdout.trim();
-}
 
 const plistPath = (s: Service) => join(AGENTS, `${label(s)}.plist`);
 
-/** launchd's view of the agent: its pid while running, and whether it is loaded at all. */
-function agent(s: Service): { loaded: boolean; pid: number | null; out: string } {
-  const out = run(["launchctl", "print", `gui/${UID}/${label(s)}`], { allowFail: true });
-  const pid = /^\s*pid = (\d+)/m.exec(out);
-  return { loaded: /^\s*state = /m.test(out), pid: pid ? Number(pid[1]) : null, out };
-}
-
 /** Processes running this service's command line other than launchd's own instance of it. */
 function strays(s: Service): { pid: number; command: string }[] {
-  const own = agent(s).pid;
+  const own = agentState(s).pid;
   return run(["ps", "-axo", "pid=,command="])
     .split("\n")
     .map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
@@ -77,10 +62,10 @@ function checkout(cfg: Services, sha: string): void {
  * before the unload completes, and a bootstrap meanwhile fails ("Bootstrap failed: 5").
  */
 function unload(s: Service): void {
-  if (!agent(s).loaded) return;
+  if (!agentState(s).loaded) return;
   run(["launchctl", "bootout", `gui/${UID}/${label(s)}`], { allowFail: true });
   const deadline = Date.now() + (s.stopSecs + 15) * 1000;
-  while (agent(s).loaded) {
+  while (agentState(s).loaded) {
     if (Date.now() > deadline) throw new Error(`${label(s)} did not unload within ${s.stopSecs + 15} s`);
     Bun.sleepSync(500);
   }
@@ -108,16 +93,12 @@ function status(cfg: Services): void {
   const commit = existsSync(cfg.live) ? run(["git", "-C", cfg.live, "rev-parse", "--short=12", "HEAD"]) : "(none)";
   console.log(`live checkout ${cfg.live} at ${commit}`);
   for (const s of cfg.services) {
-    const a = agent(s);
-    if (!a.loaded) {
-      console.log(`${s.name.padEnd(12)} not loaded`);
-      continue;
-    }
-    const state = /^\s*state = (.*)$/m.exec(a.out)?.[1];
-    const runs = /^\s*runs = (\d+)$/m.exec(a.out)?.[1];
-    const exit = /^\s*last exit code = (.*)$/m.exec(a.out)?.[1];
+    const a = agentState(s);
     console.log(
-      `${s.name.padEnd(12)} ${state}, pid ${a.pid ?? "-"}, runs ${runs ?? "?"}${exit ? `, last exit ${exit}` : ""}`,
+      `${s.name.padEnd(12)} ` +
+        (a.loaded
+          ? `${a.state}, pid ${a.pid ?? "-"}, runs ${a.runs ?? "?"}${a.lastExit ? `, last exit ${a.lastExit}` : ""}`
+          : "not loaded"),
     );
   }
 }
