@@ -8,7 +8,14 @@
 
 import { LangErrorCode } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
-import { ORACLE_PROGRAM_ID, oracleProgram, PMAMM_PROGRAM_ID, pmammProgram } from "./programs";
+import {
+  ORACLE_PROGRAM_ID,
+  oracleProgram,
+  PM_AMM_PROGRAM_ID,
+  pmAmmProgram,
+  PMAMM_PROGRAM_ID,
+  pmammProgram,
+} from "./programs";
 
 export type OracleErrorName = (typeof oracleProgram.idl)["errors"][number]["name"];
 export type PmammErrorName = (typeof pmammProgram.idl)["errors"][number]["name"];
@@ -20,12 +27,14 @@ const ANCHOR_ERRORS = new Map(Object.entries(LangErrorCode).map(([name, code]) =
 const PROGRAM_ERRORS = new Map<string, Map<number, string>>([
   [ORACLE_PROGRAM_ID.toBase58(), byCode(oracleProgram.idl.errors)],
   [PMAMM_PROGRAM_ID.toBase58(), byCode([...oracleProgram.idl.errors, ...pmammProgram.idl.errors])],
+  // pm-AMM's pinned IDL (idls/pm_amm.json, untyped): names what a player's swap or claim is refused with.
+  [PM_AMM_PROGRAM_ID.toBase58(), byCode(pmAmmProgram.idl.errors ?? [])],
 ]);
 
 /**
  * A program returned an error. `programId` is the program the logs name as failing, null when there are no logs to
  * tell (a CPI's error surfaces on the outer instruction, so the instruction's program proves nothing). `errorName`
- * is set for our programs' own errors (camelCase, as in the IDL types) and Anchor's framework errors (as in
+ * is set for our programs' and pm-AMM's own errors (camelCase, as in the IDL types) and Anchor's framework errors (as in
  * `LangErrorCode`) when the failing program is known.
  */
 export class ProgramError extends Error {
