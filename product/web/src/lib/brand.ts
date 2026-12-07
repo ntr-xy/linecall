@@ -9,7 +9,7 @@ export const BRAND = {
   /** The call to play, as the hero sets it: two lines, the second lit. */
   tagline: ["Over the line or under.", "Make the call."] as const,
   /** The source: programs, engine, verifier and this site. Its README holds the setup and the rerun instructions. */
-  repo: "https://github.com/ntr-xy/parallax",
+  repo: "https://github.com/ntr-xy/linecall",
 } as const;
 
 /** The tagline as one line of text (titles, share text, meta descriptions). */
