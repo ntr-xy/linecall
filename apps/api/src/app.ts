@@ -164,6 +164,20 @@ export const routes = {
     request: { params: Address },
     responses: { 200: json(S.Market, "The market"), 400: error("Not an address"), 404: error("No such market") },
   }),
+  trades: route({
+    method: "get",
+    path: "/v1/markets/{address}/trades",
+    summary: "The market's recent pm-AMM swaps, newest first, as they moved each trader's tokens",
+    request: {
+      params: Address,
+      query: z.object({ limit: decimal.optional().openapi({ description: "default 20, at most 100" }) }),
+    },
+    responses: {
+      200: json(z.strictObject({ trades: z.array(S.Trade) }), "Trades"),
+      400: error("Invalid query"),
+      404: error("No such market"),
+    },
+  }),
   quote: route({
     method: "get",
     path: "/v1/markets/{address}/quote",
@@ -425,6 +439,13 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
     const market = d.views.market(address);
     if (!market) throw new NotFound(`no market ${address}`);
     return c.json(market, 200);
+  });
+
+  app.openapi(routes.trades, (c) => {
+    const { address } = c.req.valid("param");
+    const trades = d.views.trades(address, limitOf(c.req.valid("query").limit, 20, 100));
+    if (!trades) throw new NotFound(`no market ${address}`);
+    return c.json({ trades }, 200);
   });
 
   app.openapi(routes.quote, (c) => {

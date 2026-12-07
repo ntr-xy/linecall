@@ -116,6 +116,7 @@ test("feeds, rounds and markets, from the index only", async () => {
     "/v1/markets",
     "/v1/markets/{address}",
     "/v1/markets/{address}/quote",
+    "/v1/markets/{address}/trades",
     "/v1/rounds/{address}",
     "/v1/rounds/{address}/readings",
     "/v1/specs/{hash}",
@@ -133,6 +134,18 @@ test("feeds, rounds and markets, from the index only", async () => {
   const resolvedQuote = await ix.request(`/v1/markets/${m.market.toBase58()}/quote?direction=usdcToYes&amount=1000`);
   expect(resolvedQuote.body).toMatchObject({ refusal: "marketAlreadyResolved" });
   expect((await ix.request(`/v1/rounds/${b.toBase58()}/readings`)).body).toEqual({ readings: [] });
+  // The market's swaps, newest first, as they moved the trader's own tokens; the keeper's seed is not a swap.
+  const { trades } = (await ix.request(`/v1/markets/${m.market.toBase58()}/trades`)).body;
+  expect(trades.map((x: { direction: string }) => x.direction)).toEqual(["yesToUsdc", "usdcToYes"]);
+  expect(trades.every((x: { trader: string; house: boolean }) => x.trader === t.publicKey.toBase58() && !x.house)).toBe(
+    true,
+  );
+  expect(trades[1]).toMatchObject({ collateral: (-2n * USDC).toString(), no: "0" });
+  expect(BigInt(trades[1].yes) > 0n && BigInt(trades[0].yes) < 0n && BigInt(trades[0].collateral) > 0n).toBe(true);
+  expect(trades[0].tx.slot).toBeGreaterThan(trades[1].tx.slot);
+  expect((await ix.request(`/v1/markets/${m.market.toBase58()}/trades?limit=1`)).body.trades).toEqual([trades[0]]);
+  expect((await ix.request(`/v1/markets/${m.market.toBase58()}/trades?limit=x`)).status).toBe(400);
+  expect((await ix.request(`/v1/markets/${m.pmAmmMarket.toBase58()}/trades`)).status).toBe(404);
   // None of it reached the chain or its history.
   expect(ix.calls).toEqual(calls);
 }, 120_000);

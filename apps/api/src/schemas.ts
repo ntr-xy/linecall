@@ -190,6 +190,18 @@ export const Quote = z
   })
   .openapi("Quote", { description: "pm-AMM's own maths on the market's last reconciled state" });
 
+export const Trade = z
+  .strictObject({
+    tx: Tx,
+    trader: pubkey,
+    house: z.boolean().openapi({ description: "The keeper's (house) wallet" }),
+    direction: SWAP_DIRECTION,
+    collateral: i64.openapi({ description: "the trader's collateral change, base units (negative: paid in)" }),
+    yes: i64.openapi({ description: "the trader's YES change, base units" }),
+    no: i64.openapi({ description: "the trader's NO change, base units" }),
+  })
+  .openapi("Trade", { description: "A pm-AMM swap on the market, as it moved the trader's own tokens" });
+
 export const LeaderboardEntry = z
   .strictObject({
     rank: z.int(),

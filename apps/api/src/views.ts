@@ -23,6 +23,7 @@ import {
   quoteSwap,
   type PmAmmMarket,
   type Round,
+  SWAP_DIRECTIONS,
   type SwapDirection,
 } from "@parallax/chain";
 import { ledgers, marketStates, positions, valueLedger } from "./ledger";
@@ -36,6 +37,7 @@ type Market = z.infer<typeof S.Market>;
 type Tx = z.infer<typeof S.Tx>;
 type CommitView = z.infer<typeof S.CommitView>;
 type Quote = z.infer<typeof S.Quote>;
+type Trade = z.infer<typeof S.Trade>;
 type LeaderboardEntry = z.infer<typeof S.LeaderboardEntry>;
 type Wallet = z.infer<typeof S.Wallet>;
 type Eligibility = z.infer<typeof S.Eligibility>;
@@ -685,6 +687,44 @@ export class Views {
       data: Uint8Array;
     } | null;
     return row && this.#market(address, row.data, this.#feedNames());
+  }
+
+  /** The market's pm-AMM swaps, newest first, at most `limit`; null if there is no such market. */
+  trades(address: string, limit: number): Trade[] | null {
+    const row = this.db.query("SELECT data FROM market_accounts WHERE address = ?").get(address) as {
+      data: Uint8Array;
+    } | null;
+    if (!row) return null;
+    const { pmAmmMarket } = decodePmamm("market", { owner: PMAMM_PROGRAM_ID, data: row.data });
+    const rows = this.db
+      .query(
+        `SELECT signature, slot, block_time, trader, args, collateral, yes, no FROM pm_flows
+         WHERE pm_amm_market = ? AND kind = 'swap' ORDER BY slot DESC, instruction DESC, inner DESC LIMIT ?`,
+      )
+      .all(pmAmmMarket.toBase58(), limit) as {
+      signature: string;
+      slot: number;
+      block_time: number | null;
+      trader: string;
+      args: string;
+      collateral: string;
+      yes: string;
+      no: string;
+    }[];
+    return rows.map((r) => {
+      const { direction } = JSON.parse(r.args) as { direction: unknown };
+      if (!SWAP_DIRECTIONS.includes(direction as SwapDirection))
+        throw new Error(`swap ${r.signature}: stored direction ${JSON.stringify(direction)} is not pm-AMM's`);
+      return {
+        tx: { signature: r.signature, slot: r.slot, at: r.block_time },
+        trader: r.trader,
+        house: this.#house.has(r.trader),
+        direction: direction as SwapDirection,
+        collateral: r.collateral,
+        yes: r.yes,
+        no: r.no,
+      };
+    });
   }
 
   #market(address: string, data: Uint8Array, names: Map<string, string>): Market {

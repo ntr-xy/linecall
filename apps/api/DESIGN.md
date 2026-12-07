@@ -275,6 +275,7 @@ OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the dri
 | `GET /v1/rounds/{address}` | phase, outcome, deadlines, source, commits (accounts, else events), transactions |
 | `GET /v1/markets?feed&status`, `GET /v1/markets/{address}` | adapter Market accounts, `marketOpened` (opening price, id, round), pm-AMM state (resolved, winning side, end, price now), trade count and volume from flows |
 | `GET /v1/markets/{address}/quote?direction&amount&minOutput` | §4 |
+| `GET /v1/markets/{address}/trades?limit` | the market's pm-AMM swaps from flows, newest first (default 20, at most 100): transaction, trader, house flag, direction, and the trader's collateral/YES/NO changes (the web app's "live plays") |
 | `GET /v1/leaderboard?limit`, `GET /v1/wallets/{address}` | §4 |
 | `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a |
 | `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}` | §5a |
