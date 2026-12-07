@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Market, Wallet } from "@/lib/api/types";
+import type { Cab } from "@/lib/cabs";
 import { fmtUsdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
@@ -40,7 +41,7 @@ export function Tickets({ play }: { play: Play }) {
       ) : (
         <ul className="grid gap-2.5">
           {held.map(({ p, m }) => (
-            <Ticket key={m.address} position={p} market={m} timeZone={play.cab.timeZone} />
+            <Ticket key={m.address} position={p} market={m} cab={play.cab} />
           ))}
         </ul>
       )}
@@ -48,7 +49,17 @@ export function Tickets({ play }: { play: Play }) {
   );
 }
 
-export function Ticket({ position, market, timeZone }: { position: Position; market: Market; timeZone: string }) {
+/** `cab`: the market's cabinet, whose zone its times are shown and labelled in. */
+export function Ticket({
+  position,
+  market,
+  cab,
+}: {
+  position: Position;
+  market: Market;
+  cab: Pick<Cab, "timeZone" | "zoneLabel">;
+}) {
+  const { timeZone } = cab;
   const { collect, busy } = useCollect();
   const { side, shares, state } = ticketOf(position, market);
   const Side = side === null ? "SOLD" : side.toUpperCase();
@@ -70,7 +81,7 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
               : `${Side} · ${sideLine(side, market.threshold)}`}
         </b>
         <span className="block text-xs font-semibold opacity-75">
-          {clock(market.opened?.windowStart ?? market.windowStart, timeZone)} round
+          {clock(market.opened?.windowStart ?? market.windowStart, timeZone)} {cab.zoneLabel} round
           {shares > 0n && ` · ${fmtUsdc(shares)} shares`}
           {market.attempts > 1 &&
             market.status === "unresolved" &&

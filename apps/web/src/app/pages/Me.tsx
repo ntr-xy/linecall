@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { callRecord, type Call } from "@/lib/game/calls";
 import { fmtUsdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
@@ -8,7 +9,7 @@ import { useDataSource } from "@/lib/data/source";
 import type { Player } from "@/lib/play/session";
 import { Cap, Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
-import { useIdentity } from "@/lib/play/identity";
+import { useIdentity, usePlayerName } from "@/lib/play/identity";
 import { useCollect } from "@/lib/play/useCollect";
 import { ticketOf } from "@/lib/game/ticket";
 import { InitialsEntry } from "../play/InitialsEntry";
@@ -47,40 +48,14 @@ function MePage({ player }: { player: Player }) {
     <div className="min-h-dvh pb-16">
       <TopBar feed={null} cab={null} />
       <main className="mx-auto mt-8 grid max-w-4xl gap-5 px-3 sm:px-6 md:grid-cols-[1fr_1.4fr]">
-        <Panel title="Player 1">
-          <dl className="grid gap-3">
-            <div>
-              <dt>
-                <Cap>Credit · mUSDC</Cap>
-              </dt>
-              <dd>
-                <Segment value={player.balances ? fmtUsdc(player.balances.usdc) : "0.00"} className="text-4xl" />
-              </dd>
-            </div>
-            <div>
-              <dt>
-                <Cap>Score · profit</Cap>
-              </dt>
-              <dd>
-                <Segment
-                  value={fmtUsdc(wallet.data.profit, { sign: true })}
-                  tone={BigInt(wallet.data.profit) >= 0n ? "green" : "red"}
-                  className="text-3xl"
-                />
-              </dd>
-            </div>
-          </dl>
+        <PlayerCard player={player} profit={wallet.data.profit}>
           {held.length > 0 ? (
             <InitialsEntry current={wallet.data.initials} />
           ) : (
             <p className="text-[13px] font-semibold text-dim">Play a round to put your initials on the board.</p>
           )}
           <SaveProgress />
-          <p className="break-all font-mono text-[11px] text-dim">{player.account.address}</p>
-          <p className="text-xs text-dim">
-            Play money on Solana devnet. It has no value and can't be withdrawn to a bank.
-          </p>
-        </Panel>
+        </PlayerCard>
         <Panel
           title="All tickets"
           action={
@@ -106,12 +81,7 @@ function MePage({ player }: { player: Player }) {
                 </Cap>
                 <ul className="grid gap-2.5">
                   {g.rows.map(({ p, m }) => (
-                    <Ticket
-                      key={m.address}
-                      position={p}
-                      market={m}
-                      timeZone={cabOf({ name: m.feedName ?? "" }).timeZone}
-                    />
+                    <Ticket key={m.address} position={p} market={m} cab={cabOf({ name: m.feedName ?? "" })} />
                   ))}
                 </ul>
               </section>
@@ -124,42 +94,16 @@ function MePage({ player }: { player: Player }) {
               No calls yet. Between markets, call a round over or under its usual count for free.
             </p>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:gap-8">
-              <dl className="grid grid-cols-3 gap-4 sm:grid-cols-1 sm:gap-2">
-                <div>
-                  <dt>
-                    <Cap>Streak</Cap>
-                  </dt>
-                  <dd>
-                    <Segment value={String(record.streak)} width={2} tone="green" className="text-3xl" />
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Cap>Best</Cap>
-                  </dt>
-                  <dd>
-                    <Segment value={String(record.best)} width={2} className="text-3xl" />
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Cap>Won–lost</Cap>
-                  </dt>
-                  <dd className="font-display text-2xl font-black">
-                    {record.won}–{record.lost}
-                  </dd>
-                </div>
+            <div className="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-10">
+              <dl className="grid grid-cols-4 gap-4 self-start rounded-xl border-2 border-deck-line bg-glass p-4 sm:grid-cols-2 sm:gap-x-6">
+                <Readout k="Streak" v={record.streak} tone="green" />
+                <Readout k="Best" v={record.best} />
+                <Readout k="Won" v={record.won} tone="green" />
+                <Readout k="Lost" v={record.lost} tone="red" />
               </dl>
               <ul className="grid content-start gap-1.5 text-[13px] font-bold">
                 {record.calls.slice(0, 12).map(({ round, call }) => (
-                  <li key={round} className="flex justify-between gap-3 border-b border-deck-2 pb-1.5">
-                    <span>
-                      {call.windowStart !== undefined ? clock(call.windowStart, LOCAL) : "earlier"} ·{" "}
-                      {call.side === "over" ? `over ${call.line}` : `${call.line} or fewer`}
-                    </span>
-                    <span className={resultTone(call)}>{resultText(call)}</span>
-                  </li>
+                  <CallRow key={round} round={round} call={call} />
                 ))}
               </ul>
             </div>
@@ -170,7 +114,101 @@ function MePage({ player }: { player: Player }) {
   );
 }
 
-const LOCAL = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** The player's card: who the cabinet calls them, their credit and score on a segment display, and their wallet. */
+function PlayerCard({ player, profit, children }: { player: Player; profit: string; children: ReactNode }) {
+  const name = usePlayerName();
+  const identity = useIdentity();
+  const score = BigInt(profit);
+  return (
+    <section aria-labelledby="player-name" className="deck-panel flex flex-col gap-4 p-4">
+      <header className="flex items-center gap-3">
+        {identity?.kind === "saved" && identity.avatar && (
+          <img src={identity.avatar} alt="" className="size-10 rounded-full border-[3px] border-amber" />
+        )}
+        <h1
+          id="player-name"
+          className="min-w-0 break-words font-display text-4xl font-black uppercase leading-none tracking-[0.12em] text-marquee"
+        >
+          {name}
+        </h1>
+      </header>
+      <dl className="grid gap-3 rounded-xl border-2 border-deck-line bg-glass px-4 py-3.5">
+        <div className="grid gap-1.5">
+          <dt>
+            <Cap>
+              Credit · <span className="normal-case">mUSDC</span>
+            </Cap>
+          </dt>
+          <dd>
+            {player.balances ? (
+              <Segment value={fmtUsdc(player.balances.usdc)} width={8} className="text-4xl" />
+            ) : (
+              <Segment value="--.--" width={8} label="not read yet" className="text-4xl" />
+            )}
+          </dd>
+        </div>
+        <div className="grid gap-1.5 border-t-2 border-dashed border-deck-line pt-3">
+          <dt>
+            <Cap>Score · profit</Cap>
+          </dt>
+          <dd>
+            <Segment
+              value={fmtUsdc(score, { sign: true })}
+              width={8}
+              tone={score >= 0n ? "green" : "red"}
+              className="text-3xl"
+            />
+          </dd>
+        </div>
+      </dl>
+      {children}
+      <div className="grid gap-1">
+        <Cap>Wallet</Cap>
+        <p className="break-all font-mono text-[11px] text-lit">{player.account.address}</p>
+      </div>
+      <p className="text-xs text-dim">Play money on Solana devnet. It has no value and can't be withdrawn to a bank.</p>
+    </section>
+  );
+}
+
+function Readout({ k, v, tone }: { k: string; v: number; tone?: "green" | "red" }) {
+  return (
+    <div className="grid gap-1.5">
+      <dt>
+        <Cap>{k}</Cap>
+      </dt>
+      <dd>
+        <Segment value={String(v)} width={2} {...(tone && { tone })} className="text-3xl" />
+      </dd>
+    </div>
+  );
+}
+
+/** One free call: its minute in its cab's own time, labelled with the zone (read from the round, which says which
+ *  cab it was on), the call, and how it went. */
+function CallRow({ round, call }: { round: string; call: Call }) {
+  const source = useDataSource();
+  // A round's cab and minute never change: read it once.
+  const r = useQuery({ ...q.round(source, round), refetchInterval: false, staleTime: Infinity });
+  const cab = r.data ? cabOf({ name: r.data.feedName ?? "" }) : null;
+  return (
+    <li className="flex justify-between gap-3 border-b border-deck-2 pb-1.5">
+      <span>
+        {r.data && cab ? (
+          <time dateTime={new Date(r.data.windowStart * 1000).toISOString()}>
+            {clock(r.data.windowStart, cab.timeZone)} {cab.zoneLabel}
+          </time>
+        ) : r.error ? (
+          <span className="text-dim">time unreadable</span>
+        ) : (
+          <span className="text-dim">--:--</span>
+        )}{" "}
+        · {call.side === "over" ? `over ${call.line}` : `${call.line} or fewer`}
+      </span>
+      <span className={resultTone(call)}>{resultText(call)}</span>
+    </li>
+  );
+}
 
 function resultText(call: Call): string {
   const r = call.result;
