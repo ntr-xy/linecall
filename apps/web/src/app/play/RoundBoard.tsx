@@ -1,0 +1,94 @@
+// The round board: every 15-minute round, upcoming at the top, with what it is doing now.
+import { Link } from "@tanstack/react-router";
+import { clock, countdown } from "@/lib/game/time";
+import type { Play } from "./usePlay";
+import { boardLabel, type Tone } from "./labels";
+import { Cap, Panel } from "@/ui/Panel";
+import { Segment } from "@/ui/Segment";
+import { cx } from "@/ui/cx";
+
+const toneClass: Record<Tone, string> = {
+  open: "text-led-green",
+  live: "text-led-red animate-blink",
+  busy: "text-amber",
+  over: "text-yes-hi",
+  under: "text-no",
+  void: "text-led-red",
+  idle: "text-dim",
+};
+
+export function RoundBoard({ play }: { play: Play }) {
+  const { view, now, cab } = play;
+  const rows = view.board.slice(0, 9);
+  const head = view.trade
+    ? { label: "Trading locks in", at: view.trade.stage.startsAt, after: "then the minute plays" }
+    : view.nextWindow !== null
+      ? {
+          label: "Next minute in",
+          at: view.nextWindow,
+          after: view.open ? "no market on it" : `opens ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`,
+        }
+      : null;
+  return (
+    <Panel title="Round board">
+      {head && (
+        <div className="rounded-xl border-2 border-deck-line bg-glass px-3.5 py-3">
+          <Cap className="block">{head.label}</Cap>
+          <Segment
+            value={countdown(head.at - now)}
+            width={5}
+            className="my-1 text-[44px]"
+            label={`${countdown(head.at - now)}`}
+          />
+          <Cap className="block">{head.after}</Cap>
+        </div>
+      )}
+      <ol className="grid gap-0.5 text-[13px]">
+        {rows.map(({ round, market, stage }) => {
+          const l = boardLabel(stage, market);
+          const current = view.trade?.round.address === round.address;
+          const started = round.windowStart <= now;
+          const body = (
+            <>
+              <Segment
+                value={clock(round.windowStart, cab.timeZone)}
+                kind={7}
+                className="text-[12px]"
+                tone={current ? "ink" : "amber"}
+              />
+              <span className="font-bold">{l.what}</span>
+              <span
+                className={cx(
+                  "text-right text-[12px] font-extrabold tracking-[0.06em]",
+                  current ? "text-ink" : toneClass[l.tone],
+                )}
+              >
+                {l.status}
+              </span>
+            </>
+          );
+          const row = cx(
+            "grid grid-cols-[58px_1fr_auto] items-center gap-2 rounded-lg px-2 py-[7px]",
+            current && "bg-amber text-ink",
+            !current && round.windowStart < now - 60 && "text-dim",
+          );
+          return (
+            <li key={round.address}>
+              {started ? (
+                <Link to="/round/$address" params={{ address: round.address }} className={cx(row, "hover:bg-deck-2")}>
+                  {body}
+                </Link>
+              ) : (
+                <div className={row}>{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-auto text-[11px] leading-relaxed text-dim">
+        Times in {cab.zoneLabel}. A round counts every {play.feed.cadenceSecs / 60} minutes; a market opens on some of
+        them.
+      </p>
+    </Panel>
+  );
+}

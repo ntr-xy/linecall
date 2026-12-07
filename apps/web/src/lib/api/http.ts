@@ -1,4 +1,5 @@
 // The Parallax API over HTTP (contract: apps/api/DESIGN.md, /v1/openapi.json).
+import type { Spec } from "@parallax/core";
 import { ApiError, type DataSource } from "./source";
 import type {
   ErrorBody,
@@ -44,6 +45,7 @@ export function httpSource(base: string): DataSource {
     rounds: async (feed, o) =>
       (await get<{ rounds: RoundSummary[] }>(`/v1/feeds/${enc(feed)}/rounds`, { before: o?.before, limit: o?.limit }))
         .rounds,
+    spec: (hash) => get<Spec>(`/v1/specs/${enc(hash)}`),
     round: (address) => get<RoundDetail>(`/v1/rounds/${enc(address)}`),
     readings: async (round) =>
       (await get<{ readings: StoredReading[] }>(`/v1/rounds/${enc(round)}/readings`, { kind: "revealed" })).readings,

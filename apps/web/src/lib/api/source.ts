@@ -1,4 +1,5 @@
 // What the web app reads, as one interface: the Parallax API (http.ts) or the in-browser simulation (mock.ts).
+import type { Spec } from "@parallax/core";
 import type {
   Feed,
   Health,
@@ -16,6 +17,8 @@ import type {
 export interface DataSource {
   feeds(): Promise<Feed[]>;
   feed(name: string): Promise<Feed>;
+  /** The feed spec by hash (the pinned recipe: window length, the counting line). */
+  spec(hash: string): Promise<Spec>;
   /** Newest first. */
   rounds(feed: string, opts?: { before?: number; limit?: number }): Promise<RoundSummary[]>;
   round(address: string): Promise<RoundDetail>;

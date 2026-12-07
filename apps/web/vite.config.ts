@@ -2,7 +2,6 @@
 // page (the root domain). Both share src/ (design system, API client); only the app loads Solana code.
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -18,20 +17,7 @@ export default defineConfig(({ mode }) => {
     envDir: fileURLToPath(new URL(".", import.meta.url)),
     publicDir: fileURLToPath(new URL("./public", import.meta.url)),
     resolve: { alias: { "@": src } },
-    plugins: [
-      ...(site === "app"
-        ? [
-            tanstackRouter({
-              target: "react",
-              autoCodeSplitting: true,
-              routesDirectory: `${src}/app/routes`,
-              generatedRouteTree: `${src}/app/routeTree.gen.ts`,
-            }),
-          ]
-        : []),
-      react(),
-      tailwindcss(),
-    ],
+    plugins: [react(), tailwindcss()],
     server: { port: SITES[site].port, strictPort: true },
     preview: { port: SITES[site].port + 100, strictPort: true },
     build: { outDir: fileURLToPath(new URL(`./dist/${site}`, import.meta.url)), emptyOutDir: true, target: "es2022" },
