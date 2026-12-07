@@ -9,6 +9,7 @@ import { useDataSource } from "@/lib/data/source";
 import { usePlayer } from "@/lib/play/session";
 import { useCollect } from "@/lib/play/useCollect";
 import { sideLine, ticketOf } from "@/lib/game/ticket";
+import { boardName } from "@/lib/game/names";
 import { Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
@@ -124,7 +125,7 @@ export function HighScores() {
         {rows.map((r) => (
           <li key={r.wallet} className="grid grid-cols-[20px_48px_1fr] items-baseline gap-2">
             <span className="font-extrabold text-dim">{r.rank}</span>
-            <span className="font-display text-base font-black tracking-[0.08em] text-amber">{initials(r.wallet)}</span>
+            <span className="font-display text-base font-black tracking-[0.08em] text-amber">{boardName(r).text}</span>
             <span
               className={cx("text-right font-extrabold", BigInt(r.profit) >= 0n ? "text-led-green" : "text-led-red")}
             >
@@ -137,10 +138,3 @@ export function HighScores() {
     </Panel>
   );
 }
-
-/** Arcade initials for a wallet: the first three letters of its address (until a player saves a name). */
-export const initials = (wallet: string): string =>
-  wallet
-    .replace(/[^A-Za-z]/g, "")
-    .slice(0, 3)
-    .toUpperCase();

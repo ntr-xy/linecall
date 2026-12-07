@@ -1,5 +1,5 @@
 // A player account on Solana devnet, for any wallet that can sign and send a transaction (Privy's embedded wallet
-// today). Balances come from the chain; funding from the play-money faucet (mUSDC) and the API's drip (fee SOL);
+// today). Balances come from the chain; funding from the API's drip (fee SOL and play mUSDC in one transfer);
 // trades are @parallax/chain's player transactions (trade.ts: their composition, measured compute limits, and how
 // collecting returns the outcome accounts' rent).
 import {
@@ -19,15 +19,8 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import type { Market } from "../api/types";
-import {
-  canPlay,
-  PLAYABLE,
-  type AccountKind,
-  type Balances,
-  type PlayerAccount,
-  type Sent,
-  type Side,
-} from "./account";
+import { dripAnswer, FundingError, type DripAnswer } from "./funding";
+import { canPlay, type AccountKind, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
 
 /** Signs and sends one transaction, resolving with its signature once it is confirmed. */
 export type SendTransaction = (tx: VersionedTransaction) => Promise<string>;
@@ -37,10 +30,10 @@ export type DevnetDeps = {
   owner: PublicKey;
   connection: Connection;
   send: SendTransaction;
-  /** POST { wallet, role: "player" } for play mUSDC. */
-  faucetUrl: string;
-  /** The API's drip: POST { wallet } for fee SOL. */
+  /** The API's drip: POST { wallet } for fee SOL and the play stake of mUSDC, in one transfer. */
   dripUrl: string;
+  /** Signs a message with the wallet's key. */
+  signMessage(message: Uint8Array): Promise<Uint8Array>;
 };
 
 export function devnetAccount(d: DevnetDeps): PlayerAccount {
@@ -69,19 +62,21 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
     balances,
 
     async fund() {
-      const before = await balances();
-      const problems = (
-        await Promise.all([
-          before.usdc >= PLAYABLE.usdc
-            ? null
-            : post(d.faucetUrl, { wallet: d.owner.toBase58(), role: "player" }, "play mUSDC"),
-          before.sol >= PLAYABLE.sol ? null : post(d.dripUrl, { wallet: d.owner.toBase58() }, "fee SOL"),
-        ])
-      ).filter((p): p is string => p !== null);
-      const after = await balances();
-      if (!canPlay(after)) throw new Error(problems.join("; ") || "the wallet is still unfunded");
-      return after;
+      if (canPlay(await balances())) return balances();
+      const answer = await askDrip(d.dripUrl, d.owner.toBase58());
+      if (answer.kind === "refused") throw answer.error;
+      // The drip answers once its one transfer confirms (or is in flight): wait for the balances to show it.
+      const deadline = Date.now() + (answer.pending ? 60_000 : 15_000);
+      for (;;) {
+        const now = await balances();
+        if (canPlay(now)) return now;
+        if (Date.now() > deadline)
+          throw new FundingError("The coin went in but hasn't landed in your wallet yet.", { kind: "now" });
+        await new Promise((r) => setTimeout(r, 1_500));
+      }
     },
+
+    signMessage: d.signMessage,
 
     async buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent> {
       return send(
@@ -109,25 +104,26 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
   };
 }
 
-/** POST JSON; null on success, else what went wrong (named after what was being funded). */
-async function post(url: string, body: unknown, what: string): Promise<string | null> {
+/** Asks the drip for this wallet's play money and fee SOL; a network failure is a refusal that may be retried now. */
+async function askDrip(url: string, wallet: string): Promise<DripAnswer> {
   let res: Response;
   try {
     res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ wallet }),
     });
   } catch (e) {
-    return `${what}: unreachable (${e instanceof Error ? e.message : String(e)})`;
+    const why = e instanceof Error ? e.message : String(e);
+    return { kind: "refused", error: new FundingError(`Can't reach the coin box (${why}).`, { kind: "now" }) };
   }
-  if (res.ok) return null;
   const text = await res.text();
-  let error = text;
+  let body: { error?: string; code?: string; status?: string } | null = null;
   try {
-    error = (JSON.parse(text) as { error?: string }).error ?? text;
+    body = JSON.parse(text) as typeof body;
   } catch {
-    // Not JSON (a proxy page): report the text as received.
+    // Not the API's JSON (a proxy's page): dripAnswer reports the status.
   }
-  return `${what}: ${error || res.status}`;
+  const after = res.headers.get("retry-after");
+  return dripAnswer(res.status, body, after === null ? null : Number(after));
 }

@@ -11,6 +11,7 @@ import { Segment } from "@/ui/Segment";
 import { useIdentity } from "@/lib/play/identity";
 import { useCollect } from "@/lib/play/useCollect";
 import { ticketOf } from "@/lib/game/ticket";
+import { InitialsEntry } from "../play/InitialsEntry";
 import { Ticket } from "../play/Tickets";
 import { TopBar } from "../shell/TopBar";
 import { Fault, Loading } from "../shell/States";
@@ -66,6 +67,7 @@ export function Me() {
               </dd>
             </div>
           </dl>
+          <InitialsEntry current={wallet.data.initials} />
           <SaveProgress />
           <p className="break-all font-mono text-[11px] text-dim">{player.account.address}</p>
           <p className="text-xs text-dim">

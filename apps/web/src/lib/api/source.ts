@@ -1,5 +1,5 @@
 // What the web app reads, as one interface: the Parallax API (http.ts) or the in-browser simulation (mock.ts).
-import type { Spec } from "@parallax/core";
+import type { InitialsClaim, Spec } from "@parallax/core";
 import type { LiveChannel } from "./live";
 import type {
   Feed,
@@ -36,6 +36,8 @@ export interface DataSource {
   leaderboard(limit?: number): Promise<LeaderboardEntry[]>;
   wallet(address: string): Promise<Wallet>;
   stats(): Promise<Stats>;
+  /** Publish a wallet's signed arcade initials (POST /v1/names); refusals are ApiErrors with the API's code. */
+  claimInitials(claim: InitialsClaim): Promise<void>;
   health(): Promise<Health>;
 }
 

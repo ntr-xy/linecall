@@ -75,6 +75,16 @@
       transform: translateX(-100%);
     }
   }
+  /* A coin drops into the deck's slot and is swallowed (the slot's lip hides it as it goes). */
+  @keyframes coin-drop {
+    0% {
+      transform: translateY(-120%);
+    }
+    55%,
+    100% {
+      transform: translateY(110%);
+    }
+  }
   /* An attract-mode sign dims, it never goes dark: a lamp that vanishes reads as a missing sign. */
   @keyframes blink {
     50% {

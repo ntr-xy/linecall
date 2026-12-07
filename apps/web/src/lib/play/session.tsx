@@ -5,8 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Market } from "../api/types";
 import { canPlay, type Balances, type PlayerAccount, type Sent, type Side } from "./account";
+import { FundingError } from "./funding";
 
-type Funding = { state: "idle" } | { state: "funding" } | { state: "failed"; error: Error };
+export type Funding = { state: "idle" } | { state: "funding" } | { state: "failed"; error: FundingError };
 
 export type Player = {
   account: PlayerAccount;
@@ -45,7 +46,9 @@ export function PlayerProvider({ account, children }: { account: PlayerAccount; 
       qc.setQueryData(balancesKey, await account.fund());
       setFunding({ state: "idle" });
     } catch (e) {
-      const error = e instanceof Error ? e : new Error(String(e));
+      // Anything but the account's own FundingError (a balance read failing, say) may be retried at once.
+      const error =
+        e instanceof FundingError ? e : new FundingError(e instanceof Error ? e.message : String(e), { kind: "now" });
       setFunding({ state: "failed", error });
       throw error;
     }

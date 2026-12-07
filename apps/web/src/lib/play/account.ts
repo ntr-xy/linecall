@@ -1,5 +1,5 @@
-// A player's account: what the app needs from a wallet that plays. The burner, a Privy wallet and the in-browser
-// simulation implement it; screens never know which one they hold.
+// A player's account: what the app needs from a wallet that plays. A Privy wallet and the in-browser simulation
+// implement it; screens never know which one they hold.
 import type { Market } from "../api/types";
 import type { Side } from "../game/ticket";
 
@@ -7,7 +7,7 @@ export type { Side };
 export type Balances = { usdc: bigint; sol: bigint };
 export type Sent = { signature: string };
 
-export type AccountKind = "burner" | "privy" | "simulated";
+export type AccountKind = "privy" | "simulated";
 
 export interface PlayerAccount {
   readonly kind: AccountKind;
@@ -15,9 +15,12 @@ export interface PlayerAccount {
   balances(): Promise<Balances>;
   /**
    * Make a fresh account able to trade (play mUSDC and fee SOL). Resolves with balances that can trade, or rejects
-   * naming every funding problem; never reports ready on a partial funding.
+   * with a FundingError (funding.ts) saying what went wrong and when asking again can work; never reports ready on a
+   * partial funding.
    */
   fund(): Promise<Balances>;
+  /** Sign `message` with the wallet's key, with no confirmation screen: the press that asked is the confirmation. */
+  signMessage(message: Uint8Array): Promise<Uint8Array>;
   /** Buy `side` with `amount` mUSDC (base units); the swap fails rather than pay out less than `minOutput`. */
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
   /** Redeem winning shares of a resolved market for mUSDC. */

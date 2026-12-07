@@ -24,6 +24,9 @@ import { Cap } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { StartButton } from "@/ui/StartButton";
 import { cx } from "@/ui/cx";
+import { FundingError } from "@/lib/play/funding";
+import { CoinSlot } from "./CoinSlot";
+import { InitialsEntry } from "./InitialsEntry";
 import type { Play } from "./usePlay";
 
 /** A buy fails rather than fill more than 1% worse than the quote it was sent on. */
@@ -134,14 +137,14 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
     setBusy(true);
     try {
       const minOutput = (BigInt(quote.data.received) * (10_000n - SLIPPAGE_BPS)) / 10_000n;
-      if (!player.playable) notify("info", "Inserting coin", "funding your play wallet with mUSDC and fee SOL");
       await player.buy(market, side, stake, minOutput);
       sound("coin");
       notify("ok", `${side} · ${fmtUsdc(stake)} in`, `wins ${fmtUsdc(quote.data.received)} if right`);
       play.setPreferBet(false);
     } catch (e) {
       sound("error");
-      notify("error", "No sale", e instanceof Error ? e.message : String(e));
+      // A jammed coin is shown on the deck itself (CoinSlot), with its retry.
+      if (!(e instanceof FundingError)) notify("error", "No sale", e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -152,6 +155,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const yesBps = f.row.stage.priceBps;
   return (
     <div className="grid items-center gap-6 lg:grid-cols-[1.25fr_1fr_1fr_1.35fr_1.1fr] lg:gap-7">
+      <CoinSlot funding={player.funding} now={play.now} onRetry={() => void start()} />
       <div>
         {play.preferBet && (
           <button
@@ -220,7 +224,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
       </ArcadeButton>
       <Summary market={market} side={side} stake={stake} quote={quote?.data} position={f.position} />
       <StartButton
-        label={busy ? (player.funding.state === "funding" ? "COIN…" : "SENDING") : "START"}
+        label={busy ? (player.funding.state === "funding" ? "COIN IN…" : "SENDING") : "START"}
         detail={problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
         disabled={problem !== null}
         busy={busy}
@@ -296,13 +300,18 @@ function Summary({
 /** On the player's own round: the ticket, and the way to the next bet while it plays out. */
 function JourneyDeck({ play, position, market }: { play: Play; position: Position; market: Market }) {
   const { side, shares, state } = ticketOf(position, market);
+  const initials = play.wallet?.initials ?? null;
+  const won = (state.kind === "won" || state.kind === "collected") && BigInt(position.profit) > 0n;
   return (
     <div className="grid items-center gap-5 lg:grid-cols-[1.4fr_1fr_1.1fr] lg:gap-8">
-      <div>
-        <Cap>Your ticket</Cap>
-        <p className="mt-1 font-display text-3xl font-black tracking-[0.04em] text-marquee">
-          {side === null ? "SOLD" : `${side.toUpperCase()} · ${sideLine(side, market.threshold)}`}
-        </p>
+      <div className="grid gap-3">
+        {won && initials === null && <InitialsEntry current={null} />}
+        <div>
+          <Cap>Your ticket</Cap>
+          <p className="mt-1 font-display text-3xl font-black tracking-[0.04em] text-marquee">
+            {side === null ? "SOLD" : `${side.toUpperCase()} · ${sideLine(side, market.threshold)}`}
+          </p>
+        </div>
       </div>
       <div>
         <Cap>{state.kind === "waiting" ? "Pays if right" : state.kind === "won" ? "To collect" : "Result"}</Cap>

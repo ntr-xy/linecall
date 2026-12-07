@@ -14,7 +14,20 @@
 //   (≈100 mUSDC of liquidity at an even price), rebased in time onto each market.
 // - max attempts: pm-AMM adapter `max_attempts(900)` = ceil(3 h / 900 s) = 12.
 import { marketPrice, q48ToBps, quoteSwap, type PmAmmMarket } from "@parallax/chain";
-import { ascii, evidenceRoot, fromHex, sha256, signReading, toHex, type Reading, type Spec } from "@parallax/core";
+import {
+  ascii,
+  evidenceRoot,
+  fromHex,
+  initialsDenied,
+  initialsSigned,
+  initialsValid,
+  sha256,
+  signReading,
+  toHex,
+  type InitialsClaim,
+  type Reading,
+  type Spec,
+} from "@parallax/core";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58 } from "@scure/base";
 import { PublicKey } from "@solana/web3.js";
@@ -621,6 +634,7 @@ export class Simulation implements DataSource {
       .fills.map(({ trade, received }, i) => ({
         tx: { signature: sigOf(`trade/${w}/${i}`), slot: trade.t, at: trade.t },
         trader: trade.wallet,
+        initials: this.initialsOf(trade.wallet),
         house: false,
         direction: trade.direction,
         collateral: String(-trade.amountIn),
@@ -643,11 +657,35 @@ export class Simulation implements DataSource {
     return rows.slice(0, limit).map((r, i) => ({
       rank: i + 1,
       wallet: r.wallet,
+      initials: this.initialsOf(r.wallet),
       profit: String(r.profit),
       realized: String(r.profit),
       unrealized: "0",
       markets: r.markets,
     }));
+  }
+
+  /** Claimed initials, checked as the API checks them (signature, characters, denylist, newer than the last). */
+  private readonly names = new Map<string, InitialsClaim>();
+
+  async claimInitials(claim: InitialsClaim): Promise<void> {
+    if (!initialsValid(claim.initials)) throw new ApiError(400, "initials are three of A-Z and 0-9", "invalidInitials");
+    if (initialsDenied(claim.initials)) throw new ApiError(422, "those initials aren't allowed", "deniedInitials");
+    if (!initialsSigned(claim)) throw new ApiError(401, "the signature is not the wallet's", "badSignature");
+    const held = this.names.get(claim.wallet);
+    if (held && claim.at <= held.at) throw new ApiError(409, "a newer claim is already stored", "replayed");
+    this.names.set(claim.wallet, claim);
+  }
+
+  /** A wallet's initials: claimed here, or the simulated crowd's own (some never claim any). */
+  private initialsOf(wallet: string): string | null {
+    const claimed = this.names.get(wallet);
+    if (claimed) return claimed.initials;
+    if (!CROWD.includes(wallet)) return null;
+    const r = rng(seedOf(`initials/${wallet}`));
+    if (r() < 0.25) return null;
+    const letter = () => String.fromCharCode(65 + Math.floor(r() * 26));
+    return letter() + letter() + letter();
   }
 
   private walletProfit(): bigint {
@@ -692,6 +730,7 @@ export class Simulation implements DataSource {
     const profit = markets.reduce((a, m) => a + BigInt(m.profit), 0n);
     return {
       wallet: address,
+      initials: this.initialsOf(address),
       house: false,
       profit: String(profit),
       realized: String(profit),
@@ -795,6 +834,7 @@ export class Simulation implements DataSource {
         balances.sol -= 5_000n;
         return sent("buy");
       },
+      signMessage: async (message: Uint8Array) => ed25519.sign(message, PLAYER_SECRET),
       collect: async (market: Market) => {
         const m = await sim.market(market.address);
         if (m.status === "unresolved") throw new ApiError(400, "this market has not resolved yet");
@@ -811,5 +851,7 @@ export class Simulation implements DataSource {
   }
 }
 
-export const SIM_PLAYER = keyOf("player/you");
+/** The simulated player: a real ed25519 key, so its signed initials verify like a real wallet's. */
+const PLAYER_SECRET = sha256(ascii("sim/player/you"));
+export const SIM_PLAYER = base58.encode(ed25519.getPublicKey(PLAYER_SECRET));
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));

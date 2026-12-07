@@ -63,6 +63,15 @@ export function httpSource(base: string): DataSource {
       (await get<{ leaderboard: LeaderboardEntry[] }>("/v1/leaderboard", { limit })).leaderboard,
     wallet: (address) => get<Wallet>(`/v1/wallets/${enc(address)}`),
     stats: () => get<Stats>("/v1/stats"),
+    claimInitials: async (claim) => {
+      await ok<unknown>(
+        await fetch(new URL("/v1/names", base), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(claim),
+        }),
+      );
+    },
     // Readiness answers 503 with the same report when the index is stale: both are an answer, not a failure.
     health: async () => {
       const res = await request("/v1/health");

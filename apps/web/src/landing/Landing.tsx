@@ -21,7 +21,7 @@ import { Segment } from "@/ui/Segment";
 import { Wordmark } from "@/ui/Wordmark";
 import { cx } from "@/ui/cx";
 import { Receipt } from "@/app/proof/Receipt";
-import { initials } from "@/app/play/Tickets";
+import { boardName } from "@/lib/game/names";
 import { ServiceMode } from "./ServiceMode";
 
 type Side = "yes" | "no";
@@ -191,7 +191,7 @@ function HighScores() {
         {rows.map((r) => (
           <li key={r.wallet} className="grid grid-cols-[24px_1fr_auto] items-center gap-2.5">
             <Segment value={String(r.rank)} kind={14} className="text-[15px]" />
-            <Segment value={initials(r.wallet)} kind={14} className="text-[15px]" />
+            <Segment value={boardName(r).text} kind={14} className="text-[15px]" />
             <Segment
               value={fmtUsdc(r.profit, { sign: true }).replace(/\.\d+$/, "")}
               kind={14}

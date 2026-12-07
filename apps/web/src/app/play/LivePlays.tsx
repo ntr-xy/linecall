@@ -7,7 +7,7 @@ import { useDataSource } from "@/lib/data/source";
 import { fmtUsdc } from "@/lib/game/money";
 import { usePlayer } from "@/lib/play/session";
 import { Panel } from "@/ui/Panel";
-import { initials } from "./Tickets";
+import { boardName } from "@/lib/game/names";
 import type { Play } from "./usePlay";
 
 export function LivePlays({ play }: { play: Play }) {
@@ -29,7 +29,9 @@ export function LivePlays({ play }: { play: Play }) {
             return (
               <li key={`${t.tx.signature}`} className="grid grid-cols-[48px_1fr_auto] items-baseline gap-2">
                 <span className="font-display text-base font-black tracking-[0.08em] text-amber">
-                  {t.trader === player.account.address ? "YOU" : initials(t.trader)}
+                  {t.trader === player.account.address
+                    ? "YOU"
+                    : boardName({ wallet: t.trader, initials: t.initials }).text}
                 </span>
                 <span className="font-extrabold">
                   <span className={p.side === "YES" ? "text-led-green" : "text-led-red"}>

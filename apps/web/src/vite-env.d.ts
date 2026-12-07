@@ -9,7 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_PRIVY_CLIENT_ID?: string;
   readonly VITE_SOLANA_RPC_URL?: string;
   readonly VITE_SOLANA_WS_URL?: string;
-  readonly VITE_FAUCET_URL?: string;
   /** The simulated feed's operating hours as the oracle's UTC hour mask (default the live 0x1fff00). */
   readonly VITE_SIM_HOURS_MASK?: string;
 }

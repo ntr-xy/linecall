@@ -3,12 +3,12 @@
 // the guest in place; the wallet and its tickets stay the same. Transactions are signed and sent with no Privy
 // confirmation screen: the deck's START is the confirmation.
 import { PrivyProvider, useGuestAccounts, usePrivy, type User } from "@privy-io/react-auth";
-import { useCreateWallet, useSignAndSendTransaction, useWallets } from "@privy-io/react-auth/solana";
+import { useCreateWallet, useSignAndSendTransaction, useSignMessage, useWallets } from "@privy-io/react-auth/solana";
 import { base58 } from "@scure/base";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { API_URL, FAUCET_URL, PRIVY_CLIENT_ID, SOLANA_RPC_URL, SOLANA_WS_URL } from "../env";
+import { API_URL, PRIVY_CLIENT_ID, SOLANA_RPC_URL, SOLANA_WS_URL } from "../env";
 import { devnetAccount } from "../play/devnet";
 import { IdentityProvider, type Identity } from "../play/identity";
 import { PlayerProvider } from "../play/session";
@@ -49,6 +49,7 @@ function GuestWallet({ children, fallback }: { children: ReactNode; fallback: (e
   const { createWallet } = useCreateWallet();
   const { wallets, ready: walletsReady } = useWallets();
   const { signAndSendTransaction } = useSignAndSendTransaction();
+  const { signMessage } = useSignMessage();
   const [error, setError] = useState<Error | null>(null);
   const started = useRef({ guest: false, wallet: false });
 
@@ -74,8 +75,9 @@ function GuestWallet({ children, fallback }: { children: ReactNode; fallback: (e
       kind: "privy",
       owner: new PublicKey(wallet.address),
       connection,
-      faucetUrl: FAUCET_URL,
       dripUrl: new URL("/v1/drip", API_URL).toString(),
+      signMessage: async (message) =>
+        (await signMessage({ message, wallet, options: { uiOptions: { showWalletUIs: false } } })).signature,
       send: async (tx) => {
         const { signature } = await signAndSendTransaction({
           transaction: tx.serialize(),
@@ -86,7 +88,7 @@ function GuestWallet({ children, fallback }: { children: ReactNode; fallback: (e
         return base58.encode(signature);
       },
     });
-  }, [wallet, connection, signAndSendTransaction]);
+  }, [wallet, connection, signAndSendTransaction, signMessage]);
 
   if (error || !account || !walletsReady || !user) return fallback(error);
   const identity: Identity = user.isGuest

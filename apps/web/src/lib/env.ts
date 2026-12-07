@@ -12,5 +12,3 @@ export const PRIVY_APP_ID: string | undefined = env.VITE_PRIVY_APP_ID || undefin
 export const PRIVY_CLIENT_ID: string | undefined = env.VITE_PRIVY_CLIENT_ID || undefined;
 export const SOLANA_RPC_URL: string = env.VITE_SOLANA_RPC_URL ?? "https://api.devnet.solana.com";
 export const SOLANA_WS_URL: string = env.VITE_SOLANA_WS_URL ?? "wss://api.devnet.solana.com";
-/** Play-money mUSDC (the pm-AMM devnet faucet the S6 spike used). */
-export const FAUCET_URL: string = env.VITE_FAUCET_URL ?? "https://pm-amm-devnet.vercel.app/api/faucet";
