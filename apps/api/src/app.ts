@@ -9,7 +9,8 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { timeout } from "hono/timeout";
 import type { Context } from "hono";
-import { DripRefused, type Drip } from "./drip";
+import { DripRefused } from "./drip";
+import type { DripService } from "./drip-opening";
 import type { Halt, PassState } from "./indexer";
 import { clientAddress, RateLimit, type Cidr } from "./limits";
 import { NameRefused, type Names } from "./names";
@@ -41,8 +42,8 @@ export type AppDeps = {
   readingsPerMinute: number;
   /** Reverse proxies in front of the API (CIDRs): X-Forwarded-For is read only through them (limits.ts). */
   trustedProxies: Cidr[];
-  /** The drip; null when it is off (no keypair configured). */
-  drip: Drip | null;
+  /** The drip (once open; OpeningDrip refuses until then); null when it is off (no keypair configured). */
+  drip: DripService | null;
   /** The indexer's state, for health. */
   indexer: { lastReconcile: PassState | null; lastHistory: PassState | null; halts(): Halt[] };
   log: Logger;
@@ -306,6 +307,7 @@ export const routes = {
       200: json(S.StoredName, "Stored (or already stored: the same claim)"),
       400: error("Not a canonical address, or not three of A-Z and 0-9 (invalidWallet, invalidInitials)"),
       401: error("The signature is not the wallet's over the initials message (badSignature)"),
+      403: error("The wallet has never played nor been funded by the drip (unknownWallet)"),
       409: error("A claim signed at or after this one's time is stored for the wallet (replayed)"),
       413: error("Body too large"),
       422: error("Initials not allowed (deniedInitials), or `at` too far from the API's clock (clockSkew)"),
