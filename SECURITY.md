@@ -16,9 +16,9 @@ settlement, a stuck round or market, a denial of service), and the steps or tran
 
 - `programs/oracle` and `programs/pmamm`: settlement, custody of stake and fees, round and market
   lifecycle.
-- `packages/engine` and `apps/verifier`: anything that makes an honest verifier report a count the
+- `packages/engine` and `operators/verifier`: anything that makes an honest verifier report a count the
   pinned spec would not produce, or lets a dishonest one pass the view check.
-- `apps/keeper`, `product/api` and `product/web`: anything that moves a player's or the keeper's funds
+- `operators/keeper`, `product/api` and `product/web`: anything that moves a player's or the keeper's funds
   unexpectedly.
 
 ## Known and disclosed

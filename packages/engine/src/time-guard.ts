@@ -25,7 +25,7 @@
 //
 // Timing dependency: the verifier's last read is commitMarginSecs (45 s) before the commit deadline, so a late retry
 // passes (1) only while observe + commit − 45 s − (window + postroll) ≤ LAG_MS: 90 + 480 − 45 − 65 = 460 s today.
-// Longer phases (the oracle config, apps/admin manifest.ts) make late retries abstain; nothing checks it, as the
+// Longer phases (the oracle config, operators/admin manifest.ts) make late retries abstain; nothing checks it, as the
 // phases and LAG_MS meet in no single place (TRACKER-DECISIONS.md, "the frame time base").
 
 import type { MediaPlaylist, PlaylistSegment } from "./hls";

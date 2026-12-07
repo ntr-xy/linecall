@@ -113,10 +113,10 @@ the window (its DVR keeps about an hour), so check recent rounds.
 ## Layout
 
 How the pieces fit, with a diagram of a round from camera to payout: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-Every program, package and app has its own README.
+Every program, package, operator tool and product app has its own README.
 
-**The protocol** (paths kept stable: a program's built bytes embed its source paths, so these build to the deployed
-hashes):
+**The protocol** (the programs' source paths are kept stable: a program's built bytes embed them, so these build to the
+deployed hashes):
 
 | Path | What |
 |---|---|
@@ -125,11 +125,11 @@ hashes):
 | `packages/core` | TypeScript mirror (`@parallax/core`): spec and reading schemas, JCS, hashes, MPEG-TS video payload |
 | `packages/engine` | the reading engine and `parallax` CLI: segment sources, ffmpeg decode, YOLOX on ONNX Runtime, line crossing |
 | `packages/chain` | typed clients for both programs, account decoding, builders, the odds and schedule mirrors, RPC failover |
-| `apps/verifier` | a staked verifier: reads windows, commits, reveals |
-| `apps/keeper` | opens and cranks rounds; opens, seeds and resolves markets |
-| `apps/admin` | deployment setup and custody operations (plan first, `--apply` to send); `RUNBOOK.md` |
-| `tests/pmamm` | the adapter in LiteSVM against the pinned pm-AMM binary |
-| `idls/`, `fixtures/` | the upstream pm-AMM program's vendored IDL, and the sha256 of the devnet binaries LiteSVM loads |
+| `operators/verifier` | a staked verifier: reads windows, commits, reveals |
+| `operators/keeper` | opens and cranks rounds; opens, seeds and resolves markets |
+| `operators/admin` | deployment setup and custody operations (plan first, `--apply` to send); `RUNBOOK.md` |
+| `programs/pmamm-tests` | the adapter in LiteSVM against the pinned pm-AMM binary |
+| `programs/pmamm/idls`, `programs/pmamm-tests/pins.json` | the upstream pm-AMM program's vendored IDL, and the sha256 of the devnet binaries LiteSVM loads |
 
 **Pinned data:**
 
@@ -155,7 +155,7 @@ hashes):
 scripts/install-toolchain.sh   # Agave 4.4.2, anchor-cli 1.2.2, yt-dlp, deno into .tools/; checks bun, ffmpeg, rustc
 bun install
 bun run fetch-models           # models in models/manifest.json, sha256-verified; exported ones need uv, git, network
-bun run fetch-programs         # pinned program binaries (fixtures/programs.json) from the local sha256 cache; devnet on first use
+bun run fetch-programs         # programs/pmamm-tests/pins.json's binaries, from the local sha256 cache; devnet on first use
 scripts/check.sh               # vectors, fmt, clippy, Rust and TS tests, dependency pins
 ```
 

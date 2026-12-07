@@ -8,8 +8,8 @@ The repository has two halves:
 
 - **The protocol** is everything needed to check or run it: the Solana programs (`programs/`), the shared contracts
   (`crates/`, `packages/core`), the counting engine (`packages/engine`), the chain client (`packages/chain`), and the
-  verifier, keeper and admin tools (`apps/`). These keep their paths: a program's built bytes embed its source paths,
-  so building from this layout reproduces the deployed programs exactly.
+  verifier, keeper and admin tools (`operators/`). The programs keep their source paths: a program's built bytes embed
+  them, so building from this layout reproduces the deployed programs exactly.
 - **`product/`** is Linecall the product: the website and play app, the API that indexes the chain for it, and the
   tooling that runs the live services.
 
@@ -62,15 +62,15 @@ flowchart LR
 | --- | --- |
 | `programs/oracle` | Feeds, verifiers, commit-reveal rounds, the hour-of-day histogram, rewards (Anchor) |
 | `programs/pmamm` | The adapter that opens pm-AMM markets on rounds and resolves them (Anchor) |
-| `tests/pmamm` | LiteSVM tests of the adapter against the pinned pm-AMM binary |
-| `idls/`, `fixtures/` | The upstream pm-AMM program's IDL and binary pin |
+| `programs/pmamm-tests` | LiteSVM tests of the adapter against the pinned pm-AMM binary |
+| `programs/pmamm/idls`, `programs/pmamm-tests/pins.json` | The upstream pm-AMM program's IDL and binary pin |
 | `crates/parallax-core` | Shared contracts in Rust (`no_std`): hashing, commitments, status codes |
 | `packages/core` | The same contracts in TypeScript, passing the same vectors |
 | `packages/engine` | The counting engine and the `parallax` CLI: one window in, one signed Reading out |
 | `packages/chain` | Typed clients for both programs, account decoding, builders, an RPC layer |
-| `apps/verifier` | Runs a staked verifier: reads windows, commits, reveals |
-| `apps/keeper` | Opens and cranks rounds, opens, seeds and resolves markets |
-| `apps/admin` | Sets up a deployment and runs custody and feed operations (plan first, `--apply` to send) |
+| `operators/verifier` | Runs a staked verifier: reads windows, commits, reveals |
+| `operators/keeper` | Opens and cranks rounds, opens, seeds and resolves markets |
+| `operators/admin` | Sets up a deployment and runs custody and feed operations (plan first, `--apply` to send) |
 | `product/api` | Indexer, REST API (`/v1/openapi.json`), `WS /v1/live`, and the faucet drip for new players |
 | `product/web` | The landing page and docs (linecall.trade) and the play app (app.linecall.trade) |
 | `product/ops` | Runs the live services under launchd from a pinned checkout, and the watchdog |

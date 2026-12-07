@@ -1,6 +1,7 @@
-// pm-AMM's own accounts and instructions (sparkfun-labs/pm-amm @ d5b407b, vendored IDL idls/pm_amm.json): what a
-// market maker and a trader need around an adapter market. Encoding, account order and layouts come from the IDL
-// through Anchor's coder; the types below name the decoded fields. Its maths are mirrored in pm-amm-math.ts.
+// pm-AMM's own accounts and instructions (sparkfun-labs/pm-amm @ d5b407b, vendored IDL
+// programs/pmamm/idls/pm_amm.json): what a market maker and a trader need around an adapter market. Encoding, account
+// order and layouts come from the IDL through Anchor's coder; the types below name the decoded fields. Its maths are
+// mirrored in pm-amm-math.ts.
 //
 // A trader `swap`s between collateral, YES and NO (a 2% fee on the collateral leg, half to pm-AMM's DAO, half to the
 // market's authority).

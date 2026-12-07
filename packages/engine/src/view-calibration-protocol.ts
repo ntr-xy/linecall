@@ -256,8 +256,8 @@ export type OperatingHours = {
    */
   hours: number[];
   /**
-   * The hours as the admin manifest and the oracle take them (apps/admin/src/hours.ts): the on-chain 24-bit mask of
-   * UTC hours in hex, bit h set when windows starting in hour h operate.
+   * The hours as the admin manifest and the oracle take them (operators/admin/src/hours.ts): the on-chain 24-bit mask
+   * of UTC hours in hex, bit h set when windows starting in hour h operate.
    */
   mask: string;
   /** Each operating hour whose sample nearest a group boundary is within 0.5° of it (reported; still operating). */

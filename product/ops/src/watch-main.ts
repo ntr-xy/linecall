@@ -12,7 +12,7 @@
 //     "feeds": ["tokyo-yasukuni"], "programs": { "oracle": "<upgrade authority>", "pmamm": "<upgrade authority>" },
 //     "services": "<services.json>", "state": "<watch-state.json>", "intervalSecs": 60 }
 // `programs`: each program's expected upgrade authority (null: immutable), by the name GET /v1/stats gives it. It is
-// required: add it to the machine's watch.json before deploying a watch that reads it (apps/admin/RUNBOOK.md §1).
+// required: add it to the machine's watch.json before deploying a watch that reads it (operators/admin/RUNBOOK.md §1).
 // Paths may use ${HOME}.
 
 import { existsSync, readFileSync, renameSync, statfsSync, writeFileSync } from "node:fs";

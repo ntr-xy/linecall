@@ -430,8 +430,8 @@ export const oracleIx = {
 /**
  * `syncRoundSource` instructions of one feed per transaction: they share the feed, the oracle and its event authority,
  * and each round adds its address and a 4-account instruction (~47 bytes), so 16 fit a 1232-byte transaction with
- * room to spare (apps/keeper/test/sync.test.ts sends a full batch). A feed has at most max_open_lead_secs / cadence
- * rounds to sync.
+ * room to spare (operators/keeper/test/sync.test.ts sends a full batch). A feed has at most max_open_lead_secs /
+ * cadence rounds to sync.
  */
 export const SYNC_ROUNDS_PER_TX = 16;
 

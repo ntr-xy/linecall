@@ -241,7 +241,7 @@ export function findings(
               : p.idl.status === "missing"
                 ? "does not exist"
                 : `cannot be read as JSON (${p.idl.reason ?? "no reason given"})`) +
-            `: explorers decode its transactions with it. Publish it (apps/admin/RUNBOOK.md, anchor idl upgrade).`,
+            `: explorers decode its transactions with it. Publish it (operators/admin/RUNBOOK.md, anchor idl upgrade).`,
         );
     }
   }

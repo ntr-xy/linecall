@@ -53,7 +53,7 @@ export const pmammPda = {
   market: (pmAmmMarket: PublicKey) => find(PMAMM_PROGRAM_ID, text("market"), pmAmmMarket.toBytes()),
 };
 
-/** pm-AMM's own PDAs (seeds from its IDL, idls/pm_amm.json `initialize_market`). */
+/** pm-AMM's own PDAs (seeds from its IDL, programs/pmamm/idls/pm_amm.json `initialize_market`). */
 export const pmAmmPda = {
   market: (marketId: bigint) => find(PM_AMM_PROGRAM_ID, text("market"), u64le(marketId)),
   yesMint: (market: PublicKey) => find(PM_AMM_PROGRAM_ID, text("yes_mint"), market.toBytes()),

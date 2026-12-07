@@ -63,7 +63,7 @@ const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n];
 const USDC = 1_000_000n;
 /** A limit must exceed the most any transaction of the sweep consumed by at least this factor. */
 const HEADROOM = 1.25;
-/** The keeper's default seed (apps/keeper `markets.seedUsdc`): the thinnest market players meet. */
+/** The keeper's default seed (operators/keeper `markets.seedUsdc`): the thinnest market players meet. */
 const SEED = 50n * USDC;
 
 /**

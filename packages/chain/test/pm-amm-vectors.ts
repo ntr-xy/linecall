@@ -1,8 +1,8 @@
 // Writes the vectors pm-amm-math.ts is checked against (test/pm-amm-vectors.json) by executing the pinned pm_amm
-// binary (fixtures/programs.json) in LiteSVM: markets at several opening prices, depths and durations; swaps in every
-// direction and size, over time (so accrual runs), into its refusals; liquidity withdrawals and residual claims. Each
-// case is the state before (the market's fields, the mints' supplies, the vault, the clock), the instruction, and what
-// the program did: the trader's token changes and the market after, or its error. Nothing is computed here: every
+// binary (programs/pmamm-tests/pins.json) in LiteSVM: markets at several opening prices, depths and durations; swaps in
+// every direction and size, over time (so accrual runs), into its refusals; liquidity withdrawals and residual claims.
+// Each case is the state before (the market's fields, the mints' supplies, the vault, the clock), the instruction, and
+// what the program did: the trader's token changes and the market after, or its error. Nothing is computed here: every
 // expected value is the program's. pm-amm-math.test.ts fails if the committed file differs from what the binary
 // produces now; `BLESS=1 bun test test/pm-amm-math.test.ts` rewrites it.
 

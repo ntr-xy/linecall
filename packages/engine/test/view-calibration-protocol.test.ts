@@ -297,7 +297,7 @@ describe("operating hours, computed from the sun", async () => {
       [15, 16, 17, 18, 19, 20, 21, 22],
       "0x7f8000",
     ]);
-    // The mask: bit h for hour h, in hex (apps/admin/test/hours.test.ts reads these strings with parseHours).
+    // The mask: bit h for hour h, in hex (operators/admin/test/hours.test.ts reads these strings with parseHours).
     for (const o of [tokyo, jackson]) expect(Number(o.mask)).toBe(o.hours.reduce((m, h) => m | (1 << h), 0));
   });
 

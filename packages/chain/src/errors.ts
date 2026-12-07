@@ -27,7 +27,8 @@ const ANCHOR_ERRORS = new Map(Object.entries(LangErrorCode).map(([name, code]) =
 const PROGRAM_ERRORS = new Map<string, Map<number, string>>([
   [ORACLE_PROGRAM_ID.toBase58(), byCode(oracleProgram.idl.errors)],
   [PMAMM_PROGRAM_ID.toBase58(), byCode([...oracleProgram.idl.errors, ...pmammProgram.idl.errors])],
-  // pm-AMM's pinned IDL (idls/pm_amm.json, untyped): names what a player's swap or claim is refused with.
+  // pm-AMM's pinned IDL (programs/pmamm/idls/pm_amm.json, untyped): names what a player's swap or claim is refused
+  // with.
   [PM_AMM_PROGRAM_ID.toBase58(), byCode(pmAmmProgram.idl.errors ?? [])],
 ]);
 

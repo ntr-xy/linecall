@@ -1342,7 +1342,7 @@ Everything of the earlier amendments stands unless changed here; before the fina
 - **Review (6769873..db2269c, PASS WITH FIXES), its fixes, the protocol file unchanged:** a camera without a view no
   longer stops the build (the lock's `unshipped`, above); the transforms are of every declared positive again; the
   hours cover each window's footage, preroll to postroll, from its templates (they do not change); a held-out window
-  must also lie within the hours; the engine's tests no longer import apps/admin.
+  must also lie within the hours; the engine's tests no longer import operators/admin.
 
 Recorded: `packages/engine/calibration/view-protocol.json` sha256 `65c57eba331358f6b8cac2e80a18cf1685f4de331dfc64ea0fa635ca07a70c11`.
 
@@ -1397,8 +1397,8 @@ calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted befo
   read sees the live edge up to observe + commit − 45 s after the window start, and the tracking range ends window +
   postroll after it. The guard's lag limit holds for a late retry only while observe + commit − 45 s − (window +
   postroll) ≤ L: today 90 + 480 − 45 − 65 = 460 s ≈ 7.7 min ≤ 10 min. Phases set longer than that make late retries
-  abstain. Nothing checks it: the phases (the oracle config, apps/admin manifest) and L (the engine) meet in no single
-  place, so it is documented here, at the phase config and in time-guard.ts.
+  abstain. Nothing checks it: the phases (the oracle config, operators/admin manifest) and L (the engine) meet in no
+  single place, so it is documented here, at the phase config and in time-guard.ts.
 - **Cost.** A window is read only within 10 min of the live edge. Live windows after an odd segment are unreachable
   from when it is 35 min old until default's 60 min listing has passed it (android_vr has it too): about 25 min per
   odd segment, against the 60 min of refused playlists before.
