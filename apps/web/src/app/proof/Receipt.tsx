@@ -125,7 +125,7 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
       )}
       <Hr />
       <p className="font-bold">Rerun it yourself</p>
-      <pre className="mt-1.5 overflow-x-auto rounded-md bg-ink/[0.06] p-2.5 font-mono text-[11px] leading-relaxed">
+      <pre className="mt-1.5 whitespace-pre-wrap break-all rounded-md bg-ink/[0.06] p-2.5 font-mono text-[11px] leading-relaxed">
         {`parallax read --spec specs/${round.specHash}.json \\\n  --start ${iso} --source ${round.source.locator}`}
       </pre>
       <p className="mt-1.5 text-[11px] text-ink/65">

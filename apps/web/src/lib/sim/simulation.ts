@@ -676,7 +676,8 @@ export class Simulation implements DataSource {
   async stats(): Promise<Stats> {
     const now = this.now();
     const markets = await this.markets();
-    const windows = this.windows(now - 86_400, now);
+    // The same span as the markets: rounds exist from a cadence ahead (the keeper opens them early) back a day.
+    const windows = this.windows(now - 86_400, now + 900);
     const settled = windows.filter((w) => now >= this.simAt(w).settledAt);
     const failed = settled.filter((w) => this.simAt(w).failure).length;
     const trades = markets.reduce((a, m) => a + m.trades, 0);

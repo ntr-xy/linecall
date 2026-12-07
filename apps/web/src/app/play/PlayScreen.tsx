@@ -18,12 +18,15 @@ export function PlayScreen({ feed }: { feed: string }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <TopBar feed={play.feed.name} cab={cabTitle(cab)} />
-      <main className="grid flex-1 gap-5 px-3 pb-5 pt-5 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_330px]">
+      <main className="grid flex-1 gap-5 px-3 pb-5 pt-5 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_330px] lg:grid-rows-[1fr_auto]">
         <div className="order-4 lg:order-1">
           <RoundBoard play={play} />
         </div>
         <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-2">
-          <CabScreen play={play} />
+          {/* Sized to the viewport's height on a desktop, so the question and stage rail stay above the deck. */}
+          <div className="mx-auto w-full lg:max-w-[calc((100dvh-600px)*16/9+60px)]">
+            <CabScreen play={play} />
+          </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 px-1.5">
             <h1 className="font-display text-[clamp(1.6rem,3vw,2.15rem)] font-black uppercase leading-none">
               {trade
@@ -41,7 +44,7 @@ export function PlayScreen({ feed }: { feed: string }) {
           <HighScores />
         </div>
         {/* Under the screen on a phone; across the cabinet's foot, always in reach, on a desktop. */}
-        <div className="order-2 -mx-3 sm:-mx-6 lg:sticky lg:bottom-0 lg:z-10 lg:order-4 lg:col-span-3 lg:-mb-5">
+        <div className="order-2 -mx-3 sm:-mx-6 lg:sticky lg:bottom-0 lg:z-10 lg:order-4 lg:col-span-3 lg:-mb-5 lg:self-end">
           <Deck play={play} />
         </div>
       </main>

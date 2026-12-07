@@ -2,13 +2,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { toast } from "sonner";
 import type { Market, Wallet } from "@/lib/api/types";
 import { fmtUsdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { usePlayer } from "@/lib/play/session";
+import { notify } from "@/lib/notice";
 import { play as sound } from "@/lib/sound";
 import { Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
@@ -74,10 +74,10 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
     try {
       await player.collect(market);
       sound("win");
-      toast.success("COLLECTED", { description: `${state.kind === "won" ? fmtUsdc(state.pays) : ""} mUSDC added` });
+      notify("ok", "Collected", state.kind === "won" ? `${fmtUsdc(state.pays)} mUSDC added` : undefined);
     } catch (e) {
       sound("error");
-      toast.error("COULDN'T COLLECT", { description: e instanceof Error ? e.message : String(e) });
+      notify("error", "Couldn't collect", e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }

@@ -4,14 +4,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { BRAND } from "@/lib/brand";
 import { cabTitle } from "@/lib/cabs";
-import { APP_URL } from "@/lib/env";
+import { APP_URL, DATA_SOURCE } from "@/lib/env";
 import { cents, fmtUsdc } from "@/lib/game/money";
 import { clock, countdown } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
-import { Crt, CrtLayer } from "@/ui/Crt";
+import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
+import { Price } from "@/ui/Price";
 import { Segment } from "@/ui/Segment";
 import { Wordmark } from "@/ui/Wordmark";
 import { cx } from "@/ui/cx";
@@ -63,9 +64,9 @@ function Marquee({ play, cab }: { play: string; cab: CabState | null }) {
 
 function Hero({ cab, play }: { cab: CabState | null; play: string }) {
   return (
-    <main id="top">
-      <section className="grid items-center gap-8 px-5 pb-10 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,760px)_1fr] lg:gap-0 lg:px-0">
-        <div className="lg:px-9">
+    <main id="top" className="flex flex-col lg:min-h-[calc(100dvh-7.5rem)]">
+      <section className="grid flex-1 items-center gap-8 px-5 pt-8 sm:px-8 lg:grid-cols-[1fr_minmax(0,760px)_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-0 lg:gap-y-8 lg:px-0">
+        <div className="order-1 lg:order-none lg:px-9">
           <h1 className="font-display text-[clamp(3.4rem,6.2vw,5.4rem)] font-black uppercase leading-[0.9]">
             Bet the street.
             <span className="block text-marquee [-webkit-text-stroke:3px_var(--color-ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--color-ink)]">
@@ -78,12 +79,16 @@ function Hero({ cab, play }: { cab: CabState | null; play: string }) {
           </p>
         </div>
         <div>{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
-        <aside className="flex flex-col gap-4 lg:px-9">
+        <aside className="order-4 flex flex-col gap-4 pb-10 lg:order-none lg:px-9 lg:pb-0">
           <HighScores />
           <LastRound cab={cab} />
         </aside>
+        {/* On a phone the deck (and PRESS START) comes right after the screen; on a desktop it is the cabinet's foot,
+            flush with the bottom of the viewport. */}
+        <div className="order-3 -mx-5 self-end sm:-mx-8 lg:order-none lg:col-span-3 lg:mx-0">
+          <Deck cab={cab} play={play} />
+        </div>
       </section>
-      <Deck cab={cab} play={play} />
     </main>
   );
 }
@@ -94,45 +99,46 @@ function HeroScreen({ cab }: { cab: CabState }) {
   const youtube = cab.feed.source.platform === "youtube" ? cab.feed.source.id : null;
   const live = focusStage?.kind === "live" ? focusStage : null;
   const next = view.trade?.round.windowStart ?? view.nextWindow;
+  const label = live
+    ? "THE MINUTE IS PLAYING · SECONDS LEFT"
+    : view.trade
+      ? "TRADING CLOSES IN"
+      : view.open
+        ? "NEXT MINUTE IN"
+        : next !== null
+          ? `OPENS ${clock(next, cab.cab.timeZone)} ${cab.cab.zoneLabel}`
+          : "CAB CLOSED";
+  const value = live
+    ? `:${String(Math.max(0, live.endsAt - now)).padStart(2, "0")}`
+    : next !== null
+      ? countdown(next - now)
+      : "--:--";
   return (
-    <Crt dim={!view.open && !live}>
-      {youtube && <FeedVideo youtubeId={youtube} line={cab.line} title={`${cab.cab.place} live camera`} />}
-      <CrtLayer className="bg-ink/35">
-        <div className="absolute left-5 top-4 flex gap-2 text-xs font-extrabold tracking-[0.12em]">
-          <span className={cx("rounded-lg bg-ink/85 px-2.5 py-1.5", view.open ? "text-led-red" : "text-lit")}>
-            {view.open ? "● LIVE" : "ASLEEP"}
-          </span>
-        </div>
-        <div className="absolute inset-0 grid place-content-center gap-1 text-center">
-          {live ? (
-            <>
-              <Segment value="THE MINUTE IS PLAYING" kind={14} className="text-sm sm:text-lg" />
-              <Segment
-                value={`:${String(Math.max(0, live.endsAt - now)).padStart(2, "0")}`}
-                className="text-7xl sm:text-8xl"
-              />
-            </>
-          ) : next !== null ? (
-            <>
-              <Segment
-                value={
-                  view.trade
-                    ? "TRADING CLOSES IN"
-                    : view.open
-                      ? "NEXT MINUTE IN"
-                      : `OPENS ${clock(next, cab.cab.timeZone)} ${cab.cab.zoneLabel}`
-                }
-                kind={14}
-                className="text-sm sm:text-lg"
-              />
-              <Segment value={countdown(next - now)} className="text-6xl sm:text-8xl" />
-            </>
-          ) : null}
-          <span className="mt-4 animate-blink font-seg14 text-lg tracking-[0.24em] text-marquee [text-shadow:0_0_14px_oklch(0.95_0.1_95)] sm:text-2xl">
+    <Crt
+      line={cab.line}
+      top={
+        <>
+          {view.open ? <RailChip tone="live">● LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
+          {DATA_SOURCE === "mock" && (
+            <span className="ml-auto rounded-md bg-amber px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] text-ink">
+              SIMULATION · DEMO DATA
+            </span>
+          )}
+        </>
+      }
+      bottom={
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div>
+            <span className="block text-[10px] font-extrabold tracking-[0.16em] text-dim">{label}</span>
+            <Segment value={value} className="text-4xl sm:text-5xl" />
+          </div>
+          <span className="animate-blink font-seg14 text-lg tracking-[0.24em] text-marquee [text-shadow:0_0_14px_oklch(0.95_0.1_95)] motion-reduce:animate-none sm:text-2xl">
             INSERT COIN
           </span>
         </div>
-      </CrtLayer>
+      }
+    >
+      {youtube && <FeedVideo youtubeId={youtube} title={`${cab.cab.place} live camera`} />}
     </Crt>
   );
 }
@@ -182,7 +188,7 @@ function Deck({ cab, play }: { cab: CabState | null; play: string }) {
   return (
     <section
       aria-label="Start playing"
-      className="mx-3 grid items-center gap-6 rounded-t-[40px] border-4 border-b-0 border-ink bg-[linear-gradient(180deg,var(--color-deck-2),var(--color-deck)_30%)] px-6 py-7 text-lit sm:mx-8 md:grid-cols-[1fr_1fr_1.4fr] lg:mx-[60px] lg:px-12"
+      className="mx-3 grid items-center gap-6 rounded-[28px] border-4 border-ink lg:rounded-b-none lg:rounded-t-[40px] lg:border-b-0 bg-[linear-gradient(180deg,var(--color-deck-2),var(--color-deck)_30%)] px-6 py-7 text-lit sm:mx-8 md:grid-cols-[1fr_1fr_1.4fr] lg:mx-[60px] lg:px-12"
     >
       <DeckButton
         tone="yes"
@@ -246,9 +252,7 @@ function DeckButton({
       </span>
       <span className="text-sm font-bold">
         {label}
-        {price !== null && (
-          <Segment value={`${cents(price)}`} className="mt-1 block text-3xl" label={`${cents(price)} cents a share`} />
-        )}
+        {price !== null && <Price bps={price} className="text-3xl" />}
       </span>
     </a>
   );
@@ -261,7 +265,7 @@ const STEPS = [
   },
   {
     title: "Watch the minute",
-    body: "Sixty seconds of the street, live. Count along if you like; the line on the screen is the exact one the verifiers use.",
+    body: "Sixty seconds of the street, live. Count along if you like; the amber marks on the screen's edge show the exact line the verifiers count.",
   },
   {
     title: "Verifiers count",
@@ -333,9 +337,9 @@ function Numbers() {
   const stats = useQuery(q.stats(source));
   if (!stats.data) return null;
   const s = stats.data;
-  const counted = s.feeds.reduce((a, f) => a + f.rounds.finalized, 0);
+  const rounds = s.feeds.reduce((a, f) => a + f.rounds.opened, 0);
   const cells: [string, string][] = [
-    ["ROUNDS COUNTED", String(counted)],
+    ["ROUNDS PLAYED", String(rounds)],
     ["MARKETS", String(s.markets.opened)],
     ["PLAYS", String(s.markets.trades)],
     ["PLAYERS", String(s.markets.traders)],

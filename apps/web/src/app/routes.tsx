@@ -2,13 +2,11 @@
 import { createRootRouteWithContext, createRoute, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router";
 import { q } from "@/lib/data/queries";
 import type { RouterContext } from "./router";
-import { LedTicker } from "./shell/LedTicker";
 
 const root = createRootRouteWithContext<RouterContext>()({
   component: () => (
-    <div className="min-h-dvh pb-[env(safe-area-inset-bottom)]">
+    <div className="min-h-dvh pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
       <Outlet />
-      <LedTicker />
     </div>
   ),
 });

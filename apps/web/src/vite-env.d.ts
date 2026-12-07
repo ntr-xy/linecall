@@ -13,3 +13,6 @@ interface ImportMetaEnv {
   /** The simulated feed's operating hours as the oracle's UTC hour mask (default the live 0x1fff00). */
   readonly VITE_SIM_HOURS_MASK?: string;
 }
+
+/** True in a simulation build (VITE_DATA is not "api"); replaced at build time so the other branch is removed. */
+declare const __SIMULATION__: boolean;

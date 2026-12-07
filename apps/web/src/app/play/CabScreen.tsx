@@ -1,76 +1,81 @@
-// The CRT: the live feed with the verifiers' counting line, and a heads-up display that follows the round in focus.
-// The centre of the glass stays clear for the video except at the two moments that own it: the counted minute and
-// the result.
-import { useEffect, useRef } from "react";
+// The play screen's CRT: the live feed alone on the glass, the round's status on the top rail, and the cabinet's
+// segment display on the bottom rail following the round in focus: the minute playing (seconds left, your own tap
+// count), the verifiers sealing and opening their counts, the verified result, or the hours until the cab wakes.
+import { useEffect, useRef, type ReactNode } from "react";
 import { tap, useMyRound } from "@/lib/play/calls";
 import { clock, countdown } from "@/lib/game/time";
 import { play as sound } from "@/lib/sound";
-import { Crt, CrtLayer } from "@/ui/Crt";
+import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
 
-const PILL: Record<"live" | "open" | "busy" | "plain", string> = {
-  live: "bg-ink/85 text-led-red",
-  open: "bg-led-green text-ink",
-  busy: "bg-amber text-ink",
-  plain: "bg-ink/85 text-lit",
-};
-const Pill = ({ children, tone = "plain" }: { children: React.ReactNode; tone?: keyof typeof PILL }) => (
-  <span className={cx("rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold tracking-[0.12em] sm:text-xs", PILL[tone])}>
-    {children}
-  </span>
-);
-
 export function CabScreen({ play }: { play: Play }) {
-  const { view, now, cab, focusStage, feed } = play;
+  const { view, cab, focusStage, feed } = play;
   const youtube = feed.source.platform === "youtube" ? feed.source.id : null;
-  const asleep = !view.open && focusStage?.kind !== "live";
+  const live = focusStage?.kind === "live";
+  const asleep = !view.open && !live;
   return (
-    <Crt dim={asleep}>
-      {youtube && <FeedVideo youtubeId={youtube} line={play.line} title={`${cab.place} live camera`} />}
-      <CrtLayer>
-        <div className="absolute left-3 top-3 flex flex-wrap gap-2 sm:left-5 sm:top-4">
-          {view.open ? <Pill tone="live">● LIVE</Pill> : <Pill>ASLEEP</Pill>}
-          {focusStage?.kind === "live" ? (
-            <Pill tone="busy">THE MINUTE IS PLAYING</Pill>
+    <Crt
+      line={play.line}
+      top={
+        <>
+          {view.open ? <RailChip tone="live">● LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
+          {live ? (
+            <RailChip tone="busy">THE MINUTE IS PLAYING</RailChip>
           ) : view.trade ? (
-            <Pill tone="open">MARKET OPEN</Pill>
+            <RailChip tone="open">MARKET OPEN</RailChip>
           ) : null}
-        </div>
-        {view.trade && focusStage?.kind !== "live" && (
-          <div className="absolute right-5 top-4 hidden rounded-[10px] bg-ink/85 px-3 py-2 text-right sm:block">
-            <Segment value={clock(view.trade.stage.startsAt, cab.timeZone, true)} className="text-xl sm:text-[28px]" />
-            <span className="mt-1 block text-[10px] font-extrabold tracking-[0.16em] text-lit">
-              WINDOW STARTS · {cab.zoneLabel}
+          {view.trade && !live && (
+            <span className="ml-auto flex items-baseline gap-2">
+              <span className="hidden text-[10px] font-extrabold tracking-[0.16em] text-dim sm:inline">
+                WINDOW · {cab.zoneLabel}
+              </span>
+              <Segment value={clock(view.trade.stage.startsAt, cab.timeZone, true)} className="text-lg sm:text-xl" />
             </span>
-          </div>
-        )}
-        {asleep ? (
-          <Asleep play={play} />
-        ) : focusStage?.kind === "live" ? (
-          <Minute play={play} />
-        ) : (
-          <Verdict play={play} />
-        )}
-      </CrtLayer>
+          )}
+        </>
+      }
+      bottom={asleep ? <Asleep play={play} /> : live ? <Minute play={play} /> : <Verdict play={play} />}
+    >
+      {youtube && <FeedVideo youtubeId={youtube} title={`${cab.place} live camera`} />}
     </Crt>
+  );
+}
+
+/** One row of the segment display: a label, the readout, and what comes next. */
+function Readout({ label, value, side, tone }: { label: string; value: ReactNode; side?: ReactNode; tone?: "red" }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+      <div className="min-w-0">
+        <span
+          className={cx(
+            "block text-[10px] font-extrabold tracking-[0.16em]",
+            tone === "red" ? "text-led-red" : "text-dim",
+          )}
+        >
+          {label}
+        </span>
+        <div className="mt-0.5">{value}</div>
+      </div>
+      {side && (
+        <div className="text-right text-[11px] font-extrabold tracking-[0.12em] text-lit sm:text-xs">{side}</div>
+      )}
+    </div>
   );
 }
 
 /** Off hours: the cabinet sleeps until its next operating window. */
 function Asleep({ play }: { play: Play }) {
   const { view, now, cab } = play;
-  if (view.nextWindow === null) return null;
+  if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
   return (
-    <div className="absolute inset-0 grid place-content-center gap-2 bg-ink/70 text-center">
-      <Segment value={`OPENS ${clock(view.nextWindow, cab.timeZone)}`} kind={14} className="text-lg sm:text-2xl" />
-      <Segment value={countdown(view.nextWindow - now)} className="text-5xl sm:text-7xl" />
-      <p className="mx-auto max-w-[36ch] text-xs font-bold text-lit sm:text-sm">
-        This camera plays during {cab.city || "its"} evening hours. Your tickets and the high scores are open meanwhile.
-      </p>
-    </div>
+    <Readout
+      label={`OPENS ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`}
+      value={<Segment value={countdown(view.nextWindow - now)} className="text-3xl sm:text-4xl" />}
+      side={<span className="block max-w-[30ch]">This camera plays during {cab.city || "its"} evening hours.</span>}
+    />
   );
 }
 
@@ -86,27 +91,27 @@ function Minute({ play }: { play: Play }) {
     last.current = left;
   }, [left]);
   return (
-    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-ink/80 to-transparent px-4 pb-4 pt-16 sm:px-6">
-      <div>
-        <span className="block text-[10px] font-extrabold tracking-[0.16em] text-lit">SECONDS LEFT</span>
-        <Segment value={`:${String(Math.max(0, left)).padStart(2, "0")}`} className="text-5xl sm:text-7xl" />
-      </div>
-      <button
-        type="button"
-        onClick={() => {
-          tap(round);
-          sound("press");
-        }}
-        className="rounded-2xl border-4 border-ink bg-marquee px-4 py-2 text-center text-ink shadow-[0_6px_0_var(--color-ink)] active:translate-y-1 active:shadow-[0_2px_0_var(--color-ink)]"
-      >
-        <span className="block text-[10px] font-extrabold tracking-[0.16em]">YOUR COUNT · TAP EACH CAR</span>
-        <Segment value={String(mine.taps ?? 0)} width={3} tone="ink" className="text-4xl" />
-      </button>
-    </div>
+    <Readout
+      label="SECONDS LEFT"
+      value={<Segment value={`:${String(Math.max(0, left)).padStart(2, "0")}`} className="text-4xl sm:text-5xl" />}
+      side={
+        <button
+          type="button"
+          onClick={() => {
+            tap(round);
+            sound("press");
+          }}
+          className="rounded-xl border-[3px] border-ink bg-marquee px-4 py-1.5 text-center text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none"
+        >
+          <span className="block text-[10px] font-extrabold tracking-[0.16em]">YOUR COUNT · TAP EACH CAR</span>
+          <Segment value={String(mine.taps ?? 0)} width={3} tone="ink" className="text-3xl" />
+        </button>
+      }
+    />
   );
 }
 
-/** After the minute: the verifiers' progress, then the result, along the bottom of the glass. */
+/** After the minute: the verifiers' progress, then the verified count. */
 function Verdict({ play }: { play: Play }) {
   const { focusStage, now, view, cab, focusDetail } = play;
   const focus = view.focus;
@@ -115,111 +120,89 @@ function Verdict({ play }: { play: Play }) {
   const minute = `${clock(focus.round.windowStart, cab.timeZone)} MINUTE`;
   const finalizedAt = focusDetail?.address === focus.round.address ? focusDetail.transactions.finalized?.at : undefined;
   const fresh = finalizedAt !== undefined && finalizedAt !== null && now - finalizedAt < 180;
-
-  let body: React.ReactNode = null;
   switch (focusStage.kind) {
     case "reading":
-      body = (
-        <Line
-          left={minute}
-          mid="VERIFIERS READING THE VIDEO"
-          right={`seal in ${countdown(focusStage.commitsFrom - now)}`}
+      return (
+        <Readout
+          label={minute}
+          value={<Status>VERIFIERS READING THE VIDEO</Status>}
+          side={`seal in ${countdown(focusStage.commitsFrom - now)}`}
         />
       );
-      break;
     case "committing":
-      body = (
-        <Line
-          left={minute}
-          mid={<Seals n={focusStage.commits} of={3} what="SEALED" />}
-          right={`reveal in ${countdown(focusStage.revealsFrom - now)}`}
+      return (
+        <Readout
+          label={minute}
+          value={<Seals n={focusStage.commits} of={Math.max(focusStage.quorum, focusStage.commits)} what="SEALED" />}
+          side={`reveal in ${countdown(focusStage.revealsFrom - now)}`}
         />
       );
-      break;
     case "revealing":
-      body = (
-        <Line
-          left={minute}
-          mid={<Seals n={focusStage.reveals} of={focusStage.commits} what="OPENED" />}
-          right={`result by ${clock(focusStage.until, cab.timeZone)}`}
+      return (
+        <Readout
+          label={minute}
+          value={<Seals n={focusStage.reveals} of={focusStage.commits} what="OPENED" />}
+          side={`result by ${clock(focusStage.until, cab.timeZone)}`}
         />
       );
-      break;
     case "settling":
-      body = <Line left={minute} mid="SETTLING ON CHAIN" right="any second" />;
-      break;
+      return <Readout label={minute} value={<Status>SETTLING ON CHAIN</Status>} side="any second" />;
     case "final":
-      if (fresh)
-        return (
-          <div className="absolute inset-0 grid place-content-center gap-1 bg-[radial-gradient(circle,oklch(0.83_0.17_75/0.25),oklch(0.1_0.01_50/0.7)_70%)] text-center">
-            <span className="text-xs font-extrabold tracking-[0.2em] text-lit">{minute} · VERIFIED COUNT</span>
-            <Segment value={String(focusStage.value)} className="text-7xl sm:text-8xl" />
-            {focusStage.result && (
-              <span className="font-display text-3xl font-black tracking-[0.06em] text-marquee">
-                {focusStage.result.outcome === "yes" ? "OVER" : "UNDER"} {focusStage.result.threshold}
-              </span>
-            )}
-            {mine.taps !== undefined && <span className="text-sm font-bold text-lit">You counted {mine.taps}.</span>}
-          </div>
-        );
-      body = (
-        <Line
-          left={minute}
-          mid={`${focusStage.value} CARS${focusStage.result ? ` · ${focusStage.result.outcome === "yes" ? "OVER" : "UNDER"}` : ""}`}
-          right="verified"
+      return (
+        <Readout
+          label={`${minute} · VERIFIED COUNT`}
+          value={
+            <span className="flex items-baseline gap-3">
+              <Segment value={String(focusStage.value)} className={fresh ? "text-5xl" : "text-3xl"} />
+              {focusStage.result && (
+                <span className="font-display text-2xl font-black tracking-[0.06em] text-marquee">
+                  {focusStage.result.outcome === "yes" ? "OVER" : "UNDER"} {focusStage.result.threshold}
+                </span>
+              )}
+            </span>
+          }
+          side={mine.taps !== undefined ? `you counted ${mine.taps}` : "verified on chain"}
         />
       );
-      break;
     case "void":
-      body = (
-        <Line
-          left={minute}
-          mid="ROUND VOID"
-          right={
+      return (
+        <Readout
+          tone="red"
+          label={`${minute} · ROUND VOID`}
+          value={<Status>NO COUNT</Status>}
+          side={
             focusStage.roll && "to" in focusStage.roll
               ? `market rolls to ${clock(focusStage.roll.to, cab.timeZone)}`
-              : "no count"
+              : "no market on it"
           }
         />
       );
-      break;
     default:
       return null;
   }
-  return (
-    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/85 to-transparent px-4 pb-3 pt-10 sm:px-6">
-      {body}
-    </div>
-  );
 }
 
-function Line({ left, mid, right }: { left: string; mid: React.ReactNode; right: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-extrabold tracking-[0.14em] text-lit sm:text-xs">
-      <span className="text-amber">{left}</span>
-      <span className="text-marquee">{mid}</span>
-      <span className="text-dim">{right}</span>
-    </div>
-  );
-}
+const Status = ({ children }: { children: ReactNode }) => (
+  <span className="font-display text-xl font-black tracking-[0.08em] text-marquee sm:text-2xl">{children}</span>
+);
 
 /** Sealed (or opened) counts as lamps: lit for each verifier that has acted. */
 function Seals({ n, of, what }: { n: number; of: number; what: string }) {
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-2.5">
       {Array.from({ length: of }, (_, i) => (
         <span
           key={i}
           aria-hidden
           className={cx(
-            "size-3 rounded-full border-2 border-amber",
+            "size-3.5 rounded-full border-2 border-amber",
             i < n && "bg-amber shadow-[0_0_8px_var(--color-amber)]",
           )}
         />
       ))}
-      <span>
+      <Status>
         {n}/{of} {what}
-      </span>
+      </Status>
     </span>
   );
 }

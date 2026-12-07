@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { httpSource } from "@/lib/api/http";
 import type { DataSource } from "@/lib/api/source";
 import { DataSourceProvider } from "@/lib/data/source";
-import { API_URL, DATA_SOURCE, PRIVY_APP_ID } from "@/lib/env";
+import { API_URL, PRIVY_APP_ID } from "@/lib/env";
 import { IdentityProvider } from "@/lib/play/identity";
 import { PlayerProvider } from "@/lib/play/session";
 import { createAppRouter } from "./router";
@@ -17,7 +17,7 @@ import { Fault, Loading } from "./shell/States";
 type World = { source: DataSource; Player: (p: { children: ReactNode }) => ReactNode };
 
 async function world(): Promise<World> {
-  if (DATA_SOURCE === "mock") {
+  if (__SIMULATION__) {
     const { Simulation } = await import("@/lib/sim/simulation");
     const hours = import.meta.env.VITE_SIM_HOURS_MASK;
     const sim = new Simulation(hours ? { hoursMask: Number(hours) } : {});

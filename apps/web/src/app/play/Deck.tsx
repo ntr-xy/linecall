@@ -2,7 +2,6 @@
 // the same deck takes a free call on the next round instead (kept in this browser, scored against the verified count).
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import type { Market, RoundSummary } from "@/lib/api/types";
 import { cents, fmtUsdc, parseUsdc, usdc } from "@/lib/game/money";
 import { clock } from "@/lib/game/time";
@@ -11,10 +10,12 @@ import { useDataSource } from "@/lib/data/source";
 import type { Side } from "@/lib/play/account";
 import { call, useMyRound } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
+import { notify } from "@/lib/notice";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
 import { Cap } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
+import { Price } from "@/ui/Price";
 import { StartButton } from "@/ui/StartButton";
 import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
@@ -100,15 +101,17 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
     setBusy(true);
     try {
       const minOutput = (BigInt(quote.data.received) * (10_000n - SLIPPAGE_BPS)) / 10_000n;
-      if (!player.playable) toast("INSERTING COIN", { description: "Funding your play wallet with mUSDC and fee SOL" });
+      if (!player.playable) notify("info", "Inserting coin", "funding your play wallet with mUSDC and fee SOL");
       await player.buy(market, side, stake, minOutput);
       sound("coin");
-      toast.success(`${side.toUpperCase()} · ${fmtUsdc(stake)} IN`, {
-        description: `${fmtUsdc(quote.data.received)} shares on the ${clock(trade.round.windowStart, play.cab.timeZone)} minute`,
-      });
+      notify(
+        "ok",
+        `${side} · ${fmtUsdc(stake)} in`,
+        `${fmtUsdc(quote.data.received)} shares on the ${clock(trade.round.windowStart, play.cab.timeZone)} minute`,
+      );
     } catch (e) {
       sound("error");
-      toast.error("NO SALE", { description: e instanceof Error ? e.message : String(e) });
+      notify("error", "No sale", e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -165,7 +168,7 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
         keyHint="Y"
       >
         Over {market.threshold}
-        <Segment value={cents(yesBps)} className="mt-1 block text-[28px]" label={`${cents(yesBps)} cents`} />
+        <Price bps={yesBps} className="text-[28px]" />
       </ArcadeButton>
       <ArcadeButton
         tone="no"
@@ -175,11 +178,7 @@ function MarketDeck({ play, trade }: { play: Play; trade: NonNullable<Play["view
         keyHint="N"
       >
         {market.threshold} or less
-        <Segment
-          value={cents(10_000 - yesBps)}
-          className="mt-1 block text-[28px]"
-          label={`${cents(10_000 - yesBps)} cents`}
-        />
+        <Price bps={10_000 - yesBps} className="text-[28px]" />
       </ArcadeButton>
       <QuoteLines market={market} side={side} quote={quote.data} loading={quote.isFetching && !quote.data} />
       <StartButton
