@@ -2,7 +2,7 @@
 // are told once, and the heartbeat goes out on its period.
 
 import { expect, test } from "bun:test";
-import { decide, DEFAULT_LIMITS, EMPTY_STATE, findings, type Observations } from "../src/watch";
+import { decide, DEFAULT_LIMITS, EMPTY_STATE, findings as findingsOf, type Observations } from "../src/watch";
 
 const NOW = 1_796_700_000;
 const healthy = (over: Partial<Observations> = {}): Observations => ({
@@ -27,10 +27,21 @@ const healthy = (over: Partial<Observations> = {}): Observations => ({
       ],
     },
   ],
+  programs: {
+    ok: true,
+    deployed: [
+      { name: "oracle", upgradeAuthority: "Upgrader1", idl: { status: "matches", metadataAddress: "OracleIdl1" } },
+      { name: "pmamm", upgradeAuthority: "Upgrader1", idl: { status: "matches", metadataAddress: "PmammIdl1" } },
+    ],
+  },
   services: [{ name: "keeper", loaded: true, running: true, runs: 1 }],
   diskFreeBytes: 50 * 2 ** 30,
   ...over,
 });
+/** The watch's configuration: both programs upgradeable by one key. */
+const EXPECTED = { upgradeAuthorities: { oracle: "Upgrader1", pmamm: "Upgrader1" } };
+const findings = (o: Observations, limits: typeof DEFAULT_LIMITS, runs: Record<string, number>) =>
+  findingsOf(o, limits, runs, EXPECTED);
 /** The same observations `secs` later, the keeper having kept its status fresh and the API its drip's balances. */
 const after = (o: Observations, secs: number): Observations => ({
   ...o,
@@ -91,6 +102,41 @@ test("each check raises its condition", () => {
     "service.keeper.down",
     "service.keeper.restarted",
   ]);
+});
+
+test("a program whose upgrade authority is not the expected one, or whose IDL is not the build's, is a condition", () => {
+  type Deployed = Extract<Observations["programs"], { ok: true }>["deployed"][number];
+  const programs = (...deployed: Deployed[]) => healthy({ programs: { ok: true, deployed } });
+  const oracle = (over: Partial<Deployed> = {}): Deployed => ({
+    name: "oracle",
+    upgradeAuthority: "Upgrader1",
+    idl: { status: "matches", metadataAddress: "OracleIdl1" },
+    ...over,
+  });
+  const pmamm: Deployed = { ...oracle(), name: "pmamm", idl: { status: "matches", metadataAddress: "PmammIdl1" } };
+  expect(ids(programs(oracle({ upgradeAuthority: "Stranger1" }), pmamm))).toEqual(["program.oracle.authority"]);
+  const changed = findings(programs(oracle({ upgradeAuthority: null }), pmamm), DEFAULT_LIMITS, {})[0]!;
+  expect(changed).toMatchObject({ severity: "urgent", title: "Program oracle: upgrade authority changed" });
+  expect(changed.message).toStartWith("it is nobody (immutable), the watch expects Upgrader1.");
+  for (const status of ["differs", "missing", "unreadable"] as const)
+    expect(ids(programs(oracle({ idl: { status, metadataAddress: "OracleIdl1" } }), pmamm))).toEqual([
+      "program.oracle.idl",
+    ]);
+  // Every program is accounted for both ways: one the API does not serve, one the watch does not expect.
+  expect(ids(programs(oracle()))).toEqual(["program.pmamm.unread"]);
+  expect(ids(programs(oracle(), pmamm, { ...pmamm, name: "other" }))).toEqual(["program.other.unexpected"]);
+  // An immutable program is expected as such.
+  expect(
+    findingsOf(
+      programs(oracle({ upgradeAuthority: null }), pmamm),
+      DEFAULT_LIMITS,
+      { keeper: 1 },
+      {
+        upgradeAuthorities: { oracle: null, pmamm: "Upgrader1" },
+      },
+    ),
+  ).toEqual([]);
+  expect(ids(healthy({ programs: { ok: false, error: "ECONNREFUSED" } }))).toEqual(["programs.unreadable"]);
 });
 
 test("a feed is failing only when its latest settled rounds all failed, pending ones aside", () => {

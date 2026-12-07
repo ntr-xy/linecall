@@ -1,14 +1,16 @@
 #!/usr/bin/env bun
 // parallax-watch: the watchdog service. Every interval it observes the live system (the keeper's status file, the
-// API's health and its drip, each feed's recent rounds through the API, launchd's view of every service, free disk),
-// decides what to tell (watch.ts) and pushes it to ntfy (https://ntfy.sh/<topic>, read on a phone with the ntfy app). What it has
+// API's health and its drip, each feed's recent rounds and our programs' deployments through the API, launchd's
+// view of every service, free disk), decides what to tell (watch.ts) and pushes it to ntfy (https://ntfy.sh/<topic>, read on a phone with the ntfy app). What it has
 // told is kept in a state file, so a restart neither repeats nor forgets an open issue.
 //
 //   bun apps/ops/src/watch-main.ts [--config ~/.parallax/v3/watch.json]
 //
 // The configuration is machine-local (the topic is the only secret: whoever knows it reads the alerts). Format:
 //   { "ntfy": "https://ntfy.sh/<topic>", "api": "http://localhost:8787", "keeperStatus": "<status.json>",
-//     "feeds": ["tokyo-yasukuni"], "services": "<services.json>", "state": "<watch-state.json>", "intervalSecs": 60 }
+//     "feeds": ["tokyo-yasukuni"], "programs": { "oracle": "<upgrade authority>", "pmamm": "<upgrade authority>" },
+//     "services": "<services.json>", "state": "<watch-state.json>", "intervalSecs": 60 }
+// `programs`: each program's expected upgrade authority (null: immutable), by the name GET /v1/stats gives it.
 // Paths may use ${HOME}.
 
 import { existsSync, readFileSync, renameSync, statfsSync, writeFileSync } from "node:fs";
@@ -38,6 +40,8 @@ const Config = z.strictObject({
   api: z.url(),
   keeperStatus: z.string().min(1).transform(expand),
   feeds: z.array(z.string().min(1)),
+  /** Each program's expected upgrade authority (null: immutable), by name. */
+  programs: z.record(z.string().min(1), z.string().min(1).nullable()),
   services: z.string().min(1).transform(expand),
   state: z.string().min(1).transform(expand),
   intervalSecs: z.int().positive().default(60),
@@ -64,6 +68,15 @@ const Drip = z.union([
 ]);
 const Rounds = z.object({
   rounds: z.array(z.object({ windowStart: z.int(), outcome: z.custom<RoundOutcome>((v) => typeof v === "object") })),
+});
+const Programs = z.object({
+  programs: z.array(
+    z.object({
+      name: z.string(),
+      upgradeAuthority: z.string().nullable(),
+      idl: z.object({ status: z.enum(["matches", "differs", "missing", "unreadable"]), metadataAddress: z.string() }),
+    }),
+  ),
 });
 const State = z.object({
   active: z.record(z.string(), z.object({ since: z.number(), lastSent: z.number().nullable(), message: z.string() })),
@@ -119,12 +132,22 @@ async function observe(cfg: Config): Promise<Observations> {
       }
     }),
   );
+  let programs: Observations["programs"];
+  try {
+    const { status, body } = await getJson(`${cfg.api}/v1/stats`);
+    programs =
+      status === 200
+        ? { ok: true, deployed: Programs.parse(body).programs }
+        : { ok: false, error: `${status}: ${JSON.stringify(body).slice(0, 300)}` };
+  } catch (e) {
+    programs = { ok: false, error: errorText(e) };
+  }
   const services = loadServices(cfg.services, { home: HOME, repo: REPO }).services.map((s) => {
     const a = agentState(s);
     return { name: s.name, loaded: a.loaded, running: a.state === "running", runs: a.runs };
   });
   const fs = statfsSync(HOME);
-  return { now, keeper, api, drip, feeds, services, diskFreeBytes: Number(fs.bavail) * Number(fs.bsize) };
+  return { now, keeper, api, drip, feeds, programs, services, diskFreeBytes: Number(fs.bavail) * Number(fs.bsize) };
 }
 
 const PRIORITY = { urgent: "5", high: "4", default: "3" } as const;
@@ -177,7 +200,8 @@ log(`started at ${commit}; every ${cfg.intervalSecs} s`);
 while (!stopping) {
   try {
     const obs = await observe(cfg);
-    const { send, next } = decide(state, findings(obs, DEFAULT_LIMITS, state.runs), obs, timing);
+    const found = findings(obs, DEFAULT_LIMITS, state.runs, { upgradeAuthorities: cfg.programs });
+    const { send, next } = decide(state, found, obs, timing);
     // Sent in order; the new state is kept only once everything is sent, so a failed push is retried next round.
     for (const n of send) {
       await push(cfg, n);

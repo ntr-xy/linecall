@@ -40,8 +40,25 @@ export type Observations = {
     | { name: string; ok: true; rounds: readonly { windowStart: number; outcome: RoundOutcome }[] }
     | { name: string; ok: false; error: string }
   )[];
+  /** Our programs' deployments as the API last read them (GET /v1/stats `programs`). */
+  programs:
+    | {
+        ok: true;
+        deployed: readonly {
+          name: string;
+          upgradeAuthority: string | null;
+          idl: { status: "matches" | "differs" | "missing" | "unreadable"; metadataAddress: string };
+        }[];
+      }
+    | { ok: false; error: string };
   services: readonly { name: string; loaded: boolean; running: boolean; runs: number | null }[];
   diskFreeBytes: number;
+};
+
+/** What the deployment must be, from the watch's configuration. */
+export type Expected = {
+  /** Each program's upgrade authority, by name (null: immutable); a program the API serves must be listed. */
+  upgradeAuthorities: Readonly<Record<string, string | null>>;
 };
 
 export type Limits = {
@@ -65,7 +82,12 @@ export const DEFAULT_LIMITS: Limits = {
 };
 
 /** What is wrong now. `previousRuns`: each service's launchd run count when last observed (restarts since). */
-export function findings(o: Observations, limits: Limits, previousRuns: Readonly<Record<string, number>>): Finding[] {
+export function findings(
+  o: Observations,
+  limits: Limits,
+  previousRuns: Readonly<Record<string, number>>,
+  expected: Expected,
+): Finding[] {
   const out: Finding[] = [];
   const condition = (id: string, severity: Severity, title: string, message: string) =>
     out.push({ id, severity, title, message, event: false });
@@ -137,6 +159,54 @@ export function findings(o: Observations, limits: Limits, previousRuns: Readonly
           settled.map((r) => (r.outcome.kind === "failed" ? r.outcome.reason : "")).join(", ") +
           `). If the stream ended or moved, set the feed's new source (parallax-admin set-source).`,
       );
+  }
+
+  if (!o.programs.ok) condition("programs.unreadable", "high", "Programs unreadable", o.programs.error);
+  else {
+    const deployed = new Map(o.programs.deployed.map((p) => [p.name, p]));
+    const names = [...new Set([...Object.keys(expected.upgradeAuthorities), ...deployed.keys()])];
+    for (const name of names) {
+      const p = deployed.get(name);
+      const want = expected.upgradeAuthorities[name];
+      if (!p) {
+        condition(
+          `program.${name}.unread`,
+          "high",
+          `Program ${name}: deployment unread`,
+          "the API serves no deployment for it (it reads them at every reconcile)",
+        );
+        continue;
+      }
+      if (want === undefined)
+        condition(
+          `program.${name}.unexpected`,
+          "high",
+          `Program ${name}: not watched`,
+          `the API serves it, upgradeable by ${p.upgradeAuthority ?? "nobody"}; add its upgrade authority to the ` +
+            `watch's programs`,
+        );
+      else if (p.upgradeAuthority !== want)
+        condition(
+          `program.${name}.authority`,
+          "urgent",
+          `Program ${name}: upgrade authority changed`,
+          `it is ${p.upgradeAuthority ?? "nobody (immutable)"}, the watch expects ${want ?? "nobody (immutable)"}. ` +
+            `If this was not planned, the key that can replace the program's code is not ours.`,
+        );
+      if (p.idl.status !== "matches")
+        condition(
+          `program.${name}.idl`,
+          "high",
+          `Program ${name}: IDL ${p.idl.status}`,
+          `the IDL published at ${p.idl.metadataAddress} ` +
+            (p.idl.status === "differs"
+              ? "is not the one this build has"
+              : p.idl.status === "missing"
+                ? "does not exist"
+                : "cannot be read as JSON (the API's log says why)") +
+            `: explorers decode its transactions with it. Publish it (apps/admin/RUNBOOK.md, anchor idl upgrade).`,
+        );
+    }
   }
 
   for (const s of o.services) {
