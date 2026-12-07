@@ -13,6 +13,8 @@ import { useCollect } from "@/lib/play/useCollect";
 import { ticketOf, type Side } from "@/lib/game/ticket";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
+import { HOWTO_ROOM_SECS, HowTo, useHowToSeen } from "./HowTo";
+import { stageLine } from "./Question";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
@@ -58,6 +60,7 @@ export function CabScreen({ play }: { play: Play }) {
 function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   const { now, view, cab, windowSecs } = play;
   const f = play.stage.featured;
+  const howToSeen = useHowToSeen();
   if (f.mode === "closed" || !stage) {
     if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
     return (
@@ -70,6 +73,8 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   }
   const start = f.row.round.windowStart;
   const span = `${clock(start, cab.timeZone, true)}–${clock(start + windowSecs, cab.timeZone, true)}`;
+  if ((f.mode === "bet" || f.mode === "call") && !howToSeen && start - now > HOWTO_ROOM_SECS)
+    return <HowTo now={now} startsAt={start} line={stageLine(play)} />;
   if (f.mode === "bet" || f.mode === "call")
     return (
       <Readout
