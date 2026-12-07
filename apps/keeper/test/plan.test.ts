@@ -20,6 +20,7 @@ const HOUR = 3600;
 const HISTORY = [35n, 57n, 41n, 47n, 52n, 38n, 44n, 49n, 40n, 46n, 43n, 50n];
 const MARKETS = {
   reserveSol: 1,
+  alerts: { lowSol: 2 }, // above the reserve, as the configuration requires
   lateOpensPerTick: 0,
   markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50", costSol: 0.03 },
 };

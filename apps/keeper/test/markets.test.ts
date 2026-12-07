@@ -66,7 +66,7 @@ const HOUR = 3600;
 const MARKET_CONFIG = {
   reserveSol: 1,
   markets: { windowEverySecs: HOUR, minLeadSecs: 900, seedUsdc: "50" },
-  alerts: { lowSol: 1, lowUsdc: "10" },
+  alerts: { lowSol: 2, lowUsdc: "10" }, // above the reserve, as the configuration requires
 };
 
 async function marketHarness(config: Record<string, unknown> = {}): Promise<Harness> {
