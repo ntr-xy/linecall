@@ -2,10 +2,19 @@
 # Install the project-local toolchain into .tools/ (gitignored) and verify every pin in scripts/toolchain.env.
 # Idempotent: an installed tool is kept if it reports the pinned version. Everything downloaded is sha256-checked.
 #
-#   scripts/install-toolchain.sh
+#   scripts/install-toolchain.sh             everything: build, deploy and run
+#   scripts/install-toolchain.sh --runtime   only what the running services need (the engine's yt-dlp and deno),
+#                                            for a checkout that only runs them (apps/ops deploys one)
 #
-# Afterwards .tools/bin holds: solana, solana-keygen, solana-test-validator, cargo-build-sbf, anchor, yt-dlp, deno.
+# Afterwards .tools/bin holds: yt-dlp, deno, and unless --runtime: solana, solana-keygen, solana-test-validator,
+# cargo-build-sbf, anchor.
 set -euo pipefail
+
+case "${1:-}" in
+  "") RUNTIME_ONLY=0 ;;
+  --runtime) RUNTIME_ONLY=1 ;;
+  *) echo "install-toolchain: unknown argument $1 (usage: install-toolchain.sh [--runtime])" >&2; exit 2 ;;
+esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=toolchain.env
@@ -40,6 +49,7 @@ fetch() {
 # Relative links, so .tools stays valid wherever the checkout (or a worktree sharing it) lives.
 link() { ln -sfn "../${1#"$TOOLS/"}" "$BIN/$(basename "$1")"; }
 
+if [[ $RUNTIME_ONLY == 0 ]]; then
 # --- Agave (solana CLI, cargo-build-sbf) -------------------------------------------------------------------------
 AGAVE_DIR="$TOOLS/agave-$AGAVE_VERSION"
 if ! "$AGAVE_DIR/bin/solana" --version 2>/dev/null | grep -q "solana-cli $AGAVE_VERSION "; then
@@ -62,6 +72,7 @@ if ! "$ANCHOR_DIR/bin/anchor" --version 2>/dev/null | grep -qx "anchor-cli $ANCH
   (cd "$ROOT" && cargo install anchor-cli --version "=$ANCHOR_CLI_VERSION" --locked --root "$ANCHOR_DIR")
 fi
 link "$ANCHOR_DIR/bin/anchor"
+fi
 
 # --- yt-dlp + deno ------------------------------------------------------------------------------------------------
 YTDLP_DIR="$TOOLS/yt-dlp-$YTDLP_VERSION"
@@ -89,14 +100,18 @@ fail=0
 check() { # check <name> <actual> <expected-pattern>
   if [[ "$2" =~ $3 ]]; then say "ok  $1: $2"; else echo "install-toolchain: BAD $1: '$2' does not match '$3'" >&2; fail=1; fi
 }
-check solana "$("$BIN/solana" --version)" "^solana-cli $AGAVE_VERSION "
-check cargo-build-sbf "$("$BIN/cargo-build-sbf" --version | tr '\n' ' ')" "Default platform-tools: $PLATFORM_TOOLS_VERSION"
-check anchor "$("$BIN/anchor" --version)" "^anchor-cli $ANCHOR_CLI_VERSION$"
+if [[ $RUNTIME_ONLY == 0 ]]; then
+  check solana "$("$BIN/solana" --version)" "^solana-cli $AGAVE_VERSION "
+  check cargo-build-sbf "$("$BIN/cargo-build-sbf" --version | tr '\n' ' ')" "Default platform-tools: $PLATFORM_TOOLS_VERSION"
+  check anchor "$("$BIN/anchor" --version)" "^anchor-cli $ANCHOR_CLI_VERSION$"
+fi
 check yt-dlp "$("$BIN/yt-dlp" --version)" "^$YTDLP_VERSION$"
 check deno "$("$BIN/deno" --version | head -1)" "^deno $DENO_VERSION "
 check bun "$(bun --version 2>/dev/null || echo missing)" "^$BUN_VERSION$"
 check ffmpeg "$(ffmpeg -version 2>/dev/null | head -1 || echo missing)" "^ffmpeg version ${FFMPEG_SERIES//./\\.}(\\.[0-9]+)? "
-check uv "$(uv --version 2>/dev/null || echo missing)" "^uv $UV_VERSION "
-check rustc "$(cd "$ROOT" && rustc --version)" "^rustc $(sed -n 's/^channel = "\(.*\)"/\1/p' "$ROOT/rust-toolchain.toml") "
+if [[ $RUNTIME_ONLY == 0 ]]; then
+  check uv "$(uv --version 2>/dev/null || echo missing)" "^uv $UV_VERSION "
+  check rustc "$(cd "$ROOT" && rustc --version)" "^rustc $(sed -n 's/^channel = "\(.*\)"/\1/p' "$ROOT/rust-toolchain.toml") "
+fi
 [[ $fail == 0 ]] || die "toolchain does not match scripts/toolchain.env"
 say "toolchain ready in $BIN"

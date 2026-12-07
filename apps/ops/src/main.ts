@@ -51,7 +51,7 @@ function strays(s: Service): { pid: number; command: string }[] {
     .filter((p) => p.pid !== own && p.pid !== process.pid && runsService(s, p.command));
 }
 
-/** The live checkout at `sha`, with dependencies installed, the RPC configuration and the detector models. */
+/** The live checkout at `sha`, with dependencies, the runtime toolchain, the RPC configuration and the models. */
 function checkout(cfg: Services, sha: string): void {
   const commit = run(["git", "-C", REPO, "rev-parse", "--verify", `${sha}^{commit}`]);
   if (!existsSync(cfg.live)) run(["git", "-C", REPO, "worktree", "add", "--detach", cfg.live, commit]);
@@ -61,6 +61,8 @@ function checkout(cfg: Services, sha: string): void {
     run(["git", "-C", cfg.live, "checkout", "--detach", commit]);
   }
   run([process.execPath, "install", "--frozen-lockfile"], { cwd: cfg.live });
+  // The engine runs only its pinned, checksummed yt-dlp and deno from the checkout's own .tools/bin.
+  run(["scripts/install-toolchain.sh", "--runtime"], { cwd: cfg.live });
   // Untracked, machine-local inputs: the RPC endpoints (.env; copyFile keeps its private mode) and the models.
   copyFileSync(join(REPO, ".env"), join(cfg.live, ".env"));
   for (const f of readdirSync(join(REPO, "models")).filter((f) => f.endsWith(".onnx"))) {
