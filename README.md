@@ -73,6 +73,11 @@ anchor idl fetch 83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2 --provider.cluster
 cmp oracle.json packages/chain/idl/oracle.json && cmp pmamm.json packages/chain/idl/pmamm.json
 ```
 
+anchor-cli 1.2.2 fetches with the Program Metadata Program's client, @solana-program/program-metadata 0.5.1, which
+does the same without Anchor (this is the form checked against the committed IDLs):
+`npx --yes --package=@solana-program/program-metadata@0.5.1 -- program-metadata --rpc https://api.devnet.solana.com
+fetch idl <program id> -o <file>`.
+
 The deployed binaries:
 
 ```sh
@@ -86,8 +91,10 @@ These are the bytes `scripts/build-sbf.sh oracle` and `scripts/build-sbf.sh pmam
 deployment (`target/deploy/*.so`). Whether a build on another machine reproduces them byte for byte has not been
 checked.
 
-The API re-reads all of this every minute and serves it in `GET /v1/stats` (`programs`: upgrade authority, deploy slot,
-and whether each published IDL matches the build), and the Proof page shows it.
+Every 5 minutes the API reads each program's account, its ProgramData header (upgrade authority and deploy slot) and
+its published IDL, which it compares with the IDL it was built with, and serves the result in `GET /v1/stats`
+(`programs`, with when it was read and whether the last read failed); the Proof page shows it. It never reads the
+binaries: their sha256 is for you to check as above.
 
 ## Check a round yourself
 
