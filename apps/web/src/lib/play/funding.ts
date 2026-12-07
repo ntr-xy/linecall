@@ -1,6 +1,8 @@
-// Funding a fresh play wallet: the API's drip sends fee SOL and a play stake of mUSDC in one transaction (apps/api
-// DESIGN.md §7). Its answers, said to the player: what went wrong, in the cabinet's words, and when asking again can
-// work (now, at a time the API names, or never for this wallet).
+// Funding a play wallet: the API's drip sends a fresh wallet fee SOL and a play stake of mUSDC in one transaction, and
+// a funded wallet that lost its stake a continue every 6 h (apps/api DESIGN.md §7). Its answers, said to the player:
+// what went wrong, in the cabinet's words, and when asking again can work (now, at a time the API names, or never for
+// this wallet as it stands).
+import { countdown } from "../game/time";
 
 /** When a failed funding may be retried. */
 export type Retry = { kind: "now" } | { kind: "at"; at: number } | { kind: "never" };
@@ -41,8 +43,12 @@ export function dripAnswer(
     error: new FundingError(message, retry, code),
   });
   switch (code) {
-    case "alreadyDripped":
-      return refuse("This wallet already had its free play money.", { kind: "never" });
+    case "stillPlaying":
+      return refuse("You still have play money: play it out first.", { kind: "never" });
+    case "continueTooSoon": {
+      const wait = retryAfter ?? 0;
+      return refuse(`Out of play money. Next continue in ${countdown(wait)}.`, { kind: "at", at: clock + wait });
+    }
     case "walletFunded":
       return refuse("This wallet already holds fee SOL; free play money only goes to new wallets.", { kind: "never" });
     case "invalidWallet":
