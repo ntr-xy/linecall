@@ -1,14 +1,28 @@
 # History
 
-On 7 December 2026 the repository's history was rewritten once, to replace the author and committer email on every
-commit with a GitHub no-reply address. Nothing else changed: every commit keeps its exact file tree, author and commit
-dates, and message (hashes quoted inside commit messages were updated to their new values). Every commit hash changed
-as a consequence.
+On 7 December 2026 the repository's history was rewritten, for the author's anonymity, in two ways. Commit dates,
+messages and order are unchanged throughout (hashes quoted inside commit messages were updated to their new values),
+and every commit hash changed as a consequence.
+
+1. **Author and committer email.** Every commit's email was replaced with a GitHub no-reply address. File trees are
+   unchanged by this step.
+2. **Machine paths in the view calibration report.** `packages/engine/calibration/view-calibration-report.json`
+   (committed once, on 6 December) named its capture directories by absolute path on the author's machine. They are now
+   relative to the repository root, the form the calibration tool writes since. Nothing else in the report changed:
+   re-running the tool on the report's own recorded manifest, with the paths made relative, gives the new report byte
+   for byte, every score, mask and threshold included. Its hash changed, and with it the hashes that pin it:
+
+   | File | sha256 before | sha256 now |
+   | --- | --- | --- |
+   | `calibration/view-calibration-report.json` | `6289602b8ea8692082d239e60f92e55bf193006e537b5174d6e0acaf6c3afca1` | `301ad1e30906a8fa44e63ff4b9a51d2f06d3ccf3b8fee7347472093f2bd08f5d` |
+   | `calibration/specs.lock.json` (pins the report) | `1df6d3daaafc303af741ef6d3c5fb778d9a02b36c9df5b604a4e562a9558e5ca` | `9bc7645a2f1964893a686ac63c95140d9e0ecc9efde99e8f6a65dfc5d3822b60` |
+
+   `handcounts/held-out.json` pins the lock and `TRACKER-DECISIONS.md` quotes both, so their lines carry the new
+   values. The held-out windows themselves were declared and sealed in an earlier commit, untouched by this.
 
 The protocol's records quote some commit hashes from before the rewrite (`packages/engine/TRACKER-DECISIONS.md`, the
-view calibration report and protocol, `operators/admin/RUNBOOK.md`). They are records of what was declared and when (the calibration
-files are also pinned by hash), so they keep the old values. This table maps each quoted hash to its commit now; the file trees are identical, so a quoted commit's
-content can be checked at the new hash.
+view calibration report and protocol, `operators/admin/RUNBOOK.md`). They are records of what was declared and when,
+so they keep the old values. This table maps each quoted hash to its commit now:
 
 | Quoted (before) | Now | Commit |
 | --- | --- | --- |
