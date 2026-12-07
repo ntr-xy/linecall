@@ -110,6 +110,11 @@ test("unrealized profit is what exiting now returns; liquidity is worth what wit
   );
   expect((await balance(w, collateral(a))) - start - 5n * USDC).toBe(BigInt(row.profit));
   expect(wallet.unrealized).toBe(row.profit);
+  // What it bought of each side stays known once its tokens are gone (the side a collected ticket was on).
+  expect(row.bought).toEqual({ yes: yes.toString(), no: no.toString() });
+  await ix.indexer.sync();
+  const [exited] = (await ix.request(`/v1/wallets/${a.publicKey.toBase58()}`)).body.markets;
+  expect([exited.yes, exited.no, exited.bought]).toEqual(["0", "0", row.bought]);
 
   // The admin's liquidity: what withdrawing all of it mints now, at the state the index read.
   const ix2 = indexed(w, { clock: () => 0, houseWallets: [w.admin.publicKey.toBase58()] });

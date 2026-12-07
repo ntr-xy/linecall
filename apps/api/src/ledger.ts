@@ -24,7 +24,15 @@ import {
 } from "@parallax/chain";
 
 /** A wallet's net flows on one market (base units). */
-export type Ledger = { wallet: string; pmAmmMarket: string; collateral: bigint; yes: bigint; no: bigint };
+export type Ledger = {
+  wallet: string;
+  pmAmmMarket: string;
+  collateral: bigint;
+  yes: bigint;
+  no: bigint;
+  /** Outcome tokens the wallet acquired, each side summed over its flows that added tokens: the side it played. */
+  bought: { yes: bigint; no: bigint };
+};
 
 /** Every (wallet, market) ledger, summed as bigint from the stored decimal flows. */
 export function ledgers(db: Database, wallet?: string): Ledger[] {
@@ -38,12 +46,23 @@ export function ledgers(db: Database, wallet?: string): Ledger[] {
     const key = `${r.trader} ${r.pm_amm_market}`;
     let l = out.get(key);
     if (!l) {
-      l = { wallet: r.trader, pmAmmMarket: r.pm_amm_market, collateral: 0n, yes: 0n, no: 0n };
+      l = {
+        wallet: r.trader,
+        pmAmmMarket: r.pm_amm_market,
+        collateral: 0n,
+        yes: 0n,
+        no: 0n,
+        bought: { yes: 0n, no: 0n },
+      };
       out.set(key, l);
     }
     l.collateral += BigInt(r.collateral);
-    l.yes += BigInt(r.yes);
-    l.no += BigInt(r.no);
+    const yes = BigInt(r.yes);
+    const no = BigInt(r.no);
+    l.yes += yes;
+    l.no += no;
+    if (yes > 0n) l.bought.yes += yes;
+    if (no > 0n) l.bought.no += no;
   }
   return [...out.values()].sort((a, b) =>
     a.wallet === b.wallet ? a.pmAmmMarket.localeCompare(b.pmAmmMarket) : a.wallet.localeCompare(b.wallet),

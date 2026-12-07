@@ -236,6 +236,11 @@ export const Wallet = z
         collateral: i64.openapi({ description: "net collateral from its recorded pm-AMM flows" }),
         yes: i64,
         no: i64,
+        bought: z.strictObject({ yes: u64, no: u64 }).openapi({
+          description:
+            "outcome tokens acquired on each side (the sum of its flows that added tokens): the side it played, still " +
+            "known once collecting has burned both sides",
+        }),
         lp: z
           .strictObject({ yes: u64, no: u64 })
           .nullable()
