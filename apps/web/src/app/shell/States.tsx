@@ -10,12 +10,14 @@ export function Loading() {
   );
 }
 
-export function Fault({ title, error }: { title: string; error: Error }) {
+/** Anything thrown, said plainly. */
+export function Fault({ title, error }: { title: string; error: unknown }) {
+  const message = error instanceof Error ? error.message : String(error);
   return (
     <div className="grid min-h-dvh place-content-center p-6" role="alert">
       <div className="deck-panel max-w-lg p-6">
         <h1 className="font-display text-3xl font-black tracking-[0.06em] text-led-red">{title}</h1>
-        <p className="mt-2 text-sm font-semibold text-lit">{error.message}</p>
+        <p className="mt-2 text-sm font-semibold text-lit">{message}</p>
         <button
           type="button"
           onClick={() => location.reload()}

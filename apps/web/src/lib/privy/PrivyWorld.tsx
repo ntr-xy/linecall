@@ -23,9 +23,10 @@ export function PrivyWorld({ appId, children, fallback }: Props) {
       appId={appId}
       {...(PRIVY_CLIENT_ID ? { clientId: PRIVY_CLIENT_ID } : {})}
       config={{
-        loginMethods: ["google", "twitter", "email"],
+        loginMethods: ["email"],
         appearance: { theme: "light", accentColor: "#f07a2b", walletChainType: "solana-only" },
-        embeddedWallets: { showWalletUIs: false, solana: { createOnLogin: "users-without-wallets" } },
+        // The wallet is created headlessly below (createWallet); on-login creation would run Privy's modal flow.
+        embeddedWallets: { showWalletUIs: false, solana: { createOnLogin: "off" } },
         solana: {
           rpcs: {
             [CHAIN]: {

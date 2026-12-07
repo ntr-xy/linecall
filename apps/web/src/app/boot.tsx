@@ -54,7 +54,7 @@ export async function boot(el: HTMLElement): Promise<void> {
     w = await world();
   } catch (e) {
     // A misconfigured build is shown on the cabinet, not as a blank page.
-    root.render(<Fault title="CAB NOT CONFIGURED" error={e instanceof Error ? e : new Error(String(e))} />);
+    root.render(<Fault title="CAB NOT CONFIGURED" error={e} />);
     return;
   }
   const { source, Player } = w;
