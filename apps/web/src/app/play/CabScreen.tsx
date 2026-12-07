@@ -11,6 +11,7 @@ import { clock, countdown } from "@/lib/game/time";
 import { calledIt, callRecord, type Call } from "@/lib/game/calls";
 import { markSeen, tap, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { useCollect } from "@/lib/play/useCollect";
+import { notify } from "@/lib/notice";
 import { ticketOf, type Side } from "@/lib/game/ticket";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
@@ -174,15 +175,22 @@ function Payout({
 }) {
   const mine = useMyRound(round);
   const { collect, busy } = useCollect();
-  const winning = market.status === "yes" ? BigInt(position.yes) : market.status === "no" ? BigInt(position.no) : 0n;
+  const ticket = ticketOf(position, market);
+  const winning = ticket.state.kind === "won" ? ticket.state.pays : 0n;
   const profit = BigInt(position.profit);
-  const won = winning > 0n || profit > 0n;
+  const won = ticket.state.kind === "won" || ticket.state.kind === "collected";
   useEffect(() => {
     const moment = won ? "win" : "miss";
     if (mine.seen === moment) return;
     sound(won ? "win" : "lose");
+    // Said on the ticker too (a polite live region): the result reaches a player who doesn't hear or see the CRT.
+    notify(
+      won ? "ok" : "info",
+      won ? "You win" : "Not this time",
+      `verified count ${stage.value} · ${fmtUsdc(profit, { sign: true })} mUSDC`,
+    );
     markSeen(round, moment);
-  }, [won, mine.seen, round]);
+  }, [won, mine.seen, round, stage.value, profit]);
   const result = stage.result
     ? `${stage.value} · ${stage.result.outcome === "yes" ? "OVER" : "UNDER"} ${stage.result.threshold}`
     : String(stage.value);
@@ -192,8 +200,11 @@ function Payout({
         label={`VERIFIED COUNT ${result}`}
         value={<Status>NOT THIS TIME</Status>}
         side={
-          <span>
-            you held {sideName(ticketOf(position, market).side)} · {fmtUsdc(profit, { sign: true })}
+          <span className="flex flex-wrap items-center justify-end gap-3">
+            <span>
+              you held {sideName(ticket.side)} · {fmtUsdc(profit, { sign: true })}
+            </span>
+            <ProofKey round={round} />
           </span>
         }
       />
@@ -217,15 +228,14 @@ function Payout({
             ) : (
               <span>collected</span>
             )}
-            {profit > 0n && (
-              <Link
-                to="/win/$market"
-                params={{ market: market.address }}
-                className="rounded-xl border-[3px] border-deck-line px-3 py-2 font-display text-lg font-black tracking-[0.06em] text-lit hover:border-amber"
-              >
-                SHARE WIN
-              </Link>
-            )}
+            <Link
+              to="/win/$market"
+              params={{ market: market.address }}
+              className="rounded-xl border-[3px] border-deck-line px-3 py-2 font-display text-lg font-black tracking-[0.06em] text-lit hover:border-amber"
+            >
+              SHARE WIN
+            </Link>
+            <ProofKey round={round} />
           </span>
         }
       />
@@ -242,23 +252,51 @@ function CallResult({ round, call, value }: { round: string; call: Call; value: 
     const moment = won ? "win" : "miss";
     if (mine.seen === moment) return;
     sound(won ? "win" : "lose");
+    notify(won ? "ok" : "info", won ? "You called it" : "Not this time", `verified count ${value}`);
     markSeen(round, moment);
-  }, [won, mine.seen, round]);
+  }, [won, mine.seen, round, value]);
   const called = call.side === "over" ? `OVER ${call.line}` : `${call.line} OR FEWER`;
   return won ? (
     <div className="-m-1 animate-[jackpot_1.2s_var(--ease-out-quart)_3] rounded-lg p-1 motion-reduce:animate-none">
       <Readout
         label={`YOU CALLED IT · VERIFIED COUNT ${value} · ${called}`}
         value={<Segment value={String(record.streak)} width={2} tone="green" className="text-5xl" />}
-        side={`streak ${record.streak} · best ${record.best}`}
+        side={
+          <span className="flex flex-wrap items-center justify-end gap-3">
+            <span>
+              streak {record.streak} · best {record.best}
+            </span>
+            <ProofKey round={round} />
+          </span>
+        }
       />
     </div>
   ) : (
     <Readout
       label={`VERIFIED COUNT ${value}`}
       value={<Status>NOT THIS TIME</Status>}
-      side={`you called ${called} · best streak ${record.best}`}
+      side={
+        <span className="flex flex-wrap items-center justify-end gap-3">
+          <span>
+            you called {called} · best streak {record.best}
+          </span>
+          <ProofKey round={round} />
+        </span>
+      }
     />
+  );
+}
+
+/** The round's receipt, one press from its result: who counted, what each sealed and opened, the median. */
+function ProofKey({ round }: { round: string }) {
+  return (
+    <Link
+      to="/round/$address"
+      params={{ address: round }}
+      className="rounded-xl border-[3px] border-deck-line px-3 py-2 font-display text-lg font-black tracking-[0.06em] text-lit hover:border-amber"
+    >
+      RECEIPT
+    </Link>
   );
 }
 

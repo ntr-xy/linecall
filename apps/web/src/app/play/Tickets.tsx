@@ -10,6 +10,7 @@ import { usePlayer } from "@/lib/play/session";
 import { useCollect } from "@/lib/play/useCollect";
 import { sideLine, ticketOf } from "@/lib/game/ticket";
 import { boardName } from "@/lib/game/names";
+import { ReceiptLink } from "../proof/ReceiptLink";
 import { Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
@@ -70,6 +71,14 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
           {market.attempts > 1 &&
             market.status === "unresolved" &&
             ` · rolled to ${clock(market.windowStart, timeZone)}`}
+          {market.status !== "unresolved" && (
+            <>
+              {" · "}
+              <ReceiptLink market={market} className="underline underline-offset-2">
+                receipt
+              </ReceiptLink>
+            </>
+          )}
         </span>
       </div>
       <div className="flex min-w-[84px] flex-col items-end justify-center border-l-2 border-dashed border-paper-line pl-3 text-right text-[10px] font-extrabold tracking-[0.06em]">

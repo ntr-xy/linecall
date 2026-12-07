@@ -65,6 +65,8 @@ function useKeys(handlers: Record<string, () => void>) {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Enter on a focused control activates that control, never the deck's shortcut.
+      if (e.key === "Enter" && t.closest("button, a, [role=button], select")) return;
       const h = handlers[e.key.toLowerCase()];
       if (h) {
         e.preventDefault();
@@ -147,6 +149,9 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
       await player.buy(market, side, stake, minOutput);
       sound("coin");
       notify("ok", `${side} · ${fmtUsdc(stake)} in`, `wins ${fmtUsdc(quote.data.received)} if right`);
+      // The bet is in: START no longer offers the same bet again (a second press would double it). The deck now says
+      // what the player holds; adding to it is a fresh choice.
+      setChoice(null);
       play.setPreferBet(false);
     } catch (e) {
       sound("error");
@@ -230,7 +235,14 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
         {market.threshold} or less
         <Pays x={multiple(quotes.no.data)} bps={10_000 - yesBps} />
       </ArcadeButton>
-      <Summary market={market} side={side} stake={stake} quote={quote?.data} position={f.position} />
+      <Summary
+        market={market}
+        side={side}
+        stake={stake}
+        quote={quote?.data}
+        position={f.position}
+        unfunded={player !== null && player.balances !== undefined && !player.playable}
+      />
       <StartButton
         label={
           busy
@@ -272,20 +284,32 @@ function Summary({
   stake,
   quote,
   position,
+  unfunded,
 }: {
   market: Market;
   side: Side | null;
   stake: bigint | null;
   quote: Quote | undefined;
   position: Position | null;
+  /** A wallet that has no play money yet: its first START drops some in. */
+  unfunded: boolean;
 }) {
-  const held = position ? ticketOf(position, market).side : null;
+  const held = position ? ticketOf(position, market) : null;
   if (side === null || stake === null)
-    return (
+    return held?.side ? (
+      // The bet the player just placed, said where their thumb is (on a phone the CRT and ticker are scrolled away).
+      <div className="grid gap-1" role="status">
+        <p className="font-display text-xl font-black tracking-[0.06em] text-amber">
+          YOU'RE IN · {held.side.toUpperCase()} · {sideLine(held.side, market.threshold)}
+        </p>
+        <p className="text-[13px] font-semibold text-lit">
+          Pays {fmtUsdc(held.shares)} mUSDC if right. Pick a side to add to it until the minute starts.
+        </p>
+      </div>
+    ) : (
       <p className="text-[13px] font-semibold leading-relaxed text-dim">
-        {held
-          ? `You hold ${held.toUpperCase()} on this minute; you can add to it until it starts.`
-          : "The right side pays out, the other pays nothing. Fee 2%, half to the verifiers who count."}
+        The right side pays out, the other pays nothing. Fee 2%, half to the verifiers who count.
+        {unfunded && <b className="mt-1 block text-lit">Your first START drops free play money into your wallet.</b>}
       </p>
     );
   const cond = side === "yes" ? `over ${market.threshold}` : `${market.threshold} or less`;
@@ -342,13 +366,14 @@ function JourneyDeck({ play, position, market }: { play: Play; position: Positio
           />
         )}
       </div>
-      <NextRoundButton play={play} />
+      <NextRoundButton play={play} quiet={state.kind === "won"} />
     </div>
   );
 }
 
 /** Step from the round on stage (a ticket's, or a call's) to the next round taking bets. */
-function NextRoundButton({ play }: { play: Play }) {
+/** `quiet` while the player has winnings to collect: COLLECT is the moment, not the next bet (one amber slab). */
+function NextRoundButton({ play, quiet = false }: { play: Play; quiet?: boolean }) {
   const next = play.view.trade;
   return (
     <button
@@ -358,7 +383,12 @@ function NextRoundButton({ play }: { play: Play }) {
         play.setPreferBet(true);
         sound("press");
       }}
-      className="flex items-center justify-between gap-3 rounded-2xl border-4 border-ink bg-[radial-gradient(ellipse_at_50%_20%,oklch(0.92_0.12_95),var(--color-amber)_70%)] px-5 py-4 text-left text-ink shadow-[0_7px_0_oklch(0.12_0.01_50)] enabled:active:translate-y-[5px] disabled:bg-none disabled:bg-deck-2 disabled:text-dim"
+      className={cx(
+        "flex items-center justify-between gap-3 rounded-2xl px-5 py-4 text-left",
+        quiet
+          ? "border-[3px] border-deck-line text-lit hover:border-amber disabled:text-dim"
+          : "border-4 border-ink bg-[radial-gradient(ellipse_at_50%_20%,oklch(0.92_0.12_95),var(--color-amber)_70%)] text-ink shadow-[0_7px_0_oklch(0.12_0.01_50)] enabled:active:translate-y-[5px] disabled:bg-none disabled:bg-deck-2 disabled:text-dim",
+      )}
     >
       <span>
         <span className="block font-display text-2xl font-black leading-none tracking-[0.06em]">NEXT ROUND</span>

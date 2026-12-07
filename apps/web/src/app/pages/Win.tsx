@@ -13,6 +13,8 @@ import { clock } from "@/lib/game/time";
 import { usePlayerName } from "@/lib/play/identity";
 import type { Player } from "@/lib/play/session";
 import { renderWinCard, winText, CARD, type WinCard } from "@/lib/share/winCard";
+import type { Market } from "@/lib/api/types";
+import { useReceiptOf } from "../proof/ReceiptLink";
 import { TopBar } from "../shell/TopBar";
 import { Fault, Loading, WithPlayer } from "../shell/States";
 
@@ -55,13 +57,16 @@ function WinFor({ player }: { player: Player }) {
           <ArrowLeft aria-hidden className="mr-1 inline size-4 align-[-2px]" strokeWidth={3} />
           YOUR TICKETS
         </Link>
-        <Card card={card} />
+        <Card card={card} market={market} />
       </main>
     </div>
   );
 }
 
-function Card({ card }: { card: WinCard }) {
+function Card({ card, market }: { card: WinCard; market: Market }) {
+  // The post links to the round's receipt, so a shared win carries its proof; the image prints where to play.
+  const receipt = useReceiptOf(market);
+  const link = receipt ? `${APP_URL}/round/${receipt}` : card.url;
   const key = JSON.stringify({ ...card, profit: card.profit.toString() });
   const image = useQuery({ queryKey: ["win-card", key], queryFn: () => renderWinCard(card), staleTime: Infinity });
   const url = useObjectUrl(image.data);
@@ -73,7 +78,7 @@ function Card({ card }: { card: WinCard }) {
   const canShareFile =
     file !== null && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
   const [shareError, setShareError] = useState<string | null>(null);
-  const x = `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(card.url)}`;
+  const x = `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(link)}`;
   const button =
     "inline-flex items-center gap-2 rounded-[10px] border-[3px] border-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.06em]";
   return (
@@ -97,7 +102,7 @@ function Card({ card }: { card: WinCard }) {
           <button
             type="button"
             onClick={() =>
-              navigator.share({ files: [file], text, url: card.url }).catch((e: unknown) => {
+              navigator.share({ files: [file], text, url: link }).catch((e: unknown) => {
                 // Closing the share sheet is the player's choice, not a failure.
                 if (e instanceof DOMException && e.name === "AbortError") return;
                 setShareError(e instanceof Error ? e.message : String(e));

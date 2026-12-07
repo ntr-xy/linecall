@@ -7,6 +7,9 @@ export function FeedVideo({ youtubeId, title }: { youtubeId: string; title: stri
     <iframe
       src={src}
       title={title}
+      // No controls (controls=0, disablekb=1): nothing in it to operate, so the keyboard skips it instead of walking
+      // through YouTube's own frame on the way to the deck.
+      tabIndex={-1}
       allow="autoplay; encrypted-media; picture-in-picture"
       referrerPolicy="strict-origin-when-cross-origin"
       className="absolute inset-0 h-full w-full border-0"

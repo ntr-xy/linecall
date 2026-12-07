@@ -27,6 +27,15 @@ export const q = {
       queryFn: () => d.rounds(feed, { limit: 24 }),
       refetchInterval: live(d),
     }),
+  /** The feed's round at window `windowStart` (a market's receipt: the round it settled on), or null if none. */
+  roundAt: (d: DataSource, feed: string, windowStart: number) =>
+    queryOptions({
+      queryKey: ["roundAt", feed, windowStart],
+      queryFn: async () =>
+        (await d.rounds(feed, { before: windowStart + 1, limit: 1 })).find((r) => r.windowStart === windowStart) ??
+        null,
+      staleTime: Infinity,
+    }),
   round: (d: DataSource, address: string) =>
     queryOptions({ queryKey: ["round", address], queryFn: () => d.round(address), refetchInterval: live(d) }),
   readings: (d: DataSource, round: string) =>

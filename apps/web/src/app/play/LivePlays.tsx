@@ -34,7 +34,7 @@ export function LivePlays({ play }: { play: Play }) {
                     : boardName({ wallet: t.trader, initials: t.initials }).text}
                 </span>
                 <span className="font-extrabold">
-                  <span className={p.side === "YES" ? "text-led-green" : "text-led-red"}>
+                  <span className={p.side === "YES" ? "text-yes-hi" : "text-no"}>
                     {p.verb} {p.side}
                   </span>{" "}
                   {fmtUsdc(p.stake)}

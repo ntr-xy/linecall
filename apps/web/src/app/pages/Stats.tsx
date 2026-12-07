@@ -39,7 +39,7 @@ export function StatsPage() {
           <dl className="grid grid-cols-2 gap-4">
             <Stat k="Rounds opened" v={String(rounds.opened)} />
             <Stat k="Counted" v={String(rounds.finalized)} />
-            <Stat k="Void" v={String(rounds.failed)} />
+            <Stat k="Void" v={String(rounds.failed)} tone="red" />
           </dl>
         </Panel>
         <Panel title="Verifiers" className="md:col-span-2">
@@ -72,14 +72,14 @@ export function StatsPage() {
   );
 }
 
-function Stat({ k, v }: { k: string; v: string }) {
+function Stat({ k, v, tone }: { k: string; v: string; tone?: "red" }) {
   return (
     <div>
       <dt>
         <Cap>{k}</Cap>
       </dt>
       <dd>
-        <Segment value={v} className="text-3xl" />
+        <Segment value={v} {...(tone && { tone })} className="text-3xl" />
       </dd>
     </div>
   );

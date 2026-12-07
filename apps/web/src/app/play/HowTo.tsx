@@ -1,7 +1,7 @@
 // The first-run tour: how a round works, told once per browser on the CRT's segment display (never on the picture),
-// in the stage lamps' own four words so the lamps read afterwards. It steps on by itself, can be stepped or closed,
-// and keeps the round's countdown in view; it yields to the countdown when the minute is close.
-import { useEffect, useRef, useState } from "react";
+// in the stage lamps' own four words so the lamps read afterwards. It steps on NEXT and closes on GOT IT, and keeps
+// the round's countdown in view; it yields to the countdown when the minute is close.
+import { useState } from "react";
 import { stored } from "@/lib/stored";
 import { Countdown } from "@/ui/Countdown";
 import { Segment } from "@/ui/Segment";
@@ -11,7 +11,6 @@ export const useHowToSeen = (): boolean => seen.use();
 
 /** The tour runs only while the minute is further off than this, so it never hides a closing countdown. */
 export const HOWTO_ROOM_SECS = 45;
-const STEP_SECS = 6;
 
 const stepsFor = (line: number | null) => [
   {
@@ -42,13 +41,8 @@ const stepsFor = (line: number | null) => [
 /** `line`: the round on stage's line (its market's, or the usual count a free call is made against). */
 export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; line: number | null }) {
   const steps = stepsFor(line);
-  const shownAt = useRef(now);
-  const [skipped, setSkipped] = useState(0);
-  const at = Math.floor((now - shownAt.current) / STEP_SECS) + skipped;
-  const done = at >= steps.length;
-  useEffect(() => {
-    if (done) seen.set(true);
-  }, [done]);
+  // It steps only when asked (NEXT): a step that moved on by itself could leave before it was read (WCAG 2.2.2).
+  const [at, setAt] = useState(0);
   const step = steps[Math.min(at, steps.length - 1)]!;
   const last = at >= steps.length - 1;
   return (
@@ -70,7 +64,7 @@ export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; 
           {!last && (
             <button
               type="button"
-              onClick={() => setSkipped((s) => s + 1)}
+              onClick={() => setAt((a) => a + 1)}
               className="rounded-lg border-2 border-deck-line px-3 py-1 text-xs font-extrabold tracking-[0.12em] text-lit hover:border-amber"
             >
               NEXT

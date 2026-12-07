@@ -165,7 +165,7 @@ function Verifier({ n, commit, reading }: { n: number; commit: Commit; reading: 
         {short(commit.verifier)}
       </Out>
       <span className="row-span-2 font-seg text-2xl">{reveal?.status === "ok" ? reveal.value : "--"}</span>
-      <span className="text-[11px] text-ink/60">
+      <span className="text-[11px] text-ink/75">
         sealed {short(commit.commitment, 4)} ·{" "}
         {reveal ? `revealed · ${revealStatusText(reveal.status)}` : "not opened yet"}
         {settlement && (
@@ -188,7 +188,7 @@ function Verifier({ n, commit, reading }: { n: number; commit: Commit; reading: 
 
 /** A revealed verifier's view check, from its signed reading: the pinned camera or not, aimed as pinned or not. */
 function ViewCheck({ reading }: { reading: Checked | undefined }) {
-  if (!reading) return <p className="text-[11px] text-ink/60">View check: no signed reading published for it.</p>;
+  if (!reading) return <p className="text-[11px] text-ink/75">View check: no signed reading published for it.</p>;
   if (!reading.ok)
     return (
       <p className="text-[11px] font-semibold">
@@ -197,7 +197,7 @@ function ViewCheck({ reading }: { reading: Checked | undefined }) {
     );
   const r = reading.signed.reading;
   if (!("view" in r))
-    return <p className="text-[11px] text-ink/60">No view check: the reading has no frames to check.</p>;
+    return <p className="text-[11px] text-ink/75">No view check: the reading has no frames to check.</p>;
   const words = viewCheckWords(r.view);
   return (
     <dl className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5 text-[11px] leading-snug">

@@ -187,7 +187,11 @@ function HighScores() {
     <div className="rounded-2xl border-4 border-ink bg-glass px-5 py-4 shadow-[0_6px_0_var(--color-shell-lo),0_14px_28px_-8px_oklch(0.3_0.12_40/0.5)]">
       <h2 className="font-display text-[22px] font-black tracking-[0.14em] text-marquee">HIGH SCORES</h2>
       <ol className="mt-1 grid gap-1">
-        {rows.length === 0 && <li className="text-sm font-semibold text-lit">No scores yet. Be the first.</li>}
+        {board.data === undefined ? (
+          <li className="text-sm font-semibold text-dim">Loading the board…</li>
+        ) : (
+          rows.length === 0 && <li className="text-sm font-semibold text-lit">No scores yet. Be the first.</li>
+        )}
         {rows.map((r) => (
           <li key={r.wallet} className="grid grid-cols-[24px_1fr_auto] items-center gap-2.5">
             <Segment value={String(r.rank)} kind={14} className="text-[15px]" />
@@ -307,7 +311,7 @@ const STEPS = [
   },
   {
     title: "Collect",
-    body: "The median settles on-chain and winners collect. If the stream pauses, the round is void and your bet rolls to the next minute.",
+    body: "The median settles on-chain and winners collect. If the stream pauses, the round is void and your bet rolls to the next round, 15 minutes later.",
   },
 ] as const;
 
@@ -412,7 +416,7 @@ function FinePrint({ play }: { play: string }) {
           </p>
           <p>
             <b className="text-lit">Feeds pause.</b> A stream glitch or a blocked lens voids a round; its market rolls
-            to the next minute, and resolves NO only if the feed stays down for hours.
+            to the next round, 15 minutes later, and resolves NO only if the feed stays down for hours.
           </p>
           <p>
             <b className="text-lit">What's proven.</b> The view check proves which camera was read, not when. Accuracy
