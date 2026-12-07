@@ -56,7 +56,7 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
     <li
       className={cx(
         "relative grid grid-cols-[1fr_auto] gap-x-3 rounded-md bg-paper py-3 pl-4 pr-3 text-ink",
-        (state.kind === "lost" || state.kind === "closed") && "opacity-60",
+        (state.kind === "lost" || state.kind === "cashedOut") && "opacity-60",
       )}
     >
       <div className="min-w-0">
@@ -98,7 +98,7 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
             {busy ? "…" : `COLLECT ${fmtUsdc(state.pays)}`}
           </button>
         )}
-        {(state.kind === "collected" || state.kind === "lost" || state.kind === "closed") && (
+        {(state.kind === "collected" || state.kind === "lost" || state.kind === "cashedOut") && (
           <>
             <span>{state.kind === "collected" ? "PAID" : state.kind === "lost" ? "MISSED" : "CASHED OUT"}</span>
             <span className="mt-1 font-display text-lg font-black tracking-normal">

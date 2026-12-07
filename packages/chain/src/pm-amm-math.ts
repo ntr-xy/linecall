@@ -475,6 +475,8 @@ export type SwapQuote = {
   priceAfter: bigint;
   /** The market as the swap leaves it (accrued, then the new reserves). */
   market: PmAmmMarket;
+  /** The mints' supplies and the vault as the swap leaves them (what its solvency guard checked). */
+  supplies: PmAmmSupplies;
 };
 
 /**
@@ -536,6 +538,7 @@ export function quoteSwap(
     priceBefore,
     priceAfter: cdfLut(div(sub(yn, xn), lEff)),
     market: { ...accrued, reserveYes: BigInt.asUintN(128, xn), reserveNo: BigInt.asUintN(128, yn) },
+    supplies: { yesSupply: postYs, noSupply: postNs, vault: postVault },
   };
 }
 

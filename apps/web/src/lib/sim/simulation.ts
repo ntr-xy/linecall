@@ -13,7 +13,15 @@
 // - Opening pool: packages/chain/test/pm-amm-vectors.json case "m1", a state the pinned pm-AMM binary produced
 //   (≈100 mUSDC of liquidity at an even price), rebased in time onto each market.
 // - max attempts: pm-AMM adapter `max_attempts(900)` = ceil(3 h / 900 s) = 12.
-import { marketPrice, q48ToBps, quoteSwap, type PmAmmMarket } from "@parallax/chain";
+import {
+  BUY_DIRECTION,
+  marketPrice,
+  PmAmmMathError,
+  q48ToBps,
+  quoteSwap,
+  SELL_DIRECTION,
+  type PmAmmMarket,
+} from "@parallax/chain";
 import {
   ascii,
   evidenceRoot,
@@ -177,8 +185,25 @@ const OPENING_POOL = {
   vault: 100_000_000n,
 } as const;
 
-type Trade = { t: number; direction: "usdcToYes" | "usdcToNo"; amountIn: bigint; wallet: string };
+/** The swaps the simulation's players make: buying a side with collateral, and selling it back. */
+type Direction = (typeof BUY_DIRECTION)[Side] | (typeof SELL_DIRECTION)[Side];
+type Trade = { t: number; direction: Direction; amountIn: bigint; wallet: string };
 type PoolState = { pool: PmAmmMarket; yesSupply: bigint; noSupply: bigint; vault: bigint };
+type Holding = { collateral: bigint; yes: bigint; no: bigint };
+
+/** A fill's change to its trader's collateral and tokens: `amountIn` paid in, `received` out (after the fee). */
+function flows(direction: Direction, amountIn: bigint, received: bigint): Holding {
+  switch (direction) {
+    case "usdcToYes":
+      return { collateral: -amountIn, yes: received, no: 0n };
+    case "usdcToNo":
+      return { collateral: -amountIn, yes: 0n, no: received };
+    case "yesToUsdc":
+      return { collateral: received, yes: -amountIn, no: 0n };
+    case "noToUsdc":
+      return { collateral: received, yes: 0n, no: -amountIn };
+  }
+}
 
 function openingPool(w: number, openedAt: number): PoolState {
   const k = PublicKey.default;
@@ -220,7 +245,7 @@ function crowdTrades(w: number): Trade[] {
   const openedAt = w - MARKET_LEAD;
   return Array.from({ length: n }, (_, i) => ({
     t: openedAt + 15 + Math.floor(((i + r()) / n) * (MARKET_LEAD - 30)),
-    direction: r() < lean ? ("usdcToYes" as const) : ("usdcToNo" as const),
+    direction: BUY_DIRECTION[r() < lean ? "yes" : "no"],
     amountIn: BigInt(1 + Math.floor(r() ** 2 * 30)) * U,
     wallet: CROWD[Math.floor(r() * CROWD.length)]!,
   }));
@@ -236,9 +261,9 @@ export class Simulation implements DataSource {
   private readonly schedule: Schedule;
   private readonly roundCache = new Map<number, SimRound>();
   private readonly readingsCache = new Map<string, StoredReading[]>();
-  /** The player's own trades and collections, by market address. */
+  /** The player's own trades (with what each received) and collections, by market address. */
   readonly ledger = {
-    trades: [] as (Trade & { market: string; output: bigint; fee: bigint })[],
+    trades: [] as (Trade & { market: string; received: bigint; fee: bigint })[],
     collected: new Set<string>(),
   };
 
@@ -298,13 +323,7 @@ export class Simulation implements DataSource {
     const fills: { trade: Trade; received: bigint }[] = [];
     for (const tr of this.tradesOn(w, now)) {
       const q = quoteSwap(st.pool, st, BigInt(tr.t), tr.direction, tr.amountIn);
-      const swapIn = tr.amountIn - q.fee;
-      st = {
-        pool: q.market,
-        yesSupply: st.yesSupply + (tr.direction === "usdcToYes" ? q.output : 0n),
-        noSupply: st.noSupply + (tr.direction === "usdcToNo" ? q.output : 0n),
-        vault: st.vault + swapIn,
-      };
+      st = { pool: q.market, ...q.supplies };
       fills.push({ trade: tr, received: q.received });
     }
     return { st, fills };
@@ -599,8 +618,6 @@ export class Simulation implements DataSource {
   async quote(market: string, direction: SwapDirection, amount: bigint): Promise<Quote> {
     const w = this.windowOfMarket(market);
     if (w === null) throw new ApiError(404, `no market ${market}`);
-    if (direction !== "usdcToYes" && direction !== "usdcToNo")
-      throw new ApiError(400, `the simulation only quotes buys (got ${direction})`);
     const now = this.now();
     const st = this.poolAt(w, now);
     try {
@@ -648,16 +665,19 @@ export class Simulation implements DataSource {
     const w = this.windowOfMarket(market);
     if (w === null) throw new ApiError(404, `no market ${market}`);
     return this.replay(w, this.now())
-      .fills.map(({ trade, received }, i) => ({
-        tx: { signature: sigOf(`trade/${w}/${i}`), slot: trade.t, at: trade.t },
-        trader: trade.wallet,
-        initials: this.initialsOf(trade.wallet),
-        house: false,
-        direction: trade.direction,
-        collateral: String(-trade.amountIn),
-        yes: trade.direction === "usdcToYes" ? String(received) : "0",
-        no: trade.direction === "usdcToNo" ? String(received) : "0",
-      }))
+      .fills.map(({ trade, received }, i) => {
+        const f = flows(trade.direction, trade.amountIn, received);
+        return {
+          tx: { signature: sigOf(`trade/${w}/${i}`), slot: trade.t, at: trade.t },
+          trader: trade.wallet,
+          initials: this.initialsOf(trade.wallet),
+          house: false,
+          direction: trade.direction,
+          collateral: String(f.collateral),
+          yes: String(f.yes),
+          no: String(f.no),
+        };
+      })
       .reverse()
       .slice(0, limit);
   }
@@ -709,35 +729,62 @@ export class Simulation implements DataSource {
     return this.positions().reduce((a, p) => a + BigInt(p.profit), 0n);
   }
 
-  private positions(): Wallet["markets"] {
-    const now = this.now();
-    const byMarket = new Map<string, { collateral: bigint; yes: bigint; no: bigint }>();
+  /** The player's trades on each market it traded, before collecting: net flows, and what it bought of each side. */
+  private trading(): Map<string, Holding & { bought: { yes: bigint; no: bigint } }> {
+    const byMarket = new Map<string, Holding & { bought: { yes: bigint; no: bigint } }>();
     for (const t of this.ledger.trades) {
-      const p = byMarket.get(t.market) ?? { collateral: 0n, yes: 0n, no: 0n };
-      p.collateral -= t.amountIn;
-      if (t.direction === "usdcToYes") p.yes += t.output;
-      else p.no += t.output;
+      const p = byMarket.get(t.market) ?? { collateral: 0n, yes: 0n, no: 0n, bought: { yes: 0n, no: 0n } };
+      const f = flows(t.direction, t.amountIn, t.received);
+      p.collateral += f.collateral;
+      p.yes += f.yes;
+      p.no += f.no;
+      if (f.yes > 0n) p.bought.yes += f.yes;
+      if (f.no > 0n) p.bought.no += f.no;
       byMarket.set(t.market, p);
     }
-    return [...byMarket].map(([market, p]) => {
+    return byMarket;
+  }
+
+  /**
+   * An unresolved market's holding valued as the API values it (apps/api DESIGN.md §4, Leaderboard): while trading is
+   * open, what exiting now returns (pairs redeemed one for one, the rest sold in one swap, 0 if pm-AMM would refuse it);
+   * past the market's end, its worse outcome. A holding with nothing left is its net collateral either way.
+   */
+  private unrealized(h: Holding, w: number, now: number): bigint {
+    const worse = h.collateral + (h.yes < h.no ? h.yes : h.no);
+    if (now >= w) return worse;
+    const pairs = h.yes < h.no ? h.yes : h.no;
+    const [side, rest]: [Side, bigint] = h.yes > h.no ? ["yes", h.yes - pairs] : ["no", h.no - pairs];
+    if (rest === 0n) return h.collateral + pairs;
+    const st = this.poolAt(w, now);
+    const afterRedeem = { yesSupply: st.yesSupply - pairs, noSupply: st.noSupply - pairs, vault: st.vault - pairs };
+    try {
+      return h.collateral + pairs + quoteSwap(st.pool, afterRedeem, BigInt(now), SELL_DIRECTION[side], rest).received;
+    } catch (e) {
+      if (e instanceof PmAmmMathError) return h.collateral + pairs;
+      throw e;
+    }
+  }
+
+  private positions(): Wallet["markets"] {
+    const now = this.now();
+    return [...this.trading()].map(([market, p]) => {
       const w = this.windowOfMarket(market)!;
       const m = this.marketView(w, now)!;
-      const collected = this.ledger.collected.has(market);
-      const won = m.status === "yes" ? p.yes : m.status === "no" ? p.no : 0n;
-      const collateral = p.collateral + (collected ? won : 0n);
-      const yes = collected ? 0n : p.yes;
-      const no = collected ? 0n : p.no;
       const resolved = m.status !== "unresolved";
+      const won = m.status === "yes" ? p.yes : m.status === "no" ? p.no : 0n;
+      // Collecting pays the winning side one mUSDC a share and burns both sides.
+      const collected = this.ledger.collected.has(market);
       return {
         market,
         pmAmmMarket: m.pmAmmMarket,
-        collateral: String(collateral),
-        yes: String(m.status === "yes" && collected ? 0n : yes),
-        no: String(m.status === "no" && collected ? 0n : no),
-        bought: { yes: String(p.yes), no: String(p.no) },
+        collateral: String(p.collateral + (collected ? won : 0n)),
+        yes: String(collected ? 0n : p.yes),
+        no: String(collected ? 0n : p.no),
+        bought: { yes: String(p.bought.yes), no: String(p.bought.no) },
         lp: null,
         resolved,
-        profit: String(resolved ? p.collateral + won : 0n),
+        profit: String(resolved ? p.collateral + won : this.unrealized(p, w, now)),
       };
     });
   }
@@ -834,7 +881,7 @@ export class Simulation implements DataSource {
       },
       buy: async (market: Market, side: Side, amount: bigint, minOutput: bigint) => {
         if (amount > balances.usdc) throw new ApiError(400, "not enough mUSDC for that stake");
-        const direction = side === "yes" ? "usdcToYes" : "usdcToNo";
+        const direction = BUY_DIRECTION[side];
         const q = await sim.quote(market.address, direction, amount);
         if (BigInt(q.received) < minOutput)
           throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
@@ -845,21 +892,44 @@ export class Simulation implements DataSource {
           amountIn: amount,
           wallet: SIM_PLAYER,
           market: market.address,
-          output: BigInt(q.received),
+          received: BigInt(q.received),
           fee: BigInt(q.fee),
         });
         balances.usdc -= amount;
         balances.sol -= 5_000n;
         return sent("buy");
       },
+      // A sale: the quote refuses one once trading has closed (marketExpired), as pm-AMM does.
+      sell: async (market: Market, side: Side, amount: bigint, minOutput: bigint) => {
+        const held = sim.trading().get(market.address)?.[side] ?? 0n;
+        if (amount > held) throw new ApiError(400, "not that many shares to sell");
+        const direction = SELL_DIRECTION[side];
+        const q = await sim.quote(market.address, direction, amount);
+        if (BigInt(q.received) < minOutput)
+          throw new ApiError(422, "the price moved past your limit", "slippageExceeded");
+        await delay(700);
+        sim.ledger.trades.push({
+          t: sim.now(),
+          direction,
+          amountIn: amount,
+          wallet: SIM_PLAYER,
+          market: market.address,
+          received: BigInt(q.received),
+          fee: BigInt(q.fee),
+        });
+        balances.usdc += BigInt(q.received);
+        balances.sol -= 5_000n;
+        return sent("sell");
+      },
       signMessage: async (message: Uint8Array) => ed25519.sign(message, PLAYER_SECRET),
       collect: async (market: Market) => {
         const m = await sim.market(market.address);
         if (m.status === "unresolved") throw new ApiError(400, "this market has not resolved yet");
         if (sim.ledger.collected.has(m.address)) return null;
-        const won = sim.ledger.trades
-          .filter((t) => t.market === m.address && (t.direction === "usdcToYes") === (m.status === "yes"))
-          .reduce((a, t) => a + t.output, 0n);
+        // No outcome accounts: never traded, or sold out (the sale closed them).
+        const held = sim.trading().get(m.address);
+        if (!held || (held.yes === 0n && held.no === 0n)) return null;
+        const won = m.status === "yes" ? held.yes : held.no;
         await delay(600);
         sim.ledger.collected.add(m.address);
         balances.usdc += won;

@@ -1,13 +1,14 @@
 // A player account on Solana devnet, for any wallet that can sign and send a transaction (Privy's embedded wallet
 // today). Balances come from the chain; funding from the API's drip (fee SOL and play mUSDC in one transfer);
 // trades are @parallax/chain's player transactions (trade.ts: their composition, measured compute limits, and how
-// collecting returns the outcome accounts' rent).
+// collecting or selling out returns the outcome accounts' rent).
 import {
   buyTransaction,
   COLLATERAL_MINT,
   collectTransaction,
   connectionReader,
   outcomeHolding,
+  sellTransaction,
   tokenBalance,
 } from "@parallax/chain";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -86,6 +87,20 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
           side,
           amountIn: amount,
           minOutput,
+        }),
+      );
+    },
+
+    async sell(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent> {
+      const pmAmmMarket = new PublicKey(market.pmAmmMarket);
+      return send(
+        await sellTransaction({
+          signer: d.owner,
+          pmAmmMarket,
+          side,
+          amountIn: amount,
+          minOutput,
+          holding: await outcomeHolding(reader, pmAmmMarket, d.owner),
         }),
       );
     },
