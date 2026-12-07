@@ -40,14 +40,25 @@ export type Observations = {
     | { name: string; ok: true; rounds: readonly { windowStart: number; outcome: RoundOutcome }[] }
     | { name: string; ok: false; error: string }
   )[];
-  /** Our programs' deployments as the API last read them (GET /v1/stats `programs`). */
+  /**
+   * Our programs' deployments as the API serves them (GET /v1/stats `programs`): its last successful read (`readAt`,
+   * API local time; null: none yet) and how its last read went (`readOk`, `readError`).
+   */
   programs:
     | {
         ok: true;
+        readAt: number | null;
+        readOk: boolean;
+        readError: string | null;
         deployed: readonly {
           name: string;
+          loader: string;
           upgradeAuthority: string | null;
-          idl: { status: "matches" | "differs" | "missing" | "unreadable"; metadataAddress: string };
+          idl: {
+            status: "matches" | "differs" | "missing" | "unreadable";
+            metadataAddress: string;
+            reason: string | null;
+          };
         }[];
       }
     | { ok: false; error: string };
@@ -71,6 +82,8 @@ export type Limits = {
   dripMinDrips: number;
   /** The drip's balances last read longer ago than this: the API cannot read them (it reads them every 30 s). */
   dripStaleSecs: number;
+  /** The programs last read longer ago than this: the API cannot read them (it reads them every 300 s). */
+  programsStaleSecs: number;
 };
 
 export const DEFAULT_LIMITS: Limits = {
@@ -79,6 +92,7 @@ export const DEFAULT_LIMITS: Limits = {
   diskFreeMinBytes: 5 * 2 ** 30,
   dripMinDrips: 20,
   dripStaleSecs: 300,
+  programsStaleSecs: 1200,
 };
 
 /** What is wrong now. `previousRuns`: each service's launchd run count when last observed (restarts since). */
@@ -163,6 +177,22 @@ export function findings(
 
   if (!o.programs.ok) condition("programs.unreadable", "high", "Programs unreadable", o.programs.error);
   else {
+    // What is served is the last successful read: say when it is not fresh, then judge it as it stands.
+    const { readAt, readOk, readError } = o.programs;
+    if (!readOk || readAt === null || o.now - readAt > limits.programsStaleSecs)
+      condition(
+        "programs.unread",
+        "high",
+        "Programs read failing",
+        [
+          readError === null ? null : `the API's last read failed: ${readError}`,
+          readAt === null
+            ? "the API has no read of them"
+            : `what it serves was read ${Math.round((o.now - readAt) / 60)} min ago`,
+        ]
+          .filter((l) => l !== null)
+          .join("; "),
+      );
     const deployed = new Map(o.programs.deployed.map((p) => [p.name, p]));
     const names = [...new Set([...Object.keys(expected.upgradeAuthorities), ...deployed.keys()])];
     for (const name of names) {
@@ -177,7 +207,14 @@ export function findings(
         );
         continue;
       }
-      if (want === undefined)
+      if (p.loader !== "upgradeable")
+        condition(
+          `program.${name}.loader`,
+          "urgent",
+          `Program ${name}: ${p.loader}`,
+          `it is no longer an upgradeable-loader program (${p.loader}): it is not the deployment the watch knows.`,
+        );
+      else if (want === undefined)
         condition(
           `program.${name}.unexpected`,
           "high",
@@ -203,7 +240,7 @@ export function findings(
               ? "is not the one this build has"
               : p.idl.status === "missing"
                 ? "does not exist"
-                : "cannot be read as JSON (the API's log says why)") +
+                : `cannot be read as JSON (${p.idl.reason ?? "no reason given"})`) +
             `: explorers decode its transactions with it. Publish it (apps/admin/RUNBOOK.md, anchor idl upgrade).`,
         );
     }

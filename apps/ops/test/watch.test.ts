@@ -29,9 +29,22 @@ const healthy = (over: Partial<Observations> = {}): Observations => ({
   ],
   programs: {
     ok: true,
+    readAt: NOW - 100,
+    readOk: true,
+    readError: null,
     deployed: [
-      { name: "oracle", upgradeAuthority: "Upgrader1", idl: { status: "matches", metadataAddress: "OracleIdl1" } },
-      { name: "pmamm", upgradeAuthority: "Upgrader1", idl: { status: "matches", metadataAddress: "PmammIdl1" } },
+      {
+        name: "oracle",
+        loader: "upgradeable",
+        upgradeAuthority: "Upgrader1",
+        idl: { status: "matches", metadataAddress: "OracleIdl1", reason: null },
+      },
+      {
+        name: "pmamm",
+        loader: "upgradeable",
+        upgradeAuthority: "Upgrader1",
+        idl: { status: "matches", metadataAddress: "PmammIdl1", reason: null },
+      },
     ],
   },
   services: [{ name: "keeper", loaded: true, running: true, runs: 1 }],
@@ -42,7 +55,8 @@ const healthy = (over: Partial<Observations> = {}): Observations => ({
 const EXPECTED = { upgradeAuthorities: { oracle: "Upgrader1", pmamm: "Upgrader1" } };
 const findings = (o: Observations, limits: typeof DEFAULT_LIMITS, runs: Record<string, number>) =>
   findingsOf(o, limits, runs, EXPECTED);
-/** The same observations `secs` later, the keeper having kept its status fresh and the API its drip's balances. */
+/** The same observations `secs` later, the keeper having kept its status fresh and the API its drip's balances and its
+ * programs read. */
 const after = (o: Observations, secs: number): Observations => ({
   ...o,
   now: o.now + secs,
@@ -51,6 +65,8 @@ const after = (o: Observations, secs: number): Observations => ({
     o.drip.ok && o.drip.enabled && o.drip.balances
       ? { ...o.drip, balances: { ...o.drip.balances, at: o.drip.balances.at + secs } }
       : o.drip,
+  programs:
+    o.programs.ok && o.programs.readAt !== null ? { ...o.programs, readAt: o.programs.readAt + secs } : o.programs,
 });
 const ids = (o: Observations, runs: Record<string, number> = { keeper: 1 }) =>
   findings(o, DEFAULT_LIMITS, runs).map((f) => f.id);
@@ -106,20 +122,26 @@ test("each check raises its condition", () => {
 
 test("a program whose upgrade authority is not the expected one, or whose IDL is not the build's, is a condition", () => {
   type Deployed = Extract<Observations["programs"], { ok: true }>["deployed"][number];
-  const programs = (...deployed: Deployed[]) => healthy({ programs: { ok: true, deployed } });
+  const served = { ok: true, readAt: NOW - 100, readOk: true, readError: null } as const;
+  const programs = (...deployed: Deployed[]) => healthy({ programs: { ...served, deployed } });
   const oracle = (over: Partial<Deployed> = {}): Deployed => ({
     name: "oracle",
+    loader: "upgradeable",
     upgradeAuthority: "Upgrader1",
-    idl: { status: "matches", metadataAddress: "OracleIdl1" },
+    idl: { status: "matches", metadataAddress: "OracleIdl1", reason: null },
     ...over,
   });
-  const pmamm: Deployed = { ...oracle(), name: "pmamm", idl: { status: "matches", metadataAddress: "PmammIdl1" } };
+  const pmamm: Deployed = {
+    ...oracle(),
+    name: "pmamm",
+    idl: { status: "matches", metadataAddress: "PmammIdl1", reason: null },
+  };
   expect(ids(programs(oracle({ upgradeAuthority: "Stranger1" }), pmamm))).toEqual(["program.oracle.authority"]);
   const changed = findings(programs(oracle({ upgradeAuthority: null }), pmamm), DEFAULT_LIMITS, {})[0]!;
   expect(changed).toMatchObject({ severity: "urgent", title: "Program oracle: upgrade authority changed" });
   expect(changed.message).toStartWith("it is nobody (immutable), the watch expects Upgrader1.");
   for (const status of ["differs", "missing", "unreadable"] as const)
-    expect(ids(programs(oracle({ idl: { status, metadataAddress: "OracleIdl1" } }), pmamm))).toEqual([
+    expect(ids(programs(oracle({ idl: { status, metadataAddress: "OracleIdl1", reason: null } }), pmamm))).toEqual([
       "program.oracle.idl",
     ]);
   // Every program is accounted for both ways: one the API does not serve, one the watch does not expect.
@@ -137,6 +159,18 @@ test("a program whose upgrade authority is not the expected one, or whose IDL is
     ),
   ).toEqual([]);
   expect(ids(healthy({ programs: { ok: false, error: "ECONNREFUSED" } }))).toEqual(["programs.unreadable"]);
+  // A program no longer deployed by the upgradeable loader is told as such, not as a changed authority.
+  expect(ids(programs(oracle({ loader: "closed", upgradeAuthority: null }), pmamm))).toEqual(["program.oracle.loader"]);
+  // What is served is the last good read: a failing or old read is a condition of its own, never a silent green.
+  const read = (readAt: number | null, readOk: boolean, readError: string | null) =>
+    healthy({ programs: { ok: true, readAt, readOk, readError, deployed: [oracle(), pmamm] } });
+  expect(ids(read(NOW - 100, false, "dataSlice refused"))).toEqual(["programs.unread"]);
+  expect(findings(read(NOW - 600, false, "dataSlice refused"), DEFAULT_LIMITS, {})[0]!.message).toBe(
+    "the API's last read failed: dataSlice refused; what it serves was read 10 min ago",
+  );
+  expect(ids(read(NOW - 1201, true, null))).toEqual(["programs.unread"]);
+  expect(ids(read(null, false, null))).toEqual(["programs.unread"]);
+  expect(ids(read(NOW - 1200, true, null))).toEqual([]);
 });
 
 test("a feed is failing only when its latest settled rounds all failed, pending ones aside", () => {

@@ -6,11 +6,13 @@
 //
 //   bun apps/ops/src/watch-main.ts [--config ~/.parallax/v3/watch.json]
 //
-// The configuration is machine-local (the topic is the only secret: whoever knows it reads the alerts). Format:
+// The configuration is machine-local (the topic is the only secret: whoever knows it reads the alerts). Format (also
+// apps/ops/watch.example.json):
 //   { "ntfy": "https://ntfy.sh/<topic>", "api": "http://localhost:8787", "keeperStatus": "<status.json>",
 //     "feeds": ["tokyo-yasukuni"], "programs": { "oracle": "<upgrade authority>", "pmamm": "<upgrade authority>" },
 //     "services": "<services.json>", "state": "<watch-state.json>", "intervalSecs": 60 }
-// `programs`: each program's expected upgrade authority (null: immutable), by the name GET /v1/stats gives it.
+// `programs`: each program's expected upgrade authority (null: immutable), by the name GET /v1/stats gives it. It is
+// required: add it to the machine's watch.json before deploying a watch that reads it (apps/admin/RUNBOOK.md §1).
 // Paths may use ${HOME}.
 
 import { existsSync, readFileSync, renameSync, statfsSync, writeFileSync } from "node:fs";
@@ -70,13 +72,23 @@ const Rounds = z.object({
   rounds: z.array(z.object({ windowStart: z.int(), outcome: z.custom<RoundOutcome>((v) => typeof v === "object") })),
 });
 const Programs = z.object({
-  programs: z.array(
-    z.object({
-      name: z.string(),
-      upgradeAuthority: z.string().nullable(),
-      idl: z.object({ status: z.enum(["matches", "differs", "missing", "unreadable"]), metadataAddress: z.string() }),
-    }),
-  ),
+  programs: z.object({
+    readAt: z.int().nullable(),
+    ok: z.boolean(),
+    error: z.string().nullable(),
+    programs: z.array(
+      z.object({
+        name: z.string(),
+        loader: z.string(),
+        upgradeAuthority: z.string().nullable(),
+        idl: z.object({
+          status: z.enum(["matches", "differs", "missing", "unreadable"]),
+          metadataAddress: z.string(),
+          reason: z.string().nullable(),
+        }),
+      }),
+    ),
+  }),
 });
 const State = z.object({
   active: z.record(z.string(), z.object({ since: z.number(), lastSent: z.number().nullable(), message: z.string() })),
@@ -135,10 +147,11 @@ async function observe(cfg: Config): Promise<Observations> {
   let programs: Observations["programs"];
   try {
     const { status, body } = await getJson(`${cfg.api}/v1/stats`);
-    programs =
-      status === 200
-        ? { ok: true, deployed: Programs.parse(body).programs }
-        : { ok: false, error: `${status}: ${JSON.stringify(body).slice(0, 300)}` };
+    if (status !== 200) programs = { ok: false, error: `${status}: ${JSON.stringify(body).slice(0, 300)}` };
+    else {
+      const p = Programs.parse(body).programs;
+      programs = { ok: true, readAt: p.readAt, readOk: p.ok, readError: p.error, deployed: p.programs };
+    }
   } catch (e) {
     programs = { ok: false, error: errorText(e) };
   }
