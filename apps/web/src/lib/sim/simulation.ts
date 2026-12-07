@@ -853,13 +853,19 @@ export class Simulation implements DataSource {
         slashes: "0",
         slashed: "0",
       })),
-      programs: OUR_PROGRAMS.map((p) => ({
-        name: p.name,
-        id: p.id.toBase58(),
-        upgradeAuthority: keyOf("upgrade-authority"),
-        deploySlot: 530_273_832,
-        idl: { status: "matches", metadataAddress: canonicalMetadataAddress(p.id).toBase58() },
-      })),
+      programs: {
+        readAt: now - 120,
+        ok: true,
+        error: null,
+        programs: OUR_PROGRAMS.map((p) => ({
+          name: p.name,
+          id: p.id.toBase58(),
+          loader: "upgradeable",
+          upgradeAuthority: keyOf("upgrade-authority"),
+          deploySlot: 530_273_832,
+          idl: { status: "matches", metadataAddress: canonicalMetadataAddress(p.id).toBase58(), reason: null },
+        })),
+      },
     };
   }
 
@@ -870,6 +876,7 @@ export class Simulation implements DataSource {
       now,
       reconcile: { at: now - 4, ok: true, error: null },
       history: { at: now - 4, ok: true, error: null },
+      programs: { at: now - 120, ok: true, error: null },
       halts: [],
     };
   }

@@ -43,6 +43,7 @@ describe("healthLine", () => {
     now: 1_000,
     reconcile: pass(990),
     history: pass(995),
+    programs: pass(900),
     halts: [],
     ...h,
   });

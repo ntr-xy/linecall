@@ -23,7 +23,7 @@ import { shortKey } from "@/lib/format";
 
 type Verifier = Stats["verifiers"][number];
 type Feed = Stats["feeds"][number];
-type Program = Stats["programs"][number];
+type Program = Stats["programs"]["programs"][number];
 
 /** The unit keeps its case inside an uppercase label. */
 const MUSDC = <span className="normal-case">mUSDC</span>;
@@ -83,15 +83,16 @@ export function ProofPage() {
               pm-AMM adapter opens markets on rounds and resolves each from its round. A program's published IDL is what
               explorers decode its transactions with; each is checked here against this source.
             </p>
-            {s.programs.length === 0 ? (
+            {s.programs.programs.length === 0 ? (
               <p className="mt-6 text-[15px] font-semibold text-dim">Not read yet.</p>
             ) : (
               <ul className="mt-6 grid gap-4 md:grid-cols-2">
-                {s.programs.map((p) => (
+                {s.programs.programs.map((p) => (
                   <ProgramRow key={p.id} p={p} />
                 ))}
               </ul>
             )}
+            <ProgramsRead read={s.programs} />
             <h3
               id="trust"
               className="mt-8 scroll-mt-6 font-display text-xl font-black uppercase tracking-[0.1em] text-marquee"
@@ -101,8 +102,22 @@ export function ProofPage() {
             <ul className="mt-3 grid max-w-[68ch] list-disc gap-2 pl-5 text-[15px] font-semibold leading-relaxed marker:text-dim">
               <li>
                 One devnet key can upgrade both programs, replacing their code. The same key is the oracle's config
-                authority: it approves verifiers, sets each cab's operating hours, and appoints who may move a cab to a
-                new camera stream. It moves to a Squads multisig before mainnet.
+                authority, which can:
+                <ul className="mt-1.5 grid list-[circle] gap-1 pl-5">
+                  <li>approve and revoke verifiers;</li>
+                  <li>
+                    set the oracle's parameters (verifier stake, feed bond, slash amount, round phases, reward share,
+                    round retention) for feeds registered and rounds opened afterwards;
+                  </li>
+                  <li>set each feed's quorum and tolerance, and whether it earns rewards;</li>
+                  <li>withdraw slashed stake from the treasury;</li>
+                  <li>
+                    on every rewarded feed, which it holds as custodian: change the counting spec, set the operating
+                    hours, appoint who may move the cab to a new camera stream, and retire the feed;
+                  </li>
+                  <li>hand its role to another key.</li>
+                </ul>
+                It moves to a Squads multisig before mainnet.
               </li>
               <li>
                 Our keeper opens every market and seeds its first liquidity in the same transaction. The adapter would
@@ -239,6 +254,27 @@ const IDL_LINE: Record<Program["idl"]["status"], { text: string; ok: boolean }> 
   unreadable: { text: "IDL published, unreadable", ok: false },
 };
 
+/** How a program not deployed by the upgradeable loader stands, as the API reads it (ours deploy with that loader). */
+const LOADER_LINE: Record<Exclude<Program["loader"], "upgradeable">, string> = {
+  closed: "Closed: it no longer runs",
+  missing: "No program at this address",
+  v1: "Deployed by loader v1 (immutable)",
+  v2: "Deployed by loader v2 (immutable)",
+  v4: "Deployed by loader v4 (its upgrade key is not read here)",
+  notProgram: "Not a program",
+};
+
+/** When the programs were read, and why the last read failed if it did (what is shown is the last good read). */
+function ProgramsRead({ read }: { read: Stats["programs"] }) {
+  const at = read.readAt === null ? null : clock(read.readAt, "UTC", true);
+  return (
+    <p className={cx("mt-3 text-[13px] font-semibold", read.ok ? "text-dim" : "text-led-red")}>
+      {at && <>Read from devnet at {at} UTC. </>}
+      {!read.ok && read.error !== null && <>The last read failed: {read.error}</>}
+    </p>
+  );
+}
+
 /** One program: its id, who can upgrade it, and its published IDL. */
 function ProgramRow({ p }: { p: Program }) {
   const idl = IDL_LINE[p.idl.status];
@@ -254,17 +290,27 @@ function ProgramRow({ p }: { p: Program }) {
         <dd>
           <KeyLink address={p.id} />
         </dd>
-        <dt>
-          <Cap>Upgrade key</Cap>
-        </dt>
-        <dd>
-          {p.upgradeAuthority ? (
-            <KeyLink address={p.upgradeAuthority} />
-          ) : (
-            <span className="text-[15px] font-bold">None: immutable</span>
-          )}
-        </dd>
+        {p.loader === "upgradeable" && (
+          <>
+            <dt>
+              <Cap>Upgrade key</Cap>
+            </dt>
+            <dd>
+              {p.upgradeAuthority ? (
+                <KeyLink address={p.upgradeAuthority} />
+              ) : (
+                <span className="text-[15px] font-bold">None: immutable</span>
+              )}
+            </dd>
+          </>
+        )}
       </dl>
+      {p.loader !== "upgradeable" && (
+        <p className="flex items-center gap-2 text-[15px] font-bold text-led-red">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-led-red" />
+          {LOADER_LINE[p.loader]}
+        </p>
+      )}
       <p className="flex items-center gap-2 text-[15px] font-bold">
         <span aria-hidden className={cx("size-2 shrink-0 rounded-full", idl.ok ? "bg-led-green" : "bg-led-red")} />
         <a
@@ -280,7 +326,12 @@ function ProgramRow({ p }: { p: Program }) {
           <span className="sr-only"> (its IDL account on Solana Explorer, opens in a new tab)</span>
         </a>
       </p>
-      <p className="text-[13px] font-semibold text-dim">Last deployed at slot {p.deploySlot.toLocaleString("en-US")}</p>
+      {p.idl.reason !== null && <p className="text-[13px] font-semibold text-dim">{p.idl.reason}</p>}
+      {p.deploySlot !== null && (
+        <p className="text-[13px] font-semibold text-dim">
+          Last deployed at slot {p.deploySlot.toLocaleString("en-US")}
+        </p>
+      )}
     </li>
   );
 }
