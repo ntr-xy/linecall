@@ -7,6 +7,7 @@
 // verdicts, and the final calibration only for a camera whose two checks pass.
 // Pure: reading is view-calibration-input.ts, writing the report and blobs scripts/calibrate-view.ts.
 
+import { isAbsolute, relative, resolve } from "node:path";
 import type { Spec } from "@parallax/core";
 import { aim, aimMatches, checkAim, edgeMap, encodeAimReference, regionEdges, type EdgeMap } from "./edge-alignment";
 import { EngineRefusal } from "./errors";
@@ -58,6 +59,17 @@ import type {
   OutsideReport,
   PositiveReport,
 } from "./view-calibration-report";
+
+const REPO = resolve(import.meta.dir, "../../..");
+
+/**
+ * A capture's path as the report shows it: relative to the repository root when it lies inside it, so a report names
+ * no machine (its home directory, its user), and is the same bytes wherever the repository is checked out.
+ */
+const shown = (path: string): string => {
+  const r = relative(REPO, path);
+  return r === "" || r.startsWith("..") || isAbsolute(r) ? path : r;
+};
 
 /** A camera's calibration, for its blobs: identity's mask, reference and threshold, aim's reference. */
 export type CameraFinal = {
@@ -190,8 +202,8 @@ export function calibrateCameras(
       log(`${c.name} aim LOO ${w.label}: ${result.fit ? JSON.stringify(result.fit) : "unmeasured"}`);
       return {
         window: w.label,
-        path: w.path,
-        real: w.real,
+        path: shown(w.path),
+        real: shown(w.real),
         span: { start: iso(w.span!.startMs), end: iso(w.span!.endMs), local: local(w.span!.startMs, c) },
         segments: w.sqs.length,
         sampled: w.sampled,
@@ -286,7 +298,7 @@ export function calibrateCameras(
       );
       return {
         window: w.label,
-        path: w.path,
+        path: shown(w.path),
         span: { start: iso(w.span!.startMs), end: iso(w.span!.endMs), local: local(w.span!.startMs, c) },
         sampled: w.sampled,
         midpoint: iso(midpoint(w.span!)),
