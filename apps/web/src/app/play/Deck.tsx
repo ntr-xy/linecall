@@ -17,7 +17,8 @@ import type { Side } from "@/lib/play/account";
 import { callRecord, type Call } from "@/lib/game/calls";
 import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
-import { sideLine, ticketOf } from "@/lib/game/ticket";
+import { cashOutOf, sideLine, ticketOf } from "@/lib/game/ticket";
+import { SELL_DIRECTION } from "@parallax/chain/directions";
 import { outlookOf } from "@/lib/game/outlook";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
@@ -291,6 +292,48 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   );
 }
 
+/**
+ * Selling the ticket back to pm-AMM before the minute starts, at an exact quote: what the shares fetch now, fee and
+ * price impact included, refused rather than filled more than 1% worse. Offered only while the market trades (the
+ * bet deck is that stage).
+ */
+function CashOut({ market, position }: { market: Market; position: Position }) {
+  const source = useDataSource();
+  const player = usePlayer();
+  const sale = cashOutOf(ticketOf(position, market));
+  const quote = useQuery({
+    ...q.quote(source, market, SELL_DIRECTION[sale?.side ?? "yes"], sale?.amount ?? 0n),
+    enabled: sale !== null && sale.amount > 0n,
+  });
+  const [busy, setBusy] = useState(false);
+  if (!sale || !player) return null;
+  const received = quote.data ? BigInt(quote.data.received) : null;
+  const sell = async () => {
+    if (received === null || busy) return;
+    setBusy(true);
+    try {
+      await player.sell(market, sale.side, sale.amount, (received * (10_000n - SLIPPAGE_BPS)) / 10_000n);
+      sound("coin");
+      notify("ok", "Cashed out", `${fmtUsdc(received)} mUSDC back`);
+    } catch (e) {
+      sound("error");
+      notify("error", "Couldn't cash out", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      disabled={received === null || busy}
+      onClick={() => void sell()}
+      className="mt-1 justify-self-start rounded-[10px] border-[3px] border-deck-line px-3 py-1.5 font-display text-base font-black tracking-[0.06em] text-lit hover:border-amber disabled:text-dim"
+    >
+      {busy ? "CASHING OUT…" : received === null ? "CASH OUT · QUOTING…" : `CASH OUT · ${fmtUsdc(received)}`}
+    </button>
+  );
+}
+
 /** A side's payout multiple on its button, with the share price beneath. */
 function Pays({ x, bps }: { x: string | null; bps: number }) {
   return (
@@ -337,6 +380,7 @@ function Summary({
         <p className="text-[13px] font-semibold text-lit">
           Pays {fmtUsdc(held.shares)} mUSDC if right. Pick a side to add to it until the minute starts.
         </p>
+        {position && <CashOut market={market} position={position} />}
       </div>
     ) : (
       <p className="text-[13px] font-semibold leading-relaxed text-dim">

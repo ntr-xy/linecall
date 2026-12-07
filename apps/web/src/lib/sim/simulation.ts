@@ -729,17 +729,29 @@ export class Simulation implements DataSource {
     return this.positions().reduce((a, p) => a + BigInt(p.profit), 0n);
   }
 
-  /** The player's trades on each market it traded, before collecting: net flows, and what it bought of each side. */
-  private trading(): Map<string, Holding & { bought: { yes: bigint; no: bigint } }> {
-    const byMarket = new Map<string, Holding & { bought: { yes: bigint; no: bigint } }>();
+  /** The player's trades on each market it traded, before collecting: net flows, and what it bought and sold of each
+   *  side (as the API's ledger keeps them). */
+  private trading(): Map<string, Holding & { bought: { yes: bigint; no: bigint }; sold: { yes: bigint; no: bigint } }> {
+    const byMarket = new Map<
+      string,
+      Holding & { bought: { yes: bigint; no: bigint }; sold: { yes: bigint; no: bigint } }
+    >();
     for (const t of this.ledger.trades) {
-      const p = byMarket.get(t.market) ?? { collateral: 0n, yes: 0n, no: 0n, bought: { yes: 0n, no: 0n } };
+      const p = byMarket.get(t.market) ?? {
+        collateral: 0n,
+        yes: 0n,
+        no: 0n,
+        bought: { yes: 0n, no: 0n },
+        sold: { yes: 0n, no: 0n },
+      };
       const f = flows(t.direction, t.amountIn, t.received);
       p.collateral += f.collateral;
       p.yes += f.yes;
       p.no += f.no;
       if (f.yes > 0n) p.bought.yes += f.yes;
       if (f.no > 0n) p.bought.no += f.no;
+      if (f.yes < 0n) p.sold.yes -= f.yes;
+      if (f.no < 0n) p.sold.no -= f.no;
       byMarket.set(t.market, p);
     }
     return byMarket;
@@ -782,6 +794,7 @@ export class Simulation implements DataSource {
         yes: String(collected ? 0n : p.yes),
         no: String(collected ? 0n : p.no),
         bought: { yes: String(p.bought.yes), no: String(p.bought.no) },
+        sold: { yes: String(p.sold.yes), no: String(p.sold.no) },
         lp: null,
         resolved,
         profit: String(resolved ? p.collateral + won : this.unrealized(p, w, now)),

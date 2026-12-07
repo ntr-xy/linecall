@@ -41,16 +41,19 @@ export function ticketOf(p: Position, m: Market): Ticket {
   const winning = m.status === "yes" ? yes : no;
   if (winning > 0n) return { side: m.status, shares: winning, state: { kind: "won", pays: winning } };
   if (heldSide !== null) return { side: heldSide, shares, state: { kind: "lost" } };
-  // Nothing left on either side of a paid market: collected, whether it won (paid out) or lost (cleared for its
-  // accounts' rent). The side it bought says which.
+  // Nothing left on either side of a paid market. Sold back before the payout (every token it played went out in a
+  // sale): cashed out. Otherwise collected, whether it won (paid out) or lost (cleared for its accounts' rent); the side
+  // it bought says which.
   const side = played(p);
+  if (BigInt(p.sold[side]) >= BigInt(p.bought[side]))
+    return { side: null, shares: 0n, state: { kind: "cashedOut", played: side } };
   return { side, shares: 0n, state: side === m.status ? { kind: "collected" } : { kind: "lost" } };
 }
 
 /**
  * What cashing the ticket out sells: every share of the side it is on (`ticket.shares`, as the API last indexed them);
  * null when it is not waiting on its market. Whether the market still takes trades is the stage's to say: pm-AMM
- * refuses a sale from the window's start. Quote it with `SELL_DIRECTION[side]` (@parallax/chain).
+ * refuses a sale from the window's start. Quote it with `SELL_DIRECTION[side]` (@parallax/chain/directions).
  */
 export function cashOutOf(t: Ticket): { side: Side; amount: bigint } | null {
   return t.state.kind === "waiting" && t.side !== null ? { side: t.side, amount: t.shares } : null;

@@ -63,7 +63,11 @@ export function Ticket({ position, market, timeZone }: { position: Position; mar
         <b
           className={cx("font-display text-xl font-black tracking-[0.04em]", side === "yes" ? "text-yes" : "text-ink")}
         >
-          {side === null ? `SOLD · OVER ${market.threshold}?` : `${Side} · ${sideLine(side, market.threshold)}`}
+          {state.kind === "cashedOut"
+            ? `CASHED OUT · ${state.played.toUpperCase()} · ${sideLine(state.played, market.threshold)}`
+            : side === null
+              ? `OVER ${market.threshold}?`
+              : `${Side} · ${sideLine(side, market.threshold)}`}
         </b>
         <span className="block text-xs font-semibold opacity-75">
           {clock(market.opened?.windowStart ?? market.windowStart, timeZone)} round
