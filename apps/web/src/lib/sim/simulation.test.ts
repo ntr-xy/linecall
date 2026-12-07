@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { verifySignedReading } from "@parallax/core";
 import { stageOf, marketOn } from "../game/stage";
+import { cashOutOf, ticketOf } from "../game/ticket";
 import { Simulation, SIM_PLAYER } from "./simulation";
 
 // A fixed clock inside the live operating hours, so the simulation is deterministic.
@@ -69,5 +70,42 @@ describe("simulation", () => {
     const r2 = live.find((r) => r.windowStart === W)!;
     expect(stageOf({ round: r2, market: undefined, windowSecs: 60, quorum: 2, now: W + 20 }).kind).toBe("live");
     expect((await sim.wallet(SIM_PLAYER)).markets.length).toBe(1);
+  });
+
+  test("the player cashes out before the minute: the quote's mUSDC back, the ticket sold, the profit what it made", async () => {
+    const { sim, set } = simAt(W - 300);
+    const me = sim.account();
+    await me.fund();
+    const market = (await sim.markets()).find((m) => m.opened?.windowStart === W)!;
+    await me.buy(market, "yes", 10_000_000n, 0n);
+    set(W - 200);
+    const position = () => sim.wallet(SIM_PLAYER).then((w) => w.markets[0]!);
+    const sale = cashOutOf(ticketOf(await position(), await sim.market(market.address)))!;
+    const q = await sim.quote(market.address, "yesToUsdc", sale.amount);
+    await expect(me.sell(market, "yes", sale.amount, BigInt(q.received) + 1n)).rejects.toThrow("price moved");
+    await expect(me.sell(market, "yes", sale.amount + 1n, 0n)).rejects.toThrow("not that many");
+    await me.sell(market, "yes", sale.amount, BigInt(q.received));
+    expect((await me.balances()).usdc).toBe(240_000_000n + BigInt(q.received));
+    const p = await position();
+    expect([p.yes, p.no, p.bought.yes, p.collateral, p.profit]).toEqual([
+      "0",
+      "0",
+      String(sale.amount),
+      String(BigInt(q.received) - 10_000_000n),
+      String(BigInt(q.received) - 10_000_000n),
+    ]);
+    expect(ticketOf(p, await sim.market(market.address)).state).toEqual({ kind: "cashedOut", played: "yes" });
+    // The sale is in the market's trades, as the API lists one.
+    expect((await sim.trades(market.address, 1))[0]).toMatchObject({
+      trader: SIM_PLAYER,
+      direction: "yesToUsdc",
+      collateral: q.received,
+      yes: String(-sale.amount),
+    });
+    // Trading closes at the window's start.
+    await me.buy(market, "no", 5_000_000n, 0n);
+    set(W);
+    const no = BigInt((await position()).no);
+    await expect(me.sell(market, "no", no, 0n)).rejects.toThrow("marketExpired");
   });
 });

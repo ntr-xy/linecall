@@ -24,6 +24,12 @@ export interface PlayerAccount {
   /** Buy `side` with `amount` mUSDC (base units); the swap fails rather than pay out less than `minOutput`. */
   buy(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
   /**
+   * Sell `amount` shares of `side` (base units) back to the market for mUSDC while it still takes trades (cashing out);
+   * the swap fails rather than pay less than `minOutput`, and the market refuses it once trading has closed (the
+   * window's start). Selling every share held also closes the ticket's outcome accounts, so their rent comes back.
+   */
+  sell(market: Market, side: Side, amount: bigint, minOutput: bigint): Promise<Sent>;
+  /**
    * Collect a resolved market's ticket: winning shares pay one mUSDC each, losing ones are burned for nothing, and the
    * outcome accounts close (their rent comes back). Null when the wallet holds no outcome accounts for it (already
    * collected): nothing was sent.
