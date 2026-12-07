@@ -13,8 +13,12 @@
 // - Opening pool: packages/chain/test/pm-amm-vectors.json case "m1", a state the pinned pm-AMM binary produced
 //   (≈100 mUSDC of liquidity at an even price), rebased in time onto each market.
 // - max attempts: pm-AMM adapter `max_attempts(900)` = ceil(3 h / 900 s) = 12.
+// - Programs: the real program ids and IDL accounts (@parallax/chain), one simulated upgrade key for both, the IDLs
+//   matching (as on devnet).
 import {
   BUY_DIRECTION,
+  canonicalMetadataAddress,
+  OUR_PROGRAMS,
   marketPrice,
   openProfit,
   q48ToBps,
@@ -848,6 +852,13 @@ export class Simulation implements DataSource {
         agreements: String(settled.length - failed - (i === 2 ? Math.floor(settled.length / 9) : 0)),
         slashes: "0",
         slashed: "0",
+      })),
+      programs: OUR_PROGRAMS.map((p) => ({
+        name: p.name,
+        id: p.id.toBase58(),
+        upgradeAuthority: keyOf("upgrade-authority"),
+        deploySlot: 530_273_832,
+        idl: { status: "matches", metadataAddress: canonicalMetadataAddress(p.id).toBase58() },
       })),
     };
   }

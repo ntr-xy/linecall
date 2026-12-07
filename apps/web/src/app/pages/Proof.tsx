@@ -1,6 +1,8 @@
 // Proof: the cabinet's bookkeeping, on the CRT glass the way a real cabinet's service mode shows its books: the
-// verifiers' agreement record first (who counted each minute, and whether they agreed), then each cab's rounds as the
-// oracle settled them, then the markets. Everything here is what GET /v1/stats serves.
+// verifiers' agreement record first (who counted each minute, and whether they agreed), then the programs that hold
+// the rules (who can upgrade them, whether their published IDL is the source's) with what a player trusts us for
+// (#trust), then each cab's rounds as the oracle settled them, then the markets. Everything here is what GET /v1/stats
+// serves, but for the trust list, which says what the code and the operations are.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -21,6 +23,7 @@ import { shortKey } from "@/lib/format";
 
 type Verifier = Stats["verifiers"][number];
 type Feed = Stats["feeds"][number];
+type Program = Stats["programs"][number];
 
 /** The unit keeps its case inside an uppercase label. */
 const MUSDC = <span className="normal-case">mUSDC</span>;
@@ -74,6 +77,49 @@ export function ProofPage() {
             </p>
           </Section>
 
+          <Section id="programs" title="The programs">
+            <p className="max-w-[68ch] text-[15px] font-semibold leading-relaxed">
+              Two Solana programs hold the rules: the oracle settles each round from the verifiers' counts, and the
+              pm-AMM adapter opens markets on rounds and resolves each from its round. A program's published IDL is what
+              explorers decode its transactions with; each is checked here against this source.
+            </p>
+            {s.programs.length === 0 ? (
+              <p className="mt-6 text-[15px] font-semibold text-dim">Not read yet.</p>
+            ) : (
+              <ul className="mt-6 grid gap-4 md:grid-cols-2">
+                {s.programs.map((p) => (
+                  <ProgramRow key={p.id} p={p} />
+                ))}
+              </ul>
+            )}
+            <h3
+              id="trust"
+              className="mt-8 scroll-mt-6 font-display text-xl font-black uppercase tracking-[0.1em] text-marquee"
+            >
+              What you trust
+            </h3>
+            <ul className="mt-3 grid max-w-[68ch] list-disc gap-2 pl-5 text-[15px] font-semibold leading-relaxed marker:text-dim">
+              <li>
+                One devnet key can upgrade both programs, replacing their code. The same key is the oracle's config
+                authority: it approves verifiers, sets each cab's operating hours, and appoints who may move a cab to a
+                new camera stream. It moves to a Squads multisig before mainnet.
+              </li>
+              <li>
+                Our keeper opens every market and seeds its first liquidity in the same transaction. The adapter would
+                let anyone open one.
+              </li>
+              <li>The three verifiers run on one machine today.</li>
+              <li>
+                Every trade pays a 2% fee on its mUSDC side. Half goes to the pm-AMM protocol DAO, half to the market's
+                authority, the adapter, which can only pass it on to the verifiers' reward pool.
+              </li>
+              <li>
+                mUSDC is the pm-AMM faucet's devnet token. It has no name in wallets, so yours may list it as an unknown
+                token.
+              </li>
+            </ul>
+          </Section>
+
           <div className="grid gap-x-12 lg:grid-cols-2">
             <Section id="oracle" title="The oracle">
               <p className="max-w-[52ch] text-[15px] font-semibold leading-relaxed">
@@ -124,16 +170,7 @@ function VerifierRow({ n, v }: { n: number; v: Verifier }) {
       <div className="grid content-center gap-1">
         <h3 className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="sr-only">Verifier {n}, </span>
-          <a
-            href={explorerAddress(v.address)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 font-mono text-[15px] font-bold text-amber underline decoration-amber/45 underline-offset-4 hover:decoration-amber"
-          >
-            {shortKey(v.address)}
-            <ArrowUpRight aria-hidden className="size-4 shrink-0" strokeWidth={2.75} />
-            <span className="sr-only"> (on Solana Explorer, opens in a new tab)</span>
-          </a>
+          <KeyLink address={v.address} />
           <StatusChip status={v.status} />
         </h3>
         <p className="text-[13px] font-semibold text-dim">
@@ -170,6 +207,80 @@ function VerifierRow({ n, v }: { n: number; v: Verifier }) {
           <span className="rounded-full bg-dim" style={{ flexGrow: Number(neither) }} />
         </div>
       )}
+    </li>
+  );
+}
+
+/** An account's short key, linked to Solana Explorer; the full key is its title. */
+function KeyLink({ address }: { address: string }) {
+  return (
+    <a
+      href={explorerAddress(address)}
+      target="_blank"
+      rel="noreferrer"
+      title={address}
+      className="inline-flex items-center gap-1 font-mono text-[15px] font-bold text-amber underline decoration-amber/45 underline-offset-4 hover:decoration-amber"
+    >
+      {shortKey(address)}
+      <ArrowUpRight aria-hidden className="size-4 shrink-0" strokeWidth={2.75} />
+      <span className="sr-only"> (on Solana Explorer, opens in a new tab)</span>
+    </a>
+  );
+}
+
+/** What each program is, by the name its IDL gives it. */
+const PROGRAM_TITLE: Record<string, string> = { oracle: "Oracle", pmamm: "pm-AMM adapter" };
+
+/** The published IDL against this source: green when it matches, red otherwise (an explorer decodes with it). */
+const IDL_LINE: Record<Program["idl"]["status"], { text: string; ok: boolean }> = {
+  matches: { text: "IDL published, matches the source", ok: true },
+  differs: { text: "IDL published, differs from the source", ok: false },
+  missing: { text: "No IDL published", ok: false },
+  unreadable: { text: "IDL published, unreadable", ok: false },
+};
+
+/** One program: its id, who can upgrade it, and its published IDL. */
+function ProgramRow({ p }: { p: Program }) {
+  const idl = IDL_LINE[p.idl.status];
+  return (
+    <li className="grid content-start gap-3 rounded-[14px] border-2 border-deck-line bg-ink/60 p-4 sm:p-5">
+      <h3 className="font-display text-xl font-black uppercase tracking-[0.1em] text-marquee">
+        {PROGRAM_TITLE[p.name] ?? p.name}
+      </h3>
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
+        <dt>
+          <Cap>Program</Cap>
+        </dt>
+        <dd>
+          <KeyLink address={p.id} />
+        </dd>
+        <dt>
+          <Cap>Upgrade key</Cap>
+        </dt>
+        <dd>
+          {p.upgradeAuthority ? (
+            <KeyLink address={p.upgradeAuthority} />
+          ) : (
+            <span className="text-[15px] font-bold">None: immutable</span>
+          )}
+        </dd>
+      </dl>
+      <p className="flex items-center gap-2 text-[15px] font-bold">
+        <span aria-hidden className={cx("size-2 shrink-0 rounded-full", idl.ok ? "bg-led-green" : "bg-led-red")} />
+        <a
+          href={explorerAddress(p.idl.metadataAddress)}
+          target="_blank"
+          rel="noreferrer"
+          className={cx(
+            "underline underline-offset-4",
+            idl.ok ? "decoration-led-green/45 hover:decoration-led-green" : "text-led-red decoration-led-red/45",
+          )}
+        >
+          {idl.text}
+          <span className="sr-only"> (its IDL account on Solana Explorer, opens in a new tab)</span>
+        </a>
+      </p>
+      <p className="text-[13px] font-semibold text-dim">Last deployed at slot {p.deploySlot.toLocaleString("en-US")}</p>
     </li>
   );
 }
