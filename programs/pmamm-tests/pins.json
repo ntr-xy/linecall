@@ -6,7 +6,7 @@
     "deploySlot": 511269300,
     "description": "pm-AMM, sparkfun-labs/pm-amm @ d5b407b (MIT); the pmamm adapter CPIs it",
     "idl": {
-      "path": "programs/pmamm/idls/pm_amm.json",
+      "path": "programs/idls/pm_amm.json",
       "sha256": "c1b26cbf6cae4a69d74766aeca635594a03a2bd1f386ea5e0616a5ff4de3795e"
     }
   },

@@ -129,7 +129,7 @@ deployed hashes):
 | `operators/keeper` | opens and cranks rounds; opens, seeds and resolves markets |
 | `operators/admin` | deployment setup and custody operations (plan first, `--apply` to send); `RUNBOOK.md` |
 | `programs/pmamm-tests` | the adapter in LiteSVM against the pinned pm-AMM binary |
-| `programs/pmamm/idls`, `programs/pmamm-tests/pins.json` | the upstream pm-AMM program's vendored IDL, and the sha256 of the devnet binaries LiteSVM loads |
+| `programs/idls`, `programs/pmamm-tests/pins.json` | the upstream pm-AMM program's vendored IDL, and the sha256 of the devnet binaries LiteSVM loads |
 
 **Pinned data:**
 

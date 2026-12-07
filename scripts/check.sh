@@ -13,7 +13,7 @@ step "program fixtures"; bun scripts/fetch-programs.ts
 # Every program (a cdylib crate under programs/; programs/pmamm-tests is not one) must build for SBPFv3 and yield its
 # IDL (LiteSVM harnesses also rebuild what they load).
 step "sbf builds";  for p in programs/*/; do
-  if grep -q '^crate-type = \[.*"cdylib"' "$p/Cargo.toml"; then scripts/build-sbf.sh "$(basename "$p")"; fi
+  if [[ -f "$p/Cargo.toml" ]] && grep -q '^crate-type = \[.*"cdylib"' "$p/Cargo.toml"; then scripts/build-sbf.sh "$(basename "$p")"; fi
 done
 # @parallax/chain's client is generated from these builds: its IDL copies must be exactly what they emit.
 step "chain IDLs match the builds"; scripts/sync-chain-idl.sh --check

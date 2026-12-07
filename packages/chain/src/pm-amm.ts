@@ -1,5 +1,5 @@
 // pm-AMM's own accounts and instructions (sparkfun-labs/pm-amm @ d5b407b, vendored IDL
-// programs/pmamm/idls/pm_amm.json): what a market maker and a trader need around an adapter market. Encoding, account
+// programs/idls/pm_amm.json): what a market maker and a trader need around an adapter market. Encoding, account
 // order and layouts come from the IDL through Anchor's coder; the types below name the decoded fields. Its maths are
 // mirrored in pm-amm-math.ts.
 //

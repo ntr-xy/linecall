@@ -63,7 +63,7 @@ flowchart LR
 | `programs/oracle` | Feeds, verifiers, commit-reveal rounds, the hour-of-day histogram, rewards (Anchor) |
 | `programs/pmamm` | The adapter that opens pm-AMM markets on rounds and resolves them (Anchor) |
 | `programs/pmamm-tests` | LiteSVM tests of the adapter against the pinned pm-AMM binary |
-| `programs/pmamm/idls`, `programs/pmamm-tests/pins.json` | The upstream pm-AMM program's IDL and binary pin |
+| `programs/idls`, `programs/pmamm-tests/pins.json` | The upstream pm-AMM program's IDL and binary pin |
 | `crates/parallax-core` | Shared contracts in Rust (`no_std`): hashing, commitments, status codes |
 | `packages/core` | The same contracts in TypeScript, passing the same vectors |
 | `packages/engine` | The counting engine and the `parallax` CLI: one window in, one signed Reading out |

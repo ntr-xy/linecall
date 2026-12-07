@@ -2,6 +2,6 @@
 specs/** -text
 vectors/** -text
 vectors/mpegts/*.mpegts binary
-programs/pmamm/idls/pm_amm.json -text
+programs/idls/pm_amm.json -text
 packages/chain/idl/** -text
 packages/chain/test/vectors.json -text

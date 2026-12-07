@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/*", "programs/*", "packages/chain/vectors"]
+# programs/idls holds the vendored pm-AMM IDL that declare_program! reads: data, not a crate.
+exclude = ["programs/idls"]
 resolver = "3"
 
 [workspace.package]

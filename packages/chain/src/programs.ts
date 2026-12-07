@@ -9,7 +9,7 @@ import type { Oracle } from "../idl/oracle";
 import pmammJson from "../idl/pmamm.json";
 import type { Pmamm } from "../idl/pmamm";
 // pm-AMM's upstream IDL, vendored at the repo root for the adapter's declare_program!.
-import pmAmmJson from "../../../programs/pmamm/idls/pm_amm.json";
+import pmAmmJson from "../../../programs/idls/pm_amm.json";
 
 export type { Oracle, Pmamm };
 
