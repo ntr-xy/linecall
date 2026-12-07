@@ -44,9 +44,10 @@ yourself". No other entry watches something.
 - The round: a market opens on a future 60-second window; trading closes the instant the window starts (pm-AMM
   liquidity winds down to expiry); the minute plays on the live video; three verifiers commit then reveal counts; the
   median resolves the market on-chain; winners claim.
-- Rounds run every 15 minutes during operating hours; markets currently open far less often (keeper config, one per
-  12 h window today; may be raised for the demo). Most visits will land between markets.
-- Feeds pause: a stream glitch or obstructed lens voids rounds and refunds markets.
+- Rounds run every 15 minutes during operating hours, and the keeper opens a market on every round (7 Dec decision),
+  30 min to 2 h ahead. A market needs history in its hour of day, so the first markets come the day after a feed starts.
+- Feeds pause: a stream glitch or obstructed lens fails a round. Nothing is refunded: the market rolls to the feed's
+  next operating window (15 min later), and after 12 failed windows in a row (a 3 h outage) it resolves NO.
 - Wallet: Privy only. The first visit silently creates a Privy guest account with an embedded Solana wallet (no
   login, one tap to play), funded with play mUSDC (faucet) and fee SOL (our drip). "Save progress" is a Privy login
   (Google, X, email) that keeps the same wallet; it also gives the player a name and avatar for the leaderboard.
@@ -87,7 +88,7 @@ yourself". No other entry watches something.
    from the round they just played, never a wall in front of it.
 2. **Show the count, don't assert it.** Every result links to the commits, reveals and crossings that produced it.
 3. **Every state is a game state.** Between markets, off-hours, paused feeds and voided rounds are designed moments
-   (attract mode, countdowns, refunds), not error screens.
+   (attract mode, countdowns, a bet rolling to the next window), not error screens.
 4. **Honest money.** Play money is labelled as play money; fees, odds and payouts are exact, never rounded in the
    house's favour or hidden.
 
