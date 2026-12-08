@@ -622,8 +622,18 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
   app.openapi(routes.drip, async (c) => {
     if (!d.drip) throw new DripRefused(503, "dripDisabled", "the drip is off");
     const token = c.req.valid("header")[IDENTITY_HEADER] ?? null;
-    const r = await d.drip.request(c.req.valid("json").wallet, client(c), token);
-    return r.status === "confirmed" ? c.json(r, 200) : c.json(r, 202);
+    const wallet = c.req.valid("json").wallet;
+    try {
+      const r = await d.drip.request(wallet, client(c), token);
+      return r.status === "confirmed" ? c.json(r, 200) : c.json(r, 202);
+    } catch (e) {
+      // A refusal is the player's answer, and the operator's only trace of a sign-in that did not get its play money.
+      if (e instanceof DripRefused)
+        d.log.info(
+          `drip refused ${wallet} (${token === null ? "no" : "an"} identity token): ${e.status} ${e.code}: ${e.message}`,
+        );
+      throw e;
+    }
   });
 
   app.openapi(routes.dripStatus, (c) =>
