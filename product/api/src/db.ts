@@ -14,8 +14,8 @@
 //   commits_seen every commit any reconcile read, with its reveal once seen (kept after the account closes)
 //   commit_sets  rounds whose every commit is in commits_seen (sealed by a reconcile past the commit end)
 //   readings     signed readings verifiers published (not chain data: kept across everything else)
-//   drips        the drip's sends (SOL and collateral): recorded before broadcast, settled by their fate (not chain data
-//                either)
+//   drips        the drip's sends (SOL and collateral) and the player each is for: recorded before broadcast, settled
+//                by their fate (not chain data either)
 //   initials     each wallet's arcade initials, as it last signed them (not chain data)
 //   program_deployments  each of our programs' deployment as the last successful read found it (@parallax/chain
 //                readDeployments: its loader, upgrade authority, deploy slot, its published IDL against the build),
@@ -246,6 +246,13 @@ export const MIGRATIONS: readonly string[] = [
     error TEXT,
     read_at INTEGER
   );
+  `,
+  // 10: the player each send is for (its Privy user id; drip.ts): a wallet is one player's, and a player has one
+  // wallet. Sends recorded before this name no player (NULL): such a wallet may be continued by the player who proves
+  // it is theirs, and is theirs from then on. A player's sends are looked up by player.
+  `
+  ALTER TABLE drips ADD COLUMN player TEXT;
+  CREATE INDEX drips_player ON drips (player, state) WHERE player IS NOT NULL;
   `,
 ];
 

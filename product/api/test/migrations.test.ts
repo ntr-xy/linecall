@@ -44,6 +44,29 @@ test("8: a wallet may have several landed sends, never two pending", () => {
   expect(db.query("SELECT COUNT(*) AS n FROM drips WHERE wallet = 'W1'").get()).toEqual({ n: 4 });
 });
 
+test("10: sends recorded before name no player; sends from then on name theirs, looked up by player", () => {
+  const db = at(9);
+  db.query(
+    `INSERT INTO drips (signature, wallet, client, lamports, collateral, last_valid_block_height, requested_at, state)
+     VALUES ('S1', 'W1', '203.0.113.7', 1, '1', 1, 1, 'landed')`,
+  ).run();
+  migrate(db);
+  expect(db.query("SELECT signature, player FROM drips").all()).toEqual([{ signature: "S1", player: null }]);
+  db.query(
+    `INSERT INTO drips (signature, wallet, player, client, lamports, collateral, last_valid_block_height, requested_at,
+       state)
+     VALUES ('S2', 'W1', 'did:privy:p', '203.0.113.7', 1, '1', 1, 2, 'pending')`,
+  ).run();
+  expect(db.query("SELECT signature, player FROM drips ORDER BY signature").all()).toEqual([
+    { signature: "S1", player: null },
+    { signature: "S2", player: "did:privy:p" },
+  ]);
+  const plan = db
+    .query("EXPLAIN QUERY PLAN SELECT 1 FROM drips WHERE state IN ('pending', 'landed') AND player = ? AND wallet <> ?")
+    .all("did:privy:p", "W2") as { detail: string }[];
+  expect(plan.map((p) => p.detail).join("; ")).toContain("drips_player");
+});
+
 /** A database file migrated up to (not including) migration `n`, holding one drip. */
 function fileAt(n: number): string {
   const path = join(mkdtempSync(join(tmpdir(), "parallax-db-")), "api.db");
