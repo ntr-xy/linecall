@@ -95,7 +95,7 @@ test("another process serving the database's drip: logged at ERROR once, never r
   await Bun.sleep(30);
   expect(attempts).toBe(1);
   expect(lines.filter((l) => l.includes("ERROR"))).toHaveLength(1);
-  for (const call of [() => drip.status(), () => drip.request("x", "203.0.113.7")]) {
+  for (const call of [() => drip.status(), () => drip.request("x", "203.0.113.7", null)]) {
     let refused: unknown;
     try {
       await call();

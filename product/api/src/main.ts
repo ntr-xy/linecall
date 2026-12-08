@@ -15,6 +15,7 @@ import { Indexer } from "./indexer";
 import { Names } from "./names";
 import { LIVE_DEFAULTS, Live } from "./live";
 import { lineLogger } from "./log";
+import { PrivyIdentity } from "./privy";
 import { Readings } from "./readings";
 import { serve } from "./server";
 import { SpecStore } from "./specs";
@@ -42,18 +43,20 @@ const views = new Views(db, () => indexer.chainNow(), { houseWallets: config.hou
 const specs = new SpecStore(config.specsDir);
 // The drip sends and confirms at confirmed (fate settles at finalized height); it is off without a keypair. It opens
 // once the chain answers (it reads a token account's rent), so a down RPC at boot leaves only the drip waiting.
-const { keypairPath, ...dripLimits } = config.drip;
-const dripKeypair = keypairPath === null ? null : loadKeypair(keypairPath);
+// It funds only the Privy app's signed-in players, checking their identity tokens against the app's published keys.
+const { keypairPath, privyAppId, ...dripLimits } = config.drip;
+const dripServing =
+  keypairPath === null ? null : { keypair: loadKeypair(keypairPath), identity: new PrivyIdentity(privyAppId) };
 const drip =
-  dripKeypair === null
+  dripServing === null
     ? null
     : new OpeningDrip(
         () =>
           Drip.open({
             db,
             chain: new RpcChain({ endpoints: config.rpc, commitment: "confirmed", log: (l) => log.warn(l) }),
-            keypair: dripKeypair,
             log,
+            ...dripServing,
             ...dripLimits,
           }),
         log,

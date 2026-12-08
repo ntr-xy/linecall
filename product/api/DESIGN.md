@@ -318,14 +318,15 @@ OpenAPI 3.1 at `/v1/openapi.json`; every route reads SQLite only, except the dri
 | `POST/GET /v1/rounds/{address}/readings`, `GET /v1/feeds/{name}/observations` | §5a                                                                                                                                                                                                                                                  |
 | `GET /v1/specs/{hash}`, `GET /v1/blobs/{sha256}`                              | §5a                                                                                                                                                                                                                                                  |
 | `GET /v1/stats`                                                               | §9                                                                                                                                                                                                                                                   |
-| `POST /v1/drip`, `GET /v1/drip`                                               | §7: fee SOL and a play stake of mUSDC for a new player; the drip's amounts, budgets and balances                                                                                                                                                     |
+| `POST /v1/drip`, `GET /v1/drip`                                               | §7: fee SOL and a play stake of mUSDC for a signed-in player's own wallet; the drip's amounts, budgets and balances                                                                                                                                                     |
 | `WS /v1/live`                                                                 | §10 (not in the OpenAPI document, which does not describe WebSockets)                                                                                                                                                                                |
 | `GET /v1/livez`                                                               | liveness: the process serves (for load balancers); never looks at the index                                                                                                                                                                          |
 | `GET /v1/health`                                                              | readiness: last reconcile and history pass (each must be ok and at most 3 polls + 60 s old: the indexer's lag), halts; 503 when stale, failing or halted; also the programs read (§9), reported only                                                 |
 
 ## 7. The drip
 
-`POST /v1/drip {wallet}` sends a new player what it needs to play, in **one transaction**: **0.01 SOL** of fee money
+`POST /v1/drip {wallet}`, with the player's Privy identity token in the `privy-id-token` header, sends a signed-in
+player's own wallet what it needs to play, in **one transaction**: **0.01 SOL** of fee money
 (architecture §12 "Drip") and a **play stake of collateral** (`PARALLAX_DRIP_COLLATERAL` base units of `COLLATERAL_MINT`,
 devnet's mUSDC with 6 decimals; default 100 mUSDC). Both come from a wallet of its own, whose keypair file is given by
 path (`PARALLAX_DRIP_KEYPAIR`; unset, the drip is off and answers 503 `dripDisabled`): the SOL from the wallet, the
@@ -361,7 +362,32 @@ process lives. `GET /v1/drip` answers those same 503s while the drip is not serv
 trader: that is the client's claim transaction (the web app builds it), not the API's; the API neither builds nor
 checks it.
 
-**Who may receive.** A canonical base58 address on the ed25519 curve (a keypair's: a burner, not a PDA), not the drip's
+**Who may ask: a signed-in player, for its own wallet**, so that bots minting guest accounts, or naming any
+wallet, get nothing. The web app signs players in with Privy and sends the player's **identity token**
+(`privy.ts`): a JWT Privy signs (ES256) with the app's keys, published at
+`https://auth.privy.io/api/v1/apps/<PARALLAX_PRIVY_APP_ID>/jwks.json` (fetched when a token names a key not yet seen, at
+most once every 30 s, and kept). `PARALLAX_PRIVY_APP_ID` is required whenever `PARALLAX_DRIP_KEYPAIR` is set (the API
+refuses to start without it). The token must be valid: Privy's signature, issuer `privy.io`, audience the app id, not
+expired (about an hour), a Privy user id as `sub` and `linked_accounts` a JSON list of accounts; no token or an invalid
+one is 401 `signInRequired` (the web app asks the player to sign in, or refreshes the token). The user must have signed
+in with an **email or Google** (a linked account of type `email` or `google_oauth`): a guest has neither, 403
+`signInRequired`. The wallet must be one of the user's **embedded Solana wallets** (a linked `wallet` with `chain_type`
+`solana` and `wallet_client_type` `privy`): else 403 `notYourWallet`. Privy's keys out of reach is not the token's
+fault: 503 `identityUnavailable` (Retry-After 10), logged at WARN. Every send records its **player** (the token's
+`sub`), and by what is recorded (pending and landed sends; checked before anything is read, and again where the send is
+recorded):
+
+- **one wallet per player**: a player whose sends went to another wallet is refused (409 `playerHasWallet`);
+- **one player per wallet**: a wallet whose sends are another player's is refused (409 `walletTaken`), however long ago
+  and whether or not a continue is due;
+- a wallet funded before sends named their player (migration 10; its sends name none) is no one's: the player who now
+  proves it is theirs (a guest who signed in keeps its embedded wallet) may continue it, and it is theirs from then on.
+
+The identity is checked after the attempt bucket (below) and before the turn: every request counts against the
+client's attempts, a forged or stale token included, so the verifier does at most that much work per client, and a slow
+key fetch never holds up other players' turns.
+
+**Which wallet may receive.** A canonical base58 address on the ed25519 curve (a keypair's: a burner, not a PDA), not the drip's
 own, with no send to it in flight (409 `dripInProgress`; at most one pending send per wallet, enforced also by a partial
 unique index). Then, by what is recorded (checked before anything is read, and again where the send is recorded):
 
@@ -401,11 +427,12 @@ continue) counts while pending or landed, not once failed or expired:
 - before any of that, an in-memory bucket of 10 requests per client key (40 per IPv6 /48) per minute (429
   `tooManyAttempts`), so the balance reads cannot be amplified; at most 16 requests wait their turn (503 `busy`).
 
-**Send, record, fate.** One request at a time (an in-process turn) checks the limits, reads the balances, and
-`prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one SQLite
-transaction re-checks the wallet's rule (in flight, first or continue, and when), every limit, the reserve and the pool
-(against the balances read, counting the sends pending or settled since that read) and records the send `pending`** (one record for both assets: its cost and its stake) with
-its signature and its blockhash's last valid block height; only then is it broadcast. **One process serves a database's drip:** it holds an exclusive SQLite lock on
+**Send, record, fate.** One request at a time (an in-process turn) checks the player rules and the limits, reads the
+balances, and `prepare`s the transfer (`@parallax/chain` PreparedSends: built, signed, simulated, not sent). Then **one
+SQLite transaction re-checks the player rules (one wallet per player, one player per wallet), the wallet's rule (in
+flight, first or continue, and when), every limit, the reserve and the pool (against the balances read, counting the
+sends pending or settled since that read) and records the send `pending`** (one record for both assets: its cost and
+its stake, and its player) with its signature and its blockhash's last valid block height; only then is it broadcast. **One process serves a database's drip:** it holds an exclusive SQLite lock on
 `<database>.drip-lock` for as long as it lives (the OS releases it when the process dies), and a second process (or a
 second Drip) refuses to start (`DripLocked`), so no other writer can record sends the turn and the reserve do not see.
 That lock is the one mechanism: within the process the re-check and the record run synchronously on its one
@@ -432,9 +459,9 @@ are read by each drip and by the reconciler every 30 s (one `getMultipleAccounts
 that keeps failing shows as an old `at`. null until the first read. The ops watchdog raises "Drip pool low" and "Drip
 SOL low" from `dripsLeft`, and "Drip balances unread" from `at`.
 
-Error bodies are `{error, code}`; `code` is one of `dripDisabled invalidWallet unidentifiedClient tooManyAttempts busy
-dripInProgress continueTooSoon stillPlaying clientLimit hourlyBudget dailyBudget walletFunded reserveLow poolLow
-dripFailed chainUnavailable`. A sent drip (200, or 202 pending) says its `kind` (`first` or `continue`) and the
+Error bodies are `{error, code}`; `code` is one of `dripDisabled invalidWallet unidentifiedClient tooManyAttempts
+signInRequired notYourWallet identityUnavailable playerHasWallet walletTaken busy dripInProgress continueTooSoon
+stillPlaying clientLimit hourlyBudget dailyBudget walletFunded reserveLow poolLow dripFailed chainUnavailable`. A sent drip (200, or 202 pending) says its `kind` (`first` or `continue`) and the
 `lamports` and `collateral` it sends.
 
 ## 8. Client identity and limits
@@ -500,7 +527,7 @@ buffered without bound (Bun's `closeOnBackpressureLimit` as a backstop; Bun's ow
 - **CORS** runs first, so refusals carry it, with `Retry-After` exposed. A read (GET, HEAD) is public, read-only and
   credential-free: any origin (`*`), never `Vary: Origin`, so a shared cache (Cloudflare ignores Vary) cannot give one
   site an answer made for another. A write and every preflight: only `PARALLAX_CORS_ORIGINS` (explicit
-  `scheme://host[:port]` origins; `*` and anything else are refused at start), methods GET/POST, header content-type.
+  `scheme://host[:port]` origins; `*` and anything else are refused at start), methods GET/POST, headers content-type and privy-id-token (the drip's identity token, §7).
 - **No sniffing**: every answer carries `X-Content-Type-Options: nosniff` (`EVERY_ANSWER` in `src/app.ts`, set by the
   app's outermost middleware, so preflights, refusals and errors carry it, and by the server on its own WebSocket
   upgrade refusals): a browser takes a body as the type it is served as, never sniffs JSON into HTML.

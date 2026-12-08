@@ -42,6 +42,7 @@
         "PARALLAX_CORS_ORIGINS": "http://localhost:5174,http://localhost:5173",
         "PARALLAX_HOUSE_WALLETS": "<the keeper's address>",
         "PARALLAX_DRIP_KEYPAIR": "${REPO}/.keys/drip.json",
+        "PARALLAX_PRIVY_APP_ID": "<the web app's Privy app id>",
         "PARALLAX_TRUSTED_PROXIES": "127.0.0.1/32,::1/128",
         "PARALLAX_DRIP_PER_CLIENT_PER_HOUR": "20",
         "PARALLAX_DRIP_PER_SITE_PER_HOUR": "20"

@@ -43,7 +43,8 @@ test("CORS: a read is anyone's and the same for every origin; a write and a pref
   expect(allowed.status).toBe(204);
   expect(allowed.headers.get("access-control-allow-origin")).toBe(ORIGIN);
   expect(allowed.headers.get("access-control-allow-methods")).toBe("GET,POST");
-  expect(allowed.headers.get("access-control-allow-headers")).toBe("content-type");
+  // The drip reads the player's identity token from its own header (drip.ts), so a browser may send it.
+  expect(allowed.headers.get("access-control-allow-headers")).toBe("content-type,privy-id-token");
   expect((await preflight("https://evil.example")).headers.get("access-control-allow-origin")).toBeNull();
 
   // A refusal carries it too, so the web app can read it.
@@ -76,6 +77,19 @@ test("configuration refuses a wildcard or malformed origin, a proxy that is not 
   expect(configFromEnv({ ...env, PARALLAX_DRIP_COLLATERAL: "25000000" }).drip.collateral).toBe(25_000_000n);
   for (const bad of ["0", "1.5", "-1", "18446744073709551616"])
     expect(() => configFromEnv({ ...env, PARALLAX_DRIP_COLLATERAL: bad })).toThrow("PARALLAX_DRIP_COLLATERAL");
+});
+
+test("a drip is configured with the Privy app whose signed-in players it funds, or not at all", () => {
+  const keypair = { ...env, PARALLAX_DRIP_KEYPAIR: "/keys/drip.json" };
+  expect(() => configFromEnv(keypair)).toThrow("PARALLAX_PRIVY_APP_ID: required with PARALLAX_DRIP_KEYPAIR");
+  expect(configFromEnv({ ...keypair, PARALLAX_PRIVY_APP_ID: "cm0abc123def" }).drip).toMatchObject({
+    keypairPath: "/keys/drip.json",
+    privyAppId: "cm0abc123def",
+  });
+  // Its id is part of the URL its keys are fetched from: nothing but an id.
+  for (const bad of ["", "app/../other", "app id", "a?b"])
+    expect(() => configFromEnv({ ...keypair, PARALLAX_PRIVY_APP_ID: bad })).toThrow("PARALLAX_PRIVY_APP_ID");
+  expect(configFromEnv(env).drip).toMatchObject({ keypairPath: null, privyAppId: null });
 });
 
 test("limits: URL length, repeated or unknown query values, body sizes (64 KiB; readings 512 KiB)", async () => {

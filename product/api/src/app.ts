@@ -37,6 +37,9 @@ export const REQUEST_TIMEOUT_MS = 30_000;
  */
 export const EVERY_ANSWER = { "X-Content-Type-Options": "nosniff" } as const;
 
+/** The request header POST /v1/drip reads the player's Privy identity token from (drip.ts). */
+export const IDENTITY_HEADER = "privy-id-token";
+
 export type AppEnv = { Bindings: { ip: string | null } };
 
 export type AppDeps = {
@@ -332,17 +335,37 @@ export const routes = {
     method: "post",
     path: "/v1/drip",
     summary:
-      "What a wallet needs to play, in one transaction: for a new burner wallet 0.01 SOL of fee money and a stake of " +
-      "mUSDC; for a funded wallet that lost its stake, a continue every 6 h (the SOL only if it has none left); " +
-      "limited per client and globally",
-    request: { body: { content: { "application/json": { schema: S.DripRequest } }, required: true } },
+      "What a signed-in player's own embedded wallet needs to play, in one transaction: for a new wallet 0.01 SOL of " +
+      "fee money and a stake of mUSDC; for a funded wallet that lost its stake, a continue every 6 h (the SOL only if " +
+      "it has none left); one wallet per player and one player per wallet; limited per client and globally",
+    request: {
+      headers: z.object({
+        [IDENTITY_HEADER]: z
+          .string()
+          .optional()
+          .openapi({
+            description:
+              "the player's Privy identity token (required: without a valid one, 401 signInRequired); the player must " +
+              "have signed in with an email or Google, and `wallet` must be one of its embedded Solana wallets",
+          }),
+      }),
+      body: { content: { "application/json": { schema: S.DripRequest } }, required: true },
+    },
     responses: {
       200: json(S.DripResult, "Sent and confirmed"),
       202: json(S.DripResult, "Sent, not yet settled: watch the signature"),
       400: error("Not a keypair's canonical address, or the client is unknown"),
+      401: error(
+        "No identity token, or not a valid one: malformed, not Privy's, not this app's, expired (signInRequired)",
+      ),
+      403: error(
+        "The player is a guest: no email or Google sign-in (signInRequired), or the wallet is not one of its embedded " +
+          "Solana wallets (notYourWallet)",
+      ),
       409: error(
-        "The wallet has a drip in flight (dripInProgress), was never funded and can already pay fees (walletFunded), " +
-          "or was funded and still holds 1 mUSDC or more (stillPlaying)",
+        "The player's play money went to another wallet (playerHasWallet), the wallet is another player's " +
+          "(walletTaken), the wallet has a drip in flight (dripInProgress), was never funded and can already pay fees " +
+          "(walletFunded), or was funded and still holds 1 mUSDC or more (stillPlaying)",
       ),
       413: error("Body too large"),
       429: error(
@@ -351,8 +374,8 @@ export const routes = {
       ),
       502: error("The transfer would fail, failed or did not land (the wallet may ask again)"),
       503: error(
-        "The drip is off, busy, out of budget, at its SOL reserve or out of play money (poolLow), or the chain is " +
-          "unreachable",
+        "The drip is off, busy, out of budget, at its SOL reserve or out of play money (poolLow), the chain is " +
+          "unreachable, or Privy's keys cannot be fetched to check the identity token (identityUnavailable)",
       ),
     },
   }),
@@ -410,7 +433,7 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
   const appOrigins = cors({
     origin: d.corsOrigins,
     allowMethods: ["GET", "POST"],
-    allowHeaders: ["content-type"],
+    allowHeaders: ["content-type", IDENTITY_HEADER],
     exposeHeaders: ["retry-after"],
     maxAge: 600,
   });
@@ -598,7 +621,8 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
 
   app.openapi(routes.drip, async (c) => {
     if (!d.drip) throw new DripRefused(503, "dripDisabled", "the drip is off");
-    const r = await d.drip.request(c.req.valid("json").wallet, client(c));
+    const token = c.req.valid("header")[IDENTITY_HEADER] ?? null;
+    const r = await d.drip.request(c.req.valid("json").wallet, client(c), token);
     return r.status === "confirmed" ? c.json(r, 200) : c.json(r, 202);
   });
 

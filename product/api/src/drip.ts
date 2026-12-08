@@ -1,6 +1,15 @@
-// The drip: what a new burner wallet needs to play, fee SOL and a play stake of collateral (mUSDC), in one transaction
-// from a wallet of its own and that wallet's collateral account, its pool (architecture §12 "Drip"; DESIGN.md §7).
+// The drip: what a new player's wallet needs to play, fee SOL and a play stake of collateral (mUSDC), in one
+// transaction from a wallet of its own and that wallet's collateral account, its pool (architecture §12 "Drip";
+// DESIGN.md §7).
 //
+//   - only to a signed-in player's own wallet: each request carries the player's Privy identity token (privy.ts), which
+//     must be valid (Privy's signature, our app, not expired; else 401 `signInRequired`), of a user who signed in with an
+//     email or Google (a guest has neither: 403 `signInRequired`), and the wallet must be one of that user's embedded
+//     Solana wallets (403 `notYourWallet`). So minting guests or naming someone else's wallet gets nothing;
+//   - one player per wallet and one wallet per player: every send records its player (the token's Privy user id). A
+//     player whose counted sends went to another wallet is refused (409 `playerHasWallet`), and so is a wallet whose
+//     counted sends are another player's (409 `walletTaken`). A wallet funded before sends named their player (none
+//     recorded) may be continued by the player who proves it is theirs, and is recorded as theirs from then on;
 //   - a first drip: 0.01 SOL and `collateral` mUSDC, only to a keypair's address (on the ed25519 curve) holding under
 //     0.005 SOL that the drip never funded;
 //   - a continue: a wallet the drip funded that has lost its stake (holds under 1 mUSDC) may ask again, at most once
@@ -14,9 +23,15 @@
 //   - never past the pool: the pool's balance, less the collateral of every send still pending and this one, must not
 //     go below zero. SOL and collateral move in one transaction, so a wallet never gets one without the other.
 //
-// A send is recorded `pending`, with its signature and its blockhash's last valid height, in the same SQLite
-// transaction that re-checks every limit and the reserve, before it is broadcast (PreparedSends). One process serves
-// the drip of a database: it holds an exclusive lock on `<database>.drip-lock` while it lives (the OS releases it if
+// The identity is checked after the attempts per client per minute (`attemptsPerClientPerMinute`, refused before
+// anything else is read) and before the turn: every request a client makes counts against its attempts, a forged or
+// stale token included, so the verifier (a signature check, and a fetch of Privy's keys when a token names a key not
+// yet seen) does at most that much work per client, and a slow key fetch never holds up other players' turns. Privy's
+// keys out of reach is no fault of the token: 503 `identityUnavailable`.
+//
+// A send is recorded `pending`, with its signature, its blockhash's last valid height and its player, in the same
+// SQLite transaction that re-checks the player rules, every limit and the reserve, before it is broadcast
+// (PreparedSends). One process serves the drip of a database: it holds an exclusive lock on `<database>.drip-lock` while it lives (the OS releases it if
 // the process dies), and a second one refuses to start. That lock is the one mechanism against a concurrent writer:
 // the drip's own requests take turns, and the re-check and the record run synchronously on the process's one
 // connection, so nothing can run between them. From then on only its fate changes its state: `landed` (confirmed),
@@ -51,6 +66,7 @@ import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
 import { RateLimit, siteKey, siteLike } from "./limits";
 import type { Logger } from "./log";
+import { IdentityInvalid, IdentityUnavailable, type PrivyIdentity, type PrivyUser } from "./privy";
 
 /** The SOL one drip sends (architecture §12: 0.01 SOL). */
 export const DRIP_LAMPORTS = 10_000_000;
@@ -69,6 +85,12 @@ export const DRIP_CONTINUE_SECS = 21_600;
 
 const HOUR = 3_600;
 const DAY = 86_400;
+
+/** The linked accounts (Privy's types) that make a user a signed-in player; a guest has none of them. */
+export const SIGN_INS: ReadonlySet<string> = new Set(["email", "google_oauth"]);
+
+/** Who a request's identity token says it is (PrivyIdentity, or a verifier with local keys in tests). */
+export type DripIdentity = Pick<PrivyIdentity, "user">;
 
 export type DripLimits = {
   /** Global budget over any hour, lamports. */
@@ -108,6 +130,11 @@ export type DripCode =
   | "invalidWallet"
   | "unidentifiedClient"
   | "tooManyAttempts"
+  | "signInRequired"
+  | "notYourWallet"
+  | "identityUnavailable"
+  | "playerHasWallet"
+  | "walletTaken"
   | "busy"
   | "dripInProgress"
   | "continueTooSoon"
@@ -124,7 +151,7 @@ export type DripCode =
 export class DripRefused extends Error {
   override name = "DripRefused";
   constructor(
-    readonly status: 400 | 409 | 429 | 502 | 503,
+    readonly status: 400 | 401 | 403 | 409 | 429 | 502 | 503,
     readonly code: DripCode,
     message: string,
     /** Seconds after which asking again can succeed, when known. */
@@ -135,6 +162,9 @@ export class DripRefused extends Error {
 }
 
 export type DripChain = Pick<Chain, "accounts"> & PreparedSends;
+
+/** What a drip serves with: its database, chain, wallet, log, and who verifies its players' identity tokens. */
+type DripDeps = { db: Database; chain: DripChain; keypair: Keypair; log: Logger; identity: DripIdentity };
 
 /** Another process (or Drip) already serves the drip of this database. */
 export class DripLocked extends Error {
@@ -208,6 +238,7 @@ export class Drip {
   readonly #chain: DripChain;
   readonly #keypair: Keypair;
   readonly #log: Logger;
+  readonly #identity: DripIdentity;
   readonly #limits: DripLimits;
   /** Collateral each drip sends. */
   readonly #collateral: bigint;
@@ -238,20 +269,18 @@ export class Drip {
    * A drip serving `db`: reads the rent of a token account (what each drip's collateral account costs) from the chain
    * first. Throws DripLocked if another process (or Drip) serves the drip of this database.
    */
-  static async open(o: { db: Database; chain: DripChain; keypair: Keypair; log: Logger } & DripOptions): Promise<Drip> {
+  static async open(o: DripDeps & DripOptions): Promise<Drip> {
     return new Drip(o, await rentExemptMinimum(o.chain, ACCOUNT_SIZE));
   }
 
-  private constructor(
-    o: { db: Database; chain: DripChain; keypair: Keypair; log: Logger } & DripOptions,
-    accountRent: number,
-  ) {
+  private constructor(o: DripDeps & DripOptions, accountRent: number) {
     if (o.collateral <= 0n) throw new Error("a drip sends some collateral");
     this.#lock = lockDrip(o.db.filename);
     this.#db = o.db;
     this.#chain = o.chain;
     this.#keypair = o.keypair;
     this.#log = o.log;
+    this.#identity = o.identity;
     this.#limits = {
       hourlyLamports: o.hourlyLamports,
       dailyLamports: o.dailyLamports,
@@ -337,6 +366,19 @@ export class Drip {
     const wait = last + this.#continueSecs - now;
     if (wait > 0) return new DripRefused(429, "continueTooSoon", `this wallet's next continue is in ${wait} s`, wait);
     return "continue";
+  }
+
+  /**
+   * Why `player` may not have a send to `wallet` by what is recorded, or null: its counted sends went to another wallet
+   * (one wallet per player), or the wallet's counted sends are another player's (one player per wallet). A send that
+   * names no player (recorded before sends named theirs) is no one's: `player <> ?` is never true of it.
+   */
+  #playerRule(wallet: string, player: string): DripRefused | null {
+    if (this.#db.query(`SELECT 1 FROM drips WHERE ${LIVE} AND player = ? AND wallet <> ?`).get(player, wallet))
+      return new DripRefused(409, "playerHasWallet", "this player's play money goes to its other wallet");
+    if (this.#db.query(`SELECT 1 FROM drips WHERE ${LIVE} AND wallet = ? AND player <> ?`).get(wallet, player))
+      return new DripRefused(409, "walletTaken", "this wallet is another player's");
+    return null;
   }
 
   /** The least a send of `kind` can cost: its fee, and a first drip's SOL (its collateral account may exist). */
@@ -501,10 +543,37 @@ export class Drip {
   }
 
   /**
-   * Drips to `walletText` for `client` (its key, limits.ts). Resolves once the send is confirmed, or as `pending`
-   * when it has not settled within the wait (its fate is then the reconciler's). Throws DripRefused.
+   * The player `token` (a Privy identity token; null: none was sent) proves to be, if it may have a drip to `wallet`: a
+   * signed-in user (an email or Google account linked) of whose embedded Solana wallets `wallet` is one. Throws
+   * DripRefused.
    */
-  async request(walletText: string, client: string | null): Promise<DripResult> {
+  async #player(token: string | null, wallet: string): Promise<string> {
+    if (token === null) throw new DripRefused(401, "signInRequired", "sign in to get play money (no identity token)");
+    let user: PrivyUser;
+    try {
+      user = await this.#identity.user(token);
+    } catch (e) {
+      if (e instanceof IdentityInvalid)
+        throw new DripRefused(401, "signInRequired", `sign in again: the identity token is not valid (${e.message})`);
+      if (e instanceof IdentityUnavailable) {
+        this.#log.warn(`drip: identity unverifiable: ${e.message}`);
+        throw new DripRefused(503, "identityUnavailable", "sign-ins cannot be checked now; try again later", 10);
+      }
+      throw e;
+    }
+    if (!user.accounts.some((type) => SIGN_INS.has(type)))
+      throw new DripRefused(403, "signInRequired", "a guest gets no play money: sign in with an email or Google");
+    if (!user.wallets.some((w) => w.address === wallet && w.chainType === "solana" && w.clientType === "privy"))
+      throw new DripRefused(403, "notYourWallet", "the wallet is not this player's embedded Solana wallet");
+    return user.id;
+  }
+
+  /**
+   * Drips to `walletText` for `client` (its key, limits.ts), for the player `idToken` (its Privy identity token, null
+   * when none was sent) proves. Resolves once the send is confirmed, or as `pending` when it has not settled within the
+   * wait (its fate is then the reconciler's). Throws DripRefused.
+   */
+  async request(walletText: string, client: string | null, idToken: string | null): Promise<DripResult> {
     let wallet: PublicKey;
     try {
       wallet = new PublicKey(walletText);
@@ -521,8 +590,10 @@ export class Drip {
     const site = siteKey(client);
     if (!this.#attempts.take(client) || (site !== null && !this.#siteAttempts.take(site)))
       throw new DripRefused(429, "tooManyAttempts", "too many drip requests from this address; retry in a minute", 60);
+    // After the attempts (a client's every request counts, a bad token too), before the turn (header comment).
+    const player = await this.#player(idToken, walletText);
 
-    const { tx, send } = await this.#inTurn(() => this.#prepareAndRecord(wallet, client));
+    const { tx, send } = await this.#inTurn(() => this.#prepareAndRecord(wallet, client, player));
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = await Promise.race([
@@ -555,9 +626,15 @@ export class Drip {
     );
   }
 
-  async #prepareAndRecord(wallet: PublicKey, client: string): Promise<{ tx: PreparedTransaction; send: Send }> {
+  async #prepareAndRecord(
+    wallet: PublicKey,
+    client: string,
+    player: string,
+  ): Promise<{ tx: PreparedTransaction; send: Send }> {
     const key = wallet.toBase58();
     const now = this.#clock();
+    const theirs = this.#playerRule(key, player);
+    if (theirs) throw theirs;
     const kind = this.#walletRule(key, now);
     if (kind instanceof DripRefused) throw kind;
     const refused = this.#refusal(client, now, this.#leastCost(kind));
@@ -579,10 +656,13 @@ export class Drip {
       throw new DripRefused(502, "dripFailed", "the transfer would fail; nothing was sent");
     }
 
-    // Recorded before it can exist on chain, in the transaction that re-checks the limits and the reserve against the
-    // balance read above (sends recorded or settled since that read count). It runs synchronously on this process's
-    // one connection, and the drip lock keeps every other process out.
+    // Recorded before it can exist on chain, in the transaction that re-checks the player rules, the limits and the
+    // reserve against the balance read above (sends recorded or settled since that read count). It runs synchronously
+    // on this process's one connection, and the drip lock keeps every other process out: of two requests for one
+    // wallet by two players, or for two wallets by one player, the second to record sees the first.
     this.#db.transaction(() => {
+      const theirs = this.#playerRule(key, player);
+      if (theirs) throw theirs;
       const rule = this.#walletRule(key, now);
       if (rule instanceof DripRefused) throw rule;
       // A send of another kind than the one prepared (a send to it landed meanwhile): ask again.
@@ -596,10 +676,10 @@ export class Drip {
       this.#db
         .query(
           `INSERT INTO drips
-             (signature, wallet, client, lamports, collateral, last_valid_block_height, requested_at, state)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+             (signature, wallet, player, client, lamports, collateral, last_valid_block_height, requested_at, state)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
         )
-        .run(tx.signature, key, client, send.cost, this.#collateral.toString(), tx.lastValidBlockHeight, now);
+        .run(tx.signature, key, player, client, send.cost, this.#collateral.toString(), tx.lastValidBlockHeight, now);
     })();
     this.#log.info(
       `drip ${tx.signature}: ${send.kind}, ${send.lamports} lamports and ${this.#collateral} collateral to ${key}, ` +

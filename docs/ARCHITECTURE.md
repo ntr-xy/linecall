@@ -71,7 +71,7 @@ flowchart LR
 | `operators/verifier` | Runs a staked verifier: reads windows, commits, reveals |
 | `operators/keeper` | Opens and cranks rounds, opens, seeds and resolves markets |
 | `operators/admin` | Sets up a deployment and runs custody and feed operations (plan first, `--apply` to send) |
-| `product/api` | Indexer, REST API (`/v1/openapi.json`), `WS /v1/live`, and the faucet drip for new players |
+| `product/api` | Indexer, REST API (`/v1/openapi.json`), `WS /v1/live`, and the faucet drip for signed-in players' own wallets |
 | `product/web` | The landing page and docs (linecall.trade) and the play app (app.linecall.trade) |
 | `product/ops` | Runs the live services under launchd from a pinned checkout, and the watchdog |
 

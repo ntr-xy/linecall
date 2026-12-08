@@ -22,6 +22,9 @@
 //   PARALLAX_NAMES_PER_MIN   arcade initials a client address may post per minute (default 10; an IPv6 /48, 4 times)
 //   PARALLAX_DRIP_KEYPAIR    path to the drip wallet's keypair file (solana-keygen JSON); unset: the drip is off.
 //                            Read once at start; neither its contents nor its path are ever logged
+//   PARALLAX_PRIVY_APP_ID    the web app's Privy app id: the drip funds only that app's signed-in players, verifying
+//                            their identity tokens against its keys (https://auth.privy.io/api/v1/apps/<id>/jwks.json).
+//                            Required whenever PARALLAX_DRIP_KEYPAIR is set (the API refuses to start without it)
 //   PARALLAX_DRIP_COLLATERAL       the collateral (mUSDC base units) each drip sends from the drip wallet's pool
 //                                  (default 100000000: 100 mUSDC)
 //   PARALLAX_DRIP_HOURLY_LAMPORTS  the drip's global budget over any hour, at each drip's cost (0.01 SOL sent, the
@@ -67,6 +70,10 @@ const Env = z.object({
   PARALLAX_READINGS_PER_MIN: int(30).pipe(z.number().min(1)),
   PARALLAX_NAMES_PER_MIN: int(10).pipe(z.number().min(1)),
   PARALLAX_DRIP_KEYPAIR: z.string().min(1).optional(),
+  PARALLAX_PRIVY_APP_ID: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/, "a Privy app id (letters, digits, - and _)")
+    .optional(),
   PARALLAX_DRIP_COLLATERAL: z
     .string()
     .regex(/^[1-9]\d{0,19}$/, "a positive whole number of base units")
@@ -88,6 +95,12 @@ const Env = z.object({
 /** An origin a browser sends: scheme, host and optional port, nothing else. */
 const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
 
+/**
+ * Whether the drip serves: the keypair file's path (never logged; null: the drip is off), and the Privy app whose
+ * signed-in players it funds, which a serving drip always has.
+ */
+type DripServing = { keypairPath: null; privyAppId: string | null } | { keypairPath: string; privyAppId: string };
+
 export type Config = {
   rpc: string[];
   dbPath: string;
@@ -105,9 +118,7 @@ export type Config = {
   trustedProxies: Cidr[];
   readingsPerMinute: number;
   namesPerMinute: number;
-  drip: {
-    /** The keypair file's path (never logged); null: the drip is off. */
-    keypairPath: string | null;
+  drip: DripServing & {
     /** Collateral base units each drip sends. */
     collateral: bigint;
     hourlyLamports: number;
@@ -139,6 +150,14 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
   } catch (err) {
     throw new Error(`configuration: PARALLAX_TRUSTED_PROXIES: ${(err as Error).message}`);
   }
+  let serving: DripServing;
+  if (e.PARALLAX_DRIP_KEYPAIR === undefined)
+    serving = { keypairPath: null, privyAppId: e.PARALLAX_PRIVY_APP_ID ?? null };
+  else if (e.PARALLAX_PRIVY_APP_ID === undefined)
+    throw new Error(
+      "configuration: PARALLAX_PRIVY_APP_ID: required with PARALLAX_DRIP_KEYPAIR (the drip funds only signed-in players)",
+    );
+  else serving = { keypairPath: e.PARALLAX_DRIP_KEYPAIR, privyAppId: e.PARALLAX_PRIVY_APP_ID };
   return {
     rpc: endpointsFromEnv(env),
     dbPath: e.PARALLAX_DB,
@@ -157,7 +176,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     readingsPerMinute: e.PARALLAX_READINGS_PER_MIN,
     namesPerMinute: e.PARALLAX_NAMES_PER_MIN,
     drip: {
-      keypairPath: e.PARALLAX_DRIP_KEYPAIR ?? null,
+      ...serving,
       collateral: e.PARALLAX_DRIP_COLLATERAL,
       hourlyLamports: e.PARALLAX_DRIP_HOURLY_LAMPORTS,
       dailyLamports: e.PARALLAX_DRIP_DAILY_LAMPORTS,
