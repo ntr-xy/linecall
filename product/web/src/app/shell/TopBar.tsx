@@ -12,6 +12,9 @@ import { fmtUsdc } from "@/lib/game/money";
 import { useIdentity, usePlayerName } from "@/lib/play/identity";
 import { useSeat } from "@/lib/play/seat";
 import { usePlayer } from "@/lib/play/session";
+import { canPlay } from "@/lib/play/account";
+import { useNow } from "@/lib/data/now";
+import { CoinSlot } from "../play/CoinSlot";
 import { setMuted, useMuted } from "@/lib/sound";
 import { cx } from "@/ui/cx";
 import { Optional } from "@/ui/Optional";
@@ -32,6 +35,11 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   const player = usePlayer();
   const identity = useIdentity();
   const name = usePlayerName();
+  const now = useNow();
+  // Short of play money (a new wallet, or a stake lost): the free mUSDC is one press away on every page, not only on the
+  // deck's START. A refusal is said under the marquee off the play screen; on it, the deck's own coin slot says it.
+  const short = player?.balances !== undefined && !canPlay(player.balances);
+  const claim = () => void player?.ensureFunded().catch(() => {}); // the refusal is in player.funding
   /** The cab chip, inert: shown until the switcher's code has loaded, and for good if it cannot load. */
   const chip = feed && (
     <span role="img" aria-label={cabChipName(feed)} className={cabChipClass}>
@@ -134,8 +142,22 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
               </span>
             </Link>
           )}
+          {seat.kind === "ready" && short && player?.funding.state === "idle" && (
+            <button
+              type="button"
+              onClick={claim}
+              className="whitespace-nowrap rounded-[10px] border-[3px] border-ink bg-amber px-3 py-1.5 font-display text-lg font-black tracking-[0.06em] text-ink shadow-[0_4px_0_var(--color-ink)] transition-transform hover:-translate-y-px active:translate-y-1 active:shadow-none"
+            >
+              GET FREE mUSDC
+            </button>
+          )}
         </div>
       </header>
+      {!feed && player?.funding.state === "failed" && (
+        <div className="mx-3 mt-3 sm:mx-6">
+          <CoinSlot funding={player.funding} now={now} onRetry={claim} />
+        </div>
+      )}
       <MobileTabs feed={feed} />
     </>
   );
