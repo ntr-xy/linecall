@@ -28,6 +28,13 @@ whose URL may be public. `bunx wrangler login` once per machine.
 - Privy (dashboard.privy.io, this app): allowed domains hold `https://app.linecall.trade` (without it the sign-in is
   refused and the app cannot trade); email is an enabled login method; and "Return user data in an identity token" is
   on (User management, Authentication, Advanced): the drip verifies that token, so without it no one gets play money.
+  With it off the app never asks the drip (it has no token to send), so the API logs nothing: the only sign is a new
+  player's "play money is unavailable" with a 15 min retry. After any change to the Privy app, sign in once with a new
+  email and see the play money land. If an app client is used (`VITE_PRIVY_CLIENT_ID`), its allowed origins are its
+  own, not the app's: they hold `https://app.linecall.trade` too.
+- The app's Solana RPC (`VITE_SOLANA_RPC_URL`, `VITE_SOLANA_WS_URL`) is a Helius key of its own, restricted in Helius
+  to the sites' domains (localhost is not among them: run `bun run dev` with the public devnet RPC in those two
+  variables). It is in the bundle for anyone to read, so it is never the key the API, keeper or verifiers use.
 - The tunnel runs as the ops service `tunnel` (`bun product/ops/src/main.ts deploy --only tunnel`). Its management
   certificate is `~/.cloudflared/cert-linecall.pem` (pass `TUNNEL_ORIGIN_CERT` to `cloudflared tunnel …` commands);
   `~/.cloudflared/cert.pem` belongs to another project.

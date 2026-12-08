@@ -3,6 +3,7 @@ import {
   dripAnswer,
   proofFailure,
   PROOF_BACKOFF_SECS,
+  provenToken,
   SignInUnproven,
   UNPROVEN_BACKOFF_SECS,
   type DripAnswer,
@@ -83,6 +84,8 @@ describe("proofFailure", () => {
       expect(proofFailure(e, 1_000).retry).toEqual({ kind: "at", at: 1_000 + PROOF_BACKOFF_SECS });
   });
   test("a sign-in Privy gives no identity token for waits for the operator, never asking the drip", () => {
+    expect(provenToken("eyJ.token")).toBe("eyJ.token");
+    for (const none of [null, undefined, ""]) expect(() => provenToken(none)).toThrow(SignInUnproven);
     const e = proofFailure(new SignInUnproven(), 1_000);
     expect(e.retry).toEqual({ kind: "at", at: 1_000 + UNPROVEN_BACKOFF_SECS });
     expect(e.message).not.toContain("sign out");

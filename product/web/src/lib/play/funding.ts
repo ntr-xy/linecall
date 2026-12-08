@@ -109,6 +109,15 @@ export class SignInUnproven extends Error {
 }
 
 /**
+ * The identity token Privy handed over, as the drip's proof: one it did not (null, or an empty string from its cookie
+ * path) is SignInUnproven, so the drip is never asked without a token.
+ */
+export function provenToken(token: string | null | undefined): string {
+  if (!token) throw new SignInUnproven();
+  return token;
+}
+
+/**
  * Proving the sign-in failed before the drip was asked: Privy could not hand over a fresh identity token. Its rate limit
  * (429, "too_many_requests") says to wait, and asking again at once only extends it; a sign-in Privy gives no token for
  * (SignInUnproven) waits for the operator; anything else may be retried now.
