@@ -150,15 +150,19 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
         </div>
         <div className="grid gap-1.5 border-t-2 border-dashed border-deck-line pt-3">
           <dt>
-            <Cap>PnL · settled + open at exit value</Cap>
+            <Cap>Profit / loss</Cap>
           </dt>
-          <dd>
+          <dd className="grid gap-1.5">
             <Segment
               value={fmtUsdc(score, { sign: true })}
               width={8}
               tone={score >= 0n ? "green" : "red"}
               className="text-3xl"
             />
+            {/* One short label that cannot wrap into a second one; what the number counts is said under it. */}
+            <span className="text-xs text-dim">
+              Settled tickets, plus open ones at what they would cash out for now.
+            </span>
           </dd>
         </div>
       </dl>
