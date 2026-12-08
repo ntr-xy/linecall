@@ -1,20 +1,54 @@
 # Linecall
 
-Prediction markets on live street cameras. Over the line or under: make the call. (The code's technical name is
-`parallax`: the repo, packages, programs and CLI.)
+![Linecall: prediction markets on live street cameras. Over the line or under. Make the call.](product/web/public/brand/og.png)
 
-A camera-count oracle and prediction markets on Solana devnet. Independent verifiers each count vehicles crossing a
-line on a public live camera over a fixed window, commit and reveal their counts on-chain, and markets settle on the
-agreed count. Anyone can rerun a reading with one command. A vehicle is a car, bus or truck (the detector classes the
-spec pins; motorbikes and bicycles don't count), counted once when it crosses the line, in either direction.
+**Will more than 15 vehicles cross this line in the next minute?** Linecall turns a public live street camera into a
+prediction market on Solana. You trade YES or NO on [pm-AMM](https://predict-pm-amm.dev) until the minute starts.
+Three staked verifiers then count that minute with the same pinned computer-vision model, commit and reveal their counts
+on-chain, and our oracle program settles the market on the median. Nobody signs the result by hand, and anyone can
+rerun a count with one command and get the same number.
 
-**Play:** [app.linecall.trade](https://app.linecall.trade) · **Site and docs:** [linecall.trade](https://linecall.trade)
-· **API:** [api.linecall.trade](https://api.linecall.trade/v1/openapi.json) · **How it fits together:**
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+**Play:** [app.linecall.trade](https://app.linecall.trade) (sign in with email, get free play USDC) · **Site and
+docs:** [linecall.trade](https://linecall.trade) · **API:** [api.linecall.trade](https://api.linecall.trade/v1/openapi.json)
+· **How it fits together:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
-Contents: [Live on devnet](#live-on-devnet) · [What a count proves](#what-a-count-proves-and-what-you-trust) ·
-[Verify it on devnet](#verify-it-on-devnet) · [Check a round yourself](#check-a-round-yourself) · [Layout](#layout) ·
-[Develop](#develop) · [Security and license](#security-and-license)
+The code's name is `parallax`: the repo, packages, programs and CLI.
+
+![The Linecall app: the round board, the live Kabukicho camera with its counting line, the question, and the YES and NO deck](docs/app-trade.jpg)
+
+Contents: [Why](#why) · [How a round works](#how-a-round-works) · [Live on devnet](#live-on-devnet) ·
+[Check a round yourself](#check-a-round-yourself) · [What a count proves](#what-a-count-proves-and-what-you-trust) ·
+[Verify it on devnet](#verify-it-on-devnet) · [Built during the hackathon](#built-during-the-hackathon) ·
+[What's next](#whats-next) · [Layout](#layout) · [Develop](#develop) · [Security and license](#security-and-license)
+
+## Why
+
+Camera betting already exists: sites like Rush Hour and BetCam take bets on traffic cameras. The operator picks the
+camera, runs the AI counter and announces the result, and nobody can check it. On-chain markets are open to anyone,
+but they settle on prices or on someone's word. Nothing on Solana could answer "what did the camera see?"
+
+A public live stream is one of the few real-world sources every verifier can read byte for byte. Pin the recipe for
+reading it (which seconds, which model, which line) and the count becomes something anyone can reproduce.
+
+## How a round works
+
+1. **Open.** The keeper opens a round for each window of the feed (one minute every 15 minutes, in its operating
+   hours) and a pm-AMM market on it. The line K is the feed's average count for that hour of day, and the opening
+   price comes from the oracle's on-chain hour-of-day history.
+2. **Trade.** Players buy YES or NO. pm-AMM's liquidity winds down to zero at expiry, and expiry is the moment the
+   minute starts, so nobody trades on what the camera is already showing.
+3. **Count.** Each verifier reads the same minute of the stream with the feed's pinned spec (decoder, detector weights,
+   counting line, the camera's view fingerprint) and counts vehicles crossing the line. A vehicle is a car, bus or truck
+   (the detector classes the spec pins; motorbikes and bicycles don't count), counted once when it crosses, in either
+   direction.
+4. **Commit, then reveal.** Each verifier posts a salted hash of its count, then reveals it. A reading also commits to
+   an evidence root: a hash of the exact video bytes it read, with their timestamps.
+5. **Settle.** The oracle checks a quorum (2 of 3), that a majority read the same bytes, and that their counts agree
+   within tolerance (±2 or 3%), then finalizes the median. The adapter program, the market's authority, resolves the
+   pm-AMM market from it, and winners collect. Agreeing verifiers are paid from a reward pool that trading fees fill;
+   disagreeing or silent ones are slashed. A failed window rolls the market to the next one.
+
+The diagram and the pieces behind each step are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Live on devnet
 
@@ -22,12 +56,26 @@ Contents: [Live on devnet](#live-on-devnet) · [What a count proves](#what-a-cou
 |---|---|
 | Oracle program | `2M8aPFP4oq7uW7yLMWNEavoCRCkSTp9RJoEiy1BGDJUJ` |
 | pm-AMM adapter program | `83HQGng5ykjMKmoTKF4hmcq2kahQSvVVq2CF1yLSDtE2` |
-| Feed | `tokyo-yasukuni` (`Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP`): vehicles crossing a line in Kabukicho, Tokyo, in 60 s windows every 15 min, 08:00–20:00 UTC (the camera's night hours) |
+| Feed | `tokyo-yasukuni` (`Mm8Wv5ngEUeQg1U2wyW6V348TCnKBGkZAH5HbFSwPbP`): vehicles crossing a line in Kabukicho, Tokyo, in 60 s windows every 15 min, 08:00–21:00 UTC (the camera's night hours) |
 | Collateral | mock USDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (play money: players get a stake from the API's drip, whose pool ops fills from the pm-AMM devnet faucet) |
 
 A market opens on every round (the keeper's market period on this deployment) once the feed has history for that hour
-of day: "Will verifiers observe more than K
-vehicles between hh:mm and hh:mm (or the next scheduled window if this one fails)?"
+of day: "Will verifiers observe more than K vehicles between hh:mm and hh:mm (or the next scheduled window if this one
+fails)?" Live counts, markets and verifier records: [api.linecall.trade/v1/stats](https://api.linecall.trade/v1/stats)
+and the app's Proof page.
+
+## Check a round yourself
+
+From a checkout of this repository, after the setup in [Develop](#develop):
+
+```sh
+curl -s https://api.linecall.trade/v1/rounds/<round address>   # its window, spec hash, source, commits and reveals
+bun run parallax read --spec specs/<spec hash>.json --start <window start, ISO> --source <the round's source>
+```
+
+The reading's `value` and `evidenceRoot` should match the reveals. Run it while the round is in its commit phase: the
+engine reads a window from YouTube only until about 10 minutes after the window ends. Later, YouTube's playlist can no
+longer place that minute exactly, and the engine refuses to read it rather than guess.
 
 ## What a count proves, and what you trust
 
@@ -109,18 +157,21 @@ its published IDL, which it compares with the IDL it was built with, and serves 
 (`programs`, with when it was read and whether the last read failed); the Proof page shows it. It never reads the
 binaries: their sha256 is for you to check as above.
 
-## Check a round yourself
+## Built during the hackathon
 
-From a checkout of this repository, after the setup in [Develop](#develop):
+All of it, starting 3 Dec 2026 (the commit history shows when): both Anchor programs (the oracle and the pm-AMM
+adapter), the `no_std` Rust core and its TypeScript mirror with golden vectors from an independent Python reference, the
+counting engine, the verifier, keeper and admin tools, the API and the app.
 
-```sh
-curl -s https://api.linecall.trade/v1/rounds/<round address>   # its window, spec hash, source, commits and reveals
-bun run parallax read --spec specs/<spec hash>.json --start <window start, ISO> --source <the round's source>
-```
+Open-source components we use and did not write: the upstream pm-AMM program (MIT, called unmodified;
+[programs/idls](programs/idls)), the YOLOX-m detector weights (Apache-2.0; [models/manifest.json](models/manifest.json)),
+ONNX Runtime and ffmpeg.
 
-The reading's `value` and `evidenceRoot` should match the reveals. Run it while the round is in its commit phase: the
-engine reads a window from YouTube only until about 10 minutes after the window ends. Later, YouTube's playlist can no
-longer place that minute exactly, and the engine refuses to read it rather than guess.
+## What's next
+
+- **Outside verifiers** with real stake, so the count no longer depends on us.
+- **More cameras**, with their owners earning a share of the fees.
+- **More things to count**: boats, crowds, parking.
 
 ## Layout
 
