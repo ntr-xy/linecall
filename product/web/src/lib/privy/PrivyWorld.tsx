@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { API_URL, PRIVY_CLIENT_ID, SOLANA_RPC_URL, SOLANA_WS_URL } from "../env";
 import { devnetAccount } from "../play/devnet";
 import { provenToken } from "../play/funding";
+import { preflightRefusal } from "../play/refusal";
 import { takeSeat } from "../play/seat";
 
 const CHAIN = "solana:devnet" as const;
@@ -91,13 +92,22 @@ function PlayerWallet() {
       signMessage: async (message) =>
         (await signMessage({ message, wallet, options: { uiOptions: { showWalletUIs: false } } })).signature,
       send: async (tx) => {
-        const { signature } = await signAndSendTransaction({
-          transaction: tx.serialize(),
-          wallet,
-          chain: CHAIN,
-          options: { uiOptions: { showWalletUIs: false } },
-        });
-        return base58.encode(signature);
+        try {
+          const { signature } = await signAndSendTransaction({
+            transaction: tx.serialize(),
+            wallet,
+            chain: CHAIN,
+            options: { uiOptions: { showWalletUIs: false } },
+          });
+          return base58.encode(signature);
+        } catch (e) {
+          // A refusal at preflight, said plainly (the kit's own message is a decode hint); the original stays in the
+          // console and as the cause.
+          const plain = preflightRefusal(e);
+          if (plain === null) throw e;
+          console.error("transaction refused at preflight", e);
+          throw new Error(plain, { cause: e });
+        }
       },
     });
   }, [wallet, connection, signAndSendTransaction, signMessage]);
