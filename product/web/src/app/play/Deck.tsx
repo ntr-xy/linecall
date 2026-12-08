@@ -615,7 +615,7 @@ function CallDeck({ play, round }: { play: Play; round: { address: string; windo
         onPress={() => choose("over")}
         keyHint="Y"
       >
-        more than {line} cars
+        more than {line} vehicles
       </ArcadeButton>
       <ArcadeButton
         tone="no"

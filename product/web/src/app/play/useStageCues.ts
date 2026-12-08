@@ -15,7 +15,7 @@ export function useStageCues(play: Play): void {
     if (cue) {
       sound(cue);
       // Seen on the ticker and heard by screen readers (it is a polite live region): sound is never the only signal.
-      if (cue === "go") notify("info", "Your minute is playing", "tap each car you see cross");
+      if (cue === "go") notify("info", "Your minute is playing", "tap each vehicle you see cross");
       else notify("info", "Bets closed", "that minute is playing; the deck moved to the next round");
     }
     prev.current = cur;

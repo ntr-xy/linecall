@@ -36,7 +36,7 @@ export function RecentCounts({ past, line, timeZone }: { past: Past[]; line: num
               <Link
                 to="/round/$address"
                 params={{ address: p.address }}
-                title={`${clock(p.windowStart, timeZone)} · ${"value" in p ? `${p.value} cars` : "void"}`}
+                title={`${clock(p.windowStart, timeZone)} · ${"value" in p ? `${p.value} vehicles` : "void"}`}
                 className={cx(
                   "block w-full rounded-t-sm transition-opacity hover:opacity-80",
                   "value" in p ? (p.value > line ? "bg-yes-hi" : "bg-no") : "h-1.5 bg-led-red",

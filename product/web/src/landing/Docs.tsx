@@ -73,6 +73,12 @@ export function Docs() {
               that minute? K is the feed's average count at that hour of day, rounded down, so a market opens only once
               the feed has counted that hour before.
             </p>
+            <p>
+              A vehicle is a car, bus or truck: the three detector classes the feed's spec pins. Motorbikes, bicycles
+              and people never count. A vehicle counts once, when it is seen on one side of the line and then the other,
+              in either direction. On the Kabukicho camera the line runs across the road through the two yellow X road
+              markings, just above the near crosswalk.
+            </p>
             <Steps
               steps={[
                 [

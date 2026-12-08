@@ -31,6 +31,7 @@ export function CabScreen({ play }: { play: Play }) {
   return (
     <Crt
       line={play.line}
+      lineAt={cab.lineAt}
       counting={stage?.kind === "live"}
       asleep={!view.open}
       top={
@@ -339,7 +340,7 @@ function Minute({ round, left }: { round: string; left: number }) {
           }}
           className="rounded-xl border-[3px] border-ink bg-marquee px-4 py-1.5 text-center text-ink shadow-[0_5px_0_var(--color-deck-2)] active:translate-y-1 active:shadow-none"
         >
-          <span className="block text-[10px] font-extrabold tracking-[0.16em]">YOUR COUNT · TAP EACH CAR</span>
+          <span className="block text-[10px] font-extrabold tracking-[0.16em]">YOUR COUNT · TAP EACH VEHICLE</span>
           <Segment value={String(mine.taps ?? 0)} width={3} tone="ink" className="text-3xl" />
         </button>
       }

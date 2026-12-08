@@ -5,7 +5,8 @@ Prediction markets on live street cameras. Over the line or under: make the call
 
 A camera-count oracle and prediction markets on Solana devnet. Independent verifiers each count vehicles crossing a
 line on a public live camera over a fixed window, commit and reveal their counts on-chain, and markets settle on the
-agreed count. Anyone can rerun a reading with one command.
+agreed count. Anyone can rerun a reading with one command. A vehicle is a car, bus or truck (the detector classes the
+spec pins; motorbikes and bicycles don't count), counted once when it crosses the line, in either direction.
 
 **Play:** [app.linecall.trade](https://app.linecall.trade) · **Site and docs:** [linecall.trade](https://linecall.trade)
 · **API:** [api.linecall.trade](https://api.linecall.trade/v1/openapi.json) · **How it fits together:**

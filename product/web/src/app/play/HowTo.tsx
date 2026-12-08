@@ -32,13 +32,13 @@ const stepsFor = (line: number | null) => [
     title: "PICK A SIDE",
     body:
       line === null
-        ? "Each round asks: will more cars than its line cross the amber line in the minute? YES or NO."
-        : `YES if more than ${line} cars cross the amber line in the minute, NO if ${line} or fewer.`,
+        ? "Each round asks: will more vehicles than its number cross the line in the minute? YES or NO. Cars, buses and trucks count; motorbikes and bicycles don't."
+        : `YES if more than ${line} vehicles (cars, buses, trucks) cross the line in the minute, NO if ${line} or fewer.`,
   },
   {
     lamp: "2 LOCK",
     title: "THE MINUTE PLAYS",
-    body: "Bets close as the minute starts. Watch it live and tap each car yourself.",
+    body: "Bets close as the minute starts. Watch it live and tap each vehicle yourself.",
   },
   {
     lamp: "3 COUNT",

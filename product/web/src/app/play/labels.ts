@@ -24,11 +24,11 @@ export function boardLabel(stage: Stage, market: Market | undefined): { what: st
     case "final":
       return stage.result
         ? {
-            what: `${stage.value} cars`,
+            what: `${stage.value} vehicles`,
             status: stage.result.outcome === "yes" ? "OVER" : "UNDER",
             tone: stage.result.outcome === "yes" ? "over" : "under",
           }
-        : { what: `${stage.value} cars`, status: "COUNTED", tone: "idle" };
+        : { what: `${stage.value} vehicles`, status: "COUNTED", tone: "idle" };
     case "void":
       return {
         what: "void",

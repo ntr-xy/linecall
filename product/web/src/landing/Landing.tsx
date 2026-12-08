@@ -70,7 +70,7 @@ function Hero({
           </h1>
           <p className="mt-5 max-w-[34ch] text-base font-bold leading-relaxed">
             A real street camera in Tokyo and a number for the next minute. Pick over or under; staked verifiers count
-            the cars and the program pays out on-chain.
+            the vehicles and the program pays out on-chain.
           </p>
         </div>
         <div className="order-1 lg:order-none">{cab ? <HeroScreen cab={cab} /> : <Crt>{null}</Crt>}</div>
@@ -111,6 +111,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
   return (
     <Crt
       line={cab.line}
+      lineAt={cab.cab.lineAt}
       counting={live !== null}
       asleep={!view.open}
       top={
@@ -275,7 +276,7 @@ const STEPS = [
   },
   {
     title: "Watch the minute",
-    body: "Sixty seconds of the street, live. Count along if you like: the amber arrows on the screen's edges point along the line, and every car crossing it, either way, counts.",
+    body: "Sixty seconds of the street, live. Count along if you like: the line runs across the road at the yellow X marks, where the amber arrows on the screen's edges point. Every car, bus or truck crossing it, either way, counts; motorbikes and bicycles don't.",
   },
   {
     title: "Verifiers count",

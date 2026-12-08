@@ -18,6 +18,8 @@ type Props = {
   bottom?: ReactNode;
   /** The counting line, in ten-thousandths of the frame (the spec's coordinates). */
   line?: Line | null;
+  /** Where the line lies, by a landmark in the picture ("across the road at the yellow X marks"). */
+  lineAt?: string | null;
   /** The minute is being counted: the line's rails pulse. */
   counting?: boolean;
   /** The cab is asleep (outside its hours): attract mode, a light runs the line's bracket and the rails breathe. */
@@ -25,7 +27,7 @@ type Props = {
   className?: string;
 };
 
-export function Crt({ children, top, bottom, line, counting = false, asleep = false, className }: Props) {
+export function Crt({ children, top, bottom, line, lineAt, counting = false, asleep = false, className }: Props) {
   const [x1, y1, x2, y2] = line ?? [0, 0, 0, 0];
   const pct = (v: number) => `${v / 100}%`;
   return (
@@ -48,7 +50,7 @@ export function Crt({ children, top, bottom, line, counting = false, asleep = fa
         </div>
       </div>
       {line && (
-        <div className="relative mx-3.5 mt-1.5 h-6 sm:mx-4">
+        <div className="relative mx-3.5 mt-1.5 sm:mx-4">
           <div
             aria-hidden
             className="absolute top-0 h-2.5 rounded-b-sm border-x-2 border-b-2 border-amber shadow-[0_0_8px_oklch(0.83_0.17_75/0.6)]"
@@ -58,15 +60,15 @@ export function Crt({ children, top, bottom, line, counting = false, asleep = fa
               <span className="absolute -bottom-[5px] size-2 -translate-x-1/2 animate-line-scan rounded-full bg-marquee shadow-[0_0_10px_3px_var(--color-amber)] motion-reduce:hidden" />
             )}
           </div>
-          <p
-            className="absolute top-3 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap text-[10px] font-extrabold tracking-[0.18em] sm:text-[11px]"
-            style={{ left: pct((x1 + x2) / 2) }}
-          >
-            <span className="text-amber">THE LINE</span>
-            <ArrowUpDown aria-hidden className="size-3 text-amber" strokeWidth={3} />
-            <span className="text-lit/80">
-              <span className="sm:hidden">EITHER WAY</span>
-              <span className="hidden sm:inline">CARS CROSSING IT EITHER WAY COUNT</span>
+          {/* Where the line is, then what counts across it: the one rule of the game, under the picture it applies to. */}
+          <p className="px-2 pt-3.5 text-center text-[10px] font-extrabold uppercase leading-snug tracking-[0.16em] sm:text-[11px]">
+            <span className="block text-amber">
+              The line
+              {lineAt ? ` · ${lineAt}` : ""}
+            </span>
+            <span className="mt-0.5 block text-lit/80">
+              <ArrowUpDown aria-hidden className="mr-1.5 inline size-3 align-[-1px] text-amber" strokeWidth={3} />
+              Any car, bus or truck crossing it, either way, counts
             </span>
           </p>
         </div>

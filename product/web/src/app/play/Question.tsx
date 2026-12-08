@@ -34,8 +34,8 @@ export function Question({ play }: { play: Play }) {
           {line === null
             ? "No line yet: watch this minute"
             : f.mode === "call" || f.mode === "called"
-              ? `Free call: more than ${line} cars?`
-              : `More than ${line} cars across the line?`}
+              ? `Free call: more than ${line} vehicles?`
+              : `More than ${line} vehicles across the line?`}
         </h1>
         <p className="mt-1 text-[13px] font-bold">
           {clock(start, cab.timeZone, true)}–{clock(start + windowSecs, cab.timeZone, true)} {cab.zoneLabel}

@@ -8,23 +8,44 @@
 import specsLock from "@parallax/engine/specs.lock.json";
 import type { Feed } from "./api/types";
 
-export type Cab = { number: string; place: string; city: string; timeZone: string; zoneLabel: string };
+/**
+ * `lineAt`: where the counting line lies in the picture, by a landmark a viewer can find (the spec places it in frame
+ * coordinates; nothing may be drawn on the player to show it), or null when none is written for the camera.
+ */
+export type Cab = {
+  number: string;
+  place: string;
+  city: string;
+  timeZone: string;
+  zoneLabel: string;
+  lineAt: string | null;
+};
 
 const CABS: Record<string, Omit<Cab, "number"> & { number: number }> = {
-  "tokyo-yasukuni": { number: 1, place: "Kabukicho", city: "Tokyo", timeZone: "Asia/Tokyo", zoneLabel: "JST" },
+  // The line (spec 4937f0cc…: y 76%, x 25–80%) runs across the road through the two yellow X road markings, just above
+  // the near crosswalk.
+  "tokyo-yasukuni": {
+    number: 1,
+    place: "Kabukicho",
+    city: "Tokyo",
+    timeZone: "Asia/Tokyo",
+    zoneLabel: "JST",
+    lineAt: "across the road at the yellow X marks",
+  },
   "jackson-town-square": {
     number: 2,
     place: "Town Square",
     city: "Jackson",
     timeZone: "America/Denver",
     zoneLabel: "MST",
+    lineAt: null,
   },
 };
 
 export function cabOf(feed: Pick<Feed, "name">): Cab {
   const c = CABS[feed.name];
   if (c) return { ...c, number: c.number.toString().padStart(2, "0") };
-  return { number: "--", place: feed.name, city: "", timeZone: "UTC", zoneLabel: "UTC" };
+  return { number: "--", place: feed.name, city: "", timeZone: "UTC", zoneLabel: "UTC", lineAt: null };
 }
 
 export const cabTitle = (c: Cab): string => `CAB ${c.number} · ${c.place}${c.city ? `, ${c.city}` : ""}`.toUpperCase();
