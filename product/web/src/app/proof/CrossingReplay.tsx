@@ -1,10 +1,9 @@
-// The verified minute, replayed: a playhead sweeps the window (sixty seconds in eight), each counted crossing lights
-// as it passes, and the count climbs to the verified number. Plays once when it scrolls into view; REPLAY runs it
-// again. With reduced motion it shows the finished minute.
+// The verified minute, replayed: one mark per counted vehicle at the moment it crossed, a playhead sweeping the window
+// (sixty seconds in eight), each mark filling in as it passes, and the count climbing to the verified number. Plays
+// once when it scrolls into view; REPLAY runs it again. With reduced motion it shows the finished minute.
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { play as sound } from "@/lib/sound";
-import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 
 const REPLAY_MS = 8_000;
@@ -32,7 +31,8 @@ export function CrossingReplay({ tMs, windowMs }: { tMs: readonly number[]; wind
     frame.current = requestAnimationFrame(step);
   }, [tMs, windowMs]);
 
-  // Play once when the receipt's strip first comes into view.
+  // Play once when the receipt's strip first comes into view. Keyed on `run`, so on `tMs`: the caller passes the same
+  // array until the crossings change (Receipt memoizes it), or every render would restart the replay.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -50,32 +50,49 @@ export function CrossingReplay({ tMs, windowMs }: { tMs: readonly number[]; wind
   }, [run]);
 
   const done = at >= windowMs;
+  const quarters = [0, 0.25, 0.5, 0.75, 1].map((f) => f * windowMs);
   return (
     <div ref={box}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-bold tracking-[0.04em]">THE MINUTE, SECOND BY SECOND</span>
-        <span className="flex items-center gap-3">
-          <Segment value={String(counted)} width={2} tone="ink" className="text-2xl" label={`${counted} counted`} />
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-bold tracking-[0.04em]">EVERY VEHICLE COUNTED</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-ink/70">
+            One mark per vehicle across the line, at the moment it crossed.
+          </p>
+        </div>
+        <span className="flex shrink-0 items-center gap-3">
+          <span className="text-right leading-none">
+            <span className="font-seg text-2xl">{counted}</span>
+            <span className="block text-[10px] font-bold tracking-[0.12em] text-ink/60">OF {tMs.length}</span>
+          </span>
           <button
             type="button"
             onClick={run}
-            className="inline-flex items-center gap-1 rounded-md border-2 border-ink px-2 py-1 text-[11px] font-extrabold tracking-[0.12em]"
+            className="inline-flex items-center gap-1 rounded-md border-2 border-ink px-2 py-1 text-[11px] font-extrabold tracking-[0.12em] hover:bg-ink hover:text-paper"
           >
             <RotateCcw size={12} strokeWidth={3} aria-hidden /> REPLAY
           </button>
         </span>
       </div>
       <div
-        className="relative mt-2 h-10 bg-[repeating-linear-gradient(90deg,oklch(0.75_0.02_70)_0_1px,transparent_1px_calc(100%/60))]"
+        className="relative mt-3 h-9 border-b-2 border-ink"
         role="img"
-        aria-label={`${tMs.length} crossings across the minute`}
+        aria-label={`${tMs.length} vehicles counted across the minute`}
       >
+        {quarters.map((t) => (
+          <span
+            key={t}
+            aria-hidden
+            className="absolute bottom-0 h-1.5 w-px -translate-x-1/2 bg-ink/50"
+            style={{ left: `${(t / windowMs) * 100}%` }}
+          />
+        ))}
         {tMs.map((t, i) => (
           <i
             key={i}
             className={cx(
-              "absolute bottom-1 h-[24px] w-1 rounded-sm transition-colors duration-150",
-              t <= at ? "bg-ink" : "bg-ink/15",
+              "absolute bottom-0 h-7 w-[3px] -translate-x-1/2 rounded-t-sm transition-colors duration-150",
+              t <= at ? "bg-ink" : "border border-ink/30 bg-transparent",
             )}
             style={{ left: `${(t / windowMs) * 100}%` }}
           />
@@ -89,10 +106,11 @@ export function CrossingReplay({ tMs, windowMs }: { tMs: readonly number[]; wind
         )}
       </div>
       <div className="mt-1 flex justify-between font-mono text-[10px] text-ink/60">
-        <span>0s</span>
-        <span>30s</span>
-        <span>60s</span>
+        {quarters.map((t) => (
+          <span key={t}>{Math.round(t / 1000)}s</span>
+        ))}
       </div>
+      <p className="mt-1.5 text-[11px] text-ink/60">REPLAY plays the minute in {REPLAY_MS / 1000} seconds.</p>
     </div>
   );
 }

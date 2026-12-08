@@ -2,6 +2,7 @@
 // its view check found the pinned camera, the median the program took, every crossing second by second, the
 // transactions (each on the explorer), and the command to rerun it.
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { verifySignedReading, type SignedReading } from "@parallax/core";
 import { cabOf, cabTitle } from "@/lib/cabs";
 import type { Commit, Feed, Market, RoundDetail, StoredReading } from "@/lib/api/types";
@@ -29,9 +30,11 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
   const market = marketOn(markets, feed.address, round.windowStart);
   const windowSecs = spec.data?.window.lengthS ?? 60;
   const stage = stageOf({ round, market, windowSecs, quorum: feed.quorum, now });
-  const checked = (readings.data ?? []).map(check);
+  // Memoized on the readings (react-query keeps their identity until they change): the replay restarts when its
+  // crossings array changes, and this page re-renders every second.
+  const checked = useMemo(() => (readings.data ?? []).map(check), [readings.data]);
   const invalid = checked.filter((c) => !c.ok).length;
-  const median = medianCrossings(checked);
+  const median = useMemo(() => medianCrossings(checked), [checked]);
 
   return (
     <article className="relative mx-auto w-full min-w-0 max-w-[480px] bg-paper px-7 pb-10 pt-7 text-[13px] leading-normal text-ink shadow-[0_10px_0_var(--color-shell-lo),0_24px_40px_-10px_oklch(0.3_0.12_40/0.55)] [mask:conic-gradient(from_-45deg_at_bottom,#0000,#000_1deg_89deg,#0000_90deg)_bottom/16px_51%_repeat-x,linear-gradient(#000_0_0)_top/100%_calc(100%-8px)_no-repeat]">
