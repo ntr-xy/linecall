@@ -128,7 +128,12 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
       <p className="text-[11px] leading-relaxed text-ink/70">
         A paused stream or blocked lens voids the round; its market moves to the next window. No accuracy figure is
         published yet; it will come only from the held-out score.{" "}
-        <a href={`${APP_URL}/proof#trust`} className="font-bold underline underline-offset-2">
+        <a
+          href={`${APP_URL}/proof#trust`}
+          // On the landing site's proof band this leads into the app, which opens in a new tab like every link there.
+          {...(location.origin === new URL(APP_URL).origin ? {} : { target: "_blank", rel: "noopener" })}
+          className="font-bold underline underline-offset-2"
+        >
           What you trust
         </a>
       </p>
