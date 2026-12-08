@@ -33,11 +33,19 @@ test("segment start = last PDT anchor + its EXTINF frames, to the nearest ms; sq
   const t = Date.parse("2026-12-03T22:43:54.433Z");
   expect(pl.ended).toBe(false);
   expect(pl.segments.map(({ uri: _, ...s }) => s)).toEqual([
-    { sq: 4612028, frames: 150, pdtMs: t, durMs: 5000, anchorSq: 4612028 },
+    { sq: 4612028, frames: 150, pdtMs: t, durMs: 5000, anchorSq: 4612028, anchorDiscontinuity: false },
     // 152 frames: 5066.667 ms, so the next start (302 frames in) is 10066.667 ms after the anchor, rounded to 10067.
-    { sq: 4612029, frames: 152, pdtMs: t + 5000, durMs: 5067, anchorSq: 4612028 },
-    { sq: 4612030, frames: 150, pdtMs: t + 10067, durMs: 5000, anchorSq: 4612028 },
-    { sq: 4612031, frames: 150, pdtMs: Date.parse("2026-12-03T22:45:00.000Z"), durMs: 5000, anchorSq: 4612031 },
+    { sq: 4612029, frames: 152, pdtMs: t + 5000, durMs: 5067, anchorSq: 4612028, anchorDiscontinuity: false },
+    { sq: 4612030, frames: 150, pdtMs: t + 10067, durMs: 5000, anchorSq: 4612028, anchorDiscontinuity: false },
+    // A DISCONTINUITY with its own PDT on one segment: the playlist says a new timeline starts there.
+    {
+      sq: 4612031,
+      frames: 150,
+      pdtMs: Date.parse("2026-12-03T22:45:00.000Z"),
+      durMs: 5000,
+      anchorSq: 4612031,
+      anchorDiscontinuity: true,
+    },
   ]);
   expect(pl.segments[3]!.uri).toBe("https://example.invalid/hls_playlist/itag/232/playlist/rel/sq/4612031/x");
 });
@@ -69,6 +77,8 @@ test("segments without a PDT anchor are listed but untimed", () => {
     Date.parse("2026-12-03T23:00:00Z"),
   ]);
   expect([pl.firstSq, pl.lastSq]).toEqual([1, 4]);
+  // A PDT segments after a bare DISCONTINUITY is not marked: the tags must sit on the one segment.
+  expect(pl.segments[3]).toMatchObject({ anchorSq: 4, anchorDiscontinuity: false });
   // Tags apply to the next segment in any order: PDT before DISCONTINUITY is fine.
   const reordered = unanchored.replace(
     "#EXT-X-DISCONTINUITY",

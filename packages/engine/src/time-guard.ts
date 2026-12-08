@@ -8,8 +8,9 @@
 // after it. So a client's plan is used only if, measured in media time (summed EXTINF frames) in the one playlist
 // snapshot it was planned from, with the live edge the end of its last listed segment:
 //   1. the window ends at most LAG_MS before the live edge (lag);
-//   2. the anchor is at least DEPTH_MS before the live edge (depth), with no exception (a stream younger than
-//      DEPTH_MS is not timed: nothing tells a stream's true first segment from a playlist head);
+//   2. the anchor is at least DEPTH_MS before the live edge (depth), unless the playlist marks it as the start of a
+//      timeline: an #EXT-X-DISCONTINUITY with its own PDT on the anchor's segment (a reconnected ingest; hls.ts). A
+//      head anchor gets no exception: nothing tells a stream's true first segment from a playlist head;
 //   3. every odd segment from the anchor to the window's start started less than ODD_AGE_MS before the live edge;
 //   4. the window's segments are timed from one anchor, every segment from it through the window timed.
 // Why it suffices: let V1 and V2 both pass for one window with an odd O between their anchors, a1 < O < a2. V2's
@@ -18,8 +19,12 @@
 // that, so a2, and O, precede V1's first segment, and V1 sees O between its anchor and the window: O's age at V1's
 // edge is < ODD_AGE_MS. The two may select windows ending one segment apart (starts 1 ms apart at a boundary), so their edges
 // are within LAG_MS + one segment, and O's age at V2's edge is < ODD_AGE_MS + LAG_MS + one segment. V2's anchor is
-// after O, so V2's depth is less than that, ≤ DEPTH_MS, against (2). So all verifiers that pass time the window
-// identically, whatever the number of odd segments and their phases. Constants: DEPTH_MS ≥ ODD_AGE_MS + LAG_MS with
+// after O, so V2's depth is less than that, ≤ DEPTH_MS, against (2), which binds a2 because a2 cannot be a marked
+// anchor: if it were, V1's window (within one segment of V2's at either end, 14 segments long, so sharing segments
+// at or after a2 with it) would include a segment at or after a2 while its anchor a1 precedes a2; V1's playlist then
+// lists a2's segment with its DISCONTINUITY and PDT (the tags are the stream's, the same in every client: both
+// clients named the same marked anchor on 2026-12-07), so that segment is anchored at a2, not a1, against (4). So
+// all verifiers that pass time the window identically, whatever the number of odd segments and their phases. Constants: DEPTH_MS ≥ ODD_AGE_MS + LAG_MS with
 // a 5 min margin (it covers one 5 s segment, and a 70 s tracking range plus two segments), and below the 60 min the
 // default client lists (720 segments, measured 2026-12-06 at 21:48Z and 23:01Z; android_vr lists 2880, 240 min).
 //
@@ -65,7 +70,9 @@ export function guardIssue(playlist: MediaPlaylist, firstSq: number, lastSq: num
   const lag = edge - startOf.get(lastSq)! - at(lastSq).frames!;
   if (lag * 1000 > LAG_MS * fps)
     return `the window ends ${min(lag)} before the live edge, more than ${LAG_MS / 60_000} min`;
-  if (edge * 1000 < DEPTH_MS * fps)
+  // Rule 2: a marked anchor (a DISCONTINUITY with its own PDT) is a timeline's start, so its depth does not matter.
+  const marked = first.anchorDiscontinuity;
+  if (!marked && edge * 1000 < DEPTH_MS * fps)
     return `its anchor (sq ${anchor}) is ${min(edge)} before the live edge, less than ${DEPTH_MS / 60_000} min`;
   for (let sq = anchor; sq < firstSq; sq++) {
     const age = edge - startOf.get(sq)!;

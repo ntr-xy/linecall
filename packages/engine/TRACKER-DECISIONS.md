@@ -1407,3 +1407,35 @@ calibration/view-calibration-report.json, sha256 301ad1e3…). As predicted befo
 
 The scorer's dump check above names engine 0.3.0, as it was that day; since the frame time base the engine is 0.4.0,
 and a dump made by 0.3.0 is refused by the same rule.
+
+## 2026-12-08 — a marked anchor needs no depth (engine 0.4.1)
+
+- **Measured.** On 2026-12-07 every verifier abstained on six windows in two runs of three (09:45–10:15Z and
+  18:30–19:00Z): both clients reported a playlist anchor about 11 min deep ("less than 50 min", rule 2). The six
+  failures took the feed to 6/52 = 11.5% failed rounds, over the oracle's 10% eligibility cap, so no market could open.
+  The cause is YouTube re-anchoring the playlist where the camera's ingest reconnected: the listing keeps its earlier
+  segments and sq numbering, and the reconnected segment carries `#EXT-X-DISCONTINUITY` and its own
+  `#EXT-X-PROGRAM-DATE-TIME` (the clock jumps by a non-whole number of frames: −492 ms at sq 4671760, +5478 ms at sq
+  4677982, +10.745 s at sq 4681158). A third one, at 22:45Z, is captured in test/fixtures/youtube-reanchor-itag95.m3u8
+  (android_vr, fetched 2026-12-08T01:19Z, segment URIs replaced). Its `DISCONTINUITY-SEQUENCE` of 699 over about 271
+  days of stream puts reconnects at about 2.6 a day, about 1.4 per 13 h operating day. Each cost 3 rounds (50 min under
+  rule 2), or more when odd segments follow it: an expected 8–13% failure rate, at the cap by construction.
+- **Decision.** Rule 2 holds the anchor to the depth only when the playlist does not mark it: an anchor whose segment
+  carries both a DISCONTINUITY and a PDT (src/hls.ts `anchorDiscontinuity`) is a timeline's start, and the guard takes
+  it at any depth. A head anchor still gets no exception (nothing tells a stream's true first segment from a playlist
+  head, the reason the sq-0 exemption was removed on 2026-12-06); a DISCONTINUITY without its own PDT still untimes
+  what follows, and a PDT that is not on the DISCONTINUITY's segment is an ordinary anchor.
+- **Proof.** The 0.4.0 argument uses only the depth of the later anchor a2 (time-guard.ts). a2 cannot be a marked
+  anchor: V1's window shares segments at or after a2 with V2's (they are within one segment at either end and 14
+  segments long), and V1's playlist, listing a1 < a2 and those segments, lists a2's tags too (the tags are the stream's,
+  the same in every client; both clients named the same anchor sq within minutes on 2026-12-07), so those segments are
+  anchored at a2, not a1, against rule 4. When a1 is the marked one, a2 is an ordinary anchor and its depth is required
+  as before. Rules 1, 3 and 4 are unchanged, so odd segments after a reconnect still block windows from when they are
+  35 min old until an anchor passes them.
+- **Effect.** A reconnect with no odd segment after it costs no round; with odd segments it costs at most about 2
+  (the 35–60 min stretch rule 3 already had). A window straddling the reconnect stays unreadable (rule 4). Version
+  0.4.1: segment timing (`startAfter`) is untouched and 0.4.1 accepts a superset of the snapshots 0.4.0 accepted, so
+  every 0.4.0 reading reproduces under 0.4.1, and verifiers on either version never time a window differently.
+- **Residual.** The premise that every client lists the same marked anchor rests on the 2026-12-07 logs and one
+  captured playlist. If a client ever listed a reconnect without its tags, the cross-client check (exact comparison of
+  passing snapshots' window times) refuses the window as FeedInconsistent: an abstention, never a wrong count.

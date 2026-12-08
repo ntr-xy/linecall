@@ -107,7 +107,7 @@ describe("only positive evidence about the feed becomes a failed reading", async
       source: { platform: "youtube", id: "ErHJBXTmm2Q" },
     });
     expect(r.engine).toEqual({
-      version: "0.4.0",
+      version: "0.4.1",
       ort: "1.31.1",
       ffmpeg: "9.0.2",
       modelSha256: tokyo.spec.detector.sha256,
@@ -140,7 +140,7 @@ describe("only positive evidence about the feed becomes a failed reading", async
 });
 
 describe("assembled engines", () => {
-  const identity = { version: "0.4.0", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
+  const identity = { version: "0.4.1", ort: "1.31.1", ffmpeg: "9.0.2", modelSha256: tokyo.spec.detector.sha256 };
   const { identity: id, aim } = tokyo.spec.view;
   const matching: ViewResult = {
     identity: { kind: id.kind, score: 1000, threshold: id.threshold },

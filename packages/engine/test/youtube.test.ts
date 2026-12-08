@@ -234,9 +234,17 @@ describe("plan on real playlists", () => {
     );
     const { src } = harness({ default: { playlist: hole }, android_vr: { playlist: hole } });
     await expect(src.plan(range(4616500, 4616514))).rejects.toThrow(FeedDown);
-    // After it, the new anchor is 9.4 min deep: no client may time a window from it (time-guard.ts), no conclusion.
+    // After it, the window is timed from the new anchor although it is only 9.4 min deep: the playlist marks it as a
+    // timeline's start (DISCONTINUITY and PDT on one segment), which needs no depth (time-guard.ts rule 2).
+    const after = { beginMs: at(4616520) + 3000, endMs: at(4616530) + 3000 };
     const earlier = harness({ default: { playlist: hole }, android_vr: { playlist: hole } });
-    await expect(earlier.src.plan({ beginMs: at(4616520) + 3000, endMs: at(4616530) + 3000 })).rejects.toThrow(
+    const planned = await earlier.src.plan(after);
+    expect(planned.map((s) => s.sq)).toEqual(Array.from({ length: 10 }, (_, i) => 4616520 + i));
+    expect(planned[0]!.pdtMs).toBe(at(4616520) + 3000);
+    // The same PDT without its DISCONTINUITY is an ordinary anchor, 9.4 min deep: no client may time the window.
+    const unmarked = before(4616505, `#EXT-X-PROGRAM-DATE-TIME:${new Date(at(4616505) + 3000).toISOString()}`);
+    const plain = harness({ default: { playlist: unmarked }, android_vr: { playlist: unmarked } });
+    await expect(plain.src.plan(after)).rejects.toThrow(
       /default: cannot time the window: its anchor \(sq 4616505\) is 9\.4 min before the live edge, less than 50 min/,
     );
   });

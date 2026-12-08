@@ -81,3 +81,67 @@ test("anchors on either side of an odd segment, at an unknown phase, disagree: t
   expect(guard(b)).toMatch(/its anchor \(sq 1481\) is 19\.9 min before the live edge, less than 50 min/);
   // B could only pass with its anchor 50 min deep, before the odd segment, where it would agree with A.
 });
+
+/** A DISCONTINUITY with its own PDT on one segment: where a reconnected ingest starts a new timeline. */
+const reconnect = (anchorMs: number) => [
+  "#EXT-X-DISCONTINUITY",
+  `#EXT-X-PROGRAM-DATE-TIME:${new Date(anchorMs).toISOString()}`,
+];
+
+test("a marked anchor (DISCONTINUITY and PDT on one segment) needs no depth; an unmarked one does", () => {
+  // The anchor at sq 1580 is 140 segments (11.7 min) before the edge; the window is sq 1646-1659.
+  const at = T + 3_600_000;
+  expect(guard(listing(1000, 720, { tags: { 1580: reconnect(at) } }))).toBeNull();
+  // The same PDT without the DISCONTINUITY, or with it a segment earlier: an ordinary anchor, held to the depth rule.
+  expect(
+    guard(listing(1000, 720, { tags: { 1580: [`#EXT-X-PROGRAM-DATE-TIME:${new Date(at).toISOString()}`] } })),
+  ).toMatch(/its anchor \(sq 1580\) is 11\.7 min before the live edge, less than 50 min/);
+  expect(
+    guard(
+      listing(1000, 720, {
+        tags: { 1579: ["#EXT-X-DISCONTINUITY"], 1580: [`#EXT-X-PROGRAM-DATE-TIME:${new Date(at).toISOString()}`] },
+      }),
+    ),
+  ).toMatch(/less than 50 min/);
+  // A window straddling the marked anchor is never one timed run.
+  expect(guard(listing(1000, 720, { tags: { 1650: reconnect(at) } }))).toMatch(
+    /not one timed run from its anchor \(sq 1000\): sq 1650 is anchored at sq 1650/,
+  );
+});
+
+test("a marked anchor keeps the odd-segment rule: an odd segment after it blocks the window once 35 min old", () => {
+  // The reconnect's first segment is odd (112 frames, as measured), 35.0+ min before the edge.
+  const at = T + 3_600_000;
+  const old = listing(1000, 720, { tags: { 1300: reconnect(at) }, durs: { 1300: "3.733333", 1301: "6.266666" } });
+  expect(guard(old)).toMatch(
+    /odd segment sq 1300 \(112 frames\) before the window started 35\.0 min before the live edge/,
+  );
+  const fresh = listing(1000, 720, { tags: { 1580: reconnect(at) }, durs: { 1580: "3.733333" } });
+  expect(guard(fresh)).toBeNull();
+});
+
+test("the measured reconnect (android_vr, 2026-12-07 22:45Z): its snapshot 11 min later times a window", async () => {
+  // test/fixtures/youtube-reanchor-itag95.m3u8: the 240 min android_vr listing fetched 2026-12-08T01:19Z (segment URIs
+  // replaced by seg/<sq>.ts), with the reconnect at sq 4681158. Cut at sq 4681290, it is the playlist a verifier saw
+  // 11 min after the reconnect; the window ends 5 min before that edge.
+  const text = await Bun.file(new URL("./fixtures/youtube-reanchor-itag95.m3u8", import.meta.url)).text();
+  const cut = (lastSq: number, drop = "") => {
+    const lines = text.split("\n").filter((l) => l !== drop);
+    return parseMediaPlaylist(
+      lines.slice(0, lines.indexOf(`seg/${lastSq}.ts`) + 1).join("\n"),
+      "https://x.invalid/",
+      30,
+    );
+  };
+  const snapshot = cut(4681290);
+  expect(snapshot.segments[0]).toMatchObject({ sq: 4680127, anchorSq: 4680127, anchorDiscontinuity: false });
+  expect(snapshot.segments.find((s) => s.sq === 4681158)).toMatchObject({
+    anchorSq: 4681158,
+    anchorDiscontinuity: true,
+  });
+  expect(guard(snapshot)).toBeNull();
+  // Engine 0.4.0 read this snapshot as an ordinary anchor and refused it, as all three verifiers did that day.
+  expect(guard(cut(4681290, "#EXT-X-DISCONTINUITY"))).toMatch(
+    /its anchor \(sq 4681158\) is 1[01]\.\d min before the live edge, less than 50 min/,
+  );
+});

@@ -601,7 +601,7 @@ export class Simulation implements DataSource {
       window: { startMs, lengthMs: WINDOW_SECS * 1000 },
       segments,
       evidenceRoot: root,
-      engine: { version: "0.4.0", ort: "1.31.1", ffmpeg: "7.1.0", modelSha256: hex32("model") },
+      engine: { version: "0.4.1", ort: "1.31.1", ffmpeg: "7.1.0", modelSha256: hex32("model") },
       status: "ok",
       value,
       // The view check as a verifier reports it: the spec's own thresholds and tolerances, a camera that matches.

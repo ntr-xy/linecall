@@ -12,7 +12,10 @@
 //
 // A segment with no anchor (none yet, or a discontinuity without a new one) is untimed: it is listed, but nothing
 // about the window can be concluded from it. So is a segment whose EXTINF is refused, and every segment after it up to
-// the next anchor: no frame count, so no time. YouTube's live playlists carry one PDT at the top and none after (S1).
+// the next anchor: no frame count, so no time. YouTube's live playlists carry one PDT at the top, and a new one where
+// the camera's ingest reconnected: an #EXT-X-DISCONTINUITY and a PDT on the same segment (measured 2026-12-07, three
+// times; about 2.6 a day over the stream's life by its DISCONTINUITY-SEQUENCE). Such an anchor is marked
+// (`anchorDiscontinuity`): the playlist itself says the timeline starts there, which the time guard relies on.
 
 import { parseRfc3339Ms, TimeError } from "./time";
 
@@ -21,11 +24,12 @@ export class PlaylistError extends Error {
 }
 
 /**
- * A listed segment: its frames (null if its EXTINF is refused), and timed (start and duration, ms, and the sq of the
- * segment its PDT anchor tags) or untimed when no anchor places it or a length before it is unknown.
+ * A listed segment: its frames (null if its EXTINF is refused), and timed (start and duration, ms, the sq of the
+ * segment its PDT anchor tags, and whether that segment also carries #EXT-X-DISCONTINUITY) or untimed when no anchor
+ * places it or a length before it is unknown.
  */
 export type PlaylistSegment = { sq: number; uri: string; frames: number | null } & (
-  { pdtMs: number; durMs: number; anchorSq: number } | { pdtMs: null; durMs: null }
+  { pdtMs: number; durMs: number; anchorSq: number; anchorDiscontinuity: boolean } | { pdtMs: null; durMs: null }
 );
 
 export type MediaPlaylist = {
@@ -51,6 +55,7 @@ export function parseMediaPlaylist(text: string, baseUrl: string, fps: number): 
   let mediaSequence: number | null = null;
   let anchorMs: number | null = null;
   let anchorSq = 0;
+  let anchorDiscontinuity = false;
   /** Frames since the anchor. */
   let cf = 0;
   // Tags seen since the last URI; they apply to the next segment, in any order. `frames` is null for a refused EXTINF.
@@ -86,12 +91,16 @@ export function parseMediaPlaylist(text: string, baseUrl: string, fps: number): 
         throw new PlaylistError(`URI names sq ${inUri[1]}, playlist position ${sq}`);
       const uri = new URL(line, baseUrl).href;
       const { frames } = extinf;
-      if (anchored) anchorSq = sq;
+      if (anchored) {
+        anchorSq = sq;
+        anchorDiscontinuity = discontinuity;
+      }
       if (anchorMs === null || frames === null) segments.push({ sq, uri, frames, pdtMs: null, durMs: null });
       else {
         const pdtMs = startAfter(anchorMs, cf, fps);
         cf += frames;
-        segments.push({ sq, uri, frames, pdtMs, durMs: startAfter(anchorMs, cf, fps) - pdtMs, anchorSq });
+        const durMs = startAfter(anchorMs, cf, fps) - pdtMs;
+        segments.push({ sq, uri, frames, pdtMs, durMs, anchorSq, anchorDiscontinuity });
       }
       extinf = null;
       discontinuity = anchored = false;
