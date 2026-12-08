@@ -4,7 +4,7 @@ import { cacheControl } from "../src/freshness";
 
 const H = "ab".repeat(32);
 
-test("what the web app watches live is no-cache: a refetch after WS /v1/live says 'changed' is never answered stale", () => {
+test("what the web app watches live is no-store: no cache, a browser's included, answers a refetch after WS /v1/live says 'changed'", () => {
   for (const path of [
     "/v1/feeds",
     "/v1/feeds/tokyo-yasukuni",
@@ -21,7 +21,7 @@ test("what the web app watches live is no-cache: a refetch after WS /v1/live say
     "/v1/stats",
     "/v1/health",
   ])
-    expect([path, cacheControl("GET", path, 200)]).toEqual([path, "no-cache"]);
+    expect([path, cacheControl("GET", path, 200)]).toEqual([path, "no-store"]);
 });
 
 test("content named by its hash is immutable; the OpenAPI document keeps five minutes", () => {

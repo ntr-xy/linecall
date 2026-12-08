@@ -185,7 +185,7 @@ test("freshness: live data is never kept by a shared cache; hashed content is im
   const { app } = bareApp();
   const at = async (path: string, init: RequestInit = {}) =>
     (await app.fetch(new Request(`http://api.test${path}`, init), { ip: "203.0.113.7" })).headers.get("cache-control");
-  expect(await at("/v1/livez")).toBe("no-cache");
+  expect(await at("/v1/livez")).toBe("no-store");
   expect(await at("/v1/openapi.json")).toBe("public, max-age=300");
   expect(await at("/v1/feeds/nope")).toBe("no-store"); // a 404
   expect(await at("/v1/nope")).toBe("no-store");
