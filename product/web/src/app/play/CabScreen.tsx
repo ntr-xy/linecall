@@ -77,6 +77,8 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
     );
   }
   const start = f.row.round.windowStart;
+  // Rounds still to start before the one on stage, none with a market (else that one would be on stage).
+  const freeFirst = view.board.filter((r) => r.round.windowStart > now && r.round.windowStart < start).length;
   if ((f.mode === "bet" || f.mode === "call") && howTo)
     return <HowTo now={now} startsAt={start} line={stageLine(play)} free={f.mode === "call"} />;
   if (f.mode === "bet" || f.mode === "call")
@@ -88,6 +90,11 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
           f.mode === "bet" && f.position ? (
             <span>
               you're in · <b className="text-amber">{sideName(ticketOf(f.position, f.row.market).side)}</b>
+            </span>
+          ) : f.mode === "bet" && freeFirst > 0 ? (
+            // The next market is not the next round: the rounds before it are free calls (their hour has no market).
+            <span className="block max-w-[30ch]">
+              the next market · {freeFirst === 1 ? "1 free call" : `${freeFirst} free calls`} before it
             </span>
           ) : f.mode === "bet" ? (
             <span>pick YES or NO on the deck</span>

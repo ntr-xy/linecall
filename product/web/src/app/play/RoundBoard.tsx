@@ -29,11 +29,12 @@ export function RoundBoard({ play }: { play: Play }) {
   const f = play.stage.featured;
   const onStage = f.mode === "closed" ? null : f.row.round.address;
   const cadence = play.feed.cadenceSecs;
-  // The board is newest first; the rounds still to start read soonest first.
-  const next = view.board
-    .filter((r) => r.round.windowStart > now)
-    .reverse()
-    .slice(0, NEXT);
+  // The board is newest first; the rounds still to start read soonest first. The round on stage is always listed: past
+  // the first few (free calls before the next market), it takes the last place, after a marker of how many it skips.
+  const upcoming = view.board.filter((r) => r.round.windowStart > now).reverse();
+  const at = upcoming.findIndex((r) => r.round.address === onStage);
+  const skipped = at >= NEXT ? at - (NEXT - 1) : 0;
+  const next = skipped > 0 ? [...upcoming.slice(0, NEXT - 1), upcoming[at]!] : upcoming.slice(0, NEXT);
   const counted = view.board.filter((r) => r.round.windowStart <= now).slice(0, COUNTED);
   return (
     <Panel title="Round board">
@@ -45,8 +46,15 @@ export function RoundBoard({ play }: { play: Play }) {
           <p className="px-2 py-1 text-[13px] font-semibold text-dim">No rounds scheduled.</p>
         ) : (
           <ol className="grid gap-0.5 text-[13px]">
-            {next.map((r) => (
-              <Row key={r.round.address} row={r} play={play} current={r.round.address === onStage} />
+            {next.map((r, i) => (
+              <li key={r.round.address} className="grid gap-0.5">
+                {skipped > 0 && i === next.length - 1 && (
+                  <span className="flex items-center gap-2 px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-dim before:h-px before:flex-1 before:bg-deck-line after:h-px after:flex-1 after:bg-deck-line">
+                    {skipped} more
+                  </span>
+                )}
+                <Row row={r} play={play} current={r.round.address === onStage} />
+              </li>
             ))}
           </ol>
         )}
@@ -123,7 +131,7 @@ function Row({ row, play, current, receipt }: { row: BoardRow; play: Play; curre
     "group grid grid-cols-[58px_1fr_auto] items-center gap-2 rounded-lg px-2 py-[7px]",
     current && "bg-amber text-ink",
   );
-  if (!receipt) return <li className={cls}>{body}</li>;
+  if (!receipt) return <div className={cls}>{body}</div>;
   return (
     <Link
       to="/round/$address"

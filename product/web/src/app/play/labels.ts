@@ -25,9 +25,10 @@ export function boardLabel(stage: Stage, market: Market | undefined): { what: st
     case "settling":
       return { what: "settling on chain", status: "SETTLING", tone: "busy" };
     case "final":
+      // With a market, the count beside the line it was judged against, so OVER or UNDER reads on its own.
       return stage.result
         ? {
-            what: `${stage.value} vehicles`,
+            what: market ? `${stage.value} vs line ${market.threshold}` : `${stage.value} vehicles`,
             status: stage.result.outcome === "yes" ? "OVER" : "UNDER",
             tone: stage.result.outcome === "yes" ? "over" : "under",
           }
