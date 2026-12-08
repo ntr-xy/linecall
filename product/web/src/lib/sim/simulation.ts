@@ -990,6 +990,16 @@ export class Simulation implements DataSource {
         return sent("cashOut");
       },
       signMessage: async (message: Uint8Array) => ed25519.sign(message, PLAYER_SECRET),
+      // The simulation's wallet view never trails it: its positions are the holding.
+      holdings: async (pmAmmMarkets: readonly string[]) => {
+        const positions = sim.positions();
+        return new Map(
+          pmAmmMarkets.map((m) => {
+            const p = positions.find((x) => x.pmAmmMarket === m);
+            return [m, { yes: BigInt(p?.yes ?? 0), no: BigInt(p?.no ?? 0) }];
+          }),
+        );
+      },
       collect: async (market: Market) => {
         const m = await sim.market(market.address);
         if (m.status === "unresolved") throw new ApiError(400, "this market has not resolved yet");

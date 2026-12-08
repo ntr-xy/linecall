@@ -58,6 +58,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     await Promise.all([
       qc.invalidateQueries({ queryKey: balancesKey }),
       qc.invalidateQueries({ queryKey: ["wallet", address] }),
+      qc.invalidateQueries({ queryKey: ["holding", address] }),
       qc.invalidateQueries({ queryKey: ["markets"] }),
       qc.invalidateQueries({ queryKey: ["quote"] }),
     ]);

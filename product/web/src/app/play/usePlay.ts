@@ -1,4 +1,5 @@
 // The play screen's state: the cabinet, the player's tickets, and the one round on stage for this player.
+import { useOwnWallet } from "@/lib/play/ownWallet";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { RoundDetail, Wallet } from "@/lib/api/types";
@@ -24,7 +25,7 @@ export function usePlay(feedName: string): { play: Play | null; error: Error | n
   const player = usePlayer();
   const { cab, error } = useCab(feedName);
   // Until the wallet is seated the round plays with no tickets of the player's.
-  const wallet = useQuery({ ...q.wallet(source, player?.account.address ?? ""), enabled: player !== null });
+  const wallet = useOwnWallet(player?.account ?? null);
   const calls = useMyRounds();
   const [preferBet, setPreferBet] = useState(false);
   const f: Featured | null = cab

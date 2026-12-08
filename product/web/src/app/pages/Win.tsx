@@ -1,5 +1,6 @@
 // A won ticket's card, ready to share: the image drawn in this browser (nothing is uploaded), then the phone's share
 // sheet with the image, a download, or a post on X with the words (X takes the image as an attachment).
+import { useOwnWallet } from "@/lib/play/ownWallet";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { ArrowLeft, Download, Share2 } from "lucide-react";
@@ -25,7 +26,7 @@ export function WinPage() {
 function WinFor({ player }: { player: Player }) {
   const { market: address } = useParams({ from: "/win/$market" });
   const source = useDataSource();
-  const wallet = useQuery(q.wallet(source, player.account.address));
+  const wallet = useOwnWallet(player.account);
   const markets = useQuery(q.allMarkets(source));
   const error = wallet.error ?? markets.error;
   if (error) return <Fault title="CARD OFFLINE" error={error} />;

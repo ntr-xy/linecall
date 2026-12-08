@@ -39,6 +39,11 @@ export interface PlayerAccount {
    * collected): nothing was sent.
    */
   collect(market: Market): Promise<Sent | null>;
+  /**
+   * What the wallet holds of each pm-AMM market's outcome tokens now (0 where it has no account), by market, read in
+   * one batch: the chain's own answer, which the API's index trails (it reads a settled market's history rarely).
+   */
+  holdings(pmAmmMarkets: readonly string[]): Promise<Map<string, Held>>;
 }
 
 /** Below these an account cannot trade: one swap's fee SOL, and a minimum stake. */

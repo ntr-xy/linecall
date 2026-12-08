@@ -9,6 +9,8 @@ import {
   collectTransaction,
   connectionReader,
   outcomeHolding,
+  outcomeTokenAccounts,
+  tokenAmount,
   tokenBalance,
 } from "@parallax/chain";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -120,6 +122,18 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
       const holds: Held = { yes: holding.yes ?? 0n, no: holding.no ?? 0n };
       if (holds.yes !== plan.yes || holds.no !== plan.no) throw new TicketChanged(holds);
       return send(await cashOutTransaction({ signer: d.owner, pmAmmMarket, holding, plan, minOutput }));
+    },
+
+    async holdings(pmAmmMarkets: readonly string[]): Promise<Map<string, Held>> {
+      const accounts = pmAmmMarkets.flatMap((m) => {
+        const t = outcomeTokenAccounts(new PublicKey(m), d.owner);
+        return [t.userYes, t.userNo];
+      });
+      // getMultipleAccounts takes at most 100 keys: a YES and a NO account for each of 50 markets per request.
+      const infos: Awaited<ReturnType<typeof reader.accounts>> = [];
+      for (let i = 0; i < accounts.length; i += 100) infos.push(...(await reader.accounts(accounts.slice(i, i + 100))));
+      const amount = (i: number) => tokenAmount(accounts[i]!, infos[i] ?? null) ?? 0n;
+      return new Map(pmAmmMarkets.map((m, i) => [m, { yes: amount(2 * i), no: amount(2 * i + 1) }]));
     },
 
     async collect(market: Market): Promise<Sent | null> {

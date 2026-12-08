@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useOwnWallet } from "@/lib/play/ownWallet";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight, Check, Copy, LogOut } from "lucide-react";
@@ -28,7 +29,7 @@ export function Me() {
 
 function MePage({ player }: { player: Player }) {
   const source = useDataSource();
-  const wallet = useQuery(q.wallet(source, player.account.address));
+  const wallet = useOwnWallet(player.account);
   const markets = useQuery(q.allMarkets(source));
   const record = callRecord(useMyRounds());
   const { collect, busy } = useCollect();
