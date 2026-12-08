@@ -13,6 +13,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { API_URL, PRIVY_CLIENT_ID, SOLANA_RPC_URL, SOLANA_WS_URL } from "../env";
 import { devnetAccount } from "../play/devnet";
+import { SignInUnproven } from "../play/funding";
 import { takeSeat } from "../play/seat";
 
 const CHAIN = "solana:devnet" as const;
@@ -86,10 +87,7 @@ function PlayerWallet() {
       owner: new PublicKey(wallet.address),
       connection,
       dripUrl: new URL("/v1/drip", API_URL).toString(),
-      // getIdentityToken fetches the user record afresh (one /users/me) and stores the token it comes with, so the token
-      // names the wallet once Privy's record has it. A refreshUser first would spend a second call on Privy's per-user
-      // rate limit for nothing.
-      prove: getIdentityToken,
+      prove: freshIdentityToken,
       signMessage: async (message) =>
         (await signMessage({ message, wallet, options: { uiOptions: { showWalletUIs: false } } })).signature,
       send: async (tx) => {
@@ -122,6 +120,18 @@ function PlayerWallet() {
     });
   }, [ready, error, signedIn, seated, account, name, avatar, email, login, logout]);
   return null;
+}
+
+/**
+ * The signed-in user's identity token, fresh. getIdentityToken fetches the user record afresh (one /users/me) and
+ * stores the token it comes with, so the token names the wallet once Privy's record has it (a refreshUser first would
+ * spend a second call on Privy's per-user rate limit for nothing). It answers null when Privy returned no token, which
+ * is the app's setting (identity tokens off), never the player's doing: SignInUnproven, not a request without one.
+ */
+async function freshIdentityToken(): Promise<string> {
+  const token = await getIdentityToken();
+  if (token === null) throw new SignInUnproven();
+  return token;
 }
 
 /** The user's Privy-managed Solana wallet (not an external one they linked). */

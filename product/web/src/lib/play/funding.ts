@@ -94,11 +94,31 @@ export function dripAnswer(
 /** How long to wait after Privy rate-limits the sign-in check (it names no time). */
 export const PROOF_BACKOFF_SECS = 30;
 
+/** How long to wait after Privy answered the sign-in check with no identity token (the app's setting, not the player's). */
+export const UNPROVEN_BACKOFF_SECS = 900;
+
+/**
+ * Privy refreshed the user but returned no identity token: the app does not have Privy return user data in one
+ * (product/web DEPLOY.md). Neither asking again nor signing in again brings one; the operator's setting does.
+ */
+export class SignInUnproven extends Error {
+  override name = "SignInUnproven";
+  constructor() {
+    super("Privy returned no identity token for this sign-in");
+  }
+}
+
 /**
  * Proving the sign-in failed before the drip was asked: Privy could not hand over a fresh identity token. Its rate limit
- * (429, "too_many_requests") says to wait, and asking again at once only extends it; anything else may be retried now.
+ * (429, "too_many_requests") says to wait, and asking again at once only extends it; a sign-in Privy gives no token for
+ * (SignInUnproven) waits for the operator; anything else may be retried now.
  */
 export function proofFailure(e: unknown, clock: number = now()): FundingError {
+  if (e instanceof SignInUnproven)
+    return new FundingError("You're signed in, but play money is unavailable right now. Try again later.", {
+      kind: "at",
+      at: clock + UNPROVEN_BACKOFF_SECS,
+    });
   const err = (e ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
   const limited =
     err.status === 429 ||

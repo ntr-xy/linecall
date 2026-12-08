@@ -45,9 +45,10 @@ export type DevnetDeps = {
   dripUrl: string;
   /**
    * Who is asking the drip: the signed-in player's Privy identity token (sent as `privy-id-token`), refreshed so it
-   * names this wallet among the player's accounts. The drip funds only a signed-in player's own embedded wallet.
+   * names this wallet among the player's accounts. The drip funds only a signed-in player's own embedded wallet, so
+   * there is no asking without one: it rejects when no token can be had (SignInUnproven when Privy gave none).
    */
-  prove(): Promise<string | null>;
+  prove(): Promise<string>;
   /** Signs a message with the wallet's key. */
   signMessage(message: Uint8Array): Promise<Uint8Array>;
 };
@@ -79,7 +80,7 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
 
     async fund() {
       if (canPlay(await balances())) return balances();
-      let token: string | null;
+      let token: string;
       try {
         token = await d.prove();
       } catch (e) {
@@ -135,15 +136,12 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
 }
 
 /** Asks the drip for this wallet's play money and fee SOL; a network failure is a refusal that may be retried now. */
-async function askDrip(url: string, wallet: string, identityToken: string | null): Promise<DripAnswer> {
+async function askDrip(url: string, wallet: string, identityToken: string): Promise<DripAnswer> {
   let res: Response;
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(identityToken ? { "privy-id-token": identityToken } : {}),
-      },
+      headers: { "content-type": "application/json", "privy-id-token": identityToken },
       body: JSON.stringify({ wallet }),
     });
   } catch (e) {

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { dripAnswer, proofFailure, PROOF_BACKOFF_SECS, type DripAnswer } from "./funding";
+import {
+  dripAnswer,
+  proofFailure,
+  PROOF_BACKOFF_SECS,
+  SignInUnproven,
+  UNPROVEN_BACKOFF_SECS,
+  type DripAnswer,
+} from "./funding";
 
 const refusal = (a: DripAnswer) => {
   if (a.kind !== "refused") throw new Error("expected a refusal");
@@ -74,6 +81,11 @@ describe("proofFailure", () => {
     ];
     for (const e of limited)
       expect(proofFailure(e, 1_000).retry).toEqual({ kind: "at", at: 1_000 + PROOF_BACKOFF_SECS });
+  });
+  test("a sign-in Privy gives no identity token for waits for the operator, never asking the drip", () => {
+    const e = proofFailure(new SignInUnproven(), 1_000);
+    expect(e.retry).toEqual({ kind: "at", at: 1_000 + UNPROVEN_BACKOFF_SECS });
+    expect(e.message).not.toContain("sign out");
   });
   test("any other failure to prove the sign-in may be retried at once", () => {
     for (const e of [new Error("network down"), "nope", null])
