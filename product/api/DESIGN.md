@@ -497,8 +497,15 @@ buffered without bound (Bun's `closeOnBackpressureLimit` as a backstop; Bun's ow
 
 ## 11. Hardening
 
-- **CORS** only for `PARALLAX_CORS_ORIGINS` (explicit `scheme://host[:port]` origins; `*` and anything else are refused
-  at start), methods GET/POST, header content-type, `Retry-After` exposed; it runs first, so refusals carry it.
+- **CORS** runs first, so refusals carry it, with `Retry-After` exposed. A read (GET, HEAD) is public, read-only and
+  credential-free: any origin (`*`), never `Vary: Origin`, so a shared cache (Cloudflare ignores Vary) cannot give one
+  site an answer made for another. A write and every preflight: only `PARALLAX_CORS_ORIGINS` (explicit
+  `scheme://host[:port]` origins; `*` and anything else are refused at start), methods GET/POST, header content-type.
+- **Freshness** (`src/freshness.ts`): every answer carries Cache-Control. What the web app follows over `WS /v1/live` is
+  `no-cache` (a refetch after "changed" must never be answered from a cache); specs and blobs, named by their hash, are
+  immutable for a year; the OpenAPI document keeps 5 minutes; a wallet, the drip and every answer but 200 are
+  `no-store`. Cloudflare caches api.linecall.trade per one Cache Rule (Eligible for cache, Edge TTL "Use cache-control
+  header if present, bypass cache if not"), so it keeps exactly what these headers allow.
 - **Timeouts**: a request not answered in 30 s is 504 (the drip waits at most 20 s); Bun closes HTTP connections idle
   45 s (slow bodies included). Bun resets a connection whose handler outlasts its idle timeout (no late response; its
   idle timer ticks every 4 s), so the order drip wait < request timeout < idle timeout, with more than a tick of margin,

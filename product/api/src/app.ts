@@ -2,6 +2,7 @@
 // from the same schemas that validate requests and type responses. Every route reads SQLite only (views.ts), except
 // POST /v1/drip, which sends (drip.ts): no other request reaches the RPC.
 
+import { cacheControl } from "./freshness";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { PmAmmMathError } from "@parallax/chain";
 import { bodyLimit } from "hono/body-limit";
@@ -390,17 +391,26 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
     },
   });
 
-  // CORS first, so that every answer (refusals included) carries it: the web app's origins only.
-  app.use(
-    "*",
-    cors({
-      origin: d.corsOrigins,
-      allowMethods: ["GET", "POST"],
-      allowHeaders: ["content-type"],
-      exposeHeaders: ["retry-after"],
-      maxAge: 600,
-    }),
+  // CORS first, so that every answer (refusals included) carries it. A read is public, read-only and credential-free,
+  // so any origin may make it (`*`), and its answer is the same whoever asks: no `Vary: Origin`, so a shared cache
+  // (Cloudflare's ignores Vary) can never hand one site an answer made for another. A write (the drip, names,
+  // readings) and every preflight stay with the web app's origins only.
+  const anyOrigin = cors({ origin: "*", allowMethods: ["GET"], exposeHeaders: ["retry-after"] });
+  const appOrigins = cors({
+    origin: d.corsOrigins,
+    allowMethods: ["GET", "POST"],
+    allowHeaders: ["content-type"],
+    exposeHeaders: ["retry-after"],
+    maxAge: 600,
+  });
+  app.use("*", (c, next) =>
+    c.req.method === "GET" || c.req.method === "HEAD" ? anyOrigin(c, next) : appOrigins(c, next),
   );
+  // Every answer says how fresh it must be (freshness.ts): what a shared cache may keep, and for how long.
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("Cache-Control", cacheControl(c.req.method, c.req.path, c.res.status));
+  });
   app.use(
     "*",
     timeout(

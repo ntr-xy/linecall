@@ -15,15 +15,17 @@ import { bareApp, quiet } from "./harness";
 const ORIGIN = "https://parallax.example";
 const env = { PARALLAX_DB: ":memory:", PARALLAX_SPECS_DIR: "/tmp" };
 
-test("CORS: the app's origins only, on every answer; preflight names the methods and headers", async () => {
+test("CORS: a read is anyone's and the same for every origin; a write and a preflight, the app's origins only", async () => {
   const { app } = bareApp();
   const get = (origin: string) =>
     app.fetch(new Request("http://api.test/v1/livez", { headers: { origin } }), { ip: "203.0.113.7" });
-  const ok = await get(ORIGIN);
-  expect(ok.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-  expect(ok.headers.get("vary")).toContain("Origin");
-  expect(ok.headers.get("access-control-expose-headers")).toBe("retry-after");
-  expect((await get("https://evil.example")).headers.get("access-control-allow-origin")).toBeNull();
+  for (const origin of [ORIGIN, "https://another.example"]) {
+    const ok = await get(origin);
+    expect(ok.headers.get("access-control-allow-origin")).toBe("*");
+    // Nothing varies by origin, so a cache that ignores Vary (Cloudflare's) cannot serve one site another's answer.
+    expect(ok.headers.get("vary") ?? "").not.toContain("Origin");
+    expect(ok.headers.get("access-control-expose-headers")).toBe("retry-after");
+  }
 
   const preflight = (origin: string) =>
     app.fetch(
@@ -178,3 +180,16 @@ test("Bun resets a connection whose answer outlasts its idle timeout; ours are o
     server.stop(true);
   }
 }, 20_000);
+
+test("freshness: live data is never kept by a shared cache; hashed content is immutable; refusals are never stored", async () => {
+  const { app } = bareApp();
+  const at = async (path: string, init: RequestInit = {}) =>
+    (await app.fetch(new Request(`http://api.test${path}`, init), { ip: "203.0.113.7" })).headers.get("cache-control");
+  expect(await at("/v1/livez")).toBe("no-cache");
+  expect(await at("/v1/openapi.json")).toBe("public, max-age=300");
+  expect(await at("/v1/feeds/nope")).toBe("no-store"); // a 404
+  expect(await at("/v1/nope")).toBe("no-store");
+  expect(await at("/v1/drip", { method: "POST", headers: { "content-type": "application/json" }, body: "{" })).toBe(
+    "no-store",
+  );
+});
