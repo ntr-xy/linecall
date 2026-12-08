@@ -1,8 +1,12 @@
-// Whole-screen states: loading the cabinet, a fault that says what failed, and the wait for the player's wallet.
+// Whole-screen states: loading the cabinet, a fault that says what failed, a page that does not exist, and the wait for
+// the player's wallet.
 import type { ReactNode } from "react";
+import { ApiError } from "@/lib/api/source";
+import { SITE_URL } from "@/lib/env";
 import { faultCopy } from "@/lib/fault";
 import { useSeat } from "@/lib/play/seat";
 import { usePlayer, type Player } from "@/lib/play/session";
+import { NotFound } from "@/ui/NotFound";
 import { Segment } from "@/ui/Segment";
 
 export function Loading({ what = "Warming up the cabinet" }: { what?: string }) {
@@ -15,6 +19,24 @@ export function Loading({ what = "Warming up the cabinet" }: { what?: string }) 
 }
 
 /** Anything thrown, said plainly (lib/fault.ts), with the raw error one tap away for a bug report. */
+/** A path no route matches, or a round, feed or market the API does not know: the way back to the cab. */
+export function Missing() {
+  return (
+    <div className="grid min-h-dvh place-content-center p-6">
+      <NotFound
+        primary={{ label: "BACK TO THE CAB", href: "/" }}
+        secondary={{ label: "How it plays", href: SITE_URL }}
+      />
+    </div>
+  );
+}
+
+/** A route that failed: an API 404 is a missing page (retrying cannot help), anything else a fault. */
+export function RouteFault({ error }: { error: unknown }) {
+  if (error instanceof ApiError && error.status === 404) return <Missing />;
+  return <Fault title="CAB OUT OF ORDER" error={error} />;
+}
+
 export function Fault({ title, error }: { title: string; error: unknown }) {
   const { plain, detail } = faultCopy(error);
   return (

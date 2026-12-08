@@ -12,11 +12,11 @@ import { Leaderboard, Tickets } from "./Tickets";
 import { usePlay, type Play } from "./usePlay";
 import { useStageCues } from "./useStageCues";
 import { useStageReserve } from "./useStageReserve";
-import { Fault, Loading } from "../shell/States";
+import { Loading, RouteFault } from "../shell/States";
 
 export function PlayScreen({ feed }: { feed: string }) {
   const { play, error } = usePlay(feed);
-  if (error) return <Fault title="CAB OUT OF ORDER" error={error} />;
+  if (error) return <RouteFault error={error} />;
   if (!play) return <Loading />;
   return <Playing play={play} />;
 }

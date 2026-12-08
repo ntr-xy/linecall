@@ -1,8 +1,9 @@
 // The landing site (linecall.trade: the landing page and /docs/), served by Cloudflare as static assets.
+// A path the site does not have gets 404.html with status 404 (not_found_handling).
 // Build with the live URLs first (product/web/DEPLOY.md), then: bunx wrangler deploy -c wrangler.landing.jsonc
 {
   "name": "linecall",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist/landing", "html_handling": "auto-trailing-slash" },
+  "assets": { "directory": "./dist/landing", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page" },
   "routes": [{ "pattern": "linecall.trade", "custom_domain": true }],
 }

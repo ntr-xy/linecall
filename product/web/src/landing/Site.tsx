@@ -15,7 +15,8 @@ import { cx } from "@/ui/cx";
 import { Wordmark } from "@/ui/Wordmark";
 
 export type Side = "yes" | "no";
-export type Page = "landing" | "docs";
+/** The site's pages: the landing, the docs, and the 404 page Cloudflare serves for any path the site does not have. */
+export type Page = "landing" | "docs" | "notFound";
 
 /** The app's cab for a feed, with the side chosen here when there is one (the cab route reads `side`: yes | no). */
 export const cabLink = (feed: string, side?: Side): string =>
