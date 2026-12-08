@@ -28,7 +28,10 @@ export function StageLamps({ play }: { play: Play }) {
   if (!stage || featured.mode === "call") return null;
   const at = stepOf(stage);
   return (
-    <ol className="flex overflow-hidden rounded-[10px] border-[3px] border-ink bg-deck" aria-label="Round steps">
+    <ol
+      className="flex justify-self-start overflow-hidden rounded-[10px] border-[3px] border-ink bg-deck"
+      aria-label="Round steps"
+    >
       {STEPS.map((s, i) => (
         <li
           key={s}

@@ -82,7 +82,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   if (f.mode === "bet" || f.mode === "call")
     return (
       <Readout
-        label={f.mode === "bet" ? "TRADING CLOSES IN" : "NEXT MINUTE IN"}
+        label={f.mode === "bet" ? "TRADING CLOSES IN" : "NEXT ROUND IN"}
         value={<Countdown secs={start - now} className="text-4xl sm:text-5xl" />}
         side={
           f.mode === "bet" && f.position ? (
@@ -92,7 +92,8 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
           ) : f.mode === "bet" ? (
             <span>pick YES or NO on the deck</span>
           ) : (
-            <span>make your free call on the deck</span>
+            // Not a market opening: this round has none, and the countdown is only to its minute.
+            <span>free call · no market on this round</span>
           )
         }
       />

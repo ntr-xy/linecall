@@ -83,7 +83,7 @@ export function HowTo({
       </div>
       <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
         <span className="flex items-baseline gap-2 text-[10px] font-extrabold tracking-[0.16em] text-dim">
-          {free ? "NEXT MINUTE IN" : "TRADING CLOSES IN"} <Countdown secs={startsAt - now} className="text-xl" />
+          {free ? "NEXT ROUND IN" : "TRADING CLOSES IN"} <Countdown secs={startsAt - now} className="text-xl" />
         </span>
         <span className="flex gap-2">
           {!last && (

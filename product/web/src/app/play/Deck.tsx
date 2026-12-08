@@ -113,7 +113,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const deckOnScreen = useOnScreen(deckEl);
   const market = f.row.market;
   // A choice belongs to its market: the next round starts with a fresh one. The first may come from the link.
-  const arrived = useSearch({ from: "/cab/$feed" }).side;
+  const arrived = useSearch({ from: "/cam/$feed" }).side;
   const [choice, setChoice] = useState<{ market: string; side: Side } | null>(
     arrived ? { market: market.address, side: arrived } : null,
   );

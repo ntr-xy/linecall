@@ -70,7 +70,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
         ) : null}
         <nav aria-label="Main" className="hidden gap-1 lg:flex">
           {feed ? (
-            <Link to="/cab/$feed" params={{ feed }} className={tab} activeProps={activeTab}>
+            <Link to="/cam/$feed" params={{ feed }} className={tab} activeProps={activeTab}>
               Trade
             </Link>
           ) : (
@@ -177,7 +177,7 @@ function MobileTabs({ feed }: { feed: string | null }) {
       className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t-4 border-ink bg-ink pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       {feed ? (
-        <Link to="/cab/$feed" params={{ feed }} className={tab} activeProps={on}>
+        <Link to="/cam/$feed" params={{ feed }} className={tab} activeProps={on}>
           <ChartCandlestick size={20} aria-hidden /> TRADE
         </Link>
       ) : (

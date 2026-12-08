@@ -122,7 +122,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
       asleep={!view.open}
       top={
         <>
-          {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
+          {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>OFF HOURS</RailChip>}
           <SimTag className="ml-auto" />
         </>
       }

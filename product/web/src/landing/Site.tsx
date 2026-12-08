@@ -20,9 +20,9 @@ export type Side = "yes" | "no";
 /** The site's pages: the landing, the docs, and the 404 page Cloudflare serves for any path the site does not have. */
 export type Page = "landing" | "docs" | "notFound";
 
-/** The app's cab for a feed, with the side chosen here when there is one (the cab route reads `side`: yes | no). */
+/** The app's camera page for a feed, with the side chosen here when there is one (the route reads `side`: yes | no). */
 export const cabLink = (feed: string, side?: Side): string =>
-  `${APP_URL}/cab/${encodeURIComponent(feed)}${side ? `?side=${side}` : ""}`;
+  `${APP_URL}/cam/${encodeURIComponent(feed)}${side ? `?side=${side}` : ""}`;
 
 /**
  * A link from the site into the app (the cab, the leaderboard, the proof): it opens the app in a new tab, so the site
@@ -127,7 +127,11 @@ export function SiteMarquee({ page, play, cab }: { page: Page; play: string; cab
       >
         <Wordmark />
       </a>
-      <nav aria-label="Site" className="hidden gap-5 text-sm font-extrabold uppercase tracking-[0.08em] lg:flex">
+      {/* On a tablet the links take the marquee's second row (where a phone shows the tagline); on a laptop, its first. */}
+      <nav
+        aria-label="Site"
+        className="hidden gap-5 text-sm font-extrabold uppercase tracking-[0.08em] md:order-last md:flex md:basis-full lg:order-none lg:basis-auto"
+      >
         <a className={nav} href={onLanding(page, "how")}>
           How it works
         </a>
@@ -160,7 +164,7 @@ export function SiteMarquee({ page, play, cab }: { page: Page; play: string; cab
         TRADE
         <ArrowUpRight aria-hidden className="size-4 text-amber" strokeWidth={3} />
       </AppLink>
-      <span className="basis-full font-display text-lg font-black uppercase leading-tight tracking-[0.03em] lg:hidden">
+      <span className="basis-full font-display text-lg font-black uppercase leading-tight tracking-[0.03em] md:hidden">
         {BRAND.tagline.join(" ")}
       </span>
     </header>

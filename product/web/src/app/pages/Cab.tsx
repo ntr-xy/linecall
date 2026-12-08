@@ -2,6 +2,6 @@ import { useParams } from "@tanstack/react-router";
 import { PlayScreen } from "../play/PlayScreen";
 
 export function CabPage() {
-  const { feed } = useParams({ from: "/cab/$feed" });
+  const { feed } = useParams({ from: "/cam/$feed" });
   return <PlayScreen feed={feed} />;
 }

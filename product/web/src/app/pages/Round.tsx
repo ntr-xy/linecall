@@ -23,7 +23,7 @@ export function RoundPage() {
       <TopBar feed={null} cab={cabTitle(cabOf(feed.data))} />
       <div className="px-3 pt-8 sm:px-6">
         <Link
-          to="/cab/$feed"
+          to="/cam/$feed"
           params={{ feed: feed.data.name }}
           className="mx-auto mb-5 block w-fit text-sm font-extrabold tracking-[0.12em] underline"
         >

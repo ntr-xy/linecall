@@ -8,9 +8,12 @@ export function boardLabel(stage: Stage, market: Market | undefined): { what: st
   const line = market ? `Over ${market.threshold}?` : null;
   switch (stage.kind) {
     case "trading":
-      return { what: `${line} · market`, status: "OPEN", tone: "open" };
+      return { what: `${line} · trading`, status: "OPEN", tone: "open" };
     case "upcoming":
-      return { what: line ? `${line} · trading closed` : "free call", status: "—", tone: "idle" };
+      // No market on it: a free call, and nothing more to say about its status.
+      return line
+        ? { what: `${line} · trading closed`, status: "CLOSED", tone: "idle" }
+        : { what: "free call", status: "", tone: "idle" };
     case "live":
       return { what: "playing now", status: "LIVE", tone: "live" };
     case "reading":

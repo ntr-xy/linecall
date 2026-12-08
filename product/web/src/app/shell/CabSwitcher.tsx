@@ -53,7 +53,7 @@ function FeedItem({ slot, here }: { slot: Extract<CabSlot, { kind: "feed" }>; he
   return (
     <Menu.LinkItem
       closeOnClick
-      render={<Link to="/cab/$feed" params={{ feed: slot.feed }} />}
+      render={<Link to="/cam/$feed" params={{ feed: slot.feed }} />}
       aria-current={here ? "page" : undefined}
       className={cx(row, "text-lit outline-none data-[highlighted]:bg-deck-2", here && "bg-deck-2")}
     >

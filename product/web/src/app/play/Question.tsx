@@ -30,36 +30,36 @@ export function Question({ play }: { play: Play }) {
   const market = f.mode === "bet" ? f.row.market : f.mode === "journey" ? f.market : null;
   const tourShown = useHowToShown(start - play.now);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1.5">
-      <div className="min-w-0 basis-full sm:basis-auto sm:flex-1 lg:basis-0">
-        <h1 className="font-display text-[clamp(1.5rem,2.1vw,1.9rem)] font-black uppercase leading-none">
-          {line === null
-            ? "No line yet: watch this minute"
-            : f.mode === "call" || f.mode === "called"
-              ? `Free call: more than ${line} vehicles?`
-              : `More than ${line} vehicles across the line?`}
-        </h1>
-        <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[13px] font-bold">
-          <span>
-            The {clock(start, cab.timeZone)}–{clock(start + windowSecs, cab.timeZone)} {cab.zoneLabel} minute
-            {usual !== null ? ` · usually ${usual} at this hour` : " · no count yet for this hour"}
-            {market && ` · ${market.trades} trades`}
-          </span>
-          {/* The tour plays on the display before a round you can still trade or call, and only when it isn't already. */}
-          {(f.mode === "bet" || f.mode === "call") && !tourShown && (
-            <>
-              <span aria-hidden>·</span>
-              <button
-                type="button"
-                onClick={askHowTo}
-                className="rounded underline decoration-2 underline-offset-4 hover:decoration-shell-lo"
-              >
-                How it works
-              </button>
-            </>
-          )}
-        </p>
-      </div>
+    // Three rows, each one line at any CRT width (34rem up): the question, the minute's facts, the step lamps. Its
+    // height never changes with the CRT's width, so it never feeds back into the stage reserve that sizes the CRT.
+    <div className="grid gap-1.5 px-1.5">
+      <h1 className="font-display text-[clamp(1.5rem,2.1vw,1.9rem)] font-black uppercase leading-none">
+        {line === null
+          ? "No line yet: watch this minute"
+          : f.mode === "call" || f.mode === "called"
+            ? `Free call: more than ${line} vehicles?`
+            : `More than ${line} vehicles across the line?`}
+      </h1>
+      <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-[13px] font-bold">
+        <span>
+          {clock(start, cab.timeZone)}–{clock(start + windowSecs, cab.timeZone)} {cab.zoneLabel}
+          {usual !== null ? ` · usually ${usual} this hour` : " · no count yet this hour"}
+          {market && ` · ${market.trades} trades`}
+        </span>
+        {/* The tour plays on the display before a round you can still trade or call, and only when it isn't already. */}
+        {(f.mode === "bet" || f.mode === "call") && !tourShown && (
+          <>
+            <span aria-hidden>·</span>
+            <button
+              type="button"
+              onClick={askHowTo}
+              className="rounded underline decoration-2 underline-offset-4 hover:decoration-shell-lo"
+            >
+              How it works
+            </button>
+          </>
+        )}
+      </p>
       <StageLamps play={play} />
     </div>
   );
