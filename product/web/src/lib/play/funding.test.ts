@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dripAnswer, type DripAnswer } from "./funding";
+import { dripAnswer, proofFailure, PROOF_BACKOFF_SECS, type DripAnswer } from "./funding";
 
 const refusal = (a: DripAnswer) => {
   if (a.kind !== "refused") throw new Error("expected a refusal");
@@ -62,5 +62,21 @@ describe("dripAnswer", () => {
     expect(refusal(dripAnswer(500, { error: "internal error" }, null)).message).toBe(
       "The coin box answered 500: internal error.",
     );
+  });
+});
+
+describe("proofFailure", () => {
+  test("Privy's rate limit waits before the next ask, however Privy says it", () => {
+    const limited = [
+      Object.assign(new Error("Too many requests. Please wait to try again."), { status: 429 }),
+      Object.assign(new Error("x"), { code: "too_many_requests" }),
+      new Error("Too many requests. Please wait a moment and try again."),
+    ];
+    for (const e of limited)
+      expect(proofFailure(e, 1_000).retry).toEqual({ kind: "at", at: 1_000 + PROOF_BACKOFF_SECS });
+  });
+  test("any other failure to prove the sign-in may be retried at once", () => {
+    for (const e of [new Error("network down"), "nope", null])
+      expect(proofFailure(e, 1_000).retry).toEqual({ kind: "now" });
   });
 });

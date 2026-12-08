@@ -20,7 +20,7 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import type { Market } from "../api/types";
-import { dripAnswer, FundingError, type DripAnswer } from "./funding";
+import { dripAnswer, FundingError, proofFailure, type DripAnswer } from "./funding";
 import {
   canPlay,
   TicketChanged,
@@ -79,7 +79,13 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
 
     async fund() {
       if (canPlay(await balances())) return balances();
-      const answer = await askDrip(d.dripUrl, d.owner.toBase58(), await d.prove());
+      let token: string | null;
+      try {
+        token = await d.prove();
+      } catch (e) {
+        throw proofFailure(e);
+      }
+      const answer = await askDrip(d.dripUrl, d.owner.toBase58(), token);
       if (answer.kind === "refused") throw answer.error;
       // The drip answers once its one transfer confirms (or is in flight): wait for the balances to show it.
       const deadline = Date.now() + (answer.pending ? 60_000 : 15_000);

@@ -5,7 +5,7 @@
 // signed out; signing in upgrades it in place, so its wallet and tickets stay. Transactions are signed and sent with
 // no Privy confirmation screen: the deck's START is the confirmation. It renders nothing of the cabinet: it is a leaf
 // beside the app, loaded after the first paint, that publishes the seat (seat.ts); Privy's modals render from here.
-import { getIdentityToken, PrivyProvider, usePrivy, useUser, type User } from "@privy-io/react-auth";
+import { getIdentityToken, PrivyProvider, usePrivy, type User } from "@privy-io/react-auth";
 import { useCreateWallet, useSignAndSendTransaction, useSignMessage, useWallets } from "@privy-io/react-auth/solana";
 import { base58 } from "@scure/base";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
@@ -55,7 +55,6 @@ export function PrivySeat({ appId }: { appId: string }) {
 /** Signed out until the visitor signs in; then a Solana embedded wallet, published as the player's seat. */
 function PlayerWallet() {
   const { ready, authenticated, user, login, logout } = usePrivy();
-  const { refreshUser } = useUser();
   const { createWallet } = useCreateWallet();
   const { wallets, ready: walletsReady } = useWallets();
   const { signAndSendTransaction } = useSignAndSendTransaction();
@@ -87,11 +86,10 @@ function PlayerWallet() {
       owner: new PublicKey(wallet.address),
       connection,
       dripUrl: new URL("/v1/drip", API_URL).toString(),
-      // The token names the wallet only once Privy's user record has it: refresh, then read.
-      prove: async () => {
-        await refreshUser();
-        return getIdentityToken();
-      },
+      // getIdentityToken fetches the user record afresh (one /users/me) and stores the token it comes with, so the token
+      // names the wallet once Privy's record has it. A refreshUser first would spend a second call on Privy's per-user
+      // rate limit for nothing.
+      prove: getIdentityToken,
       signMessage: async (message) =>
         (await signMessage({ message, wallet, options: { uiOptions: { showWalletUIs: false } } })).signature,
       send: async (tx) => {
@@ -104,7 +102,7 @@ function PlayerWallet() {
         return base58.encode(signature);
       },
     });
-  }, [wallet, connection, signAndSendTransaction, signMessage, refreshUser]);
+  }, [wallet, connection, signAndSendTransaction, signMessage]);
 
   const seated = !error && signedIn && account !== null && walletsReady;
   // The player's name, picture and email, compared by value: a new object each render is not a new identity.

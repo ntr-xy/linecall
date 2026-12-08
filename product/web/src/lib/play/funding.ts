@@ -90,3 +90,24 @@ export function dripAnswer(
       );
   }
 }
+
+/** How long to wait after Privy rate-limits the sign-in check (it names no time). */
+export const PROOF_BACKOFF_SECS = 30;
+
+/**
+ * Proving the sign-in failed before the drip was asked: Privy could not hand over a fresh identity token. Its rate limit
+ * (429, "too_many_requests") says to wait, and asking again at once only extends it; anything else may be retried now.
+ */
+export function proofFailure(e: unknown, clock: number = now()): FundingError {
+  const err = (e ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
+  const limited =
+    err.status === 429 ||
+    err.code === "too_many_requests" ||
+    (typeof err.message === "string" && /too many requests/i.test(err.message));
+  return limited
+    ? new FundingError("The sign-in service is busy. Wait a moment, then try again.", {
+        kind: "at",
+        at: clock + PROOF_BACKOFF_SECS,
+      })
+    : new FundingError("Couldn't confirm your sign-in. Try again, or sign out and back in.", { kind: "now" });
+}
