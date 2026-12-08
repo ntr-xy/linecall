@@ -57,9 +57,7 @@ export function Deck({ play }: { play: Play }) {
         <CallDeck play={play} round={f.row.round} />
       ) : (
         <p className="py-6 text-center font-display text-2xl font-black tracking-[0.08em] text-marquee">
-          {play.view.nextWindow !== null
-            ? `CAB ASLEEP · OPENS ${clock(play.view.nextWindow, play.cab.timeZone)} ${play.cab.zoneLabel}`
-            : "CAB CLOSED"}
+          {play.view.nextWindow !== null ? "CAB ASLEEP" : "CAB CLOSED"}
         </p>
       )}
     </section>

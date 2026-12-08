@@ -1,6 +1,6 @@
 // The question on stage, in full: which minute, which line, and what the hour usually does.
 import { usualCount } from "@/lib/game/history";
-import { clock } from "@/lib/game/time";
+import { clock, firstRound } from "@/lib/game/time";
 import { StageLamps } from "./StageRail";
 import type { Play } from "./usePlay";
 
@@ -20,9 +20,7 @@ export function Question({ play }: { play: Play }) {
   if (f.mode === "closed")
     return (
       <h1 className="px-1.5 font-display text-[clamp(1.5rem,2.1vw,1.9rem)] font-black uppercase leading-none">
-        {view.nextWindow !== null
-          ? `The cab opens ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`
-          : "Cab closed"}
+        {view.nextWindow !== null ? firstRound(view.nextWindow, cab) : "Cab closed"}
       </h1>
     );
   const line = stageLine(play);

@@ -20,10 +20,12 @@ type Props = {
   line?: Line | null;
   /** The minute is being counted: the line's rails pulse. */
   counting?: boolean;
+  /** The cab is asleep (outside its hours): attract mode, a light runs the line's bracket and the rails breathe. */
+  asleep?: boolean;
   className?: string;
 };
 
-export function Crt({ children, top, bottom, line, counting = false, className }: Props) {
+export function Crt({ children, top, bottom, line, counting = false, asleep = false, className }: Props) {
   const [x1, y1, x2, y2] = line ?? [0, 0, 0, 0];
   const pct = (v: number) => `${v / 100}%`;
   return (
@@ -37,8 +39,8 @@ export function Crt({ children, top, bottom, line, counting = false, className }
       <div className="relative px-3.5 sm:px-4">
         {line && (
           <>
-            <Rail side="left" top={pct(y1)} counting={counting} />
-            <Rail side="right" top={pct(y2)} counting={counting} />
+            <Rail side="left" top={pct(y1)} motion={counting ? "pulse" : asleep ? "breathe" : null} />
+            <Rail side="right" top={pct(y2)} motion={counting ? "pulse" : asleep ? "breathe" : null} />
           </>
         )}
         <div data-glass className="relative aspect-video overflow-hidden rounded-lg bg-glass">
@@ -51,7 +53,11 @@ export function Crt({ children, top, bottom, line, counting = false, className }
             aria-hidden
             className="absolute top-0 h-2.5 rounded-b-sm border-x-2 border-b-2 border-amber shadow-[0_0_8px_oklch(0.83_0.17_75/0.6)]"
             style={{ left: pct(Math.min(x1, x2)), width: pct(Math.abs(x2 - x1)) }}
-          />
+          >
+            {asleep && (
+              <span className="absolute -bottom-[5px] size-2 -translate-x-1/2 animate-line-scan rounded-full bg-marquee shadow-[0_0_10px_3px_var(--color-amber)] motion-reduce:hidden" />
+            )}
+          </div>
           <p
             className="absolute top-3 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap text-[10px] font-extrabold tracking-[0.18em] sm:text-[11px]"
             style={{ left: pct((x1 + x2) / 2) }}
@@ -72,16 +78,18 @@ export function Crt({ children, top, bottom, line, counting = false, className }
 
 /**
  * The line's lit rail on one side of the bezel, at its height: a bar across the bezel from the cabinet's edge that
- * ends in an arrowhead at the glass, pointing the line into the picture. It pulses while the minute is counted.
+ * ends in an arrowhead at the glass, pointing the line into the picture. It pulses while the minute is counted and
+ * breathes while the cab is asleep.
  */
-function Rail({ side, top, counting }: { side: "left" | "right"; top: string; counting: boolean }) {
+function Rail({ side, top, motion }: { side: "left" | "right"; top: string; motion: "pulse" | "breathe" | null }) {
   return (
     <span
       aria-hidden
       className={cx(
         "absolute h-3.5 w-3.5 -translate-y-1/2 drop-shadow-[0_0_6px_var(--color-amber)] sm:w-4",
         side === "left" ? "left-0" : "right-0 -scale-x-100",
-        counting && "animate-pulse",
+        motion === "pulse" && "animate-pulse",
+        motion === "breathe" && "animate-breathe",
       )}
       style={{ top }}
     >

@@ -5,7 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { BRAND } from "@/lib/brand";
 import { cents, fmtUsdc } from "@/lib/game/money";
-import { clock, countdown } from "@/lib/game/time";
+import { clock, countdown, firstRound } from "@/lib/game/time";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
@@ -101,7 +101,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
       : view.open
         ? "NEXT MINUTE IN"
         : next !== null
-          ? `OPENS ${clock(next, cab.cab.timeZone)} ${cab.cab.zoneLabel}`
+          ? firstRound(next, cab.cab)
           : "CAB CLOSED";
   const value = live
     ? `:${String(Math.max(0, live.endsAt - now)).padStart(2, "0")}`
@@ -112,6 +112,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
     <Crt
       line={cab.line}
       counting={live !== null}
+      asleep={!view.open}
       top={
         <>
           {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}

@@ -55,6 +55,10 @@
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
 
   --animate-blink: blink 1.1s steps(1, end) infinite;
+  /* Attract mode while the cab is asleep: a light runs the counting line's bracket end to end and back, and the line's
+     rails breathe, so the one thing to watch is drawn before anything plays. */
+  --animate-line-scan: line-scan 2.8s ease-in-out infinite alternate;
+  --animate-breathe: breathe 3.2s ease-in-out infinite;
   /* A win flashes the display like a cabinet's jackpot lamp, three times, then rests lit. */
   @keyframes jackpot {
     0%,
@@ -83,6 +87,24 @@
     55%,
     100% {
       transform: translateY(110%);
+    }
+  }
+  @keyframes line-scan {
+    from {
+      left: 0%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  /* Like blink, the rails dim and never go dark. */
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
     }
   }
   /* An attract-mode sign dims, it never goes dark: a lamp that vanishes reads as a missing sign. */

@@ -7,7 +7,7 @@ import type { Market } from "@/lib/api/types";
 import type { Position } from "@/lib/game/feature";
 import { fmtUsdc } from "@/lib/game/money";
 import { voidReason, type Stage } from "@/lib/game/stage";
-import { clock, countdown } from "@/lib/game/time";
+import { clock, countdown, firstRound } from "@/lib/game/time";
 import { calledIt, callRecord, type Call } from "@/lib/game/calls";
 import { markSeen, tap, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { useCollect } from "@/lib/play/useCollect";
@@ -32,6 +32,7 @@ export function CabScreen({ play }: { play: Play }) {
     <Crt
       line={play.line}
       counting={stage?.kind === "live"}
+      asleep={!view.open}
       top={
         <>
           {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
@@ -79,7 +80,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
     if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
     return (
       <Readout
-        label={`OPENS ${clock(view.nextWindow, cab.timeZone)} ${cab.zoneLabel}`}
+        label={firstRound(view.nextWindow, cab, { yours: false })}
         value={<Countdown secs={view.nextWindow - now} className="text-3xl sm:text-4xl" />}
         side={<span className="block max-w-[30ch]">This camera plays during {cab.city || "its"} evening hours.</span>}
       />

@@ -23,6 +23,35 @@ function fmt(timeZone: string, seconds: boolean): Intl.DateTimeFormat {
 export const clock = (unix: number, timeZone: string, seconds = false): string =>
   fmt(timeZone, seconds).format(new Date(unix * 1000));
 
+/**
+ * The same moment on the visitor's own clock, the way their locale writes a time ("9:00 AM", "09:00"), or null when
+ * their zone shows the cab's wall time anyway (a visitor in Tokyo needs no second clock).
+ */
+export function yourTime(
+  unix: number,
+  cabZone: string,
+  visitorZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  locale?: string,
+): string | null {
+  if (clock(unix, visitorZone) === clock(unix, cabZone)) return null;
+  return new Intl.DateTimeFormat(locale, { timeZone: visitorZone, hour: "numeric", minute: "2-digit" }).format(
+    new Date(unix * 1000),
+  );
+}
+
+/**
+ * When an asleep cab's first round of the day starts: "FIRST ROUND 17:00 JST · 9:00 AM YOUR TIME", or without the
+ * visitor's time where the screen already says it once (`yours: false`).
+ */
+export function firstRound(
+  unix: number,
+  cab: { timeZone: string; zoneLabel: string },
+  { yours: withYours = true, visitorZone }: { yours?: boolean; visitorZone?: string } = {},
+): string {
+  const yours = withYours ? yourTime(unix, cab.timeZone, visitorZone) : null;
+  return `FIRST ROUND ${clock(unix, cab.timeZone)} ${cab.zoneLabel}${yours ? ` · ${yours.toUpperCase()} YOUR TIME` : ""}`;
+}
+
 /** A countdown: "4:12", "1:04:12"; never negative. */
 export function countdown(secs: number): string {
   const s = Math.max(0, Math.floor(secs));
