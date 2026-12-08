@@ -144,6 +144,23 @@ export class FeedPricing {
     return Math.min(Math.max(shrunk, MIN_PRICE_BPS), MAX_PRICE_BPS);
   }
 
+  /**
+   * The refusals that hold for every window, whatever its hour and threshold: the feed's status and its history across
+   * hours (clean rounds, recorded rounds, failure rate), each that applies, in the oracle's order. `refusal` names only
+   * the first reason for one window, so an hour short of samples can hide a failure rate that refuses every window.
+   */
+  feedRefusals(): Refusal[] {
+    const f = this.feed;
+    const out: Refusal[] = [];
+    if (f.status !== "active") out.push("feedNotActive");
+    const recorded = f.cleanRounds + f.failures;
+    if (f.cleanRounds < BigInt(C.minCleanRounds) || recorded < BigInt(C.minFailureSamples))
+      out.push("ineligibleFeedHistory");
+    // The rate is judged only once enough rounds are recorded, as the oracle does.
+    else if ((f.failures * BPS) / recorded > BigInt(C.maxFailureRateBps)) out.push("ineligibleFailureRate");
+    return out;
+  }
+
   /** `check_eligible`: null if the market may open, else the oracle's refusal, checked in its order. */
   refusal(windowStart: bigint | number, threshold: bigint): Refusal | null {
     const f = this.feed;

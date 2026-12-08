@@ -182,6 +182,16 @@ export class OracleEnv {
     this.svm.setAccount({ ...account, data });
   }
 
+  /** Adds `count` failed rounds to a feed's `failures` (a fixture, as `recordHistory` is for clean ones). */
+  async recordFailures(feed: PublicKey, count: bigint): Promise<void> {
+    const account = this.svm.getAccount(address(feed.toBase58()));
+    if (!account.exists) throw new Error(`no feed at ${feed.toBase58()}`);
+    const raw = oracleProgram.coder.accounts.decode("feed", Buffer.from(account.data));
+    const data = Uint8Array.from(account.data);
+    data.set(u64le(BigInt(raw.failures.toString()) + count), fieldOffset("oracle", "feed", "failures"));
+    this.svm.setAccount({ ...account, data });
+  }
+
   /** Mints `amount` stake tokens to `owner`'s associated token account; returns that account. */
   async fund(owner: PublicKey, amount: bigint): Promise<PublicKey> {
     const ata = getAssociatedTokenAddressSync(this.mint, owner);

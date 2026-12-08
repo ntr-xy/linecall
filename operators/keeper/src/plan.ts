@@ -68,6 +68,7 @@ import {
   roundStartedOutOfSync,
   syncBatches,
   type Feed,
+  type Refusal,
 } from "@parallax/chain";
 import { formatSource } from "@parallax/core";
 import type { PublicKey } from "@solana/web3.js";
@@ -443,11 +444,18 @@ export function plan(s: Snapshot, p: Policy): Plan {
       // eligible one is not this alert's to name): said, so a feed that stops qualifying
       // (an hour short of samples, a failure rate over the cap, history reset by a new stats epoch) is not mistaken
       // for a keeper that stopped planning.
-      if (own.length === 0 && !eligible && refusals.size > 0)
+      // A reason that holds for every window (the feed's history across hours) is named first, with its numbers: the
+      // oracle's order can put an hour's shortfall ahead of it for the windows in the lead.
+      if (own.length === 0 && !eligible && refusals.size > 0) {
+        const feedWide = pricing.feedRefusals().map((r) => feedRefusalWords(r, feed));
         alerts.push({
           kind: "marketsIneligible",
-          message: `feed ${name}: no market open and none can open within the lead: the oracle would refuse (${[...refusals].join(", ")})`,
+          message:
+            `feed ${name}: no market open and none can open within the lead: the oracle would refuse ` +
+            `(${[...refusals].join(", ")})` +
+            (feedWide.length > 0 ? `; every window is refused while ${feedWide.join(" and ")}` : ""),
         });
+      }
     }
   }
 
@@ -465,3 +473,16 @@ export function plan(s: Snapshot, p: Policy): Plan {
 export const iso = (unixSecs: bigint | number) => new Date(Number(unixSecs) * 1000).toISOString();
 export const sol = (lamports: bigint) => (Number(lamports) / 1e9).toFixed(4);
 export const usdc = (base: bigint) => (Number(base) / 1e6).toFixed(2);
+
+/** A feed-wide refusal, said with the feed's own numbers. */
+function feedRefusalWords(r: Refusal, feed: Feed): string {
+  const recorded = feed.cleanRounds + feed.failures;
+  switch (r) {
+    case "ineligibleFailureRate":
+      return `${feed.failures} of ${recorded} recorded rounds failed (${(Number((feed.failures * 10_000n) / recorded) / 100).toFixed(2)}%, over the cap): ineligibleFailureRate`;
+    case "ineligibleFeedHistory":
+      return `the feed has ${feed.cleanRounds} clean of ${recorded} recorded rounds, short of the minimum: ineligibleFeedHistory`;
+    default:
+      return r;
+  }
+}

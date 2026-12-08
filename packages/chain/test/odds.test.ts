@@ -35,4 +35,24 @@ describe("odds", () => {
           expect([at, pricing.refusal(BigInt(w.windowStart), k)]).toEqual([at, t.refusal && camel(t.refusal)]);
         }
     });
+
+  test("feed-wide refusals hold for every window, and name every feed-wide reason a window is refused for", () => {
+    const feedWide = new Set(["feedNotActive", "ineligibleFeedHistory", "ineligibleFailureRate"]);
+    let named = 0;
+    for (const f of vectors.feeds) {
+      const pricing = new FeedPricing(
+        decodeOracle("feed", { data: Buffer.from(f.hex, "hex"), owner: ORACLE_PROGRAM_ID }) as Feed,
+      );
+      const reasons = pricing.feedRefusals();
+      named += reasons.length;
+      for (const w of f.windows)
+        for (const t of w.thresholds) {
+          const refusal = t.refusal && camel(t.refusal);
+          const at = `${f.name} ${w.windowStart} > ${t.threshold}`;
+          if (reasons.length > 0) expect([at, refusal]).not.toEqual([at, null]);
+          if (refusal && feedWide.has(refusal)) expect([at, reasons]).toEqual([at, expect.arrayContaining([refusal])]);
+        }
+    }
+    expect(named).toBeGreaterThan(0); // the vectors include feeds refused feed-wide
+  });
 });

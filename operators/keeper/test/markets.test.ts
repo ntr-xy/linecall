@@ -744,6 +744,22 @@ describe("a window the oracle would refuse a market on", () => {
     ]);
   });
 
+  test("a failure rate over the cap is named with its numbers, though an hour's shortfall comes first", async () => {
+    const h = await harness({ markets: true, config: MARKET_CONFIG });
+    await h.env.setFeedRewarded(h.feed);
+    await h.env.recordHistory(h.feed, (hr) => hourly(hr).slice(0, 2)); // every hour short of samples: 48 clean rounds
+    await h.env.recordFailures(h.feed, 6n); // 6 of 54 recorded: 11.11%
+    await h.env.fund(h.payer.publicKey, 1000n * USDC);
+    const keeper = h.keeper();
+    await keeper.tick();
+    const { alerts } = await keeper.tick();
+    expect(alerts.filter((a) => a.kind === "marketsIneligible").map((a) => a.message)).toEqual([
+      expect.stringMatching(
+        /refuse \(ineligibleHourHistory\); every window is refused while 6 of 54 recorded rounds failed \(11\.11%, over the cap\): ineligibleFailureRate$/,
+      ),
+    ]);
+  });
+
   test("a feed with no history at all (as after a new stats epoch) is alerted on too", async () => {
     const h = await harness({ markets: true, config: MARKET_CONFIG });
     await h.env.setFeedRewarded(h.feed);
