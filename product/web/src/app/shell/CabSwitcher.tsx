@@ -59,7 +59,7 @@ function FeedItem({ slot, here }: { slot: Extract<CabSlot, { kind: "feed" }>; he
     >
       <Lamp on={live} />
       <span>
-        <b className="block text-sm font-extrabold tracking-[0.06em]">CAB {slot.cab.number}</b>
+        <b className="block text-sm font-extrabold tracking-[0.06em]">CAM {slot.cab.number}</b>
         <span className="block text-sm text-dim">{cabPlace(slot.cab)}</span>
       </span>
       <span className={cx("text-[11px] font-extrabold tracking-[0.14em]", live ? "led-red" : "text-dim")}>
@@ -74,7 +74,7 @@ function Dark({ slot }: { slot: Extract<CabSlot, { kind: "notCertified" }> }) {
     <Menu.Item disabled className={cx(row, "text-dim")}>
       <Lamp on={false} />
       <span>
-        <b className="block text-sm font-extrabold tracking-[0.06em]">CAB {slot.cab.number}</b>
+        <b className="block text-sm font-extrabold tracking-[0.06em]">CAM {slot.cab.number}</b>
         <span className="block text-sm">{cabPlace(slot.cab)}</span>
         <span className="mt-1 block text-xs leading-snug">
           Failed its camera check in calibration, so it was never put on-chain.

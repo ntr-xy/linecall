@@ -9,7 +9,7 @@ import { CabChipFace, cabChipClass, cabChipName } from "./CabChip";
 import { LedTicker } from "./LedTicker";
 import { Volume2, VolumeX } from "lucide-react";
 import { fmtUsdc } from "@/lib/game/money";
-import { useIdentity, usePlayerName } from "@/lib/play/identity";
+import { usePlayerName } from "@/lib/play/identity";
 import { useSeat } from "@/lib/play/seat";
 import { usePlayer } from "@/lib/play/session";
 import { canPlay } from "@/lib/play/account";
@@ -33,7 +33,6 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   const muted = useMuted();
   const seat = useSeat();
   const player = usePlayer();
-  const identity = useIdentity();
   const name = usePlayerName();
   const now = useNow();
   // Short of play money (a new wallet, or a stake lost): the free mUSDC is one press away on every page, not only on the
@@ -48,9 +47,9 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   );
   return (
     <>
-      {/* The same lit acrylic as the landing site's marquee (theme.css .marquee-glass), so the sign never changes
-          between the two sites. */}
-      <header className="marquee-glass z-40 mx-3 mt-3 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-4 border-ink px-4 py-2 sm:mx-6 lg:flex-nowrap lg:gap-x-6">
+      {/* The same lit acrylic as the landing site's marquee (theme.css .marquee-glass), hung from the window's top edge
+          the same way, so the sign never changes between the two sites and nothing shows above it. */}
+      <header className="marquee-glass z-40 mx-3 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-b-[14px] border-4 border-t-0 border-ink px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:mx-6 lg:flex-nowrap lg:gap-x-5 xl:gap-x-6">
         <Link to="/" aria-label={`${BRAND.name} home`} className="text-[34px] sm:text-[40px]">
           <Wordmark />
         </Link>
@@ -86,11 +85,12 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
             Proof
           </Link>
         </nav>
-        <div className="order-last min-w-[180px] flex-1 lg:order-none lg:min-w-[200px]">
+        {/* The ticker gives way first: on a laptop it narrows so the balance and its buttons stay inside the sign. */}
+        <div className="order-last min-w-[180px] flex-1 lg:order-none lg:min-w-0">
           <LedTicker idle={DATA_SOURCE === "mock" ? "Simulation · demo rounds and players" : "Solana devnet"} />
         </div>
         {DATA_SOURCE === "mock" && (
-          <span className="hidden whitespace-nowrap rounded-md border-2 border-ink px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] sm:inline">
+          <span className="hidden whitespace-nowrap rounded-md border-2 border-ink px-2 py-1 text-[10px] font-extrabold tracking-[0.18em] sm:inline lg:hidden 2xl:inline">
             SIMULATION
           </span>
         )}
@@ -115,20 +115,23 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
                 aria-hidden
                 className="h-5 w-2 rounded-full bg-ink shadow-[inset_0_0_0_2px_var(--color-led-red),0_0_10px_var(--color-led-red)] transition-shadow group-hover:shadow-[inset_0_0_0_2px_var(--color-amber),0_0_12px_var(--color-amber)]"
               />
-              SIGN IN TO PLAY
+              SIGN IN TO TRADE
             </button>
           ) : (
             <Link
               to="/me"
               className="flex items-center gap-3 whitespace-nowrap rounded-[10px] bg-ink py-1.5 pl-3.5 pr-3.5 text-lit"
-              aria-label="Portfolio: your tickets and balance"
+              aria-label="Portfolio: your trades and balance"
               title="mUSDC is free devnet play money (mock USDC). It has no value."
             >
-              {identity?.kind === "player" && identity.avatar ? (
-                <img src={identity.avatar} alt="" className="size-6 rounded-full border-2 border-amber" />
-              ) : null}
-              <span className="max-w-[12ch] truncate font-display text-lg font-black tracking-[0.06em] text-amber">
-                {name}
+              <span
+                className={cx(
+                  // Room for the name only on a wide marquee; the portfolio says it in full.
+                  "hidden max-w-[12ch] truncate text-amber xl:inline",
+                  name.initials ? "font-seg14 text-lg" : "font-mono text-[13px] font-semibold",
+                )}
+              >
+                {name.text}
               </span>
               <span className="text-sm font-extrabold">
                 {player?.funding.state === "funding" ? (
@@ -148,7 +151,7 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
               onClick={claim}
               className="whitespace-nowrap rounded-[10px] border-[3px] border-ink bg-amber px-3 py-1.5 font-display text-lg font-black tracking-[0.06em] text-ink shadow-[0_4px_0_var(--color-ink)] transition-transform hover:-translate-y-px active:translate-y-1 active:shadow-none"
             >
-              GET FREE mUSDC
+              <span className="hidden 2xl:inline">GET </span>FREE mUSDC
             </button>
           )}
         </div>

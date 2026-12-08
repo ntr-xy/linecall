@@ -80,7 +80,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           if (failed.length > 0)
             notify(
               "error",
-              `Couldn't clear ${failed.length} old ticket${failed.length === 1 ? "" : "s"}`,
+              `Couldn't clear ${failed.length} old trade${failed.length === 1 ? "" : "s"}`,
               failed[0]!.error,
             );
           await refresh();

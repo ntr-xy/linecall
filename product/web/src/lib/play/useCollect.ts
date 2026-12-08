@@ -27,9 +27,9 @@ export function useCollect(): { collect(winnings: readonly Winning[]): Promise<v
           done++;
           paid += w.pays;
         }
-        if (done === 0) return notify("info", "Already collected", "the tickets update in a moment");
+        if (done === 0) return notify("info", "Already collected", "your trades update in a moment");
         sound("coin");
-        notify("ok", done > 1 ? `Collected ${done} tickets` : "Collected", `${fmtUsdc(paid)} mUSDC added`);
+        notify("ok", done > 1 ? `Collected ${done} trades` : "Collected", `${fmtUsdc(paid)} mUSDC added`);
       } catch (e) {
         sound("error");
         const why = e instanceof Error ? e.message : String(e);

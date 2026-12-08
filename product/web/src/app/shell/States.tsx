@@ -25,8 +25,8 @@ export function Missing() {
   return (
     <div className="grid min-h-dvh place-content-center p-6">
       <NotFound
-        primary={{ label: "BACK TO THE CAB", href: "/" }}
-        secondary={{ label: "How it plays", href: SITE_URL }}
+        primary={{ label: "BACK TO TRADING", href: "/" }}
+        secondary={{ label: "How it works", href: SITE_URL }}
       />
     </div>
   );
@@ -35,7 +35,7 @@ export function Missing() {
 /** A route that failed: an API 404 is a missing page (retrying cannot help), anything else a fault. */
 export function RouteFault({ error }: { error: unknown }) {
   if (error instanceof ApiError && error.status === 404) return <Missing />;
-  return <Fault title="CAB OUT OF ORDER" error={error} />;
+  return <Fault title="OUT OF ORDER" error={error} />;
 }
 
 /** Anything thrown, said plainly (lib/fault.ts), with the raw error one tap away for a bug report. */
@@ -90,7 +90,7 @@ export function SignInPanel({ signIn }: { signIn(): void }) {
     <div className="grid min-h-[60dvh] place-content-center p-6">
       <section aria-labelledby="sign-in-title" className="deck-panel grid max-w-md gap-4 p-6">
         <h1 id="sign-in-title" className="font-display text-4xl font-black tracking-[0.06em] text-marquee">
-          SIGN IN TO PLAY
+          SIGN IN TO TRADE
         </h1>
         <p className="text-[15px] font-semibold leading-relaxed text-lit">
           Sign in with your email. You get a wallet and free devnet play money (mUSDC) to trade with. No wallet app, no

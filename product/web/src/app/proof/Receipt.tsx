@@ -56,7 +56,7 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
         }
       />
       <Kv k="SOURCE" v={round.source.locator} />
-      {market && <Kv k="MARKET" v={`over ${market.threshold}? · ${market.trades} plays`} />}
+      {market && <Kv k="MARKET" v={`over ${market.threshold}? · ${market.trades} trades`} />}
       {round.transactions.opened && (
         <Kv k="ROUND OPENED" v={<TxLink signature={round.transactions.opened.signature} />} />
       )}

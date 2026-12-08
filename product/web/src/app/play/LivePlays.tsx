@@ -19,9 +19,9 @@ export function LivePlays({ play }: { play: Play }) {
   if (!market) return null;
   const plays = (trades.data ?? []).filter((t) => !t.house).slice(0, 6);
   return (
-    <Panel title="Live plays">
+    <Panel title="Live trades">
       {plays.length === 0 ? (
-        <p className="text-[13px] text-dim">{trades.isPending ? "Reading plays…" : "No plays yet. Be the first."}</p>
+        <p className="text-[13px] text-dim">{trades.isPending ? "Reading trades…" : "No trades yet. Be the first."}</p>
       ) : (
         <ol className="grid gap-1.5 text-[13px]">
           {plays.map((t) => {

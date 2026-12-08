@@ -5,8 +5,8 @@ import { faultCopy } from "./fault";
 
 describe("faultCopy", () => {
   test("a plain sentence is shown as it is, with nothing to detail", () => {
-    expect(faultCopy("This wallet has no winning ticket on that market.")).toEqual({
-      plain: "This wallet has no winning ticket on that market.",
+    expect(faultCopy("This wallet has no winning trade on that market.")).toEqual({
+      plain: "This wallet has no winning trade on that market.",
       detail: null,
     });
   });

@@ -28,7 +28,7 @@ export function RoundPage() {
           className="mx-auto mb-5 block w-fit text-sm font-extrabold tracking-[0.12em] underline"
         >
           <ArrowLeft aria-hidden className="mr-1 inline size-4 align-[-2px]" strokeWidth={3} />
-          BACK TO THE CAB
+          BACK TO TRADING
         </Link>
         <Receipt round={round.data} feed={feed.data} markets={markets.data} />
       </div>

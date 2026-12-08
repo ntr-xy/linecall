@@ -10,7 +10,7 @@ import { useDataSource } from "@/lib/data/source";
 import { APP_URL } from "@/lib/env";
 import { ticketOf } from "@/lib/game/ticket";
 import { clock } from "@/lib/game/time";
-import { usePlayerName } from "@/lib/play/identity";
+import { boardName } from "@/lib/game/names";
 import type { Player } from "@/lib/play/session";
 import { renderWinCard, winText, CARD, type WinCard } from "@/lib/share/winCard";
 import type { Market } from "@/lib/api/types";
@@ -25,7 +25,6 @@ export function WinPage() {
 function WinFor({ player }: { player: Player }) {
   const { market: address } = useParams({ from: "/win/$market" });
   const source = useDataSource();
-  const name = usePlayerName();
   const wallet = useQuery(q.wallet(source, player.account.address));
   const markets = useQuery(q.allMarkets(source));
   const error = wallet.error ?? markets.error;
@@ -37,7 +36,7 @@ function WinFor({ player }: { player: Player }) {
   const won =
     ticket && (ticket.state.kind === "won" || ticket.state.kind === "collected") && BigInt(position!.profit) > 0n;
   if (!market || !won || !ticket.side)
-    return <Fault title="NO WIN TO SHARE" error="This wallet has no winning ticket on that market." />;
+    return <Fault title="NO WIN TO SHARE" error="This wallet has no winning trade on that market." />;
   const cab = cabOf({ name: market.feedName ?? "" });
   const card: WinCard = {
     cab: cabTitle(cab),
@@ -46,7 +45,8 @@ function WinFor({ player }: { player: Player }) {
     threshold: market.threshold,
     count: market.resolved?.value != null ? Number(market.resolved.value) : null,
     profit: BigInt(position!.profit),
-    player: name,
+    // The name the boards show: the wallet's initials, else three letters of its address.
+    player: boardName({ wallet: player.account.address, initials: wallet.data.initials }).text,
     url: APP_URL,
   };
   return (
@@ -55,7 +55,7 @@ function WinFor({ player }: { player: Player }) {
       <main className="mx-auto mt-8 grid max-w-4xl gap-5 px-3 sm:px-6">
         <Link to="/me" className="block w-fit text-sm font-extrabold tracking-[0.12em] underline underline-offset-4">
           <ArrowLeft aria-hidden className="mr-1 inline size-4 align-[-2px]" strokeWidth={3} />
-          YOUR TICKETS
+          YOUR TRADES
         </Link>
         <Card card={card} market={market} />
       </main>

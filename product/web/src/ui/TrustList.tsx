@@ -20,7 +20,7 @@ export function TrustList({ className }: { className?: string }) {
           <li>withdraw slashed stake from the treasury;</li>
           <li>
             on every rewarded feed, which it holds as custodian: change the counting spec, set the operating hours,
-            appoint who may move the cab to a new camera stream, and retire the feed;
+            appoint who may move the feed to a new camera stream, and retire the feed;
           </li>
           <li>hand its role to another key.</li>
         </ul>

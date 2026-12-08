@@ -80,7 +80,7 @@ try {
       await see(/Collected/i);
     });
   await step("7-me", page, async () => {
-    await page.getByRole("link", { name: "Your tickets and balance" }).click();
+    await page.getByRole("link", { name: "Your trades and balance" }).click();
     await see(/Past rounds · 1|To collect · 1/);
   });
   await step("8-win-card", page, async () => {

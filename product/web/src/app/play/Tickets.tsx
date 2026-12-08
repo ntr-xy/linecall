@@ -27,7 +27,7 @@ export function Tickets({ play }: { play: Play }) {
     .slice(0, 4);
   return (
     <Panel
-      title="Your tickets"
+      title="Your trades"
       action={
         <Link to="/me" className="text-xs font-extrabold tracking-[0.12em] text-amber underline">
           ALL
@@ -36,7 +36,7 @@ export function Tickets({ play }: { play: Play }) {
     >
       {held.length === 0 ? (
         <p className="text-[13px] font-semibold leading-relaxed text-dim">
-          No tickets yet. Pick YES or NO on the deck and press START.
+          No trades yet. Pick YES or NO on the deck and press START.
         </p>
       ) : (
         <ul className="grid gap-2.5">

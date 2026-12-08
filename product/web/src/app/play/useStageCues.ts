@@ -16,7 +16,7 @@ export function useStageCues(play: Play): void {
       sound(cue);
       // Seen on the ticker and heard by screen readers (it is a polite live region): sound is never the only signal.
       if (cue === "go") notify("info", "Your minute is playing", "tap each vehicle you see cross");
-      else notify("info", "Bets closed", "that minute is playing; the deck moved to the next round");
+      else notify("info", "Trading closed", "that minute is playing; the deck moved to the next round");
     }
     prev.current = cur;
     // Only a change of the stage (its key) is a moment; the clock ticking is not. `cur` and `now` are this render's.

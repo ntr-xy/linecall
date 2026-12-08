@@ -103,11 +103,8 @@ function PlayerWallet() {
   }, [wallet, connection, signAndSendTransaction, signMessage]);
 
   const seated = !error && signedIn && account !== null && walletsReady;
-  // The player's name, picture and email, compared by value: a new object each render is not a new identity.
-  const profile = signedIn ? profileOf(user) : null;
-  const name = profile?.name ?? null;
-  const avatar = profile?.avatar ?? null;
-  const email = signedIn ? (user.email?.address ?? user.google?.email ?? null) : null;
+  // The player's email, for their own account panel only (identity.tsx): no name is taken from the sign-in.
+  const email = signedIn ? (user.email?.address ?? null) : null;
   useEffect(() => {
     if (!ready) return takeSeat({ kind: "starting" });
     if (!signedIn) return takeSeat({ kind: "signedOut", signIn: () => login() });
@@ -116,9 +113,9 @@ function PlayerWallet() {
     takeSeat({
       kind: "ready",
       account,
-      identity: { kind: "player", name, avatar, email, signOut: () => void logout() },
+      identity: { kind: "player", email, signOut: () => void logout() },
     });
-  }, [ready, error, signedIn, seated, account, name, avatar, email, login, logout]);
+  }, [ready, error, signedIn, seated, account, email, login, logout]);
   return null;
 }
 
@@ -137,18 +134,6 @@ function embeddedSolanaAddress(user: User): string | null {
   for (const a of user.linkedAccounts)
     if (a.type === "wallet" && a.chainType === "solana" && a.walletClientType === "privy") return a.address;
   return null;
-}
-
-/** A signed-in player's name and picture, from the login they used. */
-function profileOf(user: User): { name: string | null; avatar: string | null } {
-  if (user.twitter)
-    return {
-      name: user.twitter.username ? `@${user.twitter.username}` : user.twitter.name,
-      avatar: user.twitter.profilePictureUrl ?? null,
-    };
-  if (user.google) return { name: user.google.name ?? user.google.email.split("@")[0]!, avatar: null };
-  if (user.email) return { name: user.email.address.split("@")[0]!, avatar: null };
-  return { name: null, avatar: null };
 }
 
 const asError = (e: unknown, what: string) => new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`);

@@ -15,7 +15,7 @@ import { notify } from "@/lib/notice";
 import { ticketOf, type Side } from "@/lib/game/ticket";
 import { play as sound } from "@/lib/sound";
 import { Crt, RailChip } from "@/ui/Crt";
-import { askHowTo, HowTo, useHowToShown } from "./HowTo";
+import { HowTo, useHowToShown } from "./HowTo";
 import { stageLine } from "./Question";
 import { FeedVideo } from "@/ui/FeedVideo";
 import { sceneOf } from "@/ui/scenes";
@@ -25,10 +25,9 @@ import { cx } from "@/ui/cx";
 import type { Play } from "./usePlay";
 
 export function CabScreen({ play }: { play: Play }) {
-  const { view, cab, feed, windowSecs } = play;
+  const { view, cab, feed } = play;
   const { featured: f, stage } = play.stage;
   const youtube = feed.source.platform === "youtube" ? feed.source.id : null;
-  const row = f.mode === "closed" ? null : f.row;
   return (
     <Crt
       line={play.line}
@@ -36,35 +35,23 @@ export function CabScreen({ play }: { play: Play }) {
       scene={sceneOf(feed.name)}
       counting={stage?.kind === "live"}
       asleep={!view.open}
+      // The rail says two things: whether rounds are running now, and what the round on stage is for you. The minute's
+      // time is the question's (under the CRT), and the countdown is the display's (below the picture): once each.
       top={
         <>
-          {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
+          {/* On a phone the rail holds one chip beside the switch: what the round is for you, when there is one. */}
+          {view.open ? (
+            <RailChip tone="live" className={f.mode === "closed" ? "" : "max-sm:hidden"}>
+              LIVE
+            </RailChip>
+          ) : (
+            <RailChip className={f.mode === "closed" ? "" : "max-sm:hidden"}>OFF HOURS</RailChip>
+          )}
           {f.mode === "bet" &&
-            (f.position ? <RailChip tone="busy">YOU'RE IN</RailChip> : <RailChip tone="open">BETS OPEN</RailChip>)}
+            (f.position ? <RailChip tone="busy">YOU'RE IN</RailChip> : <RailChip tone="open">TRADING OPEN</RailChip>)}
           {f.mode === "journey" && <RailChip tone="busy">YOUR ROUND</RailChip>}
           {f.mode === "called" && <RailChip tone="busy">YOUR CALL</RailChip>}
           {f.mode === "call" && <RailChip>FREE CALL</RailChip>}
-          {(f.mode === "bet" || f.mode === "call") && (
-            <button
-              type="button"
-              onClick={askHowTo}
-              className="rounded-lg border-2 border-deck-line px-2.5 py-0.5 text-[11px] font-extrabold tracking-[0.12em] text-lit hover:border-amber sm:text-xs"
-            >
-              HOW TO PLAY
-            </button>
-          )}
-          {row && (
-            <span className="ml-auto flex items-baseline gap-2">
-              <span className="hidden text-[10px] font-extrabold tracking-[0.16em] text-dim sm:inline">
-                THE MINUTE · {cab.zoneLabel}
-              </span>
-              <Segment
-                value={clock(row.round.windowStart, cab.timeZone, true)}
-                className="text-lg sm:text-xl"
-                label={`${clock(row.round.windowStart, cab.timeZone, true)} to ${clock(row.round.windowStart + windowSecs, cab.timeZone, true)}`}
-              />
-            </span>
-          )}
         </>
       }
       bottom={<Display play={play} stage={stage} />}
@@ -80,32 +67,32 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
   const row = f.mode === "closed" ? null : f.row;
   const howTo = useHowToShown(row ? row.round.windowStart - now : 0);
   if (f.mode === "closed" || !stage) {
-    if (view.nextWindow === null) return <Readout label="CAB CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
+    if (view.nextWindow === null) return <Readout label="CAMERA CLOSED" value={<Status>NO HOURS SCHEDULED</Status>} />;
     return (
       <Readout
         label={firstRound(view.nextWindow, cab, { yours: false })}
         value={<Countdown secs={view.nextWindow - now} className="text-3xl sm:text-4xl" />}
-        side={<span className="block max-w-[30ch]">This camera plays during {cab.city || "its"} evening hours.</span>}
+        side={<span className="block max-w-[30ch]">Rounds run in {cab.city || "the camera's"} evening hours.</span>}
       />
     );
   }
   const start = f.row.round.windowStart;
-  const span = `${clock(start, cab.timeZone, true)}–${clock(start + windowSecs, cab.timeZone, true)}`;
   if ((f.mode === "bet" || f.mode === "call") && howTo)
-    return <HowTo now={now} startsAt={start} line={stageLine(play)} />;
+    return <HowTo now={now} startsAt={start} line={stageLine(play)} free={f.mode === "call"} />;
   if (f.mode === "bet" || f.mode === "call")
     return (
       <Readout
-        label={f.mode === "bet" ? "BETS CLOSE IN" : "NEXT MINUTE IN"}
+        label={f.mode === "bet" ? "TRADING CLOSES IN" : "NEXT MINUTE IN"}
         value={<Countdown secs={start - now} className="text-4xl sm:text-5xl" />}
         side={
           f.mode === "bet" && f.position ? (
             <span>
-              you're in · <b className="text-amber">{sideName(ticketOf(f.position, f.row.market).side)}</b> · the minute
-              plays {span}
+              you're in · <b className="text-amber">{sideName(ticketOf(f.position, f.row.market).side)}</b>
             </span>
+          ) : f.mode === "bet" ? (
+            <span>pick YES or NO on the deck</span>
           ) : (
-            <span>then the minute plays {span}</span>
+            <span>make your free call on the deck</span>
           )
         }
       />
@@ -172,7 +159,7 @@ function Display({ play, stage }: { play: Play; stage: Stage | null }) {
           value={<Status>{voidReason(stage.reason).headline}</Status>}
           side={
             stage.roll && "to" in stage.roll
-              ? `your bet rolls to ${clock(stage.roll.to, cab.timeZone)}`
+              ? `your position rolls to ${clock(stage.roll.to, cab.timeZone)}`
               : "the market paid NO"
           }
         />

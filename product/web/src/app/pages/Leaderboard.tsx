@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
 import { fmtUsdc } from "@/lib/game/money";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
@@ -30,7 +32,23 @@ export function LeaderboardPage() {
           </p>
           <ol className="mt-8 grid gap-2">
             {board.data.length === 0 && (
-              <li className="text-center text-lit">Nobody on the board yet. Trade a minute and take the top spot.</li>
+              <li className="grid justify-items-center gap-4 rounded-xl border-2 border-dashed border-deck-line px-5 py-8 text-center">
+                <p className="max-w-[46ch] text-[15px] font-semibold leading-relaxed text-lit">
+                  Nobody on the board yet. A market opens on a camera once its counts are reliable (no more than 1 round
+                  in 10 void); the first trader in profit takes the top spot.
+                </p>
+                <Link
+                  to="/"
+                  className="group inline-flex items-center gap-2.5 rounded-[12px] border-[3px] border-ink bg-amber px-4 py-2.5 font-display text-xl font-black tracking-[0.06em] text-ink shadow-[0_5px_0_var(--color-ink)] transition-transform hover:-translate-y-px active:translate-y-1 active:shadow-none"
+                >
+                  TRADE THE LIVE CAMERA
+                  <ArrowRight
+                    aria-hidden
+                    className="size-5 transition-transform group-hover:translate-x-0.5"
+                    strokeWidth={3}
+                  />
+                </Link>
+              </li>
             )}
             {board.data.map((r) => {
               const you = r.wallet === player?.account.address;

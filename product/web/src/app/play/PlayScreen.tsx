@@ -44,12 +44,17 @@ function Playing({ play }: { play: Play }) {
           <RoundBoard play={play} />
         </div>
         <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-2">
-          {/* Sized to the viewport's height on a desktop (useStageReserve), so the question stays above the deck. */}
-          <div ref={crt} className="mx-auto w-full lg:max-w-[calc((100dvh-var(--stage-reserve,560px))*16/9+60px)]">
-            <CabScreen play={play} />
-          </div>
-          <div ref={question}>
-            <Question play={play} />
+          {/* Sized to the viewport's height on a desktop (useStageReserve), so the question stays above the deck; never
+              narrower than 34rem, where the rails still set on one line. Without that floor a short window narrowed the
+              CRT, its rails wrapped and grew, the reserve grew with them, and the CRT shrank to a sliver. */}
+          <div className="mx-auto grid w-full gap-3 lg:max-w-[max(34rem,calc((100dvh-var(--stage-reserve,560px))*16/9+60px))]">
+            <div ref={crt}>
+              <CabScreen play={play} />
+            </div>
+            {/* The question sits under the screen it asks about, aligned to it at every width. */}
+            <div ref={question}>
+              <Question play={play} />
+            </div>
           </div>
         </div>
         <div className="order-3 flex flex-col gap-5 lg:order-3">

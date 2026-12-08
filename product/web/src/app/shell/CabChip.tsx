@@ -8,10 +8,10 @@ export const cabChipClass =
 
 export const cabPlace = (c: { place: string; city: string }) => `${c.place}${c.city ? `, ${c.city}` : ""}`;
 
-/** The cab's spoken name: "Cab 01, Kabukicho, Tokyo". */
+/** The camera's spoken name: "Camera 01, Kabukicho, Tokyo". */
 export function cabChipName(feed: string): string {
   const cab = cabOf({ name: feed });
-  return `Cab ${cab.number}, ${cabPlace(cab)}`;
+  return `Camera ${cab.number}, ${cabPlace(cab)}`;
 }
 
 export function CabChipFace({ feed }: { feed: string }) {
@@ -19,7 +19,7 @@ export function CabChipFace({ feed }: { feed: string }) {
   return (
     <>
       <span aria-hidden className="size-2.5 rounded-full bg-led-red shadow-[0_0_8px_var(--color-led-red)]" />
-      <span>CAB {cab.number}</span>
+      <span>CAM {cab.number}</span>
       <span className="hidden 2xl:inline">· {cabPlace(cab)}</span>
       <ChevronDown size={16} strokeWidth={3} aria-hidden />
     </>

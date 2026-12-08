@@ -1,5 +1,5 @@
 // The 404 screen both sites share: a dark cabinet panel with the code lit on its display, one sentence, and the ways
-// back. Each site passes its own ways: the app sends the player back to the cab, the landing site to its front page.
+// back. Each site passes its own ways: the app sends the player back to trading, the landing site to its front page.
 import { ArrowRight } from "lucide-react";
 import { Segment } from "./Segment";
 import { cx } from "./cx";

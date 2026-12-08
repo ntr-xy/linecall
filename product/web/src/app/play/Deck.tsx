@@ -57,7 +57,7 @@ export function Deck({ play }: { play: Play }) {
         <CallDeck play={play} round={f.row.round} />
       ) : (
         <p className="py-6 text-center font-display text-2xl font-black tracking-[0.08em] text-marquee">
-          {play.view.nextWindow !== null ? "CAB ASLEEP" : "CAB CLOSED"}
+          {play.view.nextWindow !== null ? "OFF HOURS" : "CAMERA CLOSED"}
         </p>
       )}
     </section>
@@ -178,7 +178,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
 
   const yesBps = f.row.stage.priceBps;
   const startLabel = signedOut
-    ? "SIGN IN TO PLAY"
+    ? "SIGN IN TO TRADE"
     : busy
       ? player?.funding.state === "funding"
         ? "COIN IN…"
@@ -292,7 +292,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
       <StartButton
         label={startLabel}
         detail={
-          signedOut ? "EMAIL · FREE PLAY MONEY" : (problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`)
+          signedOut ? "EMAIL · FREE PLAY MONEY" : (problem ?? `buy ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`)
         }
         disabled={problem !== null}
         busy={busy}
@@ -304,8 +304,8 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
 
 /** What a cash-out says of the rest it keeps, by why pm-AMM refused to buy it (`keptWhy`; a closed market offers none). */
 const KEPT: Record<Exclude<KeptWhy, "closed">, (side: string) => string> = {
-  dust: (side) => `The last ${side} is too small to sell: it stays on your ticket and pays if right.`,
-  unsellable: (side) => `The pool can't take your last ${side} right now: it stays on your ticket and pays if right.`,
+  dust: (side) => `The last ${side} is too small to sell: it stays in your position and pays if right.`,
+  unsellable: (side) => `The pool can't take your last ${side} right now: it stays in your position and pays if right.`,
 };
 
 /**
@@ -465,7 +465,7 @@ function JourneyDeck({ play, position, market }: { play: Play; position: Positio
       <div className="grid gap-3">
         {won && initials === null && <InitialsEntry current={null} />}
         <div>
-          <Cap>Your ticket</Cap>
+          <Cap>Your position</Cap>
           <p className="mt-1 font-display text-3xl font-black tracking-[0.04em] text-marquee">
             {side === null ? "SOLD" : `${side.toUpperCase()} · ${sideLine(side, market.threshold)}`}
           </p>

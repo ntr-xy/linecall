@@ -32,7 +32,7 @@ export function useClaimInitials(): { claim(initials: string): Promise<boolean>;
           [["wallet"], ["leaderboard"], ["trades"]].map((queryKey) => qc.invalidateQueries({ queryKey })),
         );
         sound("coin");
-        notify("ok", `${initials} on the board`, "your initials show on the leaderboard and live plays");
+        notify("ok", `${initials} on the board`, "your initials show on the leaderboard and live trades");
         return true;
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));

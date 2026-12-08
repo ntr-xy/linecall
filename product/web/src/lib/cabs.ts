@@ -48,7 +48,7 @@ export function cabOf(feed: Pick<Feed, "name">): Cab {
   return { number: "--", place: feed.name, city: "", timeZone: "UTC", zoneLabel: "UTC", lineAt: null };
 }
 
-export const cabTitle = (c: Cab): string => `CAB ${c.number} · ${c.place}${c.city ? `, ${c.city}` : ""}`.toUpperCase();
+export const cabTitle = (c: Cab): string => `CAM ${c.number} · ${c.place}${c.city ? `, ${c.city}` : ""}`.toUpperCase();
 
 /** A cab's place on the floor: its catalogue number; a feed with no catalogue entry after every numbered cab. */
 const floorOrder = (feed: string): number => CABS[feed]?.number ?? Number.POSITIVE_INFINITY;

@@ -7,7 +7,7 @@ import { Countdown } from "@/ui/Countdown";
 import { Segment } from "@/ui/Segment";
 
 const seen = stored<boolean>("parallax.howto.seen", false, (raw) => raw === true);
-/** Asked for again (the rail's HOW TO PLAY key): shown whatever the countdown, until GOT IT. */
+/** Asked for again (the question line's "How it works"): shown whatever the countdown, until GOT IT. */
 const asked = stored<boolean>("parallax.howto.asked", false, (raw) => raw === true);
 
 /** Whether the tour belongs on the display now: unseen with room before the minute, or asked for. */
@@ -26,7 +26,7 @@ const done = (): void => {
 /** The tour runs only while the minute is further off than this, so it never hides a closing countdown. */
 export const HOWTO_ROOM_SECS = 45;
 
-const stepsFor = (line: number | null) => [
+const stepsFor = (line: number | null, free: boolean) => [
   {
     lamp: "1 OPEN",
     title: "PICK A SIDE",
@@ -38,7 +38,9 @@ const stepsFor = (line: number | null) => [
   {
     lamp: "2 LOCK",
     title: "THE MINUTE PLAYS",
-    body: "Bets close as the minute starts. Watch it live and tap each vehicle yourself.",
+    body: free
+      ? "Calls lock as the minute starts. Watch it live and tap each vehicle yourself."
+      : "Trading closes as the minute starts. Watch it live and tap each vehicle yourself.",
   },
   {
     lamp: "3 COUNT",
@@ -53,8 +55,19 @@ const stepsFor = (line: number | null) => [
 ];
 
 /** `line`: the round on stage's line (its market's, or the usual count a free call is made against). */
-export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; line: number | null }) {
-  const steps = stepsFor(line);
+export function HowTo({
+  now,
+  startsAt,
+  line,
+  free = false,
+}: {
+  now: number;
+  startsAt: number;
+  line: number | null;
+  /** The round on stage has no market: a free call, so nothing closes, the minute just starts. */
+  free?: boolean;
+}) {
+  const steps = stepsFor(line, free);
   // It steps only when asked (NEXT): a step that moved on by itself could leave before it was read (WCAG 2.2.2).
   const [at, setAt] = useState(0);
   const step = steps[Math.min(at, steps.length - 1)]!;
@@ -70,7 +83,7 @@ export function HowTo({ now, startsAt, line }: { now: number; startsAt: number; 
       </div>
       <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
         <span className="flex items-baseline gap-2 text-[10px] font-extrabold tracking-[0.16em] text-dim">
-          BETS CLOSE IN <Countdown secs={startsAt - now} className="text-xl" />
+          {free ? "NEXT MINUTE IN" : "TRADING CLOSES IN"} <Countdown secs={startsAt - now} className="text-xl" />
         </span>
         <span className="flex gap-2">
           {!last && (

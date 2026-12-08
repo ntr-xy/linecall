@@ -10,6 +10,7 @@ import type { Stats } from "@/lib/api/types";
 import { cabOf, cabTitle } from "@/lib/cabs";
 import { q } from "@/lib/data/queries";
 import { useDataSource } from "@/lib/data/source";
+import { DOCS_URL } from "@/lib/env";
 import { explorerAddress } from "@/lib/explorer";
 import { fmtUsdc } from "@/lib/game/money";
 import { voidReason } from "@/lib/game/stage";
@@ -41,7 +42,7 @@ export function ProofPage() {
       <TopBar feed={null} cab={null} />
       <main className="mx-auto mt-8 max-w-5xl px-3 sm:px-6">
         <div className="rounded-cab border-4 border-ink bg-glass px-5 py-7 text-lit shadow-[inset_0_0_0_3px_oklch(0.32_0.02_50),0_10px_0_var(--color-shell-lo),0_22px_40px_-12px_oklch(0.3_0.12_40/0.6)] sm:px-9 sm:py-9">
-          <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <header className="grid items-start gap-x-8 gap-y-4 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div>
               <h1 className="font-display text-[clamp(2.5rem,5vw,3.25rem)] font-black uppercase leading-none tracking-[0.1em] text-marquee">
                 Proof
@@ -50,6 +51,36 @@ export function ProofPage() {
                 Who counted each minute and whether they agreed, how each round settled, and what was traded on it.
                 Every number here is read from Solana devnet.
               </p>
+              {/* A long page of books: the way to each part, and the way to rerun a count yourself. */}
+              <nav aria-label="On this page" className="mt-5 flex flex-wrap gap-2">
+                {(
+                  [
+                    ["verifiers", "Verifiers"],
+                    ["programs", "Programs"],
+                    ["trust", "What you trust"],
+                    ["oracle", "Rounds"],
+                    ["markets", "Markets"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <a
+                    key={id}
+                    href={`#${id}`}
+                    className="rounded-[10px] border-2 border-deck-line px-3 py-1.5 text-xs font-extrabold uppercase tracking-[0.1em] text-lit transition-colors hover:border-amber hover:text-amber"
+                  >
+                    {label}
+                  </a>
+                ))}
+                <a
+                  href={`${DOCS_URL}#check`}
+                  target="_blank"
+                  rel="noopener"
+                  className="inline-flex items-center gap-1 rounded-[10px] border-2 border-amber px-3 py-1.5 text-xs font-extrabold uppercase tracking-[0.1em] text-amber transition-colors hover:bg-amber hover:text-ink"
+                >
+                  Check a round yourself
+                  <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={3} />
+                  <span className="sr-only"> (the docs, opens in a new tab)</span>
+                </a>
+              </nav>
             </div>
             <div className="grid gap-1.5 sm:justify-items-end">
               <Cap>Read at · UTC</Cap>
@@ -106,7 +137,7 @@ export function ProofPage() {
           <div className="grid gap-x-12 lg:grid-cols-2">
             <Section id="oracle" title="The oracle">
               <p className="max-w-[52ch] text-[15px] font-semibold leading-relaxed">
-                Each round is one minute on a cab's camera. The verifiers' counts settle it: counted, or void when they
+                Each round is one minute of one camera. The verifiers' counts settle it: counted, or void when they
                 can't settle on one number.
               </p>
               <ul className="mt-6 grid gap-6">

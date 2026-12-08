@@ -9,7 +9,7 @@ import { fmtUsdc } from "../game/money";
 import { litCells, unlitCells } from "../segment";
 
 export type WinCard = {
-  /** "CAB 01 · KABUKICHO, TOKYO" */
+  /** "CAM 01 · KABUKICHO, TOKYO" */
   cab: string;
   /** "19:00 JST" */
   minute: string;

@@ -16,13 +16,13 @@ export function CoinSlot({ funding, now, onRetry }: { funding: Funding; now: num
     : jammed
       ? "COIN JAMMED"
       : funding.state === "reclaiming"
-        ? "CLEARING OLD TICKETS"
+        ? "CLEARING OLD TRADES"
         : "INSERTING COIN";
   const body = jammed
     ? funding.error.message
     : funding.state === "reclaiming"
-      ? `Collecting ${funding.tickets} settled ticket${funding.tickets === 1 ? "" : "s"}: ${funding.tickets === 1 ? "its" : "their"} account deposits come back to pay this bet's fees.`
-      : "Devnet mUSDC and a little fee SOL are on their way to your wallet. Your bet goes in right after.";
+      ? `Collecting ${funding.tickets} settled trade${funding.tickets === 1 ? "" : "s"}: ${funding.tickets === 1 ? "its" : "their"} account deposits come back to pay this trade's fees.`
+      : "Devnet mUSDC and a little fee SOL are on their way to your wallet. Your trade goes in right after.";
   const wait = retry?.kind === "at" ? Math.max(0, retry.at - now) : 0;
   return (
     <div

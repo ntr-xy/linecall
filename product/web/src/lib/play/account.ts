@@ -49,6 +49,6 @@ export const canPlay = (b: Balances): boolean => b.usdc >= PLAYABLE.usdc && b.so
 export class TicketChanged extends Error {
   override name = "TicketChanged";
   constructor(readonly holds: Held) {
-    super("Your ticket changed since the quote. Quoting again.");
+    super("Your position changed since the quote. Quoting again.");
   }
 }

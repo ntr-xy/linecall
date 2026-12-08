@@ -177,14 +177,17 @@ function Rail({ side, top, motion }: { side: "left" | "right"; top: string; moti
 export function RailChip({
   children,
   tone = "plain",
+  className,
 }: {
   children: ReactNode;
   tone?: "live" | "open" | "busy" | "plain";
+  className?: string;
 }) {
   return (
     <span
       className={cx(
         "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-extrabold tracking-[0.12em] sm:text-xs",
+        className,
         tone === "live" && "bg-ink text-led-red",
         tone === "open" && "bg-led-green text-ink",
         tone === "busy" && "bg-amber text-ink",
