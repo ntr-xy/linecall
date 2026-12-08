@@ -70,8 +70,9 @@ export function guardIssue(playlist: MediaPlaylist, firstSq: number, lastSq: num
   const lag = edge - startOf.get(lastSq)! - at(lastSq).frames!;
   if (lag * 1000 > LAG_MS * fps)
     return `the window ends ${min(lag)} before the live edge, more than ${LAG_MS / 60_000} min`;
-  // Rule 2: a marked anchor (a DISCONTINUITY with its own PDT) is a timeline's start, so its depth does not matter.
-  const marked = first.anchorDiscontinuity;
+  // Rule 2: a marked anchor (a DISCONTINUITY with its own PDT) is a timeline's start, so its depth does not matter,
+  // unless it is the listing's head: a server may print tags on its head, so a head is never taken as marked.
+  const marked = first.anchorDiscontinuity && anchor !== head;
   if (!marked && edge * 1000 < DEPTH_MS * fps)
     return `its anchor (sq ${anchor}) is ${min(edge)} before the live edge, less than ${DEPTH_MS / 60_000} min`;
   for (let sq = anchor; sq < firstSq; sq++) {

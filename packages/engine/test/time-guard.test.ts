@@ -109,6 +109,23 @@ test("a marked anchor (DISCONTINUITY and PDT on one segment) needs no depth; an 
   );
 });
 
+test("a marked head is an ordinary head: the depth rule binds it, as tags on a listing's head prove nothing", () => {
+  // A 25 min listing whose head carries DISCONTINUITY and PDT, as a server could print it.
+  const short = listing(1000, 300, { tags: { 1000: ["#EXT-X-DISCONTINUITY"] } });
+  expect(short.segments[0]).toMatchObject({ anchorSq: 1000, anchorDiscontinuity: true });
+  expect(guard(short)).toMatch(/its anchor \(sq 1000\) is 25\.0 min before the live edge, less than 50 min/);
+});
+
+test("a PDT after a marked anchor, with no DISCONTINUITY of its own, is an ordinary anchor again", () => {
+  const at = T + 3_600_000;
+  const p = listing(1000, 720, {
+    tags: { 1500: reconnect(at), 1580: [`#EXT-X-PROGRAM-DATE-TIME:${new Date(at + 400_000).toISOString()}`] },
+  });
+  expect(p.segments.find((s) => s.sq === 1500)).toMatchObject({ anchorDiscontinuity: true });
+  expect(p.segments.find((s) => s.sq === 1580)).toMatchObject({ anchorSq: 1580, anchorDiscontinuity: false });
+  expect(guard(p)).toMatch(/its anchor \(sq 1580\) is 11\.7 min before the live edge, less than 50 min/);
+});
+
 test("a marked anchor keeps the odd-segment rule: an odd segment after it blocks the window once 35 min old", () => {
   // The reconnect's first segment is odd (112 frames, as measured), 35.0+ min before the edge.
   const at = T + 3_600_000;

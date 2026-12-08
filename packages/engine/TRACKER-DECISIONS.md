@@ -1432,10 +1432,17 @@ and a dump made by 0.3.0 is refused by the same rule.
   anchored at a2, not a1, against rule 4. When a1 is the marked one, a2 is an ordinary anchor and its depth is required
   as before. Rules 1, 3 and 4 are unchanged, so odd segments after a reconnect still block windows from when they are
   35 min old until an anchor passes them.
-- **Effect.** A reconnect with no odd segment after it costs no round; with odd segments it costs at most about 2
-  (the 35–60 min stretch rule 3 already had). A window straddling the reconnect stays unreadable (rule 4). Version
+- **Effect.** Windows after a reconnect are readable at once: a reconnect with no odd segment after it costs only
+  the round whose tracking range (window plus pre- and postroll, 70 s) covers it, and with odd segments after it about
+  2 more (the 35–60 min stretch rule 3 already had). That straddling round is not unreadable but down: window
+  selection (window.ts) sees the reconnect's clock jump as a hole in the feed's own timeline, so it is a committed
+  feed_down round and counts toward the failure rate, as before this change. A head anchor is never marked, even if a
+  listing prints a DISCONTINUITY on its head (tags on a head prove nothing: review of 2026-12-08). Version
   0.4.1: segment timing (`startAfter`) is untouched and 0.4.1 accepts a superset of the snapshots 0.4.0 accepted, so
   every 0.4.0 reading reproduces under 0.4.1, and verifiers on either version never time a window differently.
 - **Residual.** The premise that every client lists the same marked anchor rests on the 2026-12-07 logs and one
-  captured playlist. If a client ever listed a reconnect without its tags, the cross-client check (exact comparison of
-  passing snapshots' window times) refuses the window as FeedInconsistent: an abstention, never a wrong count.
+  captured playlist. If a client ever listed a reconnect without its tags, two verifiers could time a window apart:
+  the cross-client exact check (passing snapshots' window times) runs only when a verifier resolves a second client,
+  which a plan does only on a fetch fallback, so it is not a guarantee. A simulation in review (two reconnects, odd
+  segments after them, both listing lengths, every snapshot edge, five sub-ms phases, 1308 windows) found no timing
+  disagreement under 0.4.1, none between 0.4.0 and 0.4.1, and readable windows up from 508 to 1088.
