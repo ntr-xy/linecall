@@ -6,9 +6,7 @@
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": [
-          "src/ui/Crt.tsx"
-        ],
+        "files": ["src/ui/Crt.tsx"],
         "createdAt": "2026-12-07T04:59:30.130Z",
         "reason": "Claude: the counting-line bracket under the CRT glass (three amber borders with softened bottom corners) is the DESIGN.md 'Counting line' bracket, not a card; pre-existing"
       }

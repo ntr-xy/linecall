@@ -7,7 +7,10 @@ import { defineConfig, loadEnv } from "vite";
 
 const SITES = { app: { port: 5174 }, landing: { port: 5173 } } as const;
 /** Each site's pages (its Vite root's HTML files): the landing site also serves the docs at /docs/ and the 404 page. */
-const PAGES: Record<keyof typeof SITES, string[]> = { app: ["index.html"], landing: ["index.html", "docs/index.html", "404.html"] };
+const PAGES: Record<keyof typeof SITES, string[]> = {
+  app: ["index.html"],
+  landing: ["index.html", "docs/index.html", "404.html"],
+};
 type Site = keyof typeof SITES;
 
 export default defineConfig(({ mode }) => {
