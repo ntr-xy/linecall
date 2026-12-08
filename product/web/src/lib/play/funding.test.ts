@@ -26,6 +26,23 @@ describe("dripAnswer", () => {
     expect(soon.message).toBe("Out of coins for this wallet. Next continue in 1:30:00.");
   });
 
+  test("the drip funds only a signed-in player's own wallet: each refusal says why, and only a key-server outage retries", () => {
+    for (const [status, code, message] of [
+      [401, "signInRequired", "Sign in with your email to get play money."],
+      [403, "notYourWallet", "The drip only funds the wallet your sign-in created."],
+      [409, "playerHasWallet", "Your play money already went to your other wallet."],
+      [409, "walletTaken", "This wallet's play money belongs to another player."],
+    ] as const) {
+      const r = refusal(dripAnswer(status, { code }, null));
+      expect([r.code, r.message, r.retry]).toEqual([code, message, { kind: "never" }]);
+    }
+    const down = refusal(dripAnswer(503, { code: "identityUnavailable" }, 10, 1_000));
+    expect([down.message, down.retry]).toEqual([
+      "Couldn't check your sign-in just now. Trying again shortly.",
+      { kind: "at", at: 1_010 },
+    ]);
+  });
+
   test("limits retry when the API says, or after a sensible wait", () => {
     expect(refusal(dripAnswer(429, { code: "clientLimit" }, 1_200, 1_000)).retry).toEqual({ kind: "at", at: 2_200 });
     expect(refusal(dripAnswer(503, { code: "poolLow" }, null, 1_000)).retry).toEqual({ kind: "at", at: 1_900 });

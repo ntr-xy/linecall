@@ -45,6 +45,8 @@ export function dripAnswer(
   switch (code) {
     case "signInRequired":
       return refuse("Sign in with your email to get play money.", { kind: "never" });
+    case "identityUnavailable":
+      return refuse("Couldn't check your sign-in just now. Trying again shortly.", later(10));
     case "notYourWallet":
       return refuse("The drip only funds the wallet your sign-in created.", { kind: "never" });
     case "playerHasWallet":
