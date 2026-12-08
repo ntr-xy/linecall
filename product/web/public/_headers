@@ -1,0 +1,10 @@
+# Response headers for both sites (Cloudflare Workers static assets reads this file from each build's assets).
+# A full Content-Security-Policy waits for a pass with a real Privy sign-in: its iframes, YouTube's embed, the RPC and
+# the API must all be allowed, and a wrong directive breaks sign-in. Until then, framing is refused outright.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
