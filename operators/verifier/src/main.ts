@@ -2,7 +2,7 @@
 // parallax-verifier: one process per verifier key.
 //
 //   parallax-verifier run      --key <operator.json> [--authority <pubkey>] --feed <name>[,<name>…]
-//                              [--data <dir>] [--specs <dir>] [--lock <file>]
+//                              [--data <dir>] [--specs <dir>] [--lock <file>] [--api <url>]
 //   parallax-verifier register --key <authority.json> --stake <tokens> [--operator <pubkey>]
 //   parallax-verifier stake    --key <authority.json> --amount <tokens>
 //   parallax-verifier withdraw --key <authority.json> --amount <tokens>
@@ -15,6 +15,9 @@
 // unless the Verifier account's operator is that key. Token amounts are whole tokens of the config's mint (mock USDC
 // on devnet), to and from the authority's associated token account. Approval is separate: the config authority runs
 // `parallax-admin approve-verifier <verifier account> --apply`.
+//
+// `run --api <url>` publishes each signed Reading to that API (publish.ts) so round receipts can show it; without it
+// the readings stay in the local outbox.
 //
 // Key files must be private (no group or other access). The data directory (salts and Readings) is kept 0700 with
 // 0600 files.
@@ -45,6 +48,7 @@ import { Agent } from "./agent";
 import { CliEngine, engineCommand } from "./engine";
 import { loadKey, privateDir } from "./files";
 import { MachineLock } from "./lock";
+import { Publisher } from "./publish";
 import { lineLogger } from "./log";
 import { ACTIVE_STATES, Store } from "./store";
 
@@ -64,6 +68,7 @@ function options(args: string[]) {
       stake: { type: "string" },
       amount: { type: "string" },
       operator: { type: "string" },
+      api: { type: "string" },
     },
   }).values;
 }
@@ -195,7 +200,13 @@ async function main(argv: string[]): Promise<number> {
           data: dataDir,
           rounds: byState,
           consecutiveAbstentions: Object.fromEntries(store.consecutiveAbstentions()),
-          outbox: store.outbox().filter((e) => e.postedAt === null).length,
+          outbox: (() => {
+            const entries = store.outbox();
+            return {
+              unposted: entries.filter((e) => e.postedAt === null && e.refused === null).length,
+              refused: entries.filter((e) => e.refused !== null).length,
+            };
+          })(),
           readSecs: reads.slice(-20).map((r) => ({ lockWait: r.lockWaitMs / 1000, engine: r.engineMs / 1000 })),
           recent: rows.slice(-10).map((r) => ({
             round: r.round,
@@ -245,12 +256,25 @@ async function main(argv: string[]): Promise<number> {
           `data ${dataDir}; engine ${engine.command.join(" ")}; ${store.active().length} rounds to resume ` +
           `(${ACTIVE_STATES.join("/")})`,
       );
+      const publisher = o.api ? new Publisher({ store, api: o.api, log }) : null;
+      log.info(publisher ? `publishing signed readings to ${o.api}` : "not publishing signed readings (no --api)");
       let stopping = false;
       const stop = () => {
         stopping = true;
       };
       process.on("SIGINT", stop);
       process.on("SIGTERM", stop);
+      // Publishing has its own loop: a slow API never holds up the agent's pass (and so never a commit).
+      const publishing = (async () => {
+        while (publisher && !stopping) {
+          try {
+            await publisher.flush();
+          } catch (e) {
+            log.warn(`publishing pass failed: ${e instanceof Error ? e.message : String(e)}`);
+          }
+          await Bun.sleep(5_000);
+        }
+      })();
       while (!stopping) {
         try {
           await agent.tick();
@@ -260,6 +284,7 @@ async function main(argv: string[]): Promise<number> {
         await Bun.sleep(2_000);
       }
       log.info("stopping");
+      await publishing;
       await agent.stop();
       store.close();
       return 0;

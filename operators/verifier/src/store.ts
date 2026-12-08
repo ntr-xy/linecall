@@ -135,6 +135,11 @@ CREATE TABLE IF NOT EXISTS outbox (
   envelope TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   posted_at INTEGER,
+  -- Publishing (publish.ts): failed attempts so far, when the next may be made (ms), and the API's reason when it
+  -- refused the envelope for good (it is then never sent again).
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_at INTEGER,
+  refused TEXT,
   UNIQUE (round, kind)
 );
 `;
@@ -189,6 +194,14 @@ export class Store {
     // A store written before reads recorded their source gains the column (its earlier reads have none).
     const readColumns = this.db.query("SELECT name FROM pragma_table_info('reads')").all() as { name: string }[];
     if (!readColumns.some((c) => c.name === "source")) this.db.exec("ALTER TABLE reads ADD COLUMN source TEXT");
+    // A store written before the outbox was published gains its publishing columns (nothing was ever sent from it).
+    const outboxColumns = new Set(
+      (this.db.query("SELECT name FROM pragma_table_info('outbox')").all() as { name: string }[]).map((c) => c.name),
+    );
+    if (!outboxColumns.has("attempts"))
+      this.db.exec("ALTER TABLE outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+    if (!outboxColumns.has("next_at")) this.db.exec("ALTER TABLE outbox ADD COLUMN next_at INTEGER");
+    if (!outboxColumns.has("refused")) this.db.exec("ALTER TABLE outbox ADD COLUMN refused TEXT");
   }
 
   close(): void {
@@ -353,7 +366,8 @@ export class Store {
     const onConflict =
       kind === "revealed"
         ? "DO NOTHING"
-        : "DO UPDATE SET envelope = excluded.envelope, created_at = excluded.created_at WHERE posted_at IS NULL";
+        : "DO UPDATE SET envelope = excluded.envelope, created_at = excluded.created_at, attempts = 0, next_at = NULL, " +
+          "refused = NULL WHERE posted_at IS NULL";
     this.db
       .query(
         `INSERT INTO outbox (round, kind, envelope, created_at) VALUES (?, ?, ?, ?)
@@ -362,13 +376,35 @@ export class Store {
       .run(round, kind, JSON.stringify(envelope), Date.now());
   }
 
-  outbox(): { round: string; kind: string; envelope: unknown; postedAt: number | null }[] {
-    return (this.db.query("SELECT * FROM outbox ORDER BY id").all() as Record<string, unknown>[]).map((r) => ({
-      round: r.round as string,
-      kind: r.kind as string,
-      envelope: JSON.parse(r.envelope as string),
-      postedAt: r.posted_at as number | null,
-    }));
+  outbox(): OutboxEntry[] {
+    return (this.db.query("SELECT * FROM outbox ORDER BY id").all() as Record<string, unknown>[]).map(outboxEntry);
+  }
+
+  /** Entries to publish at `nowMs`: not posted, not refused for good, and past their retry time; oldest first. */
+  dueOutbox(nowMs: number, limit: number): OutboxEntry[] {
+    return (
+      this.db
+        .query(
+          `SELECT * FROM outbox WHERE posted_at IS NULL AND refused IS NULL AND (next_at IS NULL OR next_at <= ?)
+           ORDER BY id LIMIT ?`,
+        )
+        .all(nowMs, limit) as Record<string, unknown>[]
+    ).map(outboxEntry);
+  }
+
+  /** The API stored the entry (or already held exactly it). */
+  outboxPosted(id: number, atMs: number): void {
+    this.db.query("UPDATE outbox SET posted_at = ?, next_at = NULL WHERE id = ?").run(atMs, id);
+  }
+
+  /** A failed attempt that may succeed later: try again at `nextAtMs`. */
+  outboxRetry(id: number, nextAtMs: number): void {
+    this.db.query("UPDATE outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(nextAtMs, id);
+  }
+
+  /** The API refused the entry for good: never sent again (a replacing observation clears it). */
+  outboxRefused(id: number, reason: string): void {
+    this.db.query("UPDATE outbox SET attempts = attempts + 1, refused = ? WHERE id = ?").run(reason, id);
   }
 
   /** Consecutive abstentions at the end of each feed's history (rounds that reached a decision only). */
@@ -386,4 +422,29 @@ export class Store {
     }
     return out;
   }
+}
+
+/** A signed Reading queued for the API (publish.ts). */
+export type OutboxEntry = {
+  id: number;
+  round: string;
+  kind: "revealed" | "observation";
+  envelope: unknown;
+  postedAt: number | null;
+  attempts: number;
+  nextAt: number | null;
+  refused: string | null;
+};
+
+function outboxEntry(r: Record<string, unknown>): OutboxEntry {
+  return {
+    id: r.id as number,
+    round: r.round as string,
+    kind: r.kind as "revealed" | "observation",
+    envelope: JSON.parse(r.envelope as string),
+    postedAt: r.posted_at as number | null,
+    attempts: r.attempts as number,
+    nextAt: r.next_at as number | null,
+    refused: r.refused as string | null,
+  };
 }
