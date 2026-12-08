@@ -123,6 +123,22 @@
        never the default white. */
     background-color: var(--color-shell);
   }
+  /* The landing site's pages (<html class="site">): a #section link lands below the sticky marquee (its height is
+     --marquee-h, published by SiteMarquee), with room to breathe, and glides there unless motion is reduced. */
+  html.site {
+    scroll-padding-top: calc(var(--marquee-h, 0px) + 1.5rem);
+  }
+  /* The docs below laptop width: the marquee scrolls away and the index strip sticks instead. */
+  @media (width < 64rem) {
+    html.site:has([data-index-strip]) {
+      scroll-padding-top: 4.75rem;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html.site {
+      scroll-behavior: smooth;
+    }
+  }
   body {
     @apply bg-shell font-sans text-ink antialiased;
     font-variant-numeric: tabular-nums;

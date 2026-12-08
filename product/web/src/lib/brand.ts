@@ -10,6 +10,8 @@ export const BRAND = {
   tagline: ["Over the line or under.", "Make the call."] as const,
   /** The source: programs, engine, verifier and this site. Its README holds the setup and the rerun instructions. */
   repo: "https://github.com/ntr-xy/linecall",
+  /** Where a player, a judge or a camera owner writes to us. */
+  contact: "hello@linecall.trade",
 } as const;
 
 /** The tagline as one line of text (titles, share text, meta descriptions). */

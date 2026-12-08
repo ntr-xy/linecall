@@ -5,7 +5,7 @@
 // from the same data as the rest of the site.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Feed, Stats } from "@/lib/api/types";
 import { BRAND } from "@/lib/brand";
 import { q } from "@/lib/data/queries";
@@ -15,13 +15,16 @@ import { API_URL, APP_URL } from "@/lib/env";
 import { explorerAddress } from "@/lib/explorer";
 import { shortKey } from "@/lib/format";
 import { fmtUsdc } from "@/lib/game/money";
+import { playMoneyRule, useDripTerms } from "@/lib/play/dripTerms";
 import { rerunCommand } from "@/lib/rerun";
 import { Segment } from "@/ui/Segment";
 import { TrustList } from "@/ui/TrustList";
+import { cx } from "@/ui/cx";
 import { lastCounted, SimTag, SiteFooter, SiteMarquee, useLiveFeed } from "./Site";
 
 const SECTIONS = [
   ["round", "How a round works"],
+  ["trading", "Prices and payouts"],
   ["check", "Check a round yourself"],
   ["proves", "What a count proves"],
   ["trust", "What you trust"],
@@ -31,39 +34,76 @@ const SECTIONS = [
   ["fine-print", "Fine print"],
 ] as const;
 
+type SectionId = (typeof SECTIONS)[number][0];
+
+/**
+ * The section being read: the last one whose heading has passed the line just under the sticky marquee (the same line
+ * a #link lands its heading on). At the foot of the page, where the last sections can never reach that line, the last
+ * one. Read on scroll and resize, once a frame at most.
+ */
+function useReading(): SectionId {
+  const [reading, setReading] = useState<SectionId>(SECTIONS[0][0]);
+  useEffect(() => {
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      // Where a #link lands a section's top (the root's scroll padding: below the marquee, or the index strip), plus a
+      // little, so a section counts as read once it reaches the spot a click would have put it.
+      const line = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + 24;
+      const atFoot = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      let current: SectionId = SECTIONS[0][0];
+      for (const [id] of SECTIONS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= line) current = id;
+      }
+      if (atFoot) {
+        // The page can't scroll the last sections up to the line: the deepest one in view is the one being read.
+        for (const [id] of SECTIONS) {
+          const el = document.getElementById(id);
+          if (el && el.getBoundingClientRect().top < window.innerHeight * 0.6) current = id;
+        }
+      }
+      setReading(current);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, []);
+  return reading;
+}
+
 export function Docs() {
   const { live, play } = useLiveFeed();
   const { cab } = useCab(live?.name);
   const last = lastCounted(cab);
+  const reading = useReading();
   return (
     <div className="min-h-dvh">
       <SiteMarquee page="docs" play={play} cab={cab} />
       <div className="mx-auto mt-10 grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-3 sm:px-8 lg:mt-14 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-12">
-        <aside className="min-w-0 px-2 lg:sticky lg:top-8 lg:self-start lg:px-0">
+        <aside className="min-w-0 px-2 lg:sticky lg:top-[calc(var(--marquee-h,0px)+2rem)] lg:self-start lg:px-0">
           <h1 className="font-display text-[clamp(3rem,5vw,4.25rem)] font-black uppercase leading-[0.88]">
             Service manual
           </h1>
           <p className="mt-4 max-w-[40ch] text-base font-bold leading-relaxed">
             How {BRAND.name} counts a minute and settles it, and everything you can check yourself.
           </p>
-          <nav
-            aria-label="On this page"
-            className="-mx-5 mt-6 overflow-x-auto px-5 pb-2 lg:mx-0 lg:overflow-visible lg:px-0"
-          >
-            <ol className="flex gap-2 lg:flex-col lg:gap-0.5">
-              {SECTIONS.map(([id, title]) => (
-                <li key={id} className="shrink-0">
-                  <a
-                    href={`#${id}`}
-                    className="block whitespace-nowrap rounded-[10px] border-2 border-ink px-3 py-2 text-sm font-extrabold hover:bg-ink hover:text-marquee lg:border-0 lg:px-0 lg:py-1.5 lg:text-[15px] lg:hover:bg-transparent lg:hover:text-ink lg:hover:underline lg:decoration-2 lg:underline-offset-4"
-                  >
-                    {title}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
+          <Contents reading={reading} className="hidden lg:block" />
         </aside>
+        {/* Below laptop width the index is a strip of chips that sticks to the window's top as the manual scrolls. */}
+        <Contents
+          reading={reading}
+          strip
+          className="sticky top-0 z-30 -mx-3 -mt-4 bg-shell/95 py-2 shadow-[0_8px_16px_-10px_oklch(0.3_0.12_40/0.6)] backdrop-blur-md sm:-mx-8 lg:hidden"
+        />
 
         <article className="min-w-0 rounded-[18px] border-4 border-ink bg-paper px-5 py-9 text-ink shadow-[0_10px_0_var(--color-shell-lo),0_24px_40px_-12px_oklch(0.3_0.12_40/0.5)] sm:px-10 sm:py-12 lg:px-14">
           <Section id="round" title="How a round works">
@@ -111,6 +151,10 @@ export function Docs() {
               outage) it resolves NO, the literal answer to "will the verifiers count more than K". Markets open only on
               feeds that fail at most 10% of their rounds.
             </p>
+          </Section>
+
+          <Section id="trading" title="Prices and payouts">
+            <Trading />
           </Section>
 
           <Section id="check" title="Check a round yourself">
@@ -240,7 +284,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="scroll-mt-6 border-t-2 border-dashed border-paper-line pt-10 first:border-0 first:pt-0 [&+&]:mt-10"
+      className="border-t-2 border-dashed border-paper-line pt-10 first:border-0 first:pt-0 [&+&]:mt-10"
     >
       <h2
         id={`${id}-title`}
@@ -364,7 +408,10 @@ function Deployment({ feed }: { feed: Feed | null }) {
         {feed && (
           <Row term="Live feed">
             <span className="font-mono text-[15px]">{feed.name}</span> · every {feed.cadenceSecs / 60} minutes,{" "}
-            {hoursLabel(feed.hours.utc)} · <Address value={feed.address} />
+            {hoursLabel(feed.hours.utc)}
+            <span className="mt-1 block">
+              <Address value={feed.address} />
+            </span>
           </Row>
         )}
         <Row term="Collateral">mock USDC (mUSDC), the pm-AMM devnet faucet's token</Row>
@@ -427,5 +474,76 @@ function Numbers({ s }: { s: Stats }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * The manual's index. From laptop width up it is a column beside the page, the section being read marked in ink; on a
+ * phone it is a row of chips above the page that keeps the current chip in view as you read.
+ */
+function Contents({ reading, strip, className }: { reading: SectionId; strip?: boolean; className?: string }) {
+  const row = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const list = row.current;
+    const chip = list?.querySelector<HTMLElement>(`[data-section="${reading}"]`);
+    // Only the chip row scrolls sideways (never the page): when it scrolls at all, which is only below laptop width.
+    if (!list || !chip || list.scrollWidth <= list.clientWidth) return;
+    list.scrollTo({ left: chip.offsetLeft - list.clientWidth / 2 + chip.offsetWidth / 2, behavior: "smooth" });
+  }, [reading]);
+  return (
+    // The strip marks itself so the root's scroll padding can clear it (theme.css, html.site).
+    <nav aria-label="On this page" data-index-strip={strip || undefined} className={cx("lg:mt-6", className)}>
+      <ol
+        ref={row}
+        className="flex gap-2 overflow-x-auto px-5 [scrollbar-width:none] sm:px-8 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0"
+      >
+        {SECTIONS.map(([id, title]) => (
+          <li key={id} className="shrink-0">
+            <a
+              href={`#${id}`}
+              data-section={id}
+              aria-current={reading === id ? "location" : undefined}
+              className="relative block whitespace-nowrap rounded-[10px] border-2 border-ink px-3 py-2 text-sm font-extrabold transition-colors hover:bg-ink/10 aria-[current=location]:bg-ink aria-[current=location]:text-marquee lg:-ml-3 lg:border-0 lg:py-1.5 lg:text-[15px] lg:hover:bg-ink/10"
+            >
+              {title}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+/** Trading, for players: what a price means, what a share pays, selling, the fee, and where play money comes from. */
+function Trading() {
+  const terms = useDripTerms();
+  return (
+    <>
+      <p>
+        Each market has two sides. YES pays if the verifiers count more than the line's number; NO pays if they count
+        that many or fewer. A winning share pays 1 mUSDC (100¢) and a losing one pays nothing.
+      </p>
+      <Bullets
+        items={[
+          [
+            "The price is the market's odds.",
+            "YES at 62¢ means traders put the chance of over at about 62%. YES and NO always add up to 100¢, so NO is 38¢.",
+          ],
+          [
+            "Prices move with every trade.",
+            "Markets run on pm-AMM, an automated market maker built for prediction markets: buying a side pushes its price up. Each trade pays a 2% fee.",
+          ],
+          [
+            "You can sell before the minute.",
+            "Sell shares back any time before trading closes to take a profit or cut a loss. Trading closes the instant the minute starts.",
+          ],
+          [
+            "Winners collect in the app.",
+            "Once the round settles, claim winning shares for mUSDC in the app. If the round fails, your shares ride to the next window.",
+          ],
+          ["Play money is free.", `${playMoneyRule(terms)} It's devnet mUSDC: no value, no cash-out.`],
+        ]}
+      />
+    </>
   );
 }
