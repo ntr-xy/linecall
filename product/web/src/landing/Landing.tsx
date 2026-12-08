@@ -11,6 +11,7 @@ import { useDataSource } from "@/lib/data/source";
 import { useCab, type CabState } from "@/lib/data/useCab";
 import { Crt, RailChip } from "@/ui/Crt";
 import { FeedVideo } from "@/ui/FeedVideo";
+import { sceneOf } from "@/ui/scenes";
 import { Price } from "@/ui/Price";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
@@ -112,6 +113,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
     <Crt
       line={cab.line}
       lineAt={cab.cab.lineAt}
+      scene={sceneOf(cab.feed.name)}
       counting={live !== null}
       asleep={!view.open}
       top={

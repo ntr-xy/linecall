@@ -18,6 +18,7 @@ import { Crt, RailChip } from "@/ui/Crt";
 import { askHowTo, HowTo, useHowToShown } from "./HowTo";
 import { stageLine } from "./Question";
 import { FeedVideo } from "@/ui/FeedVideo";
+import { sceneOf } from "@/ui/scenes";
 import { Countdown } from "@/ui/Countdown";
 import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
@@ -32,6 +33,7 @@ export function CabScreen({ play }: { play: Play }) {
     <Crt
       line={play.line}
       lineAt={cab.lineAt}
+      scene={sceneOf(feed.name)}
       counting={stage?.kind === "live"}
       asleep={!view.open}
       top={

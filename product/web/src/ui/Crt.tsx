@@ -3,11 +3,15 @@
 // bottom rail is the cabinet's segment display, and the counting line is marked on the bezel: lit rails at its height
 // running across the bezel into the glass's edge on both sides, so the eye joins them across the picture, and a bracket
 // under the glass spanning its width, in the spec's frame coordinates. Vehicles count crossing it in either direction
-// (the engine's line_crossing), which the bracket says.
+// (the engine's line_crossing), which the bracket says. Where the camera's view has been traced (scenes/), a
+// CAMERA / LINE switch on the top rail shows the line drawn on that view (LineView) in place of the picture: the
+// embedded player leaves the page while it shows, and comes back with CAMERA.
 import type { Spec } from "@parallax/core";
 import { ArrowUpDown } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { cx } from "./cx";
+import { LineView } from "./LineView";
+import type { Scene } from "./scenes";
 
 export type Line = Extract<Spec["metric"], { kind: "line_crossing" }>["line"];
 
@@ -20,6 +24,8 @@ type Props = {
   line?: Line | null;
   /** Where the line lies, by a landmark in the picture ("across the road at the yellow X marks"). */
   lineAt?: string | null;
+  /** The camera's view traced (scenes/), for the LINE switch; none: the glass only ever shows the picture. */
+  scene?: Scene | null;
   /** The minute is being counted: the line's rails pulse. */
   counting?: boolean;
   /** The cab is asleep (outside its hours): attract mode, a light runs the line's bracket and the rails breathe. */
@@ -27,8 +33,21 @@ type Props = {
   className?: string;
 };
 
-export function Crt({ children, top, bottom, line, lineAt, counting = false, asleep = false, className }: Props) {
+export function Crt({
+  children,
+  top,
+  bottom,
+  line,
+  lineAt,
+  scene,
+  counting = false,
+  asleep = false,
+  className,
+}: Props) {
   const [x1, y1, x2, y2] = line ?? [0, 0, 0, 0];
+  const [shown, show] = useState<GlassView>("camera");
+  const drawn = line && scene ? { line, scene } : null;
+  const view = drawn ? shown : "camera";
   const pct = (v: number) => `${v / 100}%`;
   return (
     <div
@@ -37,7 +56,12 @@ export function Crt({ children, top, bottom, line, lineAt, counting = false, asl
         className,
       )}
     >
-      {top && <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 px-2 pb-2">{top}</div>}
+      {(top || drawn) && (
+        <div className="flex min-h-9 items-center gap-3 px-2 pb-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">{top}</div>
+          {drawn && <GlassSwitch view={view} show={show} />}
+        </div>
+      )}
       <div className="relative px-3.5 sm:px-4">
         {line && (
           <>
@@ -46,7 +70,11 @@ export function Crt({ children, top, bottom, line, lineAt, counting = false, asl
           </>
         )}
         <div data-glass className="relative aspect-video overflow-hidden rounded-lg bg-glass">
-          {children}
+          {view === "line" && drawn ? (
+            <LineView scene={drawn.scene} line={drawn.line} lineAt={lineAt ?? null} counting={counting} />
+          ) : (
+            children
+          )}
         </div>
       </div>
       {line && (
@@ -74,6 +102,36 @@ export function Crt({ children, top, bottom, line, lineAt, counting = false, asl
         </div>
       )}
       {bottom && <div className="mt-1 rounded-xl border-2 border-deck-line bg-glass px-3 py-2.5 sm:px-4">{bottom}</div>}
+    </div>
+  );
+}
+
+/** What the glass shows: the camera's own picture, or the line drawn on its view. */
+type GlassView = "camera" | "line";
+
+/** The CAMERA / LINE switch: two keys on the top rail, the lit one showing. */
+function GlassSwitch({ view, show }: { view: GlassView; show(v: GlassView): void }) {
+  const key = (v: GlassView, label: string) => (
+    <button
+      type="button"
+      aria-pressed={view === v}
+      onClick={() => show(v)}
+      className={cx(
+        "rounded-md px-2 py-0.5 text-[11px] font-extrabold tracking-[0.12em] transition-colors sm:px-2.5 sm:text-xs",
+        view === v ? "bg-deck-2 text-amber shadow-[0_2px_0_oklch(0.12_0.01_50)]" : "text-dim hover:text-lit",
+      )}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div
+      role="group"
+      aria-label="What the screen shows"
+      className="flex shrink-0 rounded-lg border-2 border-deck-line p-0.5"
+    >
+      {key("camera", "CAMERA")}
+      {key("line", "LINE")}
     </div>
   );
 }
