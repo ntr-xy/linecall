@@ -181,6 +181,41 @@ test("Bun resets a connection whose answer outlasts its idle timeout; ours are o
   }
 }, 20_000);
 
+test("every answer says not to sniff its type: reads, writes, preflights, refusals, errors, the server's own", async () => {
+  const { app } = bareApp();
+  const at = async (path: string, init: RequestInit = {}) => {
+    const res = await app.fetch(new Request(`http://api.test${path}`, init), { ip: "203.0.113.7" });
+    return [res.status, res.headers.get("x-content-type-options")];
+  };
+  const json = { "content-type": "application/json" };
+  expect(await at("/v1/livez")).toEqual([200, "nosniff"]);
+  expect(await at("/v1/openapi.json")).toEqual([200, "nosniff"]);
+  expect(await at(`/v1/specs/${"0".repeat(64)}`)).toEqual([404, "nosniff"]);
+  expect(await at("/v1/nope")).toEqual([404, "nosniff"]);
+  expect(await at(`/v1/leaderboard?limit=${"1".repeat(3_000)}`)).toEqual([414, "nosniff"]);
+  expect(await at("/v1/drip", { method: "POST", headers: json, body: "{" })).toEqual([400, "nosniff"]);
+  expect(await at("/v1/drip", { method: "POST", headers: json, body: " ".repeat(70_000) })).toEqual([413, "nosniff"]);
+  expect(await at("/v1/drip", { method: "POST", headers: json, body: JSON.stringify({ wallet: "x" }) })).toEqual([
+    503,
+    "nosniff",
+  ]);
+  const preflight = {
+    origin: ORIGIN,
+    "access-control-request-method": "POST",
+    "access-control-request-headers": "content-type",
+  };
+  expect(await at("/v1/drip", { method: "OPTIONS", headers: preflight })).toEqual([204, "nosniff"]);
+
+  const liveOptions = { ...LIVE_DEFAULTS, origins: [ORIGIN] };
+  const server = serve({ port: 0, app, live: new Live(liveOptions, quiet), liveOptions, trustedProxies: [] });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/v1/live`);
+    expect([res.status, res.headers.get("x-content-type-options")]).toEqual([426, "nosniff"]);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("freshness: live data is never kept by a shared cache; hashed content is immutable; refusals are never stored", async () => {
   const { app } = bareApp();
   const at = async (path: string, init: RequestInit = {}) =>

@@ -501,6 +501,9 @@ buffered without bound (Bun's `closeOnBackpressureLimit` as a backstop; Bun's ow
   credential-free: any origin (`*`), never `Vary: Origin`, so a shared cache (Cloudflare ignores Vary) cannot give one
   site an answer made for another. A write and every preflight: only `PARALLAX_CORS_ORIGINS` (explicit
   `scheme://host[:port]` origins; `*` and anything else are refused at start), methods GET/POST, header content-type.
+- **No sniffing**: every answer carries `X-Content-Type-Options: nosniff` (`EVERY_ANSWER` in `src/app.ts`, set by the
+  app's outermost middleware, so preflights, refusals and errors carry it, and by the server on its own WebSocket
+  upgrade refusals): a browser takes a body as the type it is served as, never sniffs JSON into HTML.
 - **Freshness** (`src/freshness.ts`): every answer carries Cache-Control. Specs and blobs, named by their hash, are
   immutable for a year; the OpenAPI document keeps 5 minutes; everything else (what the web app follows over `WS
   /v1/live`, wallets, the drip) and every answer but 200 is `no-store`: a refetch after "changed" must never be

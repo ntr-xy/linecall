@@ -31,6 +31,12 @@ export const MAX_URL_BYTES = 2_048;
 /** A request not answered by then is answered 504 (the drip waits at most 20 s for its send). */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * Headers every answer carries, the app's and the server's own (server.ts): a browser must take each body as the type
+ * it is served as, never sniff it into another (an error's JSON rendered as HTML).
+ */
+export const EVERY_ANSWER = { "X-Content-Type-Options": "nosniff" } as const;
+
 export type AppEnv = { Bindings: { ip: string | null } };
 
 export type AppDeps = {
@@ -391,7 +397,12 @@ export function createApp(d: AppDeps): OpenAPIHono<AppEnv> {
     },
   });
 
-  // CORS first, so that every answer (refusals included) carries it. A read is public, read-only and credential-free,
+  // Outermost, so every answer carries them: preflights, refusals and errors included.
+  app.use("*", async (c, next) => {
+    await next();
+    for (const [name, value] of Object.entries(EVERY_ANSWER)) c.header(name, value);
+  });
+  // CORS next, so that every answer (refusals included) carries it. A read is public, read-only and credential-free,
   // so any origin may make it (`*`), and its answer is the same whoever asks: no `Vary: Origin`, so a shared cache
   // (Cloudflare's ignores Vary) can never hand one site an answer made for another. A write (the drip, names,
   // readings) and every preflight stay with the web app's origins only.

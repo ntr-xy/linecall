@@ -8,7 +8,7 @@
 //     backpressure limit as a backstop).
 
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { MAX_READING_BYTES, type AppEnv } from "./app";
+import { EVERY_ANSWER, MAX_READING_BYTES, type AppEnv } from "./app";
 import { clientAddress, type Cidr } from "./limits";
 import type { Connection, Live, LiveOptions } from "./live";
 
@@ -39,14 +39,16 @@ export function serve(o: ServerOptions) {
     fetch(req, srv) {
       const ip = srv.requestIP(req)?.address ?? null;
       if (new URL(req.url).pathname !== "/v1/live") return o.app.fetch(req, { ip });
+      // The upgrade's refusals are this server's own answers, not the app's: they carry what every answer does.
+      const refuse = (error: string, status: number) => Response.json({ error }, { status, headers: EVERY_ANSWER });
       if (req.headers.get("upgrade")?.toLowerCase() !== "websocket")
-        return Response.json({ error: "WS /v1/live: upgrade to a WebSocket" }, { status: 426 });
+        return refuse("WS /v1/live: upgrade to a WebSocket", 426);
       const client = clientAddress(ip, req.headers.get("x-forwarded-for") ?? undefined, o.trustedProxies);
       const admitted = o.live.admit(client, req.headers.get("origin"));
-      if (!admitted.ok) return Response.json({ error: admitted.error }, { status: admitted.status });
+      if (!admitted.ok) return refuse(admitted.error, admitted.status);
       if (srv.upgrade(req, { data: admitted.connection })) return undefined;
       o.live.release(admitted.connection);
-      return Response.json({ error: "not a valid WebSocket upgrade" }, { status: 400 });
+      return refuse("not a valid WebSocket upgrade", 400);
     },
     websocket: {
       maxPayloadLength: o.liveOptions.maxMessageBytes,
