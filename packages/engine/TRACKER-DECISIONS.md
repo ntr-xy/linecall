@@ -5,6 +5,9 @@ here is **in-sample**: the three Tokyo dev windows (w1 22:44Z, w2 23:37Z, night 
 choose between rules, so none of these numbers is an accuracy claim. Accuracy is measured once, on held-out
 hand-counted windows, against a frozen commit.
 
+Commit hashes quoted here from before 7 December 2026 predate a history rewrite; [docs/HISTORY.md](../../docs/HISTORY.md)
+maps each one to its commit now.
+
 ## 2026-12-04 — amendment to architecture §12: side-ambiguity joins
 
 ### What was tried before (three variants on dev so far)

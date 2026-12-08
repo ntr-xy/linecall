@@ -1,25 +1,32 @@
-# Linecall
+<h1 align="center">
+  <img src="product/web/public/brand/og.png" alt="Linecall: prediction markets on live street cameras. Over the line or under. Make the call." width="600">
+</h1>
 
-![Linecall: prediction markets on live street cameras. Over the line or under. Make the call.](product/web/public/brand/og.png)
+<p align="center">
+  <a href="https://app.linecall.trade"><b>Play</b></a> ·
+  <a href="https://linecall.trade">Site and docs</a> ·
+  <a href="https://api.linecall.trade/v1/openapi.json">API</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a>
+</p>
 
-**Will more than 15 vehicles cross this line in the next minute?** Linecall turns a public live street camera into a
-prediction market on Solana. You trade YES or NO on [pm-AMM](https://predict-pm-amm.dev) until the minute starts.
-Three staked verifiers then count that minute with the same pinned computer-vision model, commit and reveal their counts
-on-chain, and our oracle program settles the market on the median. Nobody signs the result by hand, and anyone can
-rerun a count with one command and get the same number.
+### Will more than 15 vehicles cross this line in the next minute?
 
-**Play:** [app.linecall.trade](https://app.linecall.trade) (sign in with email, get free play USDC) · **Site and
-docs:** [linecall.trade](https://linecall.trade) · **API:** [api.linecall.trade](https://api.linecall.trade/v1/openapi.json)
-· **How it fits together:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+Linecall turns a public live street camera into a prediction market on Solana.
 
-The code's name is `parallax`: the repo, packages, programs and CLI.
+- **Trade:** buy YES or NO on [pm-AMM](https://predict-pm-amm.dev) until the minute starts.
+- **Count:** three staked verifiers count that minute with the same pinned computer-vision model, then commit and
+  reveal their counts on-chain.
+- **Settle:** our oracle program takes the median and the market settles from it. Nobody signs the result by hand.
+- **Check:** anyone can rerun the minute with one command and get the same number.
 
-![The Linecall app: the round board, the live Kabukicho camera with its counting line, the question, and the YES and NO deck](docs/app-trade.jpg)
+To play, open [app.linecall.trade](https://app.linecall.trade), sign in with an email and you get free play USDC on
+devnet. The code's name is `parallax`: the repo, packages, programs and CLI.
 
-Contents: [Why](#why) · [How a round works](#how-a-round-works) · [Live on devnet](#live-on-devnet) ·
-[Check a round yourself](#check-a-round-yourself) · [What a count proves](#what-a-count-proves-and-what-you-trust) ·
-[Verify it on devnet](#verify-it-on-devnet) · [Built during the hackathon](#built-during-the-hackathon) ·
-[What's next](#whats-next) · [Layout](#layout) · [Develop](#develop) · [Security and license](#security-and-license)
+<p align="center">
+  <img src="docs/app-trade.jpg" alt="The Linecall app: the round board, the live Kabukicho camera with its counting line, the question, and the YES and NO deck" width="820">
+  <br>
+  <sub>A live round: the Kabukicho camera with its counting line, the question, and the YES / NO deck.</sub>
+</p>
 
 ## Why
 
@@ -48,7 +55,10 @@ reading it (which seconds, which model, which line) and the count becomes someth
    pm-AMM market from it, and winners collect. Agreeing verifiers are paid from a reward pool that trading fees fill;
    disagreeing or silent ones are slashed. A failed window rolls the market to the next one.
 
-The diagram and the pieces behind each step are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+![Camera, three verifiers and the keeper off-chain; the oracle, adapter and pm-AMM on Solana; the API and web app](docs/diagrams/01-system.svg)
+
+Each step in detail, with diagrams of a round's timeline, a verifier's pipeline and the settlement rule:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Live on devnet
 

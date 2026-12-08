@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1130" viewBox="0 0 1680 1130">
+<defs><marker id="h" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker>
+<marker id="t" markerWidth="10" markerHeight="10" refX="1" refY="5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="40" y="15" font-family="Helvetica, Arial, sans-serif" font-size="36" fill="#1e1e1e" text-anchor="start"><tspan x="40" dy="36">Settlement: how reveals become a result</tspan></text>
+<text x="40" y="69" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#495057" text-anchor="start"><tspan x="40" dy="20">The oracle program runs these checks in order (programs/oracle/src/consensus.rs). No human signs anything.</tspan></text>
+<rect x="60" y="130" width="500" height="80" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="310" y="152.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="310" dy="20">Reveals closed · keeper cranks finalize</tspan></text>
+<rect x="60" y="260" width="500" height="80" rx="10" fill="#fff4e6" stroke="#e8590c" stroke-width="2"/>
+<text x="310" y="282.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="310" dy="20">1. At least the quorum (2 of 3) revealed?</tspan></text>
+<rect x="60" y="390" width="500" height="80" rx="10" fill="#fff4e6" stroke="#e8590c" stroke-width="2"/>
+<text x="310" y="412.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="310" dy="20">2. More 'ok' reveals than 'wrong view'?</tspan></text>
+<rect x="60" y="520" width="500" height="90" rx="10" fill="#fff4e6" stroke="#e8590c" stroke-width="2"/>
+<text x="310" y="535" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="310" dy="20">3. Does a strict majority of ok reveals</tspan><tspan x="310" dy="25">hold the same evidence root (same bytes)?</tspan></text>
+<rect x="60" y="660" width="500" height="90" rx="10" fill="#fff4e6" stroke="#e8590c" stroke-width="2"/>
+<text x="310" y="675" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="310" dy="20">4. Take their median. Do a quorum and a</tspan><tspan x="310" dy="25">majority sit within ±2 vehicles or 3%?</tspan></text>
+<rect x="60" y="810" width="500" height="90" rx="10" fill="#d3f9d8" stroke="#2b8a3e" stroke-width="2"/>
+<text x="310" y="825" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="310" dy="20">FINAL</tspan><tspan x="310" dy="25">value = the median, with its evidence root</tspan></text>
+<rect x="640" y="260" width="300" height="80" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="790" y="282.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="790" dy="20">Failed: NoQuorum</tspan></text>
+<rect x="640" y="390" width="300" height="80" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="790" y="403" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="790" dy="18">Failed: MajorityNotOk</tspan><tspan x="790" dy="22.5">(camera view didn't match)</tspan></text>
+<rect x="640" y="525" width="300" height="80" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="790" y="549.25" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="790" dy="18">Failed: EvidenceDisagreement</tspan></text>
+<rect x="640" y="665" width="300" height="80" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="790" y="687.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="790" dy="20">Failed: ValueSpread</tspan></text>
+<rect x="1020" y="330" width="620" height="110" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="1330" y="346.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1330" dy="18">The market rolls to the feed's next window, same question.</tspan><tspan x="1330" dy="22.5">After 12 failed windows in a row it resolves NO</tspan><tspan x="1330" dy="22.5">(the literal answer to "will verifiers observe more than K").</tspan></text>
+<rect x="1020" y="500" width="620" height="80" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="1330" y="513" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1330" dy="18">Failures count: markets open only on feeds</tspan><tspan x="1330" dy="22.5">with at most 10% failed rounds.</tspan></text>
+<rect x="1020" y="790" width="620" height="80" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
+<text x="1330" y="803" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1330" dy="18">Adapter resolves the pm-AMM market:</tspan><tspan x="1330" dy="22.5">YES if value &gt; K, else NO → winners collect</tspan></text>
+<rect x="1020" y="900" width="620" height="80" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1330" y="913" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1330" dy="18">Agreeing verifiers are paid from the reward pool;</tspan><tspan x="1330" dy="22.5">disagreeing or silent ones are slashed</tspan></text>
+<rect x="1020" y="1010" width="620" height="80" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1330" y="1023" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1330" dy="18">The hour-of-day histogram takes the sample:</tspan><tspan x="1330" dy="22.5">next K, next opening price, eligibility</tspan></text>
+<polyline points="310,210 310,260" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="310,340 310,390" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="340" y="344" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="340" dy="16">yes</tspan></text>
+<polyline points="310,470 310,520" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="340" y="474" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="340" dy="16">yes</tspan></text>
+<polyline points="310,610 310,660" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="340" y="614" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="340" dy="16">yes</tspan></text>
+<polyline points="310,750 310,810" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="340" y="754" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="340" dy="16">yes</tspan></text>
+<polyline points="560,300 640,300" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="600" y="264" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="600" dy="16">no</tspan></text>
+<polyline points="560,430 640,430" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="600" y="394" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="600" dy="16">no</tspan></text>
+<polyline points="560,565 640,565" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="600" y="529" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="600" dy="16">no</tspan></text>
+<polyline points="560,705 640,705" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="600" y="669" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="600" dy="16">no</tspan></text>
+<polyline points="940,300 1020,352" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="940,430 1020,379.5" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="940,565 1020,407" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="940,705 1020,434.5" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="1330,440 1330,500" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="1360" y="454" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1360" dy="16">and</tspan></text>
+<polyline points="560,855 1020,830" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="560,855 1020,940" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="560,855 1020,1050" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+</svg>

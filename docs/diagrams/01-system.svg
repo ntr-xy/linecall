@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1780" height="896" viewBox="0 0 1780 896">
+<defs><marker id="h" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker>
+<marker id="t" markerWidth="10" markerHeight="10" refX="1" refY="5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="40" y="15" font-family="Helvetica, Arial, sans-serif" font-size="36" fill="#1e1e1e" text-anchor="start"><tspan x="40" dy="36">Linecall: how it fits together</tspan></text>
+<text x="40" y="69" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#495057" text-anchor="start"><tspan x="40" dy="20">A live camera minute → three independent counts → an on-chain median → the market settles itself</tspan></text>
+<rect x="310" y="130" width="460" height="500" rx="10" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="322" y="134" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#868e96" text-anchor="start"><tspan x="322" dy="16">Off-chain operators (today: one Mac, under launchd)</tspan></text>
+<rect x="820" y="130" width="680" height="370" rx="10" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="832" y="134" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#868e96" text-anchor="start"><tspan x="832" dy="16">Solana devnet</tspan></text>
+<rect x="820" y="540" width="680" height="170" rx="10" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="832" y="544" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#868e96" text-anchor="start"><tspan x="832" dy="16">Linecall product</tspan></text>
+<rect x="40" y="190" width="230" height="120" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="155" y="207.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="155" dy="20">Spec, pinned by hash</tspan><tspan x="155" dy="25">specs/&lt;hash&gt;.json</tspan><tspan x="155" dy="25">detector · line · window</tspan></text>
+<rect x="40" y="380" width="230" height="130" rx="10" fill="#ffc9c9" stroke="#e03131" stroke-width="2"/>
+<text x="155" y="402.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="155" dy="20">Live camera</tspan><tspan x="155" dy="25">Kabukicho, Tokyo</tspan><tspan x="155" dy="25">YouTube live (HLS)</tspan></text>
+<rect x="340" y="170" width="260" height="100" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="470" y="177.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="470" dy="20">Keeper</tspan><tspan x="470" dy="25">opens rounds + markets,</tspan><tspan x="470" dy="25">finalizes, resolves</tspan></text>
+<rect x="340" y="300" width="260" height="80" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="470" y="310" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="470" dy="20">Verifier A</tspan><tspan x="470" dy="25">engine counts the minute</tspan></text>
+<rect x="340" y="400" width="260" height="80" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="470" y="410" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="470" dy="20">Verifier B</tspan><tspan x="470" dy="25">engine counts the minute</tspan></text>
+<rect x="340" y="500" width="260" height="80" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="470" y="510" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="470" dy="20">Verifier C</tspan><tspan x="470" dy="25">engine counts the minute</tspan></text>
+<rect x="860" y="300" width="290" height="170" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1005" y="317.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1005" dy="20">Oracle program</tspan><tspan x="1005" dy="25">feeds · rounds</tspan><tspan x="1005" dy="25">commit → reveal → median</tspan><tspan x="1005" dy="25">hour-of-day histogram</tspan><tspan x="1005" dy="25">rewards · slashing</tspan></text>
+<rect x="1220" y="170" width="250" height="100" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1345" y="190" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1345" dy="20">Adapter program</tspan><tspan x="1345" dy="25">opens + resolves markets</tspan></text>
+<rect x="1220" y="350" width="250" height="110" rx="10" fill="#e9ecef" stroke="#495057" stroke-width="2"/>
+<text x="1345" y="362.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1345" dy="20">pm-AMM (upstream)</tspan><tspan x="1345" dy="25">YES / NO pool</tspan><tspan x="1345" dy="25">liquidity → 0 at expiry</tspan></text>
+<rect x="860" y="580" width="270" height="110" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
+<text x="995" y="592.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="995" dy="20">API (indexer)</tspan><tspan x="995" dy="25">REST · live WebSocket</tspan><tspan x="995" dy="25">play-money drip</tspan></text>
+<rect x="1200" y="580" width="270" height="110" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
+<text x="1335" y="592.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1335" dy="20">Web app</tspan><tspan x="1335" dy="25">app.linecall.trade</tspan><tspan x="1335" dy="25">linecall.trade</tspan></text>
+<rect x="1560" y="580" width="180" height="110" rx="10" fill="#ffec99" stroke="#f08c00" stroke-width="2"/>
+<text x="1650" y="592.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1650" dy="20">Player</tspan><tspan x="1650" dy="25">Privy wallet</tspan><tspan x="1650" dy="25">play mUSDC</tspan></text>
+<rect x="340" y="680" width="260" height="100" rx="10" fill="#ffec99" stroke="#f08c00" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="470" y="687.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="470" dy="20">Anyone</tspan><tspan x="470" dy="25">reruns the minute</tspan><tspan x="470" dy="25">with the same spec</tspan></text>
+<text x="155" y="516" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="155" dy="16">every verifier reads</tspan><tspan x="155" dy="20">the same minute,</tspan><tspan x="155" dy="20">the same bytes</tspan></text>
+<rect x="40" y="830" width="26" height="26" rx="10" fill="#ffc9c9" stroke="#e03131" stroke-width="2"/>
+<text x="74" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="74" dy="16">camera</tspan></text>
+<rect x="162" y="830" width="26" height="26" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="196" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="196" dy="16">off-chain operators</tspan></text>
+<rect x="401" y="830" width="26" height="26" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="435" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="435" dy="16">Solana programs</tspan></text>
+<rect x="604" y="830" width="26" height="26" rx="10" fill="#e9ecef" stroke="#495057" stroke-width="2"/>
+<text x="638" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="638" dy="16">upstream pm-AMM</tspan></text>
+<rect x="807" y="830" width="26" height="26" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
+<text x="841" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="841" dy="16">Linecall product</tspan></text>
+<rect x="1019" y="830" width="26" height="26" rx="10" fill="#ffec99" stroke="#f08c00" stroke-width="2"/>
+<text x="1053" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="1053" dy="16">people</tspan></text>
+<rect x="1141" y="830" width="26" height="26" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="1175" y="828" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="start"><tspan x="1175" dy="16">pinned data / notes</tspan></text>
+<polyline points="270,250 340,324" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)"/>
+<text x="300" y="218" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="300" dy="16">recipe</tspan></text>
+<polyline points="270,445 340,356" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="270,445 340,440" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="270,445 340,540" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="600,340 860,342.5" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="730" y="314" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="730" dy="16">commit, then reveal</tspan></text>
+<polyline points="600,440 860,385" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="600,540 860,427.5" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="600,210 1220,220" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="900" y="182" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="900" dy="16">open_market · resolve</tspan></text>
+<polyline points="600,250 947,300" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="760" y="230" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="760" dy="16">open_round · finalize</tspan></text>
+<polyline points="1106.5,300 1270,270" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="1150" y="242" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1150" dy="16">final count</tspan></text>
+<polyline points="1345,270 1345,350" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="1390" y="292" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1390" dy="16">resolve</tspan></text>
+<polyline points="976,470 968,580" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="1005" y="506" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1005" dy="16">index</tspan></text>
+<polyline points="1335,580 1345,460" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="1410" y="508" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1410" dy="16">player's trades</tspan></text>
+<polyline points="1130,635 1200,635" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="1560,635 1470,635" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<polyline points="600,730 860,657" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)"/>
+<text x="700" y="738" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="700" dy="16">same value +</tspan><tspan x="700" dy="20">evidence root?</tspan></text>
+</svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1790" height="630" viewBox="0 0 1790 630">
+<defs><marker id="h" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker>
+<marker id="t" markerWidth="10" markerHeight="10" refX="1" refY="5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="40" y="15" font-family="Helvetica, Arial, sans-serif" font-size="36" fill="#1e1e1e" text-anchor="start"><tspan x="40" dy="36">Camera → spec → feed → round: what is pinned, what can move</tspan></text>
+<text x="40" y="69" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#495057" text-anchor="start"><tspan x="40" dy="20">The spec names the camera by its view and pins the counting recipe; only the stream id may change, and never mid-round.</tspan></text>
+<rect x="40" y="170" width="230" height="170" rx="10" fill="#ffc9c9" stroke="#e03131" stroke-width="2"/>
+<text x="155" y="212.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="155" dy="20">Public live camera</tspan><tspan x="155" dy="25">YouTube stream</tspan><tspan x="155" dy="25">(video ids rotate)</tspan></text>
+<rect x="370" y="140" width="380" height="230" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="382" y="171.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="start"><tspan x="382" dy="18">Spec (content-addressed)</tspan><tspan x="382" dy="22.5">its sha256 names the file</tspan><tspan x="382" dy="22.5"></tspan><tspan x="382" dy="22.5">• view fingerprint: which camera, which aim</tspan><tspan x="382" dy="22.5">• decoder, detector, weights hash</tspan><tspan x="382" dy="22.5">• counting line + vehicle classes</tspan><tspan x="382" dy="22.5">• 60 s window</tspan></text>
+<rect x="850" y="140" width="400" height="230" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="862" y="171.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="start"><tspan x="862" dy="18">Feed account  tokyo-yasukuni</tspan><tspan x="862" dy="22.5"></tspan><tspan x="862" dy="22.5">• spec URI + hash</tspan><tspan x="862" dy="22.5">• source: youtube:&lt;id&gt;, set by the</tspan><tspan x="862" dy="22.5">   source operator</tspan><tspan x="862" dy="22.5">• every 15 min, 08:00–20:59 UTC</tspan><tspan x="862" dy="22.5">• quorum 2 of 3 · tolerance ±2 or 3%</tspan></text>
+<rect x="1350" y="140" width="400" height="230" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1362" y="183" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="start"><tspan x="1362" dy="18">Round account (one per window)</tspan><tspan x="1362" dy="22.5"></tspan><tspan x="1362" dy="22.5">snapshots spec + source at open,</tspan><tspan x="1362" dy="22.5">so later changes can't reach it</tspan><tspan x="1362" dy="22.5"></tspan><tspan x="1362" dy="22.5">commits · reveals · outcome</tspan></text>
+<rect x="370" y="450" width="380" height="140" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="560" y="470.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="560" dy="18">Before a feed ships, calibration</tspan><tspan x="560" dy="22.5">checks the view (identity + aim).</tspan><tspan x="560" dy="22.5">Accuracy: a blind count of held-out</tspan><tspan x="560" dy="22.5">windows, sealed before scoring.</tspan></text>
+<rect x="850" y="450" width="400" height="140" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="1050" y="470.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1050" dy="18">Wrong stream id?</tspan><tspan x="1050" dy="22.5">The view check fails → view_mismatch</tspan><tspan x="1050" dy="22.5">→ the round fails.</tspan><tspan x="1050" dy="22.5">Never a wrong count.</tspan></text>
+<rect x="1350" y="450" width="400" height="140" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="1550" y="470.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1550" dy="18">Every source change is a public event</tspan><tspan x="1550" dy="22.5">(FeedSourceUpdated, RoundSourceSynced).</tspan><tspan x="1550" dy="22.5">New hours or a new spec start</tspan><tspan x="1550" dy="22.5">a new statistics epoch.</tspan></text>
+<polyline points="270,255 370,255" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="320" y="218" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="320" dy="16">its view</tspan></text>
+<polyline points="750,255 850,255" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="800" y="218" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="800" dy="16">hash</tspan></text>
+<polyline points="1250,255 1350,255" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#h)"/>
+<text x="1300" y="218" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1300" dy="16">open_round</tspan></text>
+<polyline points="560,450 560,370" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)"/>
+<polyline points="1050,450 1050,370" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)"/>
+<polyline points="1550,450 1550,370" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)"/>
+</svg>

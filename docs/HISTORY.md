@@ -1,8 +1,8 @@
 # History
 
-On 7 December 2026 the repository's history was rewritten, for the author's anonymity, in two ways. Commit dates,
-messages and order are unchanged throughout (hashes quoted inside commit messages were updated to their new values),
-and every commit hash changed as a consequence.
+On 7 December 2026 the repository's history was rewritten in two ways. Commit dates, messages and order are unchanged
+throughout (hashes quoted inside commit messages were updated to their new values), and every commit hash changed as a
+consequence.
 
 1. **Author and committer email.** Every commit's email was replaced with a GitHub no-reply address. File trees are
    unchanged by this step.

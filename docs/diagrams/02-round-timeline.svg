@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1740" height="800" viewBox="0 0 1740 800">
+<defs><marker id="h" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker>
+<marker id="t" markerWidth="10" markerHeight="10" refX="1" refY="5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="40" y="15" font-family="Helvetica, Arial, sans-serif" font-size="36" fill="#1e1e1e" text-anchor="start"><tspan x="40" dy="36">One round, start to finish</tspan></text>
+<text x="40" y="69" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#495057" text-anchor="start"><tspan x="40" dy="20">Live settings: a round every 15 min, 08:00–20:59 UTC (Tokyo's night). T = the minute's start. Not to scale.</tspan></text>
+<rect x="60" y="270" width="440" height="120" rx="10" fill="#ffec99" stroke="#f08c00" stroke-width="2"/>
+<text x="280" y="287.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="280" dy="20">TRADING</tspan><tspan x="280" dy="25">YES / NO on pm-AMM</tspan><tspan x="280" dy="25">up to 2 h before T</tspan></text>
+<rect x="500" y="270" width="200" height="120" rx="10" fill="#ffc9c9" stroke="#e03131" stroke-width="2"/>
+<text x="600" y="287.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="600" dy="20">THE MINUTE</tspan><tspan x="600" dy="25">60 s of video</tspan><tspan x="600" dy="25">on the line</tspan></text>
+<rect x="700" y="270" width="130" height="120" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="765" y="287.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="765" dy="20">READ</tspan><tspan x="765" dy="25">+30 s</tspan><tspan x="765" dy="25">fetch + count</tspan></text>
+<rect x="830" y="270" width="380" height="120" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1020" y="287.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1020" dy="20">COMMIT</tspan><tspan x="1020" dy="25">8 min</tspan><tspan x="1020" dy="25">sealed hash of the count</tspan></text>
+<rect x="1210" y="270" width="220" height="120" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1320" y="287.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1320" dy="20">REVEAL</tspan><tspan x="1320" dy="25">2 min</tspan><tspan x="1320" dy="25">count + salt</tspan></text>
+<rect x="1430" y="270" width="270" height="120" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
+<text x="1565" y="287.5" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#1e1e1e" text-anchor="middle"><tspan x="1565" dy="20">SETTLE</tspan><tspan x="1565" dy="25">finalize → resolve</tspan><tspan x="1565" dy="25">→ winners collect</tspan></text>
+<text x="60" y="423.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="60" dy="18">T − 2 h</tspan></text>
+<text x="500" y="423.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="500" dy="18">T  (e.g. 17:15:00Z)</tspan><tspan x="500" dy="22.5">trading closes</tspan></text>
+<text x="700" y="423.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="700" dy="18">T + 60 s</tspan></text>
+<text x="830" y="423.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="830" dy="18">T + 90 s</tspan></text>
+<text x="1210" y="423.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1210" dy="18">T + 9.5 min</tspan></text>
+<text x="1430" y="423.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1430" dy="18">T + 11.5 min</tspan></text>
+<rect x="60" y="140" width="440" height="100" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="280" y="151.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="280" dy="18">Keeper: open_round + open_market</tspan><tspan x="280" dy="22.5">K = this hour's average count</tspan><tspan x="280" dy="22.5">opening price from the histogram</tspan></text>
+<rect x="520" y="140" width="290" height="100" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="665" y="151.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="665" dy="18">3 verifiers each fetch</tspan><tspan x="665" dy="22.5">the same segments</tspan><tspan x="665" dy="22.5">and run the engine</tspan></text>
+<rect x="840" y="140" width="360" height="100" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="1020" y="151.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1020" dy="18">each verifier commits</tspan><tspan x="1020" dy="22.5">sha256(count, evidence root,</tspan><tspan x="1020" dy="22.5">status, salt …)</tspan></text>
+<rect x="1220" y="140" width="210" height="100" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="1325" y="151.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1325" dy="18">each reveals;</tspan><tspan x="1325" dy="22.5">the program checks</tspan><tspan x="1325" dy="22.5">the hash</tspan></text>
+<rect x="1450" y="140" width="250" height="100" rx="10" fill="#f8f9fa" stroke="#868e96" stroke-width="2"/>
+<text x="1575" y="151.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1575" dy="18">median within</tspan><tspan x="1575" dy="22.5">tolerance → Final</tspan><tspan x="1575" dy="22.5">market resolves</tspan></text>
+<text x="1025" y="569.5" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#e8590c" text-anchor="middle"><tspan x="1025" dy="18">anyone can rerun the minute from YouTube until ~10 min after it ends</tspan></text>
+<rect x="60" y="520" width="440" height="110" rx="10" fill="#e9ecef" stroke="#495057" stroke-width="2"/>
+<text x="280" y="536.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="280" dy="18">pm-AMM's liquidity shrinks to zero at expiry,</tspan><tspan x="280" dy="22.5">and expiry = T: nobody trades on what</tspan><tspan x="280" dy="22.5">the camera is already showing</tspan></text>
+<rect x="1150" y="650" width="550" height="110" rx="10" fill="#fff5f5" stroke="#c92a2a" stroke-width="2"/>
+<text x="1425" y="666.75" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#1e1e1e" text-anchor="middle"><tspan x="1425" dy="18">Window failed? The market rolls to the next</tspan><tspan x="1425" dy="22.5">window (15 min later), same question.</tspan><tspan x="1425" dy="22.5">12 failed windows in a row → resolves NO.</tspan></text>
+<polyline points="60,390 60,420" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<polyline points="500,390 500,420" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<polyline points="700,390 700,420" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<polyline points="830,390 830,420" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<polyline points="1210,390 1210,420" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<polyline points="1430,390 1430,420" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<polyline points="700,560 1350,560" fill="none" stroke="#f08c00" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)" marker-start="url(#t)"/>
+<polyline points="1592,390 1562.5,650" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#h)"/>
+<text x="1612" y="476" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#495057" text-anchor="middle"><tspan x="1612" dy="16">or</tspan></text>
+</svg>
