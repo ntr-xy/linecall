@@ -119,9 +119,9 @@ export function Docs() {
                 <Code label="The command, for the last counted minute">{rerunCommand(last.round)}</Code>
                 <p className="text-[15px] text-ink/75">
                   Run it from a checkout of the repo (<Link href={`${BRAND.repo}#develop`}>setup</Link>) within about 10
-                  minutes of a window's end, while its round still takes commits: after that YouTube can no longer
-                  place the minute exactly, and the engine refuses rather than guess. So a minute counted and settled is
-                  past it; open the round that is counting now in the app, where every receipt prints its own command.
+                  minutes of a window's end, while its round still takes commits: after that YouTube can no longer place
+                  the minute exactly, and the engine refuses rather than guess. So a minute counted and settled is past
+                  it; open the round that is counting now in the app, where every receipt prints its own command.
                 </p>
               </>
             ) : (

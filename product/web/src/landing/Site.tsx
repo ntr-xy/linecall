@@ -2,7 +2,7 @@
 // the cabinet's base at the foot (the footer), plus the links into the app.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
+import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { BRAND } from "@/lib/brand";
 import { cabTitle } from "@/lib/cabs";
 import { q } from "@/lib/data/queries";
@@ -21,6 +21,19 @@ export type Page = "landing" | "docs" | "notFound";
 /** The app's cab for a feed, with the side chosen here when there is one (the cab route reads `side`: yes | no). */
 export const cabLink = (feed: string, side?: Side): string =>
   `${APP_URL}/cab/${encodeURIComponent(feed)}${side ? `?side=${side}` : ""}`;
+
+/**
+ * A link from the site into the app (the cab, the leaderboard, the proof): it opens the app in a new tab, so the site
+ * stays where the visitor left it, and says so to screen readers. Every app-bound link on the site is one of these.
+ */
+export function AppLink({ children, ...a }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+  return (
+    <a {...a} target="_blank" rel="noopener">
+      {children}
+      <span className="sr-only"> (opens the app in a new tab)</span>
+    </a>
+  );
+}
 
 /** Where PRESS START goes: the live cab, or the app's front door while no feed is live. */
 export function useLiveFeed() {
@@ -54,9 +67,12 @@ export const lastCounted = (cab: CabState | null): Counted | null =>
 const onLanding = (page: Page, hash: string) => (page === "landing" ? `#${hash}` : `/#${hash}`);
 
 export function SiteMarquee({ page, play, cab }: { page: Page; play: string; cab: CabState | null }) {
-  const nav = "underline-offset-4 decoration-2 hover:underline";
+  const nav =
+    "rounded-md px-1 underline-offset-4 decoration-2 hover:underline focus-visible:outline-3 focus-visible:outline-ink";
   return (
-    <header className="marquee-lit mx-3 mt-3 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-[14px] border-4 border-ink px-5 py-3 shadow-[0_0_0_6px_oklch(0.25_0.02_50),0_0_60px_oklch(0.95_0.1_95/0.8)] sm:mx-8 lg:mx-[120px] lg:px-7">
+    // The cabinet's sign as lit acrylic: translucent over the shell, so what scrolls under it (it stays in view from
+    // laptop width up) blurs through the plastic, lit from behind like the cream marquee it was.
+    <header className="marquee-glass z-40 mx-3 mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[14px] border-4 border-ink px-5 py-3 sm:mx-8 lg:sticky lg:top-3 lg:mx-12 lg:px-7 xl:mx-[120px] xl:gap-x-8">
       <a
         href={page === "landing" ? "#top" : "/"}
         className="text-[44px] sm:text-[56px]"
@@ -64,35 +80,40 @@ export function SiteMarquee({ page, play, cab }: { page: Page; play: string; cab
       >
         <Wordmark />
       </a>
-      <nav aria-label="Site" className="hidden gap-6 text-sm font-extrabold uppercase tracking-[0.08em] md:flex">
+      <nav aria-label="Site" className="hidden gap-5 text-sm font-extrabold uppercase tracking-[0.08em] lg:flex">
         <a className={nav} href={onLanding(page, "how")}>
           How it plays
         </a>
         <a className={nav} href="/docs/" aria-current={page === "docs" ? "page" : undefined}>
           Docs
         </a>
-        <a className={nav} href={`${APP_URL}/leaderboard`}>
+        <AppLink className={nav} href={`${APP_URL}/leaderboard`}>
           Leaderboard
-        </a>
+        </AppLink>
       </nav>
-      {/* The cab plate belongs to the cab's page; the docs marquee keeps one row: name, nav, PLAY. */}
+      {/* The cab plate belongs to the cab's page, on screens wide enough to keep the marquee one row. */}
       {page === "landing" && (
-        <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] min-[1400px]:block">
+        <div className="ml-auto hidden text-right text-[11px] font-extrabold leading-relaxed tracking-[0.22em] min-[1600px]:block">
           <span className="block">{cab ? cabTitle(cab.cab) : "CAB 01"}</span>
           <span className="block uppercase">{BRAND.subtitle}</span>
         </div>
       )}
-      {/* The landing's deck carries PRESS START on a desktop; the docs have no deck, so PLAY stays. */}
-      <a
+      {/* The way in, on every page and at every width: a lit cabinet button (its lamp goes amber when it is pressed). */}
+      <AppLink
         href={play}
         className={cx(
-          "ml-auto rounded-[10px] bg-ink px-4 py-2.5 font-display text-lg font-black tracking-[0.08em] text-marquee",
-          page === "landing" && "md:ml-0 lg:hidden",
+          "group ml-auto inline-flex items-center gap-2.5 rounded-[10px] bg-ink py-2.5 pl-3 pr-4 font-display text-lg font-black tracking-[0.08em] text-marquee shadow-[0_4px_0_oklch(0.12_0.01_50)] transition-[transform,box-shadow] hover:-translate-y-px active:translate-y-1 active:shadow-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink",
+          page === "landing" && "min-[1600px]:ml-0",
         )}
       >
+        <span
+          aria-hidden
+          className="h-5 w-2 rounded-full bg-ink shadow-[inset_0_0_0_2px_var(--color-led-red),0_0_10px_var(--color-led-red)] transition-shadow group-hover:shadow-[inset_0_0_0_2px_var(--color-amber),0_0_12px_var(--color-amber)]"
+        />
         PLAY
-      </a>
-      <span className="basis-full font-display text-lg font-black uppercase leading-tight tracking-[0.03em] md:hidden">
+        <ArrowUpRight aria-hidden className="size-4 text-amber" strokeWidth={3} />
+      </AppLink>
+      <span className="basis-full font-display text-lg font-black uppercase leading-tight tracking-[0.03em] lg:hidden">
         {BRAND.tagline.join(" ")}
       </span>
     </header>
@@ -110,7 +131,7 @@ export function SiteFooter({ page, play }: { page: Page; play: string }) {
           <p className="max-w-[30ch] text-[15px] font-semibold leading-relaxed text-dim">
             {BRAND.subtitle}. {BRAND.tagline.join(" ")}
           </p>
-          <a
+          <AppLink
             href={play}
             className="group inline-flex items-center gap-3 rounded-[14px] border-[3px] border-deck-line bg-[oklch(0.2_0.01_50)] px-4 py-3 transition-colors hover:border-amber"
           >
@@ -120,14 +141,22 @@ export function SiteFooter({ page, play }: { page: Page; play: string }) {
             />
             <span className="font-display text-2xl font-black tracking-[0.06em] text-marquee">PRESS START</span>
             <ArrowRight aria-hidden className="size-5 text-amber" strokeWidth={3} />
-          </a>
+          </AppLink>
         </div>
         <div className="grid grid-cols-2 gap-x-8 gap-y-8 sm:grid-cols-3">
           <Column title="Play">
-            <Item href={play}>Open the cab</Item>
-            <Item href={`${APP_URL}/leaderboard`}>Leaderboard</Item>
-            <Item href={`${APP_URL}/proof`}>Proof</Item>
-            <Item href={`${APP_URL}/me`}>Your tickets</Item>
+            <Item href={play} app>
+              Open the cab
+            </Item>
+            <Item href={`${APP_URL}/leaderboard`} app>
+              Leaderboard
+            </Item>
+            <Item href={`${APP_URL}/proof`} app>
+              Proof
+            </Item>
+            <Item href={`${APP_URL}/me`} app>
+              Your tickets
+            </Item>
           </Column>
           <Column title="Docs">
             <Item href={docs("round")}>How a round works</Item>
@@ -167,7 +196,18 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Item({ href, out, children }: { href: string; out?: boolean; children: ReactNode }) {
+/** A footer link: `out` leaves the site (marked with an arrow), `app` opens the app in a new tab (AppLink). */
+function Item({ href, out, app, children }: { href: string; out?: boolean; app?: boolean; children: ReactNode }) {
+  const className =
+    "inline-flex items-center gap-1 text-lit decoration-amber decoration-2 underline-offset-4 hover:text-amber hover:underline";
+  if (app)
+    return (
+      <li>
+        <AppLink href={href} className={className}>
+          {children}
+        </AppLink>
+      </li>
+    );
   return (
     <li>
       <a

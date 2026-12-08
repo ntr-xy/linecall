@@ -283,7 +283,7 @@ The palette is a lit plastic cabinet: one drenched warm hue for the body, near-b
 - **Deck Charcoal** (`deck`, `deck-2`): deck panels and the control deck, which runs as a gradient from `deck-2` into `deck` over its top 30%. `deck-2` also backs plain and live rail chips.
 - **Deck Seam** (`deck-line`): hairline borders on the deck (stake chips, the segment-display bezel) and scrollbars.
 - **CRT Glass** (`glass`): behind the player, the segment displays, the LED ticker and the landing high-score board. It is the one blue-tinted neutral.
-- **Backlit Marquee** (`marquee`): the top strip (a radial glow from near-white to `marquee`), headings on the deck, and status words on the CRT rail.
+- **Backlit Marquee** (`marquee`): the top strip (a radial glow from near-white to `marquee`), headings on the deck, and status words on the CRT rail. On the landing site the strip is lit acrylic (`.marquee-glass`): the same cream at about 90% opacity with an 18px backdrop blur, a top-edge sheen and a bottom edge light, sticky from 1024px up, so what scrolls under it blurs through the plastic. It always carries PLAY, a lit cabinet button (ink, red lamp turning amber on hover) that opens the app in a new tab, as every link from the site into the app does.
 - **Thermal Paper** (`paper`, rules in `paper-line`): receipts, tickets and the How to Play board.
 - **Deck Print** (`lit`, `dim`): primary and secondary text on dark surfaces.
 
@@ -372,8 +372,8 @@ The one primary action on the deck. It is a full-width amber slab with a radial 
 The ink bezel around the live feed.
 - **Top rail:** rail chips (LIVE, ASLEEP, MARKET OPEN, THE MINUTE IS PLAYING) and the window clock in segments.
 - **Glass:** a 16:9 `glass` area with an 8px radius, holding the embedded player alone.
-- **Counting line:** amber triangular pointers on the bezel at the line's height on both sides, and an amber bracket under the glass spanning the line's width, labelled THE LINE. Both are placed in the spec's frame coordinates.
-- **Bottom rail:** a segment display (`glass`, 2px `deck-line` border, 12px radius) showing the round in focus. That can be seconds left plus the player's own tap counter, seal lamps (N/M SEALED or OPENED), the verified count with OVER/UNDER, the void state in red, or a countdown to wake.
+- **Counting line:** a lit amber rail on the bezel at the line's height on both sides, running from the cabinet's edge to an arrowhead at the glass, so the eye joins the two across the picture; they pulse while the minute is counted. An amber bracket under the glass spans the line's width, labelled THE LINE with an up-down arrow and CARS CROSSING IT EITHER WAY COUNT (EITHER WAY on phones). All placed in the spec's frame coordinates; nothing touches the glass (YouTube's terms).
+- **Bottom rail:** a segment display (`glass`, 2px `deck-line` border, 12px radius) showing the round in focus. That can be seconds left plus the player's own tap counter, seal lamps (N/M SEALED or OPENED), the verified count with OVER/UNDER, the void state in red, or a countdown to wake. On the landing it shows the countdown beside the cab's own time (NOW IN TOKYO · JST, smaller segments, right-aligned; it wraps under the countdown on phones).
 
 ### Panels
 Moulded deck panels (`.deck-panel`): `deck` fill, 3px ink border, 18px radius, proud-panel shadow and 16px padding, headed in uppercase `marquee` lettering at 20px with 0.12em tracking. An optional amber underlined "ALL" link sits at the right.

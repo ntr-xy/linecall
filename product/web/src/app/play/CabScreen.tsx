@@ -31,6 +31,7 @@ export function CabScreen({ play }: { play: Play }) {
   return (
     <Crt
       line={play.line}
+      counting={stage?.kind === "live"}
       top={
         <>
           {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}

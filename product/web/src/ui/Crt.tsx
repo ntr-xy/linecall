@@ -1,8 +1,11 @@
 // The CRT. Its glass shows the camera's own embedded player and nothing else: YouTube's terms forbid any element in
 // front of an embedded player, so every readout lives on the cabinet around it. The top rail carries status, the
-// bottom rail is the cabinet's segment display, and the counting line is marked on the bezel: pointers at its height
-// on both sides and a bracket under the glass spanning its width, in the spec's frame coordinates.
+// bottom rail is the cabinet's segment display, and the counting line is marked on the bezel: lit rails at its height
+// running across the bezel into the glass's edge on both sides, so the eye joins them across the picture, and a bracket
+// under the glass spanning its width, in the spec's frame coordinates. Vehicles count crossing it in either direction
+// (the engine's line_crossing), which the bracket says.
 import type { Spec } from "@parallax/core";
+import { ArrowUpDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { cx } from "./cx";
 
@@ -15,10 +18,12 @@ type Props = {
   bottom?: ReactNode;
   /** The counting line, in ten-thousandths of the frame (the spec's coordinates). */
   line?: Line | null;
+  /** The minute is being counted: the line's rails pulse. */
+  counting?: boolean;
   className?: string;
 };
 
-export function Crt({ children, top, bottom, line, className }: Props) {
+export function Crt({ children, top, bottom, line, counting = false, className }: Props) {
   const [x1, y1, x2, y2] = line ?? [0, 0, 0, 0];
   const pct = (v: number) => `${v / 100}%`;
   return (
@@ -32,8 +37,8 @@ export function Crt({ children, top, bottom, line, className }: Props) {
       <div className="relative px-3.5 sm:px-4">
         {line && (
           <>
-            <Pointer side="left" top={pct(y1)} />
-            <Pointer side="right" top={pct(y2)} />
+            <Rail side="left" top={pct(y1)} counting={counting} />
+            <Rail side="right" top={pct(y2)} counting={counting} />
           </>
         )}
         <div data-glass className="relative aspect-video overflow-hidden rounded-lg bg-glass">
@@ -41,17 +46,23 @@ export function Crt({ children, top, bottom, line, className }: Props) {
         </div>
       </div>
       {line && (
-        <div className="relative mx-3.5 mt-1.5 h-5 sm:mx-4" aria-hidden>
+        <div className="relative mx-3.5 mt-1.5 h-6 sm:mx-4">
           <div
+            aria-hidden
             className="absolute top-0 h-2.5 rounded-b-sm border-x-2 border-b-2 border-amber shadow-[0_0_8px_oklch(0.83_0.17_75/0.6)]"
             style={{ left: pct(Math.min(x1, x2)), width: pct(Math.abs(x2 - x1)) }}
           />
-          <span
-            className="absolute top-2.5 -translate-x-1/2 text-[10px] font-extrabold tracking-[0.18em] text-amber"
+          <p
+            className="absolute top-3 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap text-[10px] font-extrabold tracking-[0.18em] sm:text-[11px]"
             style={{ left: pct((x1 + x2) / 2) }}
           >
-            THE LINE
-          </span>
+            <span className="text-amber">THE LINE</span>
+            <ArrowUpDown aria-hidden className="size-3 text-amber" strokeWidth={3} />
+            <span className="text-lit/80">
+              <span className="sm:hidden">EITHER WAY</span>
+              <span className="hidden sm:inline">CARS CROSSING IT EITHER WAY COUNT</span>
+            </span>
+          </p>
         </div>
       )}
       {bottom && <div className="mt-1 rounded-xl border-2 border-deck-line bg-glass px-3 py-2.5 sm:px-4">{bottom}</div>}
@@ -59,17 +70,23 @@ export function Crt({ children, top, bottom, line, className }: Props) {
   );
 }
 
-/** An amber pointer on the bezel at the counting line's height. */
-function Pointer({ side, top }: { side: "left" | "right"; top: string }) {
+/**
+ * The line's lit rail on one side of the bezel, at its height: a bar across the bezel from the cabinet's edge that
+ * ends in an arrowhead at the glass, pointing the line into the picture. It pulses while the minute is counted.
+ */
+function Rail({ side, top, counting }: { side: "left" | "right"; top: string; counting: boolean }) {
   return (
     <span
       aria-hidden
       className={cx(
-        "absolute size-0 -translate-y-1/2 border-y-[7px] border-y-transparent drop-shadow-[0_0_6px_var(--color-amber)]",
-        side === "left" ? "left-0.5 border-l-[11px] border-l-amber" : "right-0.5 border-r-[11px] border-r-amber",
+        "absolute h-3.5 w-3.5 -translate-y-1/2 drop-shadow-[0_0_6px_var(--color-amber)] sm:w-4",
+        side === "left" ? "left-0" : "right-0 -scale-x-100",
+        counting && "animate-pulse",
       )}
       style={{ top }}
-    />
+    >
+      <span className="block size-full bg-amber [clip-path:polygon(0_36%,52%_36%,52%_0,100%_50%,52%_100%,52%_64%,0_64%)]" />
+    </span>
   );
 }
 

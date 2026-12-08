@@ -11,7 +11,10 @@ export function NotFoundPage() {
     <div className="flex min-h-dvh flex-col">
       <SiteMarquee page="notFound" play={play} cab={cab} />
       <main className="grid flex-1 place-content-center px-3 py-16 sm:px-8">
-        <NotFound primary={{ label: "BACK TO LINECALL", href: "/" }} secondary={{ label: "Press start", href: play }} />
+        <NotFound
+          primary={{ label: "BACK TO LINECALL", href: "/" }}
+          secondary={{ label: "Press start", href: play, newTab: true }}
+        />
       </main>
       <SiteFooter page="notFound" play={play} />
     </div>

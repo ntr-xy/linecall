@@ -4,7 +4,8 @@ import { ArrowRight } from "lucide-react";
 import { Segment } from "./Segment";
 import { cx } from "./cx";
 
-export type Way = { label: string; href: string };
+/** A way out of the 404; `newTab` opens it in a new tab (a link from the landing site into the app). */
+export type Way = { label: string; href: string; newTab?: boolean };
 
 export function NotFound({ primary, secondary, className }: { primary: Way; secondary?: Way; className?: string }) {
   return (
@@ -32,6 +33,7 @@ export function NotFound({ primary, secondary, className }: { primary: Way; seco
         {secondary && (
           <a
             href={secondary.href}
+            {...(secondary.newTab ? { target: "_blank", rel: "noopener" } : {})}
             className="text-sm font-extrabold uppercase tracking-[0.12em] text-dim underline decoration-2 underline-offset-4 hover:text-lit"
           >
             {secondary.label}

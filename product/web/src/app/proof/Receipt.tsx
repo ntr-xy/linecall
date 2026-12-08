@@ -120,8 +120,8 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
         <Out href={`${BRAND.repo}#develop`} where="GitHub" className="font-sans">
           the repo
         </Out>
-        , within about 10 minutes of the window's end, while the round is still taking commits. After that, YouTube
-        can no longer place that minute exactly, and the command refuses rather than guess. Same spec, same video, same
+        , within about 10 minutes of the window's end, while the round is still taking commits. After that, YouTube can
+        no longer place that minute exactly, and the command refuses rather than guess. Same spec, same video, same
         count.
       </p>
       <Hr />

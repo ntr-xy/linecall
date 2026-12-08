@@ -16,7 +16,17 @@ import { Segment } from "@/ui/Segment";
 import { cx } from "@/ui/cx";
 import { Receipt } from "@/app/proof/Receipt";
 import { boardName } from "@/lib/game/names";
-import { cabLink, lastCounted, SimTag, SiteFooter, SiteMarquee, useLiveFeed, type Counted, type Side } from "./Site";
+import {
+  AppLink,
+  cabLink,
+  lastCounted,
+  SimTag,
+  SiteFooter,
+  SiteMarquee,
+  useLiveFeed,
+  type Counted,
+  type Side,
+} from "./Site";
 
 export function Landing() {
   const { live, play } = useLiveFeed();
@@ -101,6 +111,7 @@ function HeroScreen({ cab }: { cab: CabState }) {
   return (
     <Crt
       line={cab.line}
+      counting={live !== null}
       top={
         <>
           {view.open ? <RailChip tone="live">LIVE</RailChip> : <RailChip>ASLEEP</RailChip>}
@@ -113,9 +124,16 @@ function HeroScreen({ cab }: { cab: CabState }) {
             <span className="block text-[10px] font-extrabold tracking-[0.16em] text-dim">{label}</span>
             <Segment value={value} className="text-5xl lg:text-6xl" />
           </div>
-          <span className="animate-blink font-seg14 text-lg tracking-[0.24em] text-marquee [text-shadow:0_0_14px_oklch(0.95_0.1_95)] motion-reduce:animate-none sm:text-2xl">
-            INSERT COIN
-          </span>
+          <div className="sm:text-right">
+            <span className="block text-[10px] font-extrabold tracking-[0.16em] text-dim">
+              NOW IN {cab.cab.city.toUpperCase() || "THE CAB"} · {cab.cab.zoneLabel}
+            </span>
+            <Segment
+              value={clock(now, cab.cab.timeZone, true)}
+              label={`${clock(now, cab.cab.timeZone)} ${cab.cab.zoneLabel}`}
+              className="text-3xl lg:text-4xl"
+            />
+          </div>
         </div>
       }
     >
@@ -195,7 +213,7 @@ function Deck({ cab, play, pick }: { cab: CabState | null; play: string; pick: (
         label={trade ? `${trade.market.threshold} or less` : "Under the line"}
         price={yes === null ? null : 10_000 - yes}
       />
-      <a
+      <AppLink
         href={play}
         className="group col-span-2 flex items-center gap-4 justify-self-stretch rounded-[14px] md:col-span-1 border-[3px] border-deck-line bg-[oklch(0.2_0.01_50)] px-5 py-4 transition-colors hover:border-amber md:justify-self-end"
       >
@@ -211,7 +229,7 @@ function Deck({ cab, play, pick }: { cab: CabState | null; play: string; pick: (
             SOLANA DEVNET · NO SIGNUP
           </span>
         </span>
-      </a>
+      </AppLink>
     </section>
   );
 }
@@ -230,7 +248,7 @@ function DeckButton({
   price: number | null;
 }) {
   return (
-    <a href={href} className="group flex items-center gap-3 md:gap-4">
+    <AppLink href={href} className="group flex items-center gap-3 md:gap-4">
       <span
         className={cx(
           "grid size-16 shrink-0 place-items-center rounded-full border-4 border-ink font-display text-2xl font-black md:size-24 md:text-3xl shadow-[0_7px_0_oklch(0.12_0.01_50)] transition-transform group-active:translate-y-1.5",
@@ -245,7 +263,7 @@ function DeckButton({
         {label}
         {price !== null && <Price bps={price} className="text-3xl" />}
       </span>
-    </a>
+    </AppLink>
   );
 }
 
@@ -256,7 +274,7 @@ const STEPS = [
   },
   {
     title: "Watch the minute",
-    body: "Sixty seconds of the street, live. Count along if you like; the amber marks on the screen's edge show the exact line the verifiers count.",
+    body: "Sixty seconds of the street, live. Count along if you like: the amber arrows on the screen's edges point along the line, and every car crossing it, either way, counts.",
   },
   {
     title: "Verifiers count",
