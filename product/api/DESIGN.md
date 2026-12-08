@@ -365,8 +365,9 @@ checks it.
 **Who may ask: a signed-in player, for its own wallet**, so that bots minting guest accounts, or naming any
 wallet, get nothing. The web app signs players in with Privy and sends the player's **identity token**
 (`privy.ts`): a JWT Privy signs (ES256) with the app's keys, published at
-`https://auth.privy.io/api/v1/apps/<PARALLAX_PRIVY_APP_ID>/jwks.json` (fetched when a token names a key not yet seen, at
-most once every 30 s, and kept). `PARALLAX_PRIVY_APP_ID` is required whenever `PARALLAX_DRIP_KEYPAIR` is set (the API
+`https://auth.privy.io/api/v1/apps/<PARALLAX_PRIVY_APP_ID>/jwks.json` (fetched once and kept a day, and again sooner
+only when a token names a key id not among them: a rotation, at most once every 30 s; a failed fetch is
+`identityUnavailable`). `PARALLAX_PRIVY_APP_ID` is required whenever `PARALLAX_DRIP_KEYPAIR` is set (the API
 refuses to start without it). The token must be valid: Privy's signature, issuer `privy.io`, audience the app id, not
 expired (about an hour), a Privy user id as `sub` and `linked_accounts` a JSON list of accounts; no token or an invalid
 one is 401 `signInRequired` (the web app asks the player to sign in, or refreshes the token). The user must have signed

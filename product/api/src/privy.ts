@@ -8,11 +8,17 @@
 // `chain_type` and `wallet_client_type` ("privy" for an embedded wallet), and others). Only the fields read here are
 // validated; any other field, and any other type of account, is let through as it is.
 //
-// The keys are fetched when a token names a key id not yet seen (at most once every 30 s, jose's cooldown) and kept;
-// they are injectable, so tests verify against a local key pair with no network.
+// The keys are fetched once and kept for a day (KEYS_KEPT_MS), and again sooner only when a token names a key id not
+// among them (a rotation; at most once every 30 s, jose's cooldown). A fetch that fails makes the request
+// IdentityUnavailable, so a Privy outage matters only when it meets that daily refresh or a rotation. The keys are
+// injectable, so tests verify against a local key pair with no network.
 
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
+
+/** How long fetched keys are used before they are fetched again (jose's default, 10 min, would tie every drip to
+ *  Privy's key server staying up). */
+export const KEYS_KEPT_MS = 24 * 3_600_000;
 
 /** The `iss` of every Privy identity token. */
 export const PRIVY_ISSUER = "privy.io";
@@ -85,7 +91,7 @@ export class PrivyIdentity {
     readonly appId: string,
     keys?: JWTVerifyGetKey,
   ) {
-    this.#keys = keys ?? createRemoteJWKSet(privyKeysUrl(appId));
+    this.#keys = keys ?? createRemoteJWKSet(privyKeysUrl(appId), { cacheMaxAge: KEYS_KEPT_MS });
   }
 
   /**

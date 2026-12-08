@@ -3,9 +3,9 @@
 // which the keys' (IdentityUnavailable).
 
 import { expect, test } from "bun:test";
-import { createRemoteJWKSet, exportJWK, generateKeyPair } from "jose";
-import { IdentityInvalid, IdentityUnavailable, PrivyIdentity, privyKeysUrl } from "../src/privy";
-import { APP_ID, EMAIL, embedded, identity, idToken, KEYS } from "./identity";
+import { createRemoteJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { IdentityInvalid, IdentityUnavailable, PRIVY_ISSUER, PrivyIdentity, privyKeysUrl } from "../src/privy";
+import { APP_ID, EMAIL, embedded, identity, idToken, KEYS, KID, signingKey } from "./identity";
 
 /** A key server answering every request with `answer`, for the time of `use`. */
 async function keyServer<T>(answer: () => Response, use: (url: URL) => Promise<T>): Promise<T> {
@@ -87,4 +87,27 @@ test("accounts of any type and fields not read are let through; the wallets' are
       { address: "B", chainType: "solana", clientType: null },
     ],
   });
+});
+
+test("a token with no expiry, or signed under a key id the app does not publish, is IdentityInvalid", async () => {
+  // Signed by the app's own key, but never expiring: refused (requiredClaims), or it would be good forever.
+  const forever = await new SignJWT({ linked_accounts: JSON.stringify([EMAIL]) })
+    .setProtectedHeader({ alg: "ES256", kid: KID, typ: "JWT" })
+    .setSubject("did:privy:forever")
+    .setIssuer(PRIVY_ISSUER)
+    .setAudience(APP_ID)
+    .setIssuedAt()
+    .sign(signingKey);
+  expect(await failure(identity.user(forever))).toBe(IdentityInvalid.name);
+  // A key id not among the app's keys is the token's fault (the remote key set has already re-fetched to look for
+  // it); the web asks again on a refusal it may retry, so a rotation seen within jose's 30 s cooldown recovers.
+  const unknownKid = await new SignJWT({ linked_accounts: JSON.stringify([EMAIL]) })
+    .setProtectedHeader({ alg: "ES256", kid: "not-a-published-kid", typ: "JWT" })
+    .setSubject("did:privy:someone")
+    .setIssuer(PRIVY_ISSUER)
+    .setAudience(APP_ID)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(signingKey);
+  expect(await failure(identity.user(unknownKid))).toBe(IdentityInvalid.name);
 });

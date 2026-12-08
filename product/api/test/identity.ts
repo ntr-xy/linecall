@@ -9,6 +9,10 @@ export const APP_ID = "test-privy-app";
 const signing = await generateKeyPair("ES256");
 const KID = "test-key";
 /** The keys the app verifies with: this test key pair's public half, as Privy publishes its keys. */
+/** The app's signing key and its key id, for tests that build a token by hand. */
+export const signingKey = signing.privateKey;
+export { KID };
+
 export const KEYS = createLocalJWKSet({
   keys: [{ ...(await exportJWK(signing.publicKey)), kid: KID, alg: "ES256", use: "sig" }],
 });
