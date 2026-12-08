@@ -14,7 +14,7 @@ and commit `public/`.
 | Marquee, logo, social card | LINE·CALL in capitals: LINE in ink, CALL in the shell's deep orange (`shell-lo`); on dark, LINE `lit` and CALL `shell` |
 | Never | LineCall, Line Call, LINECALL in one colour, lowercase "linecall" outside a URL |
 
-The repo, packages, programs and CLI keep their technical name `parallax` (`bunx parallax read …`).
+The repo, packages, programs and CLI keep their technical name `parallax` (`bun run parallax read …`).
 
 ## Words
 

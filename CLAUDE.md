@@ -56,7 +56,7 @@ and that exactly one copy of `@solana/web3.js` v1 and `@solana/spl-token` 0.4 is
 - **`packages/engine`'s path** is pinned by the sealed held-out lock (`packages/engine/calibration/specs.lock.json`
   and `packages/engine/handcounts/held-out.json`).
 - **`specs/`** is the root of feeds' on-chain spec URIs, and each file is named by its own hash. Never edit one; add
-  specs with `bunx parallax spec add`. Blobs in `specs/blobs/` are named by sha256.
+  specs with `bun run parallax spec add`. Blobs in `specs/blobs/` are named by sha256.
 - **`vectors/`** are written by `vectors/reference.py`, an independent implementation; never hand-edit them or
   regenerate them from the Rust or TS code (except `lmsr.json`, see `vectors/README.md`). Changing an existing vector
   is a protocol change.

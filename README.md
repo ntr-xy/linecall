@@ -110,13 +110,16 @@ binaries: their sha256 is for you to check as above.
 
 ## Check a round yourself
 
+From a checkout of this repository, after the setup in [Develop](#develop):
+
 ```sh
-curl -s https://<api>/v1/rounds/<round address>        # its window, spec hash, source, commits and reveals
-bunx parallax read --spec specs/<spec hash>.json --start <window start, ISO> --source <the round's source>
+curl -s https://api.linecall.trade/v1/rounds/<round address>   # its window, spec hash, source, commits and reveals
+bun run parallax read --spec specs/<spec hash>.json --start <window start, ISO> --source <the round's source>
 ```
 
-The reading's `value` and `evidenceRoot` should match the reveals. A reading can differ when YouTube no longer serves
-the window (its DVR keeps about an hour), so check recent rounds.
+The reading's `value` and `evidenceRoot` should match the reveals. Run it while the round is in its commit phase: the
+engine reads a window from YouTube only until about 10 minutes after the window ends. Later, YouTube's playlist can no
+longer place that minute exactly, and the engine refuses to read it rather than guess.
 
 ## Layout
 
@@ -191,12 +194,13 @@ Day to day:
 Conventions (what must not move, commit style, safety rules) are in [CLAUDE.md](CLAUDE.md), which coding agents read
 too ([AGENTS.md](AGENTS.md) points to it).
 
-Read a window (one Reading as JSON on stdout, diagnostics on stderr):
+Read a window (one Reading as JSON on stdout, diagnostics on stderr). `bun run parallax` runs this checkout's CLI; don't
+use `bunx parallax`, which outside a checkout fetches an unrelated npm package of the same name:
 
 ```sh
-bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --source youtube:<id>                  # from YouTube
-bunx parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --source youtube:<id> --segments <dir> # from a capture
-bunx parallax spec add my-spec.json                                                       # -> specs/<hash>.json
+bun run parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --source youtube:<id>                  # from YouTube
+bun run parallax read --spec specs/<hash>.json --start 2026-12-03T22:44:00Z --source youtube:<id> --segments <dir> # from a capture
+bun run parallax spec add my-spec.json                                                       # -> specs/<hash>.json
 ```
 
 The engine's golden tests need the captured windows they pin (segments are not committed):

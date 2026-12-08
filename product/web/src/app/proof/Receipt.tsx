@@ -17,6 +17,7 @@ import { useDataSource } from "@/lib/data/source";
 import { Segment } from "@/ui/Segment";
 import { CrossingReplay } from "./CrossingReplay";
 import { cx } from "@/ui/cx";
+import { BRAND } from "@/lib/brand";
 import { shortKey } from "@/lib/format";
 
 export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Feed; markets: Market[] }) {
@@ -115,7 +116,13 @@ export function Receipt({ round, feed, markets }: { round: RoundDetail; feed: Fe
         {rerunCommand(round)}
       </pre>
       <p className="mt-1.5 text-[11px] text-ink/65">
-        Works while the stream still holds that minute. Same spec, same video, same count.
+        From a checkout of{" "}
+        <Out href={`${BRAND.repo}#develop`} where="GitHub" className="font-sans">
+          the repo
+        </Out>
+        , within about 10 minutes of the window's end, while the round is still taking commits. After that, YouTube
+        can no longer place that minute exactly, and the command refuses rather than guess. Same spec, same video, same
+        count.
       </p>
       <Hr />
       <p className="text-[11px] leading-relaxed text-ink/70">

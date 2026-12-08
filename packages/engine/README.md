@@ -8,6 +8,6 @@ It also holds the view check (`sobel_orientation_v1` identity, `edge_alignment_v
 The `parallax` CLI reruns any counted minute from the repo root:
 
 ```sh
-bunx parallax read --spec specs/<hash>.json --start <window start, ISO UTC> --source youtube:<video id>
+bun run parallax read --spec specs/<hash>.json --start <window start, ISO UTC> --source youtube:<video id>
 bun test        # from this folder
 ```

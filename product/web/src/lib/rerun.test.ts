@@ -9,7 +9,7 @@ describe("rerunCommand", () => {
       source: { platform: "youtube", id: "ErHJBXTmm2Q", locator: "youtube:ErHJBXTmm2Q" },
     });
     expect(cmd).toBe(
-      `bunx parallax read --spec specs/${"ab".repeat(32)}.json \\\n` +
+      `bun run parallax read --spec specs/${"ab".repeat(32)}.json \\\n` +
         "  --start 2026-12-05T09:00:00Z --source youtube:ErHJBXTmm2Q",
     );
   });
