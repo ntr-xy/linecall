@@ -44,9 +44,11 @@ export function dripAnswer(
   });
   switch (code) {
     case "signInRequired":
-      return refuse("Sign in with your email to get play money.", { kind: "never" });
+      // Reached signed in only when the sign-in could not be confirmed (a token Privy did not refresh, say): asking
+      // again refreshes it; if it keeps failing, signing out and in again does.
+      return refuse("Couldn't confirm your sign-in. Try again, or sign out and back in.", { kind: "now" });
     case "identityUnavailable":
-      return refuse("Couldn't check your sign-in just now. Trying again shortly.", later(10));
+      return refuse("Couldn't check your sign-in just now. Try again in a moment.", later(10));
     case "notYourWallet":
       return refuse("The drip only funds the wallet your sign-in created.", { kind: "never" });
     case "playerHasWallet":

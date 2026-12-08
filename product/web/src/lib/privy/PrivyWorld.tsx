@@ -60,8 +60,10 @@ function PlayerWallet() {
   const { wallets, ready: walletsReady } = useWallets();
   const { signAndSendTransaction } = useSignAndSendTransaction();
   const { signMessage } = useSignMessage();
-  const [error, setError] = useState<Error | null>(null);
-  const started = useRef({ wallet: false });
+  // Both belong to one user: a sign-out and another player's sign-in in the same tab starts clean (their own wallet
+  // created, no earlier failure carried over).
+  const [failure, setFailure] = useState<{ user: string; error: Error } | null>(null);
+  const creatingFor = useRef<string | null>(null);
 
   const embedded = user ? embeddedSolanaAddress(user) : null;
   const wallet = wallets.find((w) => w.address === embedded) ?? null;
@@ -70,10 +72,12 @@ function PlayerWallet() {
   const signedIn = ready && authenticated && user !== null && !user.isGuest;
 
   useEffect(() => {
-    if (!signedIn || embedded || started.current.wallet) return;
-    started.current.wallet = true;
-    createWallet().catch((e: unknown) => setError(asError(e, "could not create your wallet")));
-  }, [signedIn, embedded, createWallet]);
+    if (!signedIn || embedded || creatingFor.current === user.id) return;
+    const id = user.id;
+    creatingFor.current = id;
+    createWallet().catch((e: unknown) => setFailure({ user: id, error: asError(e, "could not create your wallet") }));
+  }, [signedIn, user, embedded, createWallet]);
+  const error = signedIn && failure?.user === user.id ? failure.error : null;
 
   const connection = useMemo(() => new Connection(SOLANA_RPC_URL, "confirmed"), []);
   const account = useMemo(() => {
@@ -110,8 +114,8 @@ function PlayerWallet() {
   const email = signedIn ? (user.email?.address ?? user.google?.email ?? null) : null;
   useEffect(() => {
     if (!ready) return takeSeat({ kind: "starting" });
-    if (error) return takeSeat({ kind: "failed", error });
     if (!signedIn) return takeSeat({ kind: "signedOut", signIn: () => login() });
+    if (error) return takeSeat({ kind: "failed", error });
     if (!seated || !account) return takeSeat({ kind: "starting" });
     takeSeat({
       kind: "ready",

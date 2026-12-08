@@ -1,5 +1,7 @@
-// The player's session: the account the app plays with (its seat, seat.ts), funded on the first press (not on page
-// load, so a visitor who only watches costs the drip nothing), and the trades it sends. One provider at the root;
+// The player's session: the account the app plays with (its seat, seat.ts), and the trades it sends. A brand-new
+// signed-in wallet (no SOL, no mUSDC: just made by the sign-in) is funded on arrival, its welcome stake; anything else
+// (a continue for a player who ran out, clearing settled tickets for their rent) waits for START, so watching costs
+// the drip nothing and no transaction is sent without a press. One provider at the root;
 // screens call usePlayer() (null until the seat is ready) or, where a wallet is required, useReadyPlayer(), and never
 // see which kind of account it is.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -102,19 +104,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [account, qc, source, balancesKey, refresh]);
 
-  // A signed-in player is funded on arrival, not at their first bet: once their wallet is seated and its balances
-  // read short of a stake, the drip is asked once for this wallet (a refusal shows on the deck's coin slot, and START
-  // asks again). The simulation's player starts funded.
+  // A new wallet's funding state is its own: a sign-out and another player's sign-in never inherit a refusal.
+  useEffect(() => setFunding({ state: "idle" }), [address]);
+  // The welcome stake, on arrival: only for a wallet holding nothing at all (the one the sign-in just made), asked once
+  // per wallet (a refusal shows on the deck's coin slot, and START asks again). The simulation's player starts funded.
   const welcomed = useRef<string | null>(null);
-  const short = balances.data !== undefined && !canPlay(balances.data);
+  const brandNew = balances.data !== undefined && balances.data.sol === 0n && balances.data.usdc === 0n;
   useEffect(() => {
-    if (!account || account.kind !== "privy" || !short || welcomed.current === account.address) return;
+    if (!account || account.kind !== "privy" || !brandNew || welcomed.current === account.address) return;
     welcomed.current = account.address;
     ensureFunded().then(
       () => notify("ok", "Play money in", "Free devnet mUSDC to trade with. It has no value."),
       () => {}, // the refusal is in `funding` (failed), which the deck's coin slot shows with its retry
     );
-  }, [account, short, ensureFunded]);
+  }, [account, brandNew, ensureFunded]);
 
   const buyM = useMutation({
     mutationFn: async (v: {
