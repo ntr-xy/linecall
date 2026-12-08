@@ -30,3 +30,8 @@ whose URL may be public. `bunx wrangler login` once per machine.
 - The tunnel runs as the ops service `tunnel` (`bun product/ops/src/main.ts deploy --only tunnel`). Its management
   certificate is `~/.cloudflared/cert-linecall.pem` (pass `TUNNEL_ORIGIN_CERT` to `cloudflared tunnel …` commands);
   `~/.cloudflared/cert.pem` belongs to another project.
+- Behind the tunnel every request reaches the API from loopback, so the API service sets
+  `PARALLAX_TRUSTED_PROXIES=127.0.0.1/32,::1/128`: it then takes the visitor's address from the `X-Forwarded-For` entry
+  Cloudflare's edge appends. Without it every visitor is one client and shares every per-client limit (the drip's
+  included). Check it from two addresses (IPv4 and IPv6 of one machine are two): exhaust the readings limit with
+  `curl -4` and the next `curl -6` post must still be answered 400, not 429.
