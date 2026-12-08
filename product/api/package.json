@@ -20,6 +20,7 @@
     "@solana/spl-token": "^0.4.13",
     "@solana/web3.js": "^1.98.4",
     "hono": "^4.13.23",
+    "jose": "^6.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
