@@ -284,8 +284,8 @@ async function main(argv: string[]): Promise<number> {
         await Bun.sleep(2_000);
       }
       log.info("stopping");
-      await publishing;
-      await agent.stop();
+      // The agent stops at once; a publishing pass in flight ends on its own, within its requests' time limit.
+      await Promise.all([agent.stop(), publishing]);
       store.close();
       return 0;
     }

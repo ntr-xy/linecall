@@ -8,8 +8,12 @@
 //   409 with Retry-After     too early (the index has not read the chain far enough): retry then.
 //   400, 401, 403, 409, 422  refused for good (not a signed reading, wrong operator, never revealed, a different
 //                            reading already stored, not of the round): recorded with the reason and never sent again.
-//   anything else            404 (the index has not seen the round), 413, 429, 5xx, a network failure or timeout:
-//                            retried with exponential backoff.
+//   429                      the API's per-address limit (shared by every verifier on this machine): this entry
+//                            waits its Retry-After (else a minute) and the pass ends, sending nothing more.
+//   anything else            404 (the index has not seen the round), 413, 5xx, a network failure or timeout:
+//                            retried with exponential backoff, at most MAX_ATTEMPTS times in all, then recorded as
+//                            never settled and not sent again.
+// Entries go newest first, so a fresh reading never waits behind a backlog.
 // Publishing runs beside the agent, never inside its pass, so a slow or unreachable API cannot delay a commit.
 
 import type { OutboxEntry, Store } from "./store";
@@ -21,6 +25,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /** Backoff after the first failure, and its ceiling. */
 const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 60 * 60_000;
+/** Attempts before an entry the API never settles is given up: about 18 hours of backoff. */
+const MAX_ATTEMPTS = 24;
+/** The wait after a 429 without Retry-After: the API's readings limit refills per minute. */
+const THROTTLED_MS = 60_000;
 
 /** The `log` the agent uses. */
 type Log = { info(m: string): void; warn(m: string): void; error(m: string): void };
@@ -36,7 +44,7 @@ export type PublisherOptions = {
 };
 
 /** What became of one entry in a pass. */
-export type Outcome = "posted" | "retry" | "refused";
+export type Outcome = "posted" | "retry" | "refused" | "throttled";
 
 export class Publisher {
   readonly #o: PublisherOptions;
@@ -50,10 +58,14 @@ export class Publisher {
     if (!URL.canParse(o.api)) throw new Error(`--api: not a URL: ${o.api}`);
   }
 
-  /** One pass: sends the entries due now, oldest first. Never throws for an entry's failure. */
+  /** One pass: sends the entries due now, newest first, until the API throttles. Never throws for an entry's failure. */
   async flush(): Promise<Outcome[]> {
     const out: Outcome[] = [];
-    for (const entry of this.#o.store.dueOutbox(this.#clock(), BATCH)) out.push(await this.#post(entry));
+    for (const entry of this.#o.store.dueOutbox(this.#clock(), BATCH)) {
+      const outcome = await this.#post(entry);
+      out.push(outcome);
+      if (outcome === "throttled") break;
+    }
     return out;
   }
 
@@ -65,7 +77,7 @@ export class Publisher {
       res = await this.#fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(entry.envelope),
+        body: entry.sent,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (e) {
@@ -73,19 +85,25 @@ export class Publisher {
     }
     const reason = await errorOf(res);
     if (res.status === 200 || res.status === 201) {
-      store.outboxPosted(entry.id, this.#clock());
+      store.outboxPosted(entry, this.#clock());
       log.info(`round ${entry.round}: published our ${entry.kind} reading`);
       return "posted";
     }
     const retryAfter = res.headers.get("retry-after");
-    if (res.status === 409 && retryAfter !== null) {
+    const afterMs = (fallback: number) => {
       const secs = Number(retryAfter);
-      const waitMs = Number.isFinite(secs) && secs > 0 ? secs * 1000 : FIRST_RETRY_MS;
-      store.outboxRetry(entry.id, this.#clock() + waitMs);
+      return retryAfter !== null && Number.isFinite(secs) && secs > 0 ? secs * 1000 : fallback;
+    };
+    if (res.status === 409 && retryAfter !== null) {
+      store.outboxRetry(entry, this.#clock() + afterMs(FIRST_RETRY_MS));
       return "retry";
     }
+    if (res.status === 429) {
+      store.outboxRetry(entry, this.#clock() + afterMs(THROTTLED_MS));
+      return "throttled";
+    }
     if ([400, 401, 403, 409, 422].includes(res.status)) {
-      store.outboxRefused(entry.id, `${res.status}: ${reason}`);
+      store.outboxRefused(entry, `${res.status}: ${reason}`);
       log.error(`round ${entry.round}: the API refused our ${entry.kind} reading for good (${res.status}: ${reason})`);
       return "refused";
     }
@@ -93,8 +111,13 @@ export class Publisher {
   }
 
   #retry(entry: OutboxEntry, why: string): Outcome {
+    if (entry.attempts + 1 >= MAX_ATTEMPTS) {
+      this.#o.store.outboxRefused(entry, `never settled after ${MAX_ATTEMPTS} attempts; last: ${why}`);
+      this.#o.log.error(`round ${entry.round}: gave up publishing our ${entry.kind} reading (${why})`);
+      return "refused";
+    }
     const waitMs = Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** entry.attempts);
-    this.#o.store.outboxRetry(entry.id, this.#clock() + waitMs);
+    this.#o.store.outboxRetry(entry, this.#clock() + waitMs);
     this.#o.log.warn(
       `round ${entry.round}: publishing our ${entry.kind} reading failed (${why}); retrying in ${Math.round(waitMs / 1000)} s`,
     );

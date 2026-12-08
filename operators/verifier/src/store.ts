@@ -380,31 +380,43 @@ export class Store {
     return (this.db.query("SELECT * FROM outbox ORDER BY id").all() as Record<string, unknown>[]).map(outboxEntry);
   }
 
-  /** Entries to publish at `nowMs`: not posted, not refused for good, and past their retry time; oldest first. */
+  /**
+   * Entries to publish at `nowMs`: not posted, not refused for good, and past their retry time; newest first, so a fresh
+   * reading (what a receipt is waiting for) never queues behind a backlog.
+   */
   dueOutbox(nowMs: number, limit: number): OutboxEntry[] {
     return (
       this.db
         .query(
           `SELECT * FROM outbox WHERE posted_at IS NULL AND refused IS NULL AND (next_at IS NULL OR next_at <= ?)
-           ORDER BY id LIMIT ?`,
+           ORDER BY id DESC LIMIT ?`,
         )
         .all(nowMs, limit) as Record<string, unknown>[]
     ).map(outboxEntry);
   }
 
-  /** The API stored the entry (or already held exactly it). */
-  outboxPosted(id: number, atMs: number): void {
-    this.db.query("UPDATE outbox SET posted_at = ?, next_at = NULL WHERE id = ?").run(atMs, id);
+  // Each outcome is recorded against the envelope that was sent (`sent`, its stored text): an observation replaced
+  // while its post was in flight keeps the replacement unsent and due.
+
+  /** The API stored the envelope (or already held exactly it). */
+  outboxPosted(entry: OutboxEntry, atMs: number): void {
+    this.db
+      .query("UPDATE outbox SET posted_at = ?, next_at = NULL WHERE id = ? AND envelope = ?")
+      .run(atMs, entry.id, entry.sent);
   }
 
   /** A failed attempt that may succeed later: try again at `nextAtMs`. */
-  outboxRetry(id: number, nextAtMs: number): void {
-    this.db.query("UPDATE outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(nextAtMs, id);
+  outboxRetry(entry: OutboxEntry, nextAtMs: number): void {
+    this.db
+      .query("UPDATE outbox SET attempts = attempts + 1, next_at = ? WHERE id = ? AND envelope = ?")
+      .run(nextAtMs, entry.id, entry.sent);
   }
 
-  /** The API refused the entry for good: never sent again (a replacing observation clears it). */
-  outboxRefused(id: number, reason: string): void {
-    this.db.query("UPDATE outbox SET attempts = attempts + 1, refused = ? WHERE id = ?").run(reason, id);
+  /** The API refused the envelope for good, or never settled it: never sent again (a replacing observation clears it). */
+  outboxRefused(entry: OutboxEntry, reason: string): void {
+    this.db
+      .query("UPDATE outbox SET attempts = attempts + 1, refused = ? WHERE id = ? AND envelope = ?")
+      .run(reason, entry.id, entry.sent);
   }
 
   /** Consecutive abstentions at the end of each feed's history (rounds that reached a decision only). */
@@ -430,6 +442,8 @@ export type OutboxEntry = {
   round: string;
   kind: "revealed" | "observation";
   envelope: unknown;
+  /** The envelope's stored JSON text: what is posted, byte for byte, and what an outcome is recorded against. */
+  sent: string;
   postedAt: number | null;
   attempts: number;
   nextAt: number | null;
@@ -442,6 +456,7 @@ function outboxEntry(r: Record<string, unknown>): OutboxEntry {
     round: r.round as string,
     kind: r.kind as "revealed" | "observation",
     envelope: JSON.parse(r.envelope as string),
+    sent: r.envelope as string,
     postedAt: r.posted_at as number | null,
     attempts: r.attempts as number,
     nextAt: r.next_at as number | null,
