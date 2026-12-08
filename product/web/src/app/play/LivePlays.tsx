@@ -21,7 +21,13 @@ export function LivePlays({ play }: { play: Play }) {
   return (
     <Panel title="Live trades">
       {plays.length === 0 ? (
-        <p className="text-[13px] text-dim">{trades.isPending ? "Reading trades…" : "No trades yet. Be the first."}</p>
+        <p className="text-[13px] text-dim">
+          {trades.isPending
+            ? "Reading trades…"
+            : trades.isError
+              ? "Couldn't load the trades. Trying again…"
+              : "No trades yet. Be the first."}
+        </p>
       ) : (
         <ol className="grid gap-1.5 text-[13px]">
           {plays.map((t) => {
@@ -44,6 +50,9 @@ export function LivePlays({ play }: { play: Play }) {
             );
           })}
         </ol>
+      )}
+      {trades.isError && plays.length > 0 && (
+        <p className="mt-2 text-[11px] font-bold text-dim">Not updating: couldn't reach the server. Trying again…</p>
       )}
     </Panel>
   );

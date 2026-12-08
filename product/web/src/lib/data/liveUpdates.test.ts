@@ -21,10 +21,11 @@ describe("invalidations", () => {
     expect(invalidations("markets:tokyo", "all")).toContainEqual(["trades"]);
   });
 
-  test("a market change refetches markets, its plays and everything computed from positions", () => {
+  test("a market change refetches markets, its plays, its quotes and everything computed from positions", () => {
     expect(invalidations("markets:tokyo", ["M1"])).toEqual([
       ["markets"],
       ["trades", "M1"],
+      ["quote", "M1"],
       ["wallet"],
       ["leaderboard"],
       ["stats"],

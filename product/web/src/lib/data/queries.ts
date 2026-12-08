@@ -1,7 +1,8 @@
 // Every read the app makes, with its freshness policy in one place. Live state (rounds, markets, the player's
 // tickets) is refetched when the API's change stream names it (live.ts, useLiveUpdates), with a slow poll as a safety
-// net; without the stream (it dropped, or the source has none) it polls on a short beat. Quotes always poll: pm-AMM's
-// liquidity winds down with time, so a quote changes with no event. History and specs never change once they exist.
+// net; without the stream (it dropped, or the source has none) it polls on a short beat. Quotes also poll
+// on a short beat, besides refetching on their market's changes: pm-AMM's liquidity winds down with time, so a quote
+// changes with no event. History and specs never change once they exist.
 import { queryOptions } from "@tanstack/react-query";
 import type { DataSource } from "../api/source";
 import type { Market, SwapDirection } from "../api/types";

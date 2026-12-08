@@ -19,7 +19,7 @@ import { call, useMyRound, useMyRounds } from "@/lib/play/calls";
 import { usePlayer } from "@/lib/play/session";
 import { cashOutOf, sideLine, ticketOf } from "@/lib/game/ticket";
 import { exitOf, exits, type KeptWhy } from "@parallax/chain/directions";
-import { planFromQuote } from "@/lib/play/exit";
+import { currentQuote, planFromQuote, quoteState } from "@/lib/play/exit";
 import { outlookOf } from "@/lib/game/outlook";
 import { play as sound } from "@/lib/sound";
 import { ArcadeButton } from "@/ui/ArcadeButton";
@@ -91,14 +91,24 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-/** What a stake returns on each side, quoted exactly (pm-AMM's fee and price impact included). */
+/**
+ * What a stake returns on each side, quoted exactly (pm-AMM's fee and price impact included): each side's query, and
+ * its quote while current (exit.ts currentQuote: none once its latest answer is too old, so a stalled tab says
+ * "quoting" instead of showing, or trading on, a price from before other trades moved it). Read at each render; the
+ * deck re-renders every second with the play clock.
+ */
 function useQuotes(market: Market, stake: bigint | null) {
   const source = useDataSource();
   const amount = useDebounced(stake, 250);
   const on = amount !== null && amount > 0n;
   const yes = useQuery({ ...q.quote(source, market, "usdcToYes", amount ?? 0n), enabled: on });
   const no = useQuery({ ...q.quote(source, market, "usdcToNo", amount ?? 0n), enabled: on });
-  return { yes, no, amount };
+  const now = Date.now();
+  return {
+    yes: { query: yes, current: on ? currentQuote(quoteState(yes), now) : undefined },
+    no: { query: no, current: on ? currentQuote(quoteState(no), now) : undefined },
+    amount,
+  };
 }
 
 /** "1.87": what a stake multiplies into if its side wins. */
@@ -142,9 +152,9 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
         ? "Not enough mUSDC"
         : side === null
           ? "Pick YES or NO"
-          : quote?.error
-            ? quote.error.message
-            : !quote?.data || quotes.amount !== stake
+          : quote?.query.status === "error"
+            ? quote.query.error.message
+            : !quote?.current || quotes.amount !== stake
               ? "Quoting…"
               : !player
                 ? seat.kind === "failed"
@@ -154,13 +164,15 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
 
   const start = async () => {
     if (seat.kind === "signedOut") return seat.signIn();
-    if (problem || !player || side === null || stake === null || !quote?.data || busy) return;
+    // Read again at the press, not from the last render: a tab back from the background may not have re-rendered yet.
+    const quoted = quote ? currentQuote(quoteState(quote.query), Date.now()) : undefined;
+    if (problem || !player || side === null || stake === null || !quoted || busy) return;
     setBusy(true);
     try {
-      const minOutput = leastOf(BigInt(quote.data.received));
+      const minOutput = leastOf(BigInt(quoted.received));
       await player.buy(market, side, stake, minOutput);
       sound("coin");
-      notify("ok", `${side} · ${fmtUsdc(stake)} in`, `wins ${fmtUsdc(quote.data.received)} if right`);
+      notify("ok", `${side} · ${fmtUsdc(stake)} in`, `wins ${fmtUsdc(quoted.received)} if right`);
       // The bet is in: START no longer offers the same bet again (a second press would double it). The deck now says
       // what the player holds; adding to it is a fresh choice.
       setChoice(null);
@@ -194,14 +206,14 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
           {
             tone: "yes",
             cap: "YES",
-            detail: `${multiple(quotes.yes.data) ?? "-.--"}×`,
+            detail: `${multiple(quotes.yes.current) ?? "-.--"}×`,
             chosen: side === null ? null : side === "yes",
             onPress: () => pick("yes"),
           },
           {
             tone: "no",
             cap: "NO",
-            detail: `${multiple(quotes.no.data) ?? "-.--"}×`,
+            detail: `${multiple(quotes.no.current) ?? "-.--"}×`,
             chosen: side === null ? null : side === "no",
             onPress: () => pick("no"),
           },
@@ -268,7 +280,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
         keyHint="Y"
       >
         Over {market.threshold}
-        <Pays x={multiple(quotes.yes.data)} bps={yesBps} />
+        <Pays x={multiple(quotes.yes.current)} bps={yesBps} />
       </ArcadeButton>
       <ArcadeButton
         tone="no"
@@ -278,13 +290,13 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
         keyHint="N"
       >
         {market.threshold} or less
-        <Pays x={multiple(quotes.no.data)} bps={10_000 - yesBps} />
+        <Pays x={multiple(quotes.no.current)} bps={10_000 - yesBps} />
       </ArcadeButton>
       <Summary
         market={market}
         side={side}
         stake={stake}
-        quote={quote?.data}
+        quote={quote?.current}
         position={f.position}
         unfunded={player !== null && player.balances !== undefined && !player.playable}
         call={myRound.call ?? null}
@@ -329,15 +341,17 @@ function CashOut({ market, position }: { market: Market; position: Position }) {
   const [busy, setBusy] = useState(false);
   if (!exit || !player) return null;
   // Null while the rest's latest quote is not in (lib/play/exit.ts: why the API's quote is valuation.ts's).
-  const plan = planFromQuote(exit, quote);
+  const plan = planFromQuote(exit, quoteState(quote), Date.now());
   if (plan !== null && !exits(plan)) return null;
   const cashOut = async () => {
-    if (plan === null || busy) return;
+    // Planned again at the press, not from the last render: a tab back from the background may not have re-rendered.
+    const fresh = planFromQuote(exit, quoteState(quote), Date.now());
+    if (fresh === null || !exits(fresh) || busy) return;
     setBusy(true);
     try {
-      await player.cashOut(market, plan, plan.sold ? leastOf(plan.sold.received) : 0n);
+      await player.cashOut(market, fresh, fresh.sold ? leastOf(fresh.sold.received) : 0n);
       sound("coin");
-      notify("ok", "Cashed out", `${fmtUsdc(plan.returns)} mUSDC back`);
+      notify("ok", "Cashed out", `${fmtUsdc(fresh.returns)} mUSDC back`);
     } catch (e) {
       sound("error");
       // A ticket that changed since the quote is re-read (the session refreshes the wallet): the next quote is for it.

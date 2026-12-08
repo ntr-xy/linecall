@@ -21,8 +21,9 @@ export function invalidations(topic: string, changed: Changed): QueryKey[] {
     case "round":
       return [["rounds", name], ...each("round"), ...each("readings")];
     case "markets":
-      // A market's account, price, flows or payout: the lists, its plays, and everything computed from positions.
-      return [["markets"], ...each("trades"), ["wallet"], ["leaderboard"], ["stats"]];
+      // A market's account, price, flows or payout: the lists, its plays, its quotes (a trade moves the price at once,
+      // not at the next poll), and everything computed from positions.
+      return [["markets"], ...each("trades"), ...each("quote"), ["wallet"], ["leaderboard"], ["stats"]];
     default:
       return [];
   }
