@@ -53,19 +53,19 @@ test("a running copy is recognised whether started with relative or absolute pat
   expect(
     runsService(
       a!,
-      "bun operators/verifier/src/main.ts run --key .keys/verifier-a.json --feed tokyo-yasukuni --data /Users/op/.parallax/v3/verifier/a",
+      "bun operators/verifier/src/main.ts run --key .keys/verifier-a.json --feed tokyo-yasukuni --data /Users/op/.parallax/v3/verifier/a --api http://localhost:8787",
     ),
   ).toBe(true);
   expect(
     runsService(
       a!,
-      "/opt/bun/bin/bun /x/live/operators/verifier/src/main.ts run --key /k/verifier-a.json --feed tokyo-yasukuni --data /d/a",
+      "/opt/bun/bin/bun /x/live/operators/verifier/src/main.ts run --key /k/verifier-a.json --feed tokyo-yasukuni --data /d/a --api http://localhost:8787",
     ),
   ).toBe(true);
   expect(
     runsService(
       a!,
-      "bun operators/verifier/src/main.ts run --key .keys/verifier-b.json --feed tokyo-yasukuni --data /d/b",
+      "bun operators/verifier/src/main.ts run --key .keys/verifier-b.json --feed tokyo-yasukuni --data /d/b --api http://localhost:8787",
     ),
   ).toBe(false);
   expect(runsService(a!, "vim operators/verifier/src/main.ts")).toBe(false);
