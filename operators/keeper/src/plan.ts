@@ -444,16 +444,19 @@ export function plan(s: Snapshot, p: Policy): Plan {
       // eligible one is not this alert's to name): said, so a feed that stops qualifying
       // (an hour short of samples, a failure rate over the cap, history reset by a new stats epoch) is not mistaken
       // for a keeper that stopped planning.
-      // A reason that holds for every window (the feed's history across hours) is named first, with its numbers: the
-      // oracle's order can put an hour's shortfall ahead of it for the windows in the lead.
+      // A reason that holds for every window (the feed's history across hours) is added with its numbers after the
+      // windows' own reasons: the oracle's order can put an hour's shortfall ahead of it for the windows in the lead.
+      // A reason named feed-wide is not repeated among the windows'.
       if (own.length === 0 && !eligible && refusals.size > 0) {
-        const feedWide = pricing.feedRefusals().map((r) => feedRefusalWords(r, feed));
+        const feedWide = pricing.feedRefusals();
+        const perWindow = [...refusals].filter((r) => !feedWide.includes(r as Refusal));
+        const words = feedWide.map((r) => feedRefusalWords(r, feed));
         alerts.push({
           kind: "marketsIneligible",
           message:
-            `feed ${name}: no market open and none can open within the lead: the oracle would refuse ` +
-            `(${[...refusals].join(", ")})` +
-            (feedWide.length > 0 ? `; every window is refused while ${feedWide.join(" and ")}` : ""),
+            `feed ${name}: no market open and none can open within the lead: the oracle would refuse` +
+            (perWindow.length > 0 ? ` (${perWindow.join(", ")})` : "") +
+            (words.length > 0 ? `; every window is refused while ${words.join(" and ")}` : ""),
         });
       }
     }

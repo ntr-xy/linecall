@@ -18,7 +18,6 @@ export function Loading({ what = "Warming up the cabinet" }: { what?: string }) 
   );
 }
 
-/** Anything thrown, said plainly (lib/fault.ts), with the raw error one tap away for a bug report. */
 /** A path no route matches, or a round, feed or market the API does not know: the way back to the cab. */
 export function Missing() {
   return (
@@ -37,6 +36,7 @@ export function RouteFault({ error }: { error: unknown }) {
   return <Fault title="CAB OUT OF ORDER" error={error} />;
 }
 
+/** Anything thrown, said plainly (lib/fault.ts), with the raw error one tap away for a bug report. */
 export function Fault({ title, error }: { title: string; error: unknown }) {
   const { plain, detail } = faultCopy(error);
   return (
