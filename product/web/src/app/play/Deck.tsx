@@ -125,14 +125,18 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   const quote = side === "yes" ? quotes.yes : side === "no" ? quotes.no : null;
   const balance = player?.balances?.usdc;
   const playable = player?.playable ?? false;
+  // A visitor who has not signed in: START signs them in (their wallet and its play money come with it); the side
+  // they picked stays picked for when they are back.
+  const signedOut = seat.kind === "signedOut";
 
   const pick = (s: Side) => {
     setChoice({ market: market.address, side: s });
     sound("press");
   };
 
-  const problem =
-    stake === null || stake <= 0n
+  const problem = signedOut
+    ? null
+    : stake === null || stake <= 0n
       ? "Enter a stake"
       : playable && balance !== undefined && stake > balance
         ? "Not enough mUSDC"
@@ -149,6 +153,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
                 : null;
 
   const start = async () => {
+    if (seat.kind === "signedOut") return seat.signIn();
     if (problem || !player || side === null || stake === null || !quote?.data || busy) return;
     setBusy(true);
     try {
@@ -172,13 +177,15 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
   useKeys({ y: () => pick("yes"), n: () => pick("no"), enter: () => void start() });
 
   const yesBps = f.row.stage.priceBps;
-  const startLabel = busy
-    ? player?.funding.state === "funding"
-      ? "COIN IN…"
-      : player?.funding.state === "reclaiming"
-        ? "CLEARING…"
-        : "SENDING"
-    : "START";
+  const startLabel = signedOut
+    ? "SIGN IN TO PLAY"
+    : busy
+      ? player?.funding.state === "funding"
+        ? "COIN IN…"
+        : player?.funding.state === "reclaiming"
+          ? "CLEARING…"
+          : "SENDING"
+      : "START";
   return (
     <div ref={deckEl} className="grid items-center gap-6 lg:grid-cols-[1.25fr_1fr_1fr_1.35fr_1.1fr] lg:gap-7">
       <ThumbBar
@@ -200,7 +207,7 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
           },
         ]}
         action={{
-          label: busy || stake === null ? startLabel : `${startLabel} · ${fmtUsdc(stake)}`,
+          label: signedOut || busy || stake === null ? startLabel : `${startLabel} · ${fmtUsdc(stake)}`,
           disabled: problem !== null || busy,
           onPress: () => void start(),
         }}
@@ -284,7 +291,9 @@ function BetDeck({ play, f }: { play: Play; f: Extract<Featured, { mode: "bet" }
       />
       <StartButton
         label={startLabel}
-        detail={problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`}
+        detail={
+          signedOut ? "EMAIL · FREE PLAY MONEY" : (problem ?? `bet ${side} · ${stake !== null ? fmtUsdc(stake) : ""}`)
+        }
         disabled={problem !== null}
         busy={busy}
         onPress={() => void start()}

@@ -1,5 +1,5 @@
-// Who the player is, beyond their wallet: a guest (no login yet), a saved player (logged in, with a name), or the
-// simulation's player. "Save progress" upgrades a guest by logging in; the wallet and its tickets stay the same.
+// Who the player is, beyond their wallet: a signed-in player (their email login, and the name it gives), or the
+// simulation's player. A visitor who has not signed in has no identity: the seat is `signedOut` (seat.ts).
 import { useQuery } from "@tanstack/react-query";
 import { q } from "../data/queries";
 import { useDataSource } from "../data/source";
@@ -8,8 +8,7 @@ import { usePlayer } from "./session";
 
 export type Identity =
   | { kind: "simulated" }
-  | { kind: "guest"; save(): void }
-  | { kind: "saved"; name: string | null; avatar: string | null };
+  | { kind: "player"; name: string | null; avatar: string | null; email: string | null; signOut(): void };
 
 /** Who the player is, or null while the seat is starting. */
 export function useIdentity(): Identity | null {
@@ -25,9 +24,9 @@ export function useMyInitials(): string | null {
   return useQuery({ ...q.wallet(source, address), enabled: player !== null }).data?.initials ?? null;
 }
 
-/** What the cabinet calls the player: their initials (what the boards show), a saved player's name, or "P1". */
+/** What the cabinet calls the player: their initials (what the boards show), their sign-in name, or "P1". */
 export function usePlayerName(): string {
   const identity = useIdentity();
   const initials = useMyInitials();
-  return initials ?? (identity?.kind === "saved" && identity.name ? identity.name : "P1");
+  return initials ?? (identity?.kind === "player" && identity.name ? identity.name : "P1");
 }

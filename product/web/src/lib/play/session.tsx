@@ -3,7 +3,7 @@
 // screens call usePlayer() (null until the seat is ready) or, where a wallet is required, useReadyPlayer(), and never
 // see which kind of account it is.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Market } from "../api/types";
 import type { DataSource } from "../api/source";
 import { q } from "../data/queries";
@@ -101,6 +101,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       throw error;
     }
   }, [account, qc, source, balancesKey, refresh]);
+
+  // A signed-in player is funded on arrival, not at their first bet: once their wallet is seated and its balances
+  // read short of a stake, the drip is asked once for this wallet (a refusal shows on the deck's coin slot, and START
+  // asks again). The simulation's player starts funded.
+  const welcomed = useRef<string | null>(null);
+  const short = balances.data !== undefined && !canPlay(balances.data);
+  useEffect(() => {
+    if (!account || account.kind !== "privy" || !short || welcomed.current === account.address) return;
+    welcomed.current = account.address;
+    ensureFunded().then(
+      () => notify("ok", "Play money in", "Free devnet mUSDC to trade with. It has no value."),
+      () => {}, // the refusal is in `funding` (failed), which the deck's coin slot shows with its retry
+    );
+  }, [account, short, ensureFunded]);
 
   const buyM = useMutation({
     mutationFn: async (v: {

@@ -25,8 +25,9 @@ whose URL may be public. `bunx wrangler login` once per machine.
 ## What else has to agree
 
 - The API's CORS list (`PARALLAX_CORS_ORIGINS` in `~/.parallax/v3/services.json`) holds both site origins.
-- Privy (dashboard.privy.io, this app, allowed domains) holds `https://app.linecall.trade`; without it the guest
-  wallet is refused and the app cannot trade.
+- Privy (dashboard.privy.io, this app): allowed domains hold `https://app.linecall.trade` (without it the sign-in is
+  refused and the app cannot trade); email is an enabled login method; and "Return user data in an identity token" is
+  on (User management, Authentication, Advanced): the drip verifies that token, so without it no one gets play money.
 - The tunnel runs as the ops service `tunnel` (`bun product/ops/src/main.ts deploy --only tunnel`). Its management
   certificate is `~/.cloudflared/cert-linecall.pem` (pass `TUNNEL_ORIGIN_CERT` to `cloudflared tunnel …` commands);
   `~/.cloudflared/cert.pem` belongs to another project.

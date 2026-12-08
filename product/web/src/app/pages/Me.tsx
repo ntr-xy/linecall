@@ -10,6 +10,7 @@ import type { Player } from "@/lib/play/session";
 import { Cap, Panel } from "@/ui/Panel";
 import { Segment } from "@/ui/Segment";
 import { useIdentity, usePlayerName } from "@/lib/play/identity";
+import { playMoneyRule, useDripTerms } from "@/lib/play/dripTerms";
 import { useCollect } from "@/lib/play/useCollect";
 import { ticketOf } from "@/lib/game/ticket";
 import { InitialsEntry } from "../play/InitialsEntry";
@@ -54,7 +55,7 @@ function MePage({ player }: { player: Player }) {
           ) : (
             <p className="text-[13px] font-semibold text-dim">Play a round to put your initials on the board.</p>
           )}
-          <SaveProgress />
+          <Account />
         </PlayerCard>
         <Panel
           title="All tickets"
@@ -122,7 +123,7 @@ function PlayerCard({ player, profit, children }: { player: Player; profit: stri
   return (
     <section aria-labelledby="player-name" className="deck-panel flex flex-col gap-4 p-4">
       <header className="flex items-center gap-3">
-        {identity?.kind === "saved" && identity.avatar && (
+        {identity?.kind === "player" && identity.avatar && (
           <img src={identity.avatar} alt="" className="size-10 rounded-full border-[3px] border-amber" />
         )}
         <h1
@@ -222,28 +223,24 @@ function resultText(call: Call): string {
 const resultTone = (call: Call) =>
   call.result?.kind === "won" ? "text-led-green" : call.result?.kind === "lost" ? "text-led-red" : "text-dim";
 
-/** A guest keeps this browser's wallet on any device by logging in; a saved player sees who they are saved as. */
-function SaveProgress() {
+/** Who the player is signed in as, how their play money works, and the way out. */
+function Account() {
   const identity = useIdentity();
+  const terms = useDripTerms();
   if (identity === null || identity.kind === "simulated") return null;
-  if (identity.kind === "saved")
-    return (
-      <p className="text-[13px] font-semibold text-lit">
-        Saved{identity.name ? ` as ${identity.name}` : ""}. Log in on any device to play with this wallet.
-      </p>
-    );
   return (
     <div className="grid gap-2 rounded-lg border-2 border-deck-line p-3">
       <p className="text-[13px] font-semibold leading-relaxed text-lit">
-        You're playing as a guest: this browser holds your wallet. Save progress with your email to keep the same wallet
-        and tickets on any device.
+        Signed in{identity.email ? ` as ${identity.email}` : ""}. Sign in with the same email on any device to play with
+        this wallet.
       </p>
+      <p className="text-[13px] font-semibold leading-relaxed text-dim">{playMoneyRule(terms)}</p>
       <button
         type="button"
-        onClick={identity.save}
-        className="justify-self-start rounded-[10px] border-2 border-amber px-3.5 py-2 text-xs font-extrabold tracking-[0.1em] text-amber transition-colors hover:bg-amber hover:text-ink"
+        onClick={identity.signOut}
+        className="justify-self-start rounded-[10px] border-2 border-deck-line px-3.5 py-2 text-xs font-extrabold tracking-[0.1em] text-lit transition-colors hover:border-amber hover:text-amber"
       >
-        SAVE PROGRESS
+        SIGN OUT
       </button>
     </div>
   );

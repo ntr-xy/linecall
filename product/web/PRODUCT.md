@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-User-chosen: React, Tailwind CSS, shadcn or custom components, Privy for wallets (guest accounts, no separate burner). Delegated details (Claude's
+User-chosen: React, Tailwind CSS, shadcn or custom components, Privy for wallets (email sign-in and embedded Solana wallets; guest accounts dropped 8 Dec 2026). Delegated details (Claude's
 recommendation, accepted by the user): Vite + React 19 SPA (no SSR need; web3.js v1 needs the Buffer polyfill order
 that Vite handles), TanStack Router + Query, Tailwind v4, shadcn source on Base UI restyled into our own world,
 `motion`, `@number-flow/react`. One Vite project, two entries: a landing page at the root domain and the app at
@@ -48,9 +48,10 @@ yourself". No other entry watches something.
   30 min to 2 h ahead. A market needs history in its hour of day, so the first markets come the day after a feed starts.
 - Feeds pause: a stream glitch or obstructed lens fails a round. Nothing is refunded: the market rolls to the feed's
   next operating window (15 min later), and after 12 failed windows in a row (a 3 h outage) it resolves NO.
-- Wallet: Privy only. The first visit silently creates a Privy guest account with an embedded Solana wallet (no
-  login, one tap to play), funded with play mUSDC (faucet) and fee SOL (our drip). "Save progress" is a Privy login
-  (Google, X, email) that keeps the same wallet; it also gives the player a name and avatar for the leaderboard.
+- Wallet: Privy only. A visitor watches signed out; to play they sign in with their email (Privy's modal), which
+  creates an embedded Solana wallet, and the API's drip funds it at once with play mUSDC and fee SOL. The drip funds
+  only a signed-in player's own wallet, proved by their Privy identity token: one player, one wallet (decided 8 Dec
+  2026, replacing silent guest accounts and "save progress", which confused players and let bots mint funded guests).
 
 ## Capabilities and Constraints
 

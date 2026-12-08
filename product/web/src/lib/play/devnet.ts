@@ -43,6 +43,11 @@ export type DevnetDeps = {
   send: SendTransaction;
   /** The API's drip: POST { wallet } for fee SOL and the play stake of mUSDC, in one transfer. */
   dripUrl: string;
+  /**
+   * Who is asking the drip: the signed-in player's Privy identity token (sent as `privy-id-token`), refreshed so it
+   * names this wallet among the player's accounts. The drip funds only a signed-in player's own embedded wallet.
+   */
+  prove(): Promise<string | null>;
   /** Signs a message with the wallet's key. */
   signMessage(message: Uint8Array): Promise<Uint8Array>;
 };
@@ -74,7 +79,7 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
 
     async fund() {
       if (canPlay(await balances())) return balances();
-      const answer = await askDrip(d.dripUrl, d.owner.toBase58());
+      const answer = await askDrip(d.dripUrl, d.owner.toBase58(), await d.prove());
       if (answer.kind === "refused") throw answer.error;
       // The drip answers once its one transfer confirms (or is in flight): wait for the balances to show it.
       const deadline = Date.now() + (answer.pending ? 60_000 : 15_000);
@@ -124,12 +129,15 @@ export function devnetAccount(d: DevnetDeps): PlayerAccount {
 }
 
 /** Asks the drip for this wallet's play money and fee SOL; a network failure is a refusal that may be retried now. */
-async function askDrip(url: string, wallet: string): Promise<DripAnswer> {
+async function askDrip(url: string, wallet: string, identityToken: string | null): Promise<DripAnswer> {
   let res: Response;
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(identityToken ? { "privy-id-token": identityToken } : {}),
+      },
       body: JSON.stringify({ wallet }),
     });
   } catch (e) {

@@ -228,7 +228,7 @@ function Deck({ cab, play, pick }: { cab: CabState | null; play: string; pick: (
             PRESS START
           </span>
           <span className="mt-1.5 block text-xs font-bold tracking-[0.12em] text-lit/75">
-            SOLANA DEVNET · NO SIGNUP
+            SOLANA DEVNET · EMAIL SIGN-IN
           </span>
         </span>
       </AppLink>

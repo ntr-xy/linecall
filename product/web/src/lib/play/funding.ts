@@ -43,6 +43,14 @@ export function dripAnswer(
     error: new FundingError(message, retry, code),
   });
   switch (code) {
+    case "signInRequired":
+      return refuse("Sign in with your email to get play money.", { kind: "never" });
+    case "notYourWallet":
+      return refuse("The drip only funds the wallet your sign-in created.", { kind: "never" });
+    case "playerHasWallet":
+      return refuse("Your play money already went to your other wallet.", { kind: "never" });
+    case "walletTaken":
+      return refuse("This wallet's play money belongs to another player.", { kind: "never" });
     case "stillPlaying":
       return refuse("You still have mUSDC: trade it first.", { kind: "never" });
     case "continueTooSoon": {

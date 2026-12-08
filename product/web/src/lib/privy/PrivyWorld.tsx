@@ -1,9 +1,11 @@
-// The player's wallet through Privy: on the first visit a guest account and its Solana embedded wallet are created
-// silently (no login, no modal). "Save progress" is Privy's login, which upgrades the guest in place; the wallet and
-// its tickets stay the same. Transactions are signed and sent with no Privy confirmation screen: the deck's START is
-// the confirmation. It renders nothing of the cabinet: it is a leaf beside the app, loaded after the first paint, that
-// publishes the seat (seat.ts) once the wallet exists; Privy's own modals (the login) render from here.
-import { PrivyProvider, useGuestAccounts, usePrivy, type User } from "@privy-io/react-auth";
+// The player's wallet through Privy. A visitor watches signed out; to play they sign in with their email (Privy's
+// modal), which gives them a Solana embedded wallet, and the drip funds that wallet with devnet play money at once
+// (session.tsx). No guest accounts: the drip funds only a signed-in player's own wallet, proved by their Privy identity
+// token (product/api drip.ts), so a bot minting guests gets nothing. A guest session left from before is treated as
+// signed out; signing in upgrades it in place, so its wallet and tickets stay. Transactions are signed and sent with
+// no Privy confirmation screen: the deck's START is the confirmation. It renders nothing of the cabinet: it is a leaf
+// beside the app, loaded after the first paint, that publishes the seat (seat.ts); Privy's modals render from here.
+import { getIdentityToken, PrivyProvider, usePrivy, useUser, type User } from "@privy-io/react-auth";
 import { useCreateWallet, useSignAndSendTransaction, useSignMessage, useWallets } from "@privy-io/react-auth/solana";
 import { base58 } from "@scure/base";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
@@ -22,7 +24,7 @@ export function PrivySeat({ appId }: { appId: string }) {
       {...(PRIVY_CLIENT_ID ? { clientId: PRIVY_CLIENT_ID } : {})}
       config={{
         loginMethods: ["email"],
-        // Privy's login (SAVE PROGRESS) as a save slip on the receipt's thermal paper, in the cabinet's words.
+        // Privy's sign-in as a slip on the receipt's thermal paper, in the cabinet's words.
         // Privy takes hex colours: these are theme.css's --color-paper and --color-shell-lo, converted.
         appearance: {
           theme: "#f9f5ea",
@@ -30,8 +32,8 @@ export function PrivySeat({ appId }: { appId: string }) {
           // The lockup scripts/brand.ts draws (its lettering travels inside the SVG).
           logo: "/brand/lockup.svg",
           walletChainType: "solana-only",
-          landingHeader: "Save your progress",
-          loginMessage: "Same wallet, same tickets, on any device.",
+          landingHeader: "Sign in to play",
+          loginMessage: "Your email gets you a wallet and free devnet play money. No wallet app, no seed phrase.",
         },
         // The wallet is created headlessly below (createWallet); on-login creation would run Privy's modal flow.
         embeddedWallets: { showWalletUIs: false, solana: { createOnLogin: "off" } },
@@ -45,36 +47,33 @@ export function PrivySeat({ appId }: { appId: string }) {
         },
       }}
     >
-      <GuestWallet />
+      <PlayerWallet />
     </PrivyProvider>
   );
 }
 
-/** Ensures a (guest) user with a Solana embedded wallet, then publishes it as the player's seat. */
-function GuestWallet() {
-  const { ready, authenticated, user, login } = usePrivy();
-  const { createGuestAccount } = useGuestAccounts();
+/** Signed out until the visitor signs in; then a Solana embedded wallet, published as the player's seat. */
+function PlayerWallet() {
+  const { ready, authenticated, user, login, logout } = usePrivy();
+  const { refreshUser } = useUser();
   const { createWallet } = useCreateWallet();
   const { wallets, ready: walletsReady } = useWallets();
   const { signAndSendTransaction } = useSignAndSendTransaction();
   const { signMessage } = useSignMessage();
   const [error, setError] = useState<Error | null>(null);
-  const started = useRef({ guest: false, wallet: false });
+  const started = useRef({ wallet: false });
 
   const embedded = user ? embeddedSolanaAddress(user) : null;
   const wallet = wallets.find((w) => w.address === embedded) ?? null;
 
-  useEffect(() => {
-    if (!ready || authenticated || started.current.guest) return;
-    started.current.guest = true;
-    createGuestAccount().catch((e: unknown) => setError(asError(e, "could not start a guest session")));
-  }, [ready, authenticated, createGuestAccount]);
+  // A signed-in player: a guest session (from before guests were dropped) is not one.
+  const signedIn = ready && authenticated && user !== null && !user.isGuest;
 
   useEffect(() => {
-    if (!ready || !authenticated || !user || embedded || started.current.wallet) return;
+    if (!signedIn || embedded || started.current.wallet) return;
     started.current.wallet = true;
     createWallet().catch((e: unknown) => setError(asError(e, "could not create your wallet")));
-  }, [ready, authenticated, user, embedded, createWallet]);
+  }, [signedIn, embedded, createWallet]);
 
   const connection = useMemo(() => new Connection(SOLANA_RPC_URL, "confirmed"), []);
   const account = useMemo(() => {
@@ -84,6 +83,11 @@ function GuestWallet() {
       owner: new PublicKey(wallet.address),
       connection,
       dripUrl: new URL("/v1/drip", API_URL).toString(),
+      // The token names the wallet only once Privy's user record has it: refresh, then read.
+      prove: async () => {
+        await refreshUser();
+        return getIdentityToken();
+      },
       signMessage: async (message) =>
         (await signMessage({ message, wallet, options: { uiOptions: { showWalletUIs: false } } })).signature,
       send: async (tx) => {
@@ -96,23 +100,25 @@ function GuestWallet() {
         return base58.encode(signature);
       },
     });
-  }, [wallet, connection, signAndSendTransaction, signMessage]);
+  }, [wallet, connection, signAndSendTransaction, signMessage, refreshUser]);
 
-  const seated = !error && account !== null && walletsReady && user !== null;
-  const guest = user?.isGuest ?? true;
-  // A saved player's name and picture, compared by value: a new object each render is not a new identity.
-  const profile = user && !user.isGuest ? profileOf(user) : null;
+  const seated = !error && signedIn && account !== null && walletsReady;
+  // The player's name, picture and email, compared by value: a new object each render is not a new identity.
+  const profile = signedIn ? profileOf(user) : null;
   const name = profile?.name ?? null;
   const avatar = profile?.avatar ?? null;
+  const email = signedIn ? (user.email?.address ?? user.google?.email ?? null) : null;
   useEffect(() => {
+    if (!ready) return takeSeat({ kind: "starting" });
     if (error) return takeSeat({ kind: "failed", error });
+    if (!signedIn) return takeSeat({ kind: "signedOut", signIn: () => login() });
     if (!seated || !account) return takeSeat({ kind: "starting" });
     takeSeat({
       kind: "ready",
       account,
-      identity: guest ? { kind: "guest", save: () => login() } : { kind: "saved", name, avatar },
+      identity: { kind: "player", name, avatar, email, signOut: () => void logout() },
     });
-  }, [error, seated, account, guest, name, avatar, login]);
+  }, [ready, error, signedIn, seated, account, name, avatar, email, login, logout]);
   return null;
 }
 
@@ -123,7 +129,7 @@ function embeddedSolanaAddress(user: User): string | null {
   return null;
 }
 
-/** A saved player's name and picture, from the login they used. */
+/** A signed-in player's name and picture, from the login they used. */
 function profileOf(user: User): { name: string | null; avatar: string | null } {
   if (user.twitter)
     return {

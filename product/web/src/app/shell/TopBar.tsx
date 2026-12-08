@@ -10,6 +10,7 @@ import { LedTicker } from "./LedTicker";
 import { Volume2, VolumeX } from "lucide-react";
 import { fmtUsdc } from "@/lib/game/money";
 import { useIdentity, usePlayerName } from "@/lib/play/identity";
+import { useSeat } from "@/lib/play/seat";
 import { usePlayer } from "@/lib/play/session";
 import { setMuted, useMuted } from "@/lib/sound";
 import { cx } from "@/ui/cx";
@@ -27,6 +28,7 @@ const CabSwitcher = lazy(() => import("./CabSwitcher").then((m) => ({ default: m
  * page about one of its rounds (no switching there). */
 export function TopBar({ feed, cab }: { feed: string | null; cab: string | null }) {
   const muted = useMuted();
+  const seat = useSeat();
   const player = usePlayer();
   const identity = useIdentity();
   const name = usePlayerName();
@@ -38,7 +40,9 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
   );
   return (
     <>
-      <header className="marquee-lit mx-3 mt-3 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-4 border-ink px-4 py-2 shadow-[0_0_0_4px_oklch(0.25_0.02_50),0_0_40px_oklch(0.95_0.1_95/0.6)] sm:mx-6 lg:flex-nowrap lg:gap-x-6">
+      {/* The same lit acrylic as the landing site's marquee (theme.css .marquee-glass), so the sign never changes
+          between the two sites. */}
+      <header className="marquee-glass z-40 mx-3 mt-3 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-4 border-ink px-4 py-2 sm:mx-6 lg:flex-nowrap lg:gap-x-6">
         <Link to="/" aria-label={`${BRAND.name} home`} className="text-[34px] sm:text-[40px]">
           <Wordmark />
         </Link>
@@ -92,30 +96,43 @@ export function TopBar({ feed, cab }: { feed: string | null; cab: string | null 
           >
             {muted ? <VolumeX size={20} strokeWidth={2.5} /> : <Volume2 size={20} strokeWidth={2.5} />}
           </button>
-          <Link
-            to="/me"
-            className="flex items-center gap-3 whitespace-nowrap rounded-[10px] bg-ink py-1.5 pl-3.5 pr-3.5 text-lit"
-            aria-label="Portfolio: your tickets and balance"
-          >
-            {identity?.kind === "saved" && identity.avatar ? (
-              <img src={identity.avatar} alt="" className="size-6 rounded-full border-2 border-amber" />
-            ) : null}
-            <span className="max-w-[12ch] truncate font-display text-lg font-black tracking-[0.06em] text-amber">
-              {name}
-            </span>
-            <span className="text-sm font-extrabold">
-              {player?.balances ? fmtUsdc(player.balances.usdc) : "–"}{" "}
-              <span className="font-semibold text-dim">mUSDC</span>
-            </span>
-          </Link>
-          {identity?.kind === "guest" && (
+          {seat.kind === "signedOut" ? (
+            // Signed out, the one thing to do is sign in: it brings the wallet and the play money with it.
             <button
               type="button"
-              onClick={identity.save}
-              className="hidden rounded-[10px] border-2 border-ink px-3 py-2 text-xs font-extrabold tracking-[0.1em] text-ink transition-colors hover:bg-ink hover:text-marquee sm:block"
+              onClick={seat.signIn}
+              className="group flex items-center gap-2.5 whitespace-nowrap rounded-[10px] bg-ink py-2 pl-3 pr-4 font-display text-lg font-black tracking-[0.06em] text-marquee shadow-[0_4px_0_oklch(0.12_0.01_50)] transition-[transform,box-shadow] hover:-translate-y-px active:translate-y-1 active:shadow-none"
             >
-              SAVE PROGRESS
+              <span
+                aria-hidden
+                className="h-5 w-2 rounded-full bg-ink shadow-[inset_0_0_0_2px_var(--color-led-red),0_0_10px_var(--color-led-red)] transition-shadow group-hover:shadow-[inset_0_0_0_2px_var(--color-amber),0_0_12px_var(--color-amber)]"
+              />
+              SIGN IN TO PLAY
             </button>
+          ) : (
+            <Link
+              to="/me"
+              className="flex items-center gap-3 whitespace-nowrap rounded-[10px] bg-ink py-1.5 pl-3.5 pr-3.5 text-lit"
+              aria-label="Portfolio: your tickets and balance"
+              title="mUSDC is free devnet play money (mock USDC). It has no value."
+            >
+              {identity?.kind === "player" && identity.avatar ? (
+                <img src={identity.avatar} alt="" className="size-6 rounded-full border-2 border-amber" />
+              ) : null}
+              <span className="max-w-[12ch] truncate font-display text-lg font-black tracking-[0.06em] text-amber">
+                {name}
+              </span>
+              <span className="text-sm font-extrabold">
+                {player?.funding.state === "funding" ? (
+                  <span className="text-amber">ADDING PLAY MONEY…</span>
+                ) : (
+                  <>
+                    {player?.balances ? fmtUsdc(player.balances.usdc) : "–"}{" "}
+                    <span className="font-semibold text-dim">mUSDC</span>
+                  </>
+                )}
+              </span>
+            </Link>
           )}
         </div>
       </header>
