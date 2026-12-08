@@ -81,9 +81,24 @@ export function Crt({
         <div className="relative mx-3.5 mt-1.5 sm:mx-4">
           <div
             aria-hidden
-            className="absolute top-0 h-2.5 rounded-b-sm border-x-2 border-b-2 border-amber shadow-[0_0_8px_oklch(0.83_0.17_75/0.6)]"
+            className="absolute top-0 h-2.5"
             style={{ left: pct(Math.min(x1, x2)), width: pct(Math.abs(x2 - x1)) }}
           >
+            {/* The bracket is a drawn mark, its two ends dropping from the glass to a rule along the line's span. */}
+            <svg
+              viewBox="0 0 100 10"
+              preserveAspectRatio="none"
+              className="absolute inset-0 size-full overflow-visible text-amber [filter:drop-shadow(0_0_4px_oklch(0.83_0.17_75/0.6))]"
+            >
+              <path
+                d="M0 0 V10 H100 V0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
             {asleep && (
               <span className="absolute -bottom-[5px] size-2 -translate-x-1/2 animate-line-scan rounded-full bg-marquee shadow-[0_0_10px_3px_var(--color-amber)] motion-reduce:hidden" />
             )}

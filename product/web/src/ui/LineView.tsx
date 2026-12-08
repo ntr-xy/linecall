@@ -92,7 +92,7 @@ function Drawing({ scene, line, lineAt, counting }: Props) {
         </g>
       </svg>
       <span
-        className="absolute left-2.5 top-2 rounded-md bg-ink/85 px-2 py-1 text-[10px] font-extrabold tracking-[0.14em] text-dim sm:left-3 sm:top-2.5 sm:text-[11px]"
+        className="absolute left-2.5 top-2 rounded-md bg-ink/85 px-2 py-1 text-[11px] font-extrabold tracking-[0.14em] text-dim sm:left-3 sm:top-2.5"
         title={
           `Each point is its median over one frame of each of ${view.rounds} minutes the verifiers counted ` +
           `(${view.from} to ${view.to}, spec ${view.spec.slice(0, 8)}), so people and traffic drop out`
